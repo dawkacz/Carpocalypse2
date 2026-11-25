@@ -13,6 +13,11 @@
 
 #define BR_ONE_LS 	65536 /* (1<<16) */
 
+#define BR_ADD(a, b) ((a) + (b))
+#define BR_SUB(a, b) ((a) - (b))
+#define BR_MUL(a, b) ((a) * (b))
+#define BR_SQR(a) ((a) * (a))
+
 #define BR_MAC2(A, B, C, D) ((A) * (B) + (C) * (D))
 #define BR_MAC3(a, b, c, d, e, f) ((a) * (b) + (c) * (d) + (e) * (f))
 #define BR_MAC4(a, b, c, d, e, f, g, h) ((a) * (b) + (c) * (d) + (e) * (f) + (g) * (h))
@@ -52,6 +57,13 @@
 #define BrAngleToDegrees(a) ((float)(long)((a) * (360.0f / 65536.0f))) // "d * 0.0054931640625"
 
 #define BR_SCALAR(x) ((br_scalar)(x))
+
+/* BRender floating-point scalar arithmetic (as in the original BRender headers). The parenthesised
+ * operands matter: VC5 schedules x87 code differently for BR_MUL(a, BR_SQR(b)) than for a * b * b. */
+#define BR_ADD(a, b) ((a) + (b))
+#define BR_SUB(a, b) ((a) - (b))
+#define BR_MUL(a, b) ((a) * (b))
+#define BR_SQR(a) ((a) * (a))
 
 #define BR_COLOUR_RGBA(r, g, b, a) \
     ((((unsigned int)(a)) << 24) | (((unsigned int)(r)) << 16) | (((unsigned int)(g)) << 8) | ((unsigned int)(b)))

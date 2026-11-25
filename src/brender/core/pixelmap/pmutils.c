@@ -8,14 +8,14 @@ br_uint_16 C2_HOOK_CDECL GetSysQual(void) {
 #if defined(__I86__) || defined(_M_IX86)
 #if defined(_MSC_VER)
     __asm {
-        mov ax, ds;
-        ret 0;
+            mov ax, ds
+            ret
     }
 #else
-    __asm__(
-        "mov %ds, %ax\n"
-        "ret\n"
-    );
+    br_uint_16 result;
+
+    __asm__("mov %%ds, %0" : "=a"(result));
+    return result;
 #endif
 #else
     return 0;

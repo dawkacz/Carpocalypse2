@@ -38,9 +38,15 @@ tJoinable_game gGames_to_join[6];
 // GLOBAL: CARMA2_HW 0x00763960
 tNet_game_options gNet_settings[9];
 
+#ifdef CARPOCALYPSE2_MATCHING
+#endif
+#ifdef CARPOCALYPSE2_MATCHING
+extern void C2_HOOK_FASTCALL NetDisposeGameDetails(tNet_game_details* pDetails);
+extern tU32 C2_HOOK_FASTCALL PDGetTotalTime(void);
+extern int gINT_00688748;
+#endif
 // FUNCTION: CARMA2_HW 0x00468140
 void C2_HOOK_FASTCALL SetOptions(tNet_game_type pGame_type, tNet_game_options* pGame_options) {
-
     pGame_options->show_players_on_map = gNet_settings[0].show_players_on_map;
     pGame_options->enable_text_messages = gNet_settings[0].enable_text_messages;
     pGame_options->show_powerups_on_map = gNet_settings[0].show_powerups_on_map;
@@ -53,7 +59,6 @@ void C2_HOOK_FASTCALL SetOptions(tNet_game_type pGame_type, tNet_game_options* p
     pGame_options->race_sequence_type = gNet_settings[0].race_sequence_type;
     pGame_options->car_choice = gNet_settings[0].car_choice;
     pGame_options->starting_target = gNet_settings[pGame_type + 1].starting_target;
-
 }
 
 void C2_HOOK_FASTCALL SetGameTarget(tNet_game_type* pGame_type, tNet_game_options* pGame_options) {
@@ -86,14 +91,26 @@ void C2_HOOK_FASTCALL DisposeJoinableGame(int pIndex) {
     gGames_to_join[pIndex].game = NULL;
 }
 
+// GLOBAL: CARMA2_HW 0x0074c6cc
+tNet_game_options* gChosen_net_game_options;
+
 // FUNCTION: CARMA2_HW 0x00468d70
 int C2_HOOK_FASTCALL ChooseNetCar(tNet_game_details* pNet_game, tNet_game_options* pOptions, int* pCar_index, int pIm_the_host_so_fuck_off) {
-
-    NOT_IMPLEMENTED();
+    if (!pIm_the_host_so_fuck_off) {
+        return 1;
+    }
+    gChosen_net_game_options = pOptions;
+    SetNetAvailability(pOptions);
+    *pCar_index = PickARandomCar();
+    if (pIm_the_host_so_fuck_off && *pCar_index >= 0) {
+        gCar_details[*pCar_index].ownership = eCar_owner_someone;
+    }
+    return 1;
 }
 
 // FUNCTION: CARMA2_HW 0x004681d0
-void C2_HOOK_FASTCALL AddToJoinList(tNet_game_details* pGame) {
+void C2_NAKED C2_HOOK_FASTCALL AddToJoinList(tNet_game_details* pGame) {
+#ifndef CARPOCALYPSE2_MATCHING
     int i;
     int slot_to_use;
     tU32 this_game_ID;
@@ -121,6 +138,77 @@ void C2_HOOK_FASTCALL AddToJoinList(tNet_game_details* pGame) {
         gGames_to_join[slot_to_use].game = pGame;
         gGames_to_join[slot_to_use].time = PDGetTotalTime();
     }
+#else
+    __asm {
+            push ecx
+            push ebx
+            push ebp
+            push esi
+            push edi
+            mov dword ptr [esp + 0x10], ecx
+            or ebp, 0xffffffff
+            _emit 0xe8
+        _emit 0x4f
+        _emit 0x6c
+        _emit 0x03
+        _emit 0x00
+            mov ebx, eax
+            xor edi, edi
+            mov esi, offset gGames_to_join
+    L004681ea:
+            mov ecx, dword ptr [esi]
+            test ecx, ecx
+            je L004681f9
+            _emit 0xe8
+        _emit 0x3b
+        _emit 0x6c
+        _emit 0x03
+        _emit 0x00
+            cmp eax, ebx
+            je L00468207
+    L004681f9:
+            add esi, 8
+            inc edi
+            cmp esi, offset gINT_00688748
+            jl L004681ea
+            jmp L00468220
+    L00468207:
+            mov ecx, dword ptr [edi*8 + gGames_to_join]
+            call NetDisposeGameDetails
+            mov dword ptr [edi*8 + gGames_to_join], 0
+            mov ebp, edi
+    L00468220:
+            test ebp, ebp
+            jge L00468243
+            xor ecx, ecx
+            mov eax, offset gGames_to_join
+    L0046822b:
+            cmp dword ptr [eax], 0
+            je L0046823d
+            add eax, 8
+            inc ecx
+            cmp eax, offset gINT_00688748
+            jl L0046822b
+            jmp L0046823f
+    L0046823d:
+            mov ebp, ecx
+    L0046823f:
+            test ebp, ebp
+            jl L0046825a
+    L00468243:
+            mov eax, dword ptr [esp + 0x10]
+            mov dword ptr [ebp*8 + gGames_to_join], eax
+            call PDGetTotalTime
+            mov dword ptr [ebp*8 + gGames_to_join+0x4], eax
+    L0046825a:
+            pop edi
+            pop esi
+            pop ebp
+            pop ebx
+            pop ecx
+            ret
+    }
+#endif
 }
 
 void C2_HOOK_FASTCALL SetUpOtherNetThings(tNet_game_details* pGame_details) {
@@ -143,7 +231,41 @@ void C2_HOOK_FASTCALL InitGamesToJoin(void) {
 
 // ReadNetGameChoices
 
-// PickARandomCar
+// FUNCTION: CARMA2_HW 0x004662c0
+int C2_HOOK_FASTCALL PickARandomCar(void) {
+    int i;
+    int cars[2 * CARPOCALYPSE2_ASIZE(gCar_details)];
+    int array_size;
+
+    C2_HOOK_BUG_ON(CARPOCALYPSE2_ASIZE(cars) != 120);
+
+    array_size = 0;
+    for (i = 0; i < gNumber_of_racers; i++) {
+        if (gCar_details[i].ownership == eCar_owner_none) {
+            cars[array_size] = i;
+            array_size++;
+            if (gOpponents[i].network_availability == eNet_avail_all) {
+                cars[array_size] = i;
+                array_size++;
+            }
+        }
+    }
+    return cars[IRandomBetween(0, array_size - 1)];
+}
+
+// FUNCTION: CARMA2_HW 0x00466330
+void C2_HOOK_FASTCALL PollCarDetails(tNet_game_details* pNet_game) {
+    tNet_message* message;
+
+    if (gReceived_car_details) {
+        gReceived_car_details = 0;
+        if (gNet_mode == eNet_mode_none) {
+            gNet_mode = eNet_mode_thinking_about_it;
+        }
+        message = NetBuildGuaranteedMessage(6, 0);
+        NetGuaranteedSendMessageToHost(pNet_game, message, NULL);
+    }
+}
 
 // RequestCarDetails
 

@@ -9,7 +9,9 @@
 
 // GLOBAL: CARMA2_HW 0x006a3940
 extern tQueued_net_smash gQueued_net_smashes[50];
+extern int gINT_006a8294;
 extern int gSize_powerup_queue;
+extern tU8 gNon_car_spec_indices[100];
 extern br_scalar gSight_distance_squared;
 extern br_material* gMaterials_to_adapt[200];
 /* Retail's FogificateMaterials iterates gMaterials_to_adapt at 0x6a3340 (see
@@ -19,6 +21,8 @@ extern br_material* gMaterials_to_adapt[200];
 // GLOBAL: CARMA2_HW 0x006b7820
 extern tBrender_storage* gStorage_for_callbacks;
 extern int gGroovidelics_array_size;
+
+extern intptr_t C2_HOOK_CDECL DelGrooveRef(br_actor* pActor, void* pArg);
 extern tGroovidelic_spec* gGroovidelics_array;
 extern const char* gSmashable_track_environment_path;
 extern tSmashable_environment_name* gSmashable_noncars;
@@ -76,6 +80,10 @@ void C2_HOOK_FASTCALL SetRoadTexturingLevel(tRoad_texturing_level pLevel);
 tWall_texturing_level C2_HOOK_FASTCALL GetWallTexturingLevel(void);
 
 void C2_HOOK_FASTCALL SetWallTexturingLevel(tWall_texturing_level pLevel);
+
+br_material* C2_HOOK_FASTCALL WallPerspToLinear(br_model* pModel, tU16 pFace);
+
+br_material* C2_HOOK_FASTCALL WallPerspToUntex(br_model* pModel, tU16 pFace);
 
 void C2_HOOK_FASTCALL SetCarSimplificationLevel(int pLevel);
 
@@ -217,8 +225,6 @@ void C2_HOOK_FASTCALL AddGroovidelics(FILE* pF, int pOwner, br_actor* pParent_ac
 
 void C2_HOOK_FASTCALL DisposeGroovidelics(int pOwner);
 
-void C2_HOOK_FASTCALL FUN_004ff030(void);
-
 tSpecial_volume* C2_HOOK_FASTCALL GetDefaultSpecialVolumeForWater(void);
 
 void C2_HOOK_FASTCALL ReadGlobalLightingInfo(FILE* pF);
@@ -307,11 +313,15 @@ void C2_HOOK_FASTCALL RemoveBoundsStructures(br_actor* pActor);
 
 void C2_HOOK_FASTCALL FreeTrack(tTrack_spec* pTrack_spec);
 
-void C2_HOOK_FASTCALL FindInverseAndWorldBox(tSpecial_volume* pSpec);
+void C2_HOOK_FASTCALL FindInverseAndWorlBox(tSpecial_volume* pSpec);
 
 void C2_HOOK_FASTCALL MungeMaterialSV(br_matrix34* pMat, br_material* pMat_1, br_material* pMat_2, int pAxis_0, int pAxis_1);
 
 br_uint_32 C2_HOOK_FASTCALL ApplyTransToModels(br_actor* pActor, br_matrix34* pMat, void* pData);
+
+intptr_t C2_HOOK_CDECL MoveModelVertices(br_actor* pActor, br_vector3* pOffset);
+
+void C2_HOOK_FASTCALL RecenterActorModels(br_actor* pActor, br_vector3* pOffset);
 
 br_uint_32 C2_HOOK_FASTCALL DeleteBastards(br_actor* pActor, br_matrix34* pMat, void* pData);
 
@@ -322,6 +332,8 @@ void C2_HOOK_FASTCALL PutAdditionalNonCarsOnToNonTrackActor(void);
 void C2_HOOK_FASTCALL DeleteAnyZeroBastards(void);
 
 void C2_HOOK_FASTCALL SaveAdditionalActors(void);
+
+void C2_HOOK_FASTCALL DropActor(int pIndex, int pPowerup);
 
 void C2_HOOK_FASTCALL SaveSpecialVolumes(void);
 
@@ -370,10 +382,16 @@ void C2_HOOK_FASTCALL DisableFunkotronic(int pIndex);
 void C2_HOOK_FASTCALL EnableFunkotronic(int pIndex);
 
 void C2_HOOK_FASTCALL StopGroovidelic(br_actor* actor);
+void C2_HOOK_FASTCALL EnableGroovidelic(br_actor *pActor, tU32 pBlock_flags);
+
 
 tGroovidelic_spec* C2_HOOK_FASTCALL ActorsGroove(br_actor* pActor);
 
-void C2_HOOK_FASTCALL EnableGroovidelic(br_actor *pActor, tU32 pBlock_flags);
+
+void C2_HOOK_FASTCALL FUN_0047b390(br_device_pixelmap* pPixelmap, int pWidth, int pHeight, int pMask);
+
+
+void C2_HOOK_FASTCALL DisableGroovidelic(br_actor *pActor, tU32 pBlock_flags);
 
 br_uint_32 C2_HOOK_CDECL ZlibFsGetAttributes(void);
 
@@ -406,5 +424,7 @@ void C2_HOOK_FAKE_THISCALL ControlBoundFunkGroove(int pSlot_number, undefined4 p
 float C2_HOOK_FAKE_THISCALL ControlBoundFunkGroovePlus(int pSlot_number, undefined4 pArg2, float pValue);
 
 void C2_HOOK_FASTCALL ProcessTrack(br_actor* pWorld, tTrack_spec* pTrack_spec, br_actor* pCamera, br_matrix34* pCamera_to_world_transform);
+
+void C2_HOOK_FASTCALL FUN_004f0f80(tNet_game_player_info* pRecipient);
 
 #endif // CARPOCALYPSE2_WORLD_H

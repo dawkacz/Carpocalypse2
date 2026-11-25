@@ -5,13 +5,14 @@
 
 #include "carpocalypse2_types.h"
 
-extern tU8 gRace_memory[1000];
+extern tS8 gRace_memory[1000];
 
 void C2_HOOK_FASTCALL ClearAllRuntimeVariables(void);
+int C2_HOOK_FASTCALL AccumulateRuntimeVariable(int pAddress, int pAmount);
+
 
 int C2_HOOK_FASTCALL GetRuntimeVariable(int pAddress);
 
-int C2_HOOK_FASTCALL AccumulateRuntimeVariable(int pAddress, int pAmount);
 
 int C2_HOOK_FASTCALL ToggleRuntimeVariable(int pAddress);
 

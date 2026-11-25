@@ -42,7 +42,6 @@ extern char* gPedTexturePath;
 extern int gCurrent_race_file_index;
 extern int gCountRaceGroups;
 extern tRace_group_spec* gRace_groups;
-extern tRace_group_spec* gRaceGroups2;
 
 extern tSlot_info gInitial_APO[3];
 extern tSlot_info gInitial_APO_potential[3];
@@ -78,6 +77,7 @@ extern int gMutant_tail_state;
 extern float gMass_mine;
 extern char gUnderwater_screen_name[32];
 extern int gWasted_explosion_chance;
+extern br_pixelmap* gHeadup_images[45];
 extern int gExplosion_sound_id;
 extern tExplosion_animation gExplosion_pix_animation_groups;
 extern int gCredits_checkpoint[3];
@@ -237,7 +237,11 @@ FILE* OldDRfopen(const char* pFilename, const char* pMode);
 
 FILE* C2_HOOK_FASTCALL DRfopen(const char* pFilename, const char* pMode);
 
-void C2_HOOK_FASTCALL PFfclose(FILE* pFile);
+int C2_HOOK_FASTCALL PFfclose(FILE* pFile);
+
+#ifndef CARMA2_PF_FCLOSE_DECLARED
+#define CARMA2_PF_FCLOSE_DECLARED
+#endif
 
 br_size_t C2_HOOK_FASTCALL PFfread(void* buf, br_size_t size, unsigned int n, void* f);
 
@@ -345,6 +349,8 @@ int C2_HOOK_FASTCALL OriginalCarmaCDinDrive(void);
 
 int C2_HOOK_FASTCALL CarmaCDinDriveOrFullGameInstalled(void);
 
+void C2_HOOK_FASTCALL FUN_0048f6d0(tBrender_storage* pStorage_space, FILE* pFile);
+
 br_pixelmap* C2_HOOK_FASTCALL DRPixelmapLoad(char* pFile_name);
 
 void C2_HOOK_FASTCALL DRLoadPalette(const char* pPath_name);
@@ -387,7 +393,7 @@ void C2_HOOK_FASTCALL InitFunkGrooveFlags(void);
 
 void C2_HOOK_FASTCALL AboutToLoadFirstCar(void);
 
-void C2_HOOK_FASTCALL LoadCopCars(void);
+void C2_HOOK_FASTCALL LoadCopCars(tRace_info* pRace_info);
 
 void C2_HOOK_FASTCALL LoadAIWorldTrackInfo(FILE* pF);
 
@@ -405,11 +411,15 @@ void C2_HOOK_FASTCALL UpdateMaterialsForCar(tBrender_storage* pStorage, tCar_spe
 
 void C2_HOOK_FASTCALL LoadCarMaterials(tBrender_storage* pStorage, const char* pPath, tCar_spec* pCar_spec);
 
+void C2_HOOK_FASTCALL SmoothlySetCarMaterialFlags(tBrender_storage* pStorage, tCar_spec* pCar_spec);
+
 void C2_HOOK_FASTCALL LoadCarShrapnelMaterials(FILE* pF, tCar_spec* pCar_spec);
 
 void C2_HOOK_FASTCALL LoadCar(const char* pCar_name, tDriver pDriver, tCar_spec* pCar_spec, int pOwner, const char* pDriver_name, tBrender_storage* pStorage_space);
 
 void C2_HOOK_FASTCALL LoadOpponentsCars(tRace_info* pRace_info);
+
+void C2_HOOK_FASTCALL LoadingNoOp2(void);
 
 void C2_HOOK_FASTCALL SetModelFlags(br_model* pModel, int pOwner);
 
@@ -496,5 +506,6 @@ void C2_HOOK_FASTCALL DisposeOpponentsCars(tRace_info* pRace_info);
 void C2_HOOK_FASTCALL GetPairOfFloatPercents(FILE* pF, float* pF1, float* pF2);
 
 void C2_HOOK_FASTCALL GetThreeFloatPercents(FILE* pF, float* pF1, float* pF2, float* pF3);
+
 
 #endif //CARPOCALYPSE2_LOADING_H

@@ -53,7 +53,7 @@ extern void C2_HOOK_FASTCALL PDSetPaletteEntries(br_pixelmap* pPalette, int pFir
 
 extern void C2_HOOK_FASTCALL PDSetPalette(br_pixelmap *pixelmap);
 
-extern void C2_HOOK_FASTCALL PDEnumPath(const char* path, tEnumPathCallback pCallback, void* data);
+extern int C2_HOOK_FASTCALL PDEnumPath(const char* path, tEnumPathCallback pCallback, void* data);
 
 extern int C2_HOOK_FASTCALL PDmkdir(const char* path);
 
@@ -123,11 +123,17 @@ extern void C2_HOOK_FASTCALL PDReadJoysticks(void);
 
 extern void C2_HOOK_FASTCALL PDInitJoysticks(void);
 
+extern const char* C2_HOOK_FASTCALL GetCurrentJoystickName(void);
+
+extern int C2_HOOK_FASTCALL IsJoystickPresent(int pIndex);
+
 extern void C2_HOOK_FASTCALL PDPlayFFBEffectIndex(int index);
 
 extern int C2_HOOK_FASTCALL PDFindJoystickEffect(const char* effectName);
 
 extern void C2_HOOK_FASTCALL PDPlayFFBEffect(const char* effectName);
+
+extern int C2_HOOK_FASTCALL SetJoystickFFBCollisionForce(long pMagnitude, long pDirection);
 
 extern tU32 C2_HOOK_FASTCALL PDGetJoy1Button1(void);
 
@@ -157,6 +163,8 @@ extern tButtonJoystickInfo* C2_HOOK_FASTCALL PDGetCurrentJoystickData(void);
 
 extern int C2_HOOK_FASTCALL PDEnableJoysticks(void);
 
+extern int C2_HOOK_FASTCALL PDS3Return0_B(void);
+extern int C2_HOOK_FASTCALL PDS3Return0_C(tS3_channel* pChannel);
 extern int C2_HOOK_FASTCALL PDS3Init(void);
 
 extern void C2_HOOK_FASTCALL PDExtractFilename(char* pDest, const char* pPath);
@@ -180,6 +188,22 @@ extern int C2_HOOK_FASTCALL PDS3StopMidiChannel(tS3_channel* pChannel);
 extern int C2_HOOK_FASTCALL PDS3StopCDAChannel(tS3_channel* pChannel);
 
 extern tS3_error_codes C2_HOOK_FASTCALL PDS3PlayCDAChannel(tS3_channel* pChannel);
+
+extern int C2_HOOK_FASTCALL PDS3PauseCDA(volatile undefined4 pUnused_arg);
+
+extern int C2_HOOK_FASTCALL PDS3ResumeCDA(tS3_channel* pChannel);
+
+extern int C2_HOOK_FASTCALL PDS3MuteMidiChannel(tS3_channel* pChannel);
+
+extern int C2_HOOK_FASTCALL PDS3UnmuteMidiChannel(tS3_channel* pChannel);
+
+extern int C2_HOOK_FASTCALL PDS3PauseMidiChannel(tS3_channel* pChannel);
+
+extern int C2_HOOK_FASTCALL PDS3ResumeMidiChannel(tS3_channel* pChannel);
+
+extern int C2_HOOK_FASTCALL PDS3UpdateMidiChannelPitch(tS3_channel* pChannel, int pPitch);
+
+extern int C2_HOOK_FASTCALL PDS3StopMidiChannelWrapper(tS3_channel* pChannel, int pArg2, int pArg3, int pArg4, int pArg5, int pArg6);
 
 extern int C2_HOOK_FASTCALL PDS3StopSampleChannel(tS3_channel* pChannel);
 

@@ -8,6 +8,8 @@
 
 extern int gDecode_thing;
 
+
+
 extern tU32 C2_HOOK_FASTCALL ReadU32(FILE* pF);
 
 extern float C2_HOOK_FASTCALL ReadF32(FILE* pF);
@@ -38,6 +40,8 @@ extern int C2_HOOK_FASTCALL GetAnInt(FILE* pF);
 
 extern float C2_HOOK_FASTCALL GetAFloat(FILE* pF);
 
+float C2_HOOK_FASTCALL FUN_0048fbd0(FILE* pF);
+
 void C2_HOOK_FASTCALL GetPairOfFloats(FILE* pF, float* pF1, float* pF2);
 
 extern void C2_HOOK_FASTCALL GetThreeFloats(FILE * pF, float* pF1, float* pF2, float* pF3);
@@ -47,6 +51,8 @@ extern void C2_HOOK_FASTCALL GetAVector3(FILE* pF, br_vector3* pV);
 extern void C2_HOOK_FASTCALL GetPairOfInts(FILE* pF, int* pF1, int* pF2);
 
 extern void C2_HOOK_FASTCALL GetThreeInts(FILE* pF, int* pF1, int* pF2, int* pF3);
+
+void C2_HOOK_FASTCALL GetThreeIntsAndString(FILE* pF, int* pInt1, int* pInt2, int* pInt3, char* pStr);
 
 extern void C2_HOOK_FASTCALL GetFourInts(FILE* pF, int* pF1, int* pF2, int* pF3, int* pF4);
 
@@ -72,6 +78,8 @@ extern void C2_HOOK_CDECL SubsStringJob(char *pFormat, ...);
 
 extern void C2_HOOK_FASTCALL EncodeFile(char* pThe_path);
 
+void C2_HOOK_FASTCALL SkipLines(FILE* pF);
+
 char * C2_HOOK_FASTCALL GetALineWithNoPossibleService(FILE* pF, char* pS);
 
 char * C2_HOOK_FASTCALL GetALineAndDontArgue(FILE* pF, char* pS);
@@ -96,6 +104,8 @@ extern void C2_HOOK_FASTCALL DisposeCar(tCar_spec* pCar_spec, int pOwner);
 
 extern void C2_HOOK_FASTCALL DisposeRaceInfo(tRace_info* pRace_info);
 
+extern void C2_HOOK_FASTCALL LoadingNoOp(void);
+
 extern void C2_HOOK_FASTCALL DisposeOpponentsCars(tRace_info* pRace_info);
 
 extern void C2_HOOK_FASTCALL DisposeRace(void);
@@ -105,5 +115,7 @@ extern void C2_HOOK_FASTCALL DisposeRace(void);
 // DisposeTrack
 
 extern int GetRegisterSourceLocation(char* pSource_location);
+
+tU32 C2_HOOK_FASTCALL DecimalDigitsToBitmask(tU32 pValue);
 
 #endif // GUARD_LOADING1_H

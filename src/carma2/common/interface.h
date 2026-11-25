@@ -33,6 +33,8 @@ extern void C2_HOOK_FASTCALL LoadMenuSettings(tFrontend_spec* pFrontend);
 
 extern void C2_HOOK_FASTCALL DefaultInfunc(tFrontend_spec* pFrontend);
 
+extern int C2_HOOK_FASTCALL GameMenuInfunc(tFrontend_spec* pFrontend);
+
 // FindNextActiveItem
 
 extern int C2_HOOK_FASTCALL FindPrevActiveItem(tFrontend_spec* pFrontend, int pStart_index);
@@ -424,5 +426,7 @@ extern void C2_HOOK_FASTCALL IString_Load(void);
 extern void C2_HOOK_FASTCALL IString_Free(void);
 
 extern const char* C2_HOOK_FASTCALL IString_Get(int pIndex);
+
+int C2_HOOK_FASTCALL InterfaceReturnTrue(void);
 
 #endif // GUARD_INTERFACE_H

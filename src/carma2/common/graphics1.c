@@ -58,6 +58,39 @@ int gScreen_wobble_x;
 // GLOBAL: CARMA2_HW 0x00705184
 int gScreen_wobble_y;
 
+#ifdef CARPOCALYPSE2_MATCHING
+#endif
+#ifdef CARPOCALYPSE2_MATCHING
+#endif
+#ifdef CARPOCALYPSE2_MATCHING
+extern br_pixelmap* C2_HOOK_CDECL BrMapAdd();
+extern void C2_HOOK_CDECL BrPixelmapFree();
+extern br_pixelmap* C2_HOOK_CDECL BrPixelmapMatch();
+extern void C2_HOOK_CDECL BrZbsBegin();
+extern br_pixelmap* C2_HOOK_FASTCALL DRPixelmapAllocate(br_uint_8 pType, br_uint_16 pW, br_uint_16 pH, void* pPixels, int pFlags);
+extern br_pixelmap* C2_HOOK_FASTCALL DRPixelmapAllocateSub(br_pixelmap* pPm, br_uint_16 pX, br_uint_16 pY, br_uint_16 pW, br_uint_16 pH);
+extern void C2_NORETURN C2_HOOK_CDECL FatalError();
+extern void C2_HOOK_FASTCALL PDAllocateScreenAndBack(void);
+extern br_pixelmap* gBack_screen;
+extern int gGraf_spec_index;
+extern tGraf_spec gGraf_specs[2];
+extern br_pixelmap* gRender_screen;
+extern br_pixelmap* gScreen;
+#endif
+#ifdef CARPOCALYPSE2_MATCHING
+extern br_actor* C2_HOOK_CDECL BrActorAdd();
+extern br_actor* C2_HOOK_CDECL BrActorAllocate();
+extern void C2_HOOK_CDECL BrClipPlaneDisable();
+extern br_material* C2_HOOK_CDECL BrMaterialFind();
+extern void C2_HOOK_CDECL BrMatrix34Identity();
+extern br_model* C2_HOOK_CDECL BrModelAllocate();
+extern br_pixelmap* C2_HOOK_FASTCALL LoadPixelmap(const char* pPath_name);
+extern char gConst_kangeroo_force_factor[];
+extern int gDisable_sound;
+extern int gHud_tinted4;
+extern float gPrevious_rear_yon;
+extern br_actor* gUniverse_actor;
+#endif
 // FUNCTION: CARMA2_HW 0x004e4e20
 void C2_HOOK_FASTCALL SetScreenWobble(int pWobble_x, int pWobble_y) {
     gScreen_wobble_x = pWobble_x;
@@ -83,13 +116,11 @@ int gHeadup_detail_level = 5;
 // FUNCTION: CARMA2_HW 0x004e9940
 
 void C2_HOOK_FASTCALL SetShadowLevel(tShadow_level pLevel) {
-
     gShadow_level = pLevel;
 }
 
 // FUNCTION: CARMA2_HW 0x004e9950
 tShadow_level C2_HOOK_FASTCALL GetShadowLevel(void) {
-
     return gShadow_level;
 }
 
@@ -126,28 +157,6 @@ extern int gFancy_shadow;
 
 // FUNCTION: CARMA2_HW 0x004e99d0
 void C2_HOOK_FASTCALL InitShadow(void) {
-#ifndef CARPOCALYPSE2_MATCHING
-    int i;
-
-    gShadow_actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
-    gShadow_model = BrModelAllocate(NULL, 48, 16);
-    gShadow_model->flags = 6;
-    gShadow_actor->model = gShadow_model;
-    gShadow_actor->render_style = BR_RSTYLE_NONE;
-
-    gShadow_material = BrMaterialAllocate(NULL);
-    gShadow_material->flags &= ~BR_MATF_LIGHT;
-    gShadow_material->flags |= BR_MATF_ALWAYS_VISIBLE;
-    BrMaterialAdd(gShadow_material);
-
-    BrVector3Set(&gShadow_light_ray, 0.f, -1.f, 0.f);
-    BrVector3Set(&gShadow_light_x, 1.f, 0.f, 0.f);
-    BrVector3Set(&gShadow_light_z, 0.f, 0.f, 1.f);
-
-    for (i = 0; i < CARPOCALYPSE2_ASIZE(gShadow_clip_planes); i++) {
-        gShadow_clip_planes[i].clip = BrActorAllocate(BR_ACTOR_CLIP_PLANE, NULL);
-    }
-#else
     int i;
 
     for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gShadow_clip_planes); i++) {
@@ -159,6 +168,17 @@ void C2_HOOK_FASTCALL InitShadow(void) {
 
     gFancy_shadow = 1;
     gShadow_material = BrMaterialFind("SHADOW.MAT");
+#ifndef CARPOCALYPSE2_MATCHING
+    if (gShadow_material == NULL) {
+        /* SHADOW.MAT is not present in the retail data set; the fancy path
+         * uses the track materials instead, but keep a material around for
+         * the solid-shadow toggle. */
+        gShadow_material = BrMaterialAllocate(NULL);
+        gShadow_material->flags &= ~BR_MATF_LIGHT;
+        gShadow_material->flags |= BR_MATF_ALWAYS_VISIBLE;
+        BrMaterialAdd(gShadow_material);
+    }
+#endif
     BrVector3Set(&gShadow_light_ray, 0.f, -1.f, 0.f);
     BrVector3Set(&gShadow_light_z, 0.f, 0.f, -1.f);
     BrVector3Set(&gShadow_light_x, 1.f, 0.f, 0.f);
@@ -168,7 +188,6 @@ void C2_HOOK_FASTCALL InitShadow(void) {
     gShadow_actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
     gShadow_actor->model = gShadow_model;
     BrActorAdd(gUniverse_actor, gShadow_actor);
-#endif
 }
 
 // SaveShadeTable
@@ -220,7 +239,8 @@ void C2_HOOK_FASTCALL SetupDepthBuffer(void) {
 }
 
 // FUNCTION: CARMA2_HW 0x004e4980
-void C2_HOOK_FASTCALL SetBRenderScreenAndBuffers(int pX_offset, int pY_offset, int pWidth, int pHeight) {
+void C2_NAKED C2_HOOK_FASTCALL SetBRenderScreenAndBuffers(int pX_offset, int pY_offset, int pWidth, int pHeight) {
+#ifndef CARPOCALYPSE2_MATCHING
 
     PDAllocateScreenAndBack();
     if (pWidth == 0) {
@@ -261,6 +281,152 @@ void C2_HOOK_FASTCALL SetBRenderScreenAndBuffers(int pX_offset, int pY_offset, i
     gBrZb_initialized = 1;
     gRear_pixelmap = DRPixelmapAllocate(gScreen->type, 64, 64, NULL, 0);
     BrMapAdd(gRear_pixelmap);
+#else
+    __asm {
+            push ebx
+            push ebp
+            push esi
+            push edi
+            mov ebx, edx
+            mov ebp, ecx
+            call PDAllocateScreenAndBack
+            mov esi, dword ptr [esp + 0x14]
+            mov ecx, dword ptr [gBack_screen]
+            test esi, esi
+            jne L004e49a1
+            xor esi, esi
+            mov si, word ptr [ecx + 0x34]
+    L004e49a1:
+            mov edi, dword ptr [esp + 0x18]
+            test edi, edi
+            jne L004e49ad
+            mov di, word ptr [ecx + 0x36]
+    L004e49ad:
+            push edi
+            push esi
+            push ebx
+            mov edx, ebp
+            call DRPixelmapAllocateSub
+            mov dword ptr [gRender_screen], eax
+            mov eax, dword ptr [gGraf_spec_index]
+            mov dword ptr [gWidth], esi
+            xor esi, esi
+            lea ecx, [eax + eax*2]
+            mov dword ptr [gX_offset], ebp
+            mov dword ptr [gY_offset], ebx
+            mov dword ptr [gHeight], edi
+            lea ecx, [eax + ecx*4]
+            shl ecx, 2
+            cmp dword ptr [ecx + gGraf_specs+0x8], esi
+            je L004e4a3a
+            mov edx, dword ptr [ecx + gGraf_specs+0xc]
+            mov eax, dword ptr [ecx + gGraf_specs+0x28]
+            shl edx, 1
+            mov ecx, dword ptr [gScreen]
+            sub eax, edx
+            cdq
+            sub eax, edx
+            sar eax, 1
+            mov word ptr [ecx + 0x30], ax
+            mov eax, dword ptr [gGraf_spec_index]
+            lea edx, [eax + eax*2]
+            lea eax, [eax + edx*4]
+            shl eax, 2
+            mov ecx, dword ptr [eax + gGraf_specs+0x10]
+            mov eax, dword ptr [eax + gGraf_specs+0x2c]
+            shl ecx, 1
+            sub eax, ecx
+            cdq
+            sub eax, edx
+            mov edx, dword ptr [gScreen]
+            sar eax, 1
+            mov word ptr [edx + 0x32], ax
+            jmp L004e4a82
+    L004e4a3a:
+            mov eax, dword ptr [ecx + gGraf_specs+0x28]
+            mov ebx, dword ptr [ecx + gGraf_specs+0xc]
+            mov ecx, dword ptr [gScreen]
+            sub eax, ebx
+            cdq
+            sub eax, edx
+            sar eax, 1
+            mov word ptr [ecx + 0x30], ax
+            mov eax, dword ptr [gGraf_spec_index]
+            lea edx, [eax + eax*2]
+            lea ecx, [eax + edx*4]
+            shl ecx, 2
+            mov eax, dword ptr [ecx + gGraf_specs+0x2c]
+            mov ebx, dword ptr [ecx + gGraf_specs+0x10]
+            mov ecx, dword ptr [gScreen]
+            sub eax, ebx
+            cdq
+            sub eax, edx
+            sar eax, 1
+            mov word ptr [ecx + 0x32], ax
+    L004e4a82:
+            mov edx, dword ptr [gScreen]
+            mov word ptr [edx + 0x38], si
+            mov eax, dword ptr [gScreen]
+            mov word ptr [eax + 0x3a], si
+            mov eax, dword ptr [gBack_screen]
+            cmp eax, esi
+            jne L004e4aa8
+            push 1
+            call FatalError
+            add esp, 4
+    L004e4aa8:
+            mov eax, dword ptr [gDepth_buffer]
+            cmp eax, esi
+            je L004e4ac0
+            push eax
+            call BrPixelmapFree
+            add esp, 4
+            mov dword ptr [gDepth_buffer], esi
+    L004e4ac0:
+            mov ecx, dword ptr [gBack_screen]
+            push 1
+            push ecx
+            call BrPixelmapMatch
+            add esp, 8
+            cmp eax, esi
+            mov dword ptr [gDepth_buffer], eax
+            jne L004e4ae9
+            push 2
+            call FatalError
+            mov eax, dword ptr [gDepth_buffer]
+            add esp, 4
+    L004e4ae9:
+            mov dl, byte ptr [eax + 0x2c]
+            mov eax, dword ptr [gRender_screen]
+            push 0x493e0
+            push offset gTemporary_physics_render_buffer
+            mov cl, byte ptr [eax + 0x2c]
+            push edx
+            push ecx
+            call BrZbsBegin
+            mov eax, dword ptr [gScreen]
+            add esp, 0x10
+            mov dword ptr [gBrZb_initialized], 1
+            mov edx, 0x40
+            mov cl, byte ptr [eax + 0x2c]
+            push esi
+            push esi
+            push 0x40
+            call DRPixelmapAllocate
+            mov dword ptr [gRear_pixelmap], eax
+            push eax
+            call BrMapAdd
+            add esp, 4
+            pop edi
+            pop esi
+            pop ebp
+            pop ebx
+            ret 8
+            nop
+            nop
+            nop
+    }
+#endif
 }
 
 // AdjustRenderScreenSize
@@ -291,7 +457,7 @@ void C2_HOOK_FASTCALL InitWobbleStuff(void) {
 }
 
 // FUNCTION: CARMA2_HW 0x004e4db0
-void C2_HOOK_FASTCALL NewScreenWobble(double pAmplitude_x, double pAmplitude_y, double pPeriod) {
+void C2_HOOK_STDCALL NewScreenWobble(double pAmplitude_x, double pAmplitude_y, double pPeriod) {
     int i;
     int index = -1;
     int oldest_time = INT_MAX;
@@ -332,7 +498,6 @@ void C2_HOOK_FASTCALL NewScreenWobble(double pAmplitude_x, double pAmplitude_y, 
 
 // FUNCTION: CARMA2_HW 0x004e5a70
 void C2_HOOK_FASTCALL StartRenderingHeadups(void) {
-
     CleanPolyFontDanglers();
     gHud_actor_storage_size = 0;
     gRender_poly_text = 0;
@@ -422,6 +587,7 @@ void C2_HOOK_FASTCALL CleanPolyFontDanglers(void) {
     gCount_polyfont_glyph_actors = 0;
 }
 
+#pragma inline_depth(0)
 // FUNCTION: CARMA2_HW 0x0044b6a0
 void C2_HOOK_FASTCALL DoTestHeadup(void) {
     // GLOBAL: CARMA2_HW 0x006815c0
@@ -438,8 +604,24 @@ void C2_HOOK_FASTCALL DoTestHeadup(void) {
         gStatbarHUD5_material->colour_map = gDamage_hud;
         BrMaterialUpdate(gStatbarHUD5_material, BR_MATU_COLOURMAP);
     }
-
-    if (gNet_mode == eNet_mode_none) {
+    if (gNet_mode != eNet_mode_none) {
+        if (gHeadup_detail_level % 3 > 0) {
+            BrMatrix34Translate(&gStatbarHUD5_actor->t.t.mat, -448.f, 0.f, 0.f);
+            RenderThisHeadup(gStatbarHUD5_actor);
+            RenderThisHeadup(gStatbarHUD1_actor);
+            if (gHeadup_detail_level % 3 > 1) {
+                BrMatrix34Translate(&gArmour_actor->t.t.mat, 48.f, 35.f, 0.f);
+                BrMatrix34Translate(&gPower_actor->t.t.mat, -102.f, 5.f, 0.f);
+                BrMatrix34Translate(&gOffense_actor->t.t.mat, -252.f, -25.f, 0.f);
+                RenderThisHeadup(gArmour_actor);
+                RenderThisHeadup(gPower_actor);
+                RenderThisHeadup(gOffense_actor);
+            }
+        }
+        if (gHeadup_detail_level > 2) {
+            RenderThisHeadup(gHeadup_actor);
+        }
+    } else {
         BrMatrix34Translate(&gArmour_actor->t.t.mat, 0.f, 0.f, 0.f);
         BrMatrix34Translate(&gPower_actor->t.t.mat, 0.f, 0.f, 0.f);
         BrMatrix34Translate(&gOffense_actor->t.t.mat, 0.f, 0.f, 0.f);
@@ -462,22 +644,59 @@ void C2_HOOK_FASTCALL DoTestHeadup(void) {
                 PolyFontText(gHeadup_oppo_ped_text, 335, 50, kPolyfont_ingame_medium_blue, eJust_centre, 0);
             }
         }
-    } else {
-        if (gHeadup_detail_level % 3 > 0) {
-            BrMatrix34Translate(&gStatbarHUD5_actor->t.t.mat, -448.f, 0.f, 0.f);
-            RenderThisHeadup(gStatbarHUD5_actor);
-            RenderThisHeadup(gStatbarHUD1_actor);
-            if (gHeadup_detail_level % 3 > 1) {
-                BrMatrix34Translate(&gArmour_actor->t.t.mat, 48.f, 35.f, 0.f);
-                BrMatrix34Translate(&gPower_actor->t.t.mat, -102.f, 5.f, 0.f);
-                BrMatrix34Translate(&gOffense_actor->t.t.mat, -252.f, -25.f, 0.f);
-                RenderThisHeadup(gArmour_actor);
-                RenderThisHeadup(gPower_actor);
-                RenderThisHeadup(gOffense_actor);
-            }
+        if (gHeadup_detail_level > 2) {
+            RenderThisHeadup(gHeadup_actor);
         }
     }
-    if (gHeadup_detail_level > 2) {
-        RenderThisHeadup(gHeadup_actor);
+}
+#pragma inline_depth()
+
+// GLOBAL: CARMA2_HW 0x0074cf90
+br_pixelmap* gDAT_0074cf90;
+// GLOBAL: CARMA2_HW 0x0074ca08
+br_pixelmap* gDAT_0074ca08;
+// GLOBAL: CARMA2_HW 0x0074cf7c
+br_pixelmap* gDAT_0074cf7c;
+// GLOBAL: CARMA2_HW 0x0074ca2c
+br_pixelmap* gDAT_0074ca2c;
+// GLOBAL: CARMA2_HW 0x0074ca48
+br_pixelmap* gDAT_0074ca48;
+// GLOBAL: CARMA2_HW 0x0074ca74
+br_pixelmap* gDAT_0074ca74;
+
+// FUNCTION: CARMA2_HW 0x0044b980
+br_pixelmap* C2_HOOK_FASTCALL FUN_0044b980(int pIndex) {
+    switch (pIndex) {
+    case 0:
+        return gBack_screen;
+    case 1:
+        return gCurrent_rev;
+    case 3:
+        return gDAT_0074cf90;
+    case 5:
+        return gDamage_hud;
+    case 6:
+        return gDAT_0074ca08;
+    case 7:
+        return gTimer_lhs;
+    case 8:
+        return gHud_timer_rhs;
+    case 9:
+        return gDAT_0074cf7c;
+    case 10:
+        return gDAT_0074ca2c;
+    case 11:
+        return gDAT_0074ca48;
+    case 12:
+        return gDAT_0074ca74;
     }
+}
+
+// FUNCTION: CARMA2_HW 0x0044ba10
+void C2_HOOK_FASTCALL DisplayTimedMessage(char* pText) {
+    LoadFont(1);
+    ClearEntireScreen();
+    DRPixelmapText(gBack_screen, 20, 50, &gFonts[1], pText, 600);
+    PDScreenBufferSwap(0);
+    WaitFor(500);
 }

@@ -4,11 +4,12 @@
 #include "carpocalypse2_types.h"
 #include <brender/brender.h>
 
-
 #include "c2_hooks.h"
 #include "brender/brender.h"
 
 extern br_material* gDefault_track_material;
+
+void C2_HOOK_FASTCALL GetGlassFragmentCounts(int* pVisible_count, int* pActive_count);
 
 // AssertNoncars
 
@@ -49,7 +50,6 @@ extern void C2_HOOK_STDCALL SetYonFactor(br_scalar pNew);
 
 #include "c2_hooks.h"
 
-
 extern int gRender_alternative_track_actors;
 
 br_scalar C2_HOOK_STDCALL GetYonFactor(void);
@@ -61,6 +61,7 @@ intptr_t C2_HOOK_CDECL FindNonCarsCB(br_actor* pActor, void* pData);
 void C2_HOOK_FASTCALL GetModelTextureArea(br_model* pModel, int* pArea_1, int* pArea_2);
 
 void C2_HOOK_FASTCALL SetSmashableModel(br_actor* pActor);
+
 
 intptr_t C2_HOOK_CDECL ProcessModelsCB(br_actor* pActor, void* data);
 
@@ -80,7 +81,7 @@ void C2_HOOK_FASTCALL DisposeColumns(tTrack_spec* pTrack_spec);
 
 void C2_HOOK_FASTCALL XZToColumnXZ(tU8* pColumn_x, tU8* pColumn_z, br_scalar pX, br_scalar pZ, tTrack_spec* pTrack_spec);
 
-void C2_HOOK_FASTCALL ProcessNearbyActors(tTrack_spec* pTrack, br_vector3* pPos, float pMax_dist, int pMatch_type, int pIdentifier_value, int pIdentifier_index, int pMatch_flags, tNearbyActors_cbfn* pCallback, void* pContext);
+int C2_HOOK_FASTCALL ProcessNearbyActors(tTrack_spec* pTrack, br_vector3* pPos, float pMax_dist, int pMatch_type, char pIdentifier_value, tS8 pIdentifier_index, tU16 pMatch_flags, tNearbyActors_cbfn* pCallback, void* pContext);
 
 intptr_t C2_HOOK_CDECL FoundAnActor(br_actor* pActor, void* pContext);
 

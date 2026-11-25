@@ -13,7 +13,7 @@ tNet_game_player_info gNet_players[12];
 int gThis_net_player_index;
 
 // GLOBAL: CARMA2_HW 0x0074c6d4
-int gINT_0074c6d4;
+int gSynch_race_start;
 
 // GLOBAL: CARMA2_HW 0x0074c6d8
 int gPending_race;
@@ -24,6 +24,9 @@ tCar_detail_info gCar_details[60];
 // GLOBAL: CARMA2_HW 0x0074b780
 int gINT_0074b780;
 
+// GLOBAL: CARMA2_HW 0x0074b77c
+int gReceived_car_details;
+
 // GLOBAL: CARMA2_HW 0x0074c6b8
 int gStart_race_sent;
 
@@ -32,4 +35,6 @@ int gRendering_mirror;
 
 // GLOBAL: CARMA2_HW 0x00686828
 int gFrontend_opponent_profile_pic_needs_update;
+
+// GLOBAL: CARMA2_HW 0x006a0d38
 int gLast_host_query;

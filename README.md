@@ -4,7 +4,7 @@
   <img src="packaging/icon_source.png" width="256" />
 </p>
 
-Decompilation of 1998's Carmageddon 2.
+Decompilation and native port of 1998's Carmageddon 2.
 
 ## Status
 
@@ -54,6 +54,9 @@ requires uninstalling first.
 ## Build requirements
 
 - SDL3
+- [glslang](https://github.com/KhronosGroup/glslang): compiles BRender's GLSL
+  shaders to SPIR-V for the default SDL3 GPU renderer (`glslang` or
+  `glslangValidator` must be on `PATH` when CMake configures)
 - 32-bit x86 compiler:
   - MSVC 11.0 (Visual Studio 97 SP3) compiler for matching build, or
   - a modern MinGW or MSVC toolchain
@@ -71,10 +74,21 @@ cmake .. -DCMAKE_BUILD_TYPE=Release
 make
 ```
 
+On macOS install glslang with `brew install glslang`; on Windows put
+`glslang.exe`/`glslangValidator.exe` from a
+[glslang release](https://github.com/KhronosGroup/glslang/releases) on `PATH`
+before configuring CMake.
+
 ## Goals
 
 - Exact same behavior as the original
 - Matching binary
+
+## Credits
+
+- [bojan1986819](https://github.com/bojan1986819) vita port and more functions matches
+- [foone](https://github.com/foone) for BRender source code
+- [madebr](https://github.com/madebr) for initial decompilation effort
 
 ## Contributing
 

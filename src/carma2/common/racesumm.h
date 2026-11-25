@@ -4,7 +4,6 @@
 #include "c2_hooks.h"
 #include "carpocalypse2_types.h"
 
-
 // SortScores
 
 // SortGameScores
@@ -13,7 +12,7 @@
 
 // DoEndRaceSummary
 
-// AnyBuyableCars
+extern int C2_HOOK_FASTCALL AnyBuyableCars(void);
 
 // RecordAPOAndCredits
 
@@ -26,7 +25,6 @@
 #include "c2_hooks.h"
 
 #include "carpocalypse2_types.h"
-
 
 extern int gPlayer_lookup_racesumm[14];
 

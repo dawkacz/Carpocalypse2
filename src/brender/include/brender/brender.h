@@ -23,6 +23,7 @@ extern br_uint_32 C2_HOOK_CDECL BrActorSave(char* filename, br_actor* ptr);
 br_actor* C2_HOOK_CDECL BrActorAllocate(br_uint_8 type, void* type_data);
 br_actor* C2_HOOK_CDECL BrActorAdd(br_actor* parent, br_actor* a);
 extern void C2_HOOK_CDECL BrActorRelink(br_actor* parent, br_actor* a);
+extern void C2_HOOK_CDECL BrActorRelink_library(br_actor* parent, br_actor* a);
 br_actor* C2_HOOK_CDECL BrActorRemove(br_actor* a);
 extern void C2_HOOK_CDECL BrActorFree(br_actor* a);
 extern br_uint_32 C2_HOOK_CDECL BrActorEnum(br_actor* parent, br_actor_enum_cbfn* callback, void* arg);
@@ -133,7 +134,7 @@ extern br_euler* C2_HOOK_CDECL BrMatrix34ToEuler(br_euler* euler, const br_matri
 extern void C2_HOOK_CDECL BrMatrix4Copy(br_matrix4* A, const br_matrix4* B);
 extern br_scalar C2_HOOK_CDECL BrMatrix4Inverse(br_matrix4* A, const br_matrix4* B);
 extern void C2_HOOK_CDECL BrMatrix4TApply(br_vector4* A, const br_vector4* B, const br_matrix4* C);
-extern void C2_HOOK_CDECL BrMatrix4ApplyP(br_vector4* A, br_vector3* B, const br_matrix4* C);
+extern void C2_HOOK_CDECL BrMatrix4ApplyP(br_vector4* A, const br_vector3* B, const br_matrix4* C);
 extern void C2_HOOK_CDECL BrMatrix4Perspective(br_matrix4* mat, br_angle field_of_view, br_scalar aspect, br_scalar hither, br_scalar yon);
 extern void C2_HOOK_CDECL BrMatrix4Scale(br_matrix4* mat, br_scalar sx, br_scalar sy, br_scalar sz);
 extern void C2_HOOK_CDECL BrMatrix4Mul(br_matrix4* A, const br_matrix4* B, const br_matrix4* C);
@@ -256,6 +257,10 @@ extern br_pixelmap* C2_HOOK_CDECL DOSGfxBegin(const char* setup_string);
 
 // Various
 extern br_uint_32 C2_HOOK_CDECL BrOnScreenCheck(br_bounds3* bounds);
+
+extern void C2_HOOK_CDECL BrBlockFill(void* pDestination, int pValue, int pCount_dwords);
+extern void C2_HOOK_CDECL BrBlockCopy(void* pDestination, const void* pSource, int pCount_dwords);
+extern void C2_HOOK_CDECL BrFarBlockCopy(void* pDestination, const void* pSource, int pCount_dwords);
 
 extern int C2_HOOK_CDECLBrWriteModeSet(int mode);
 extern br_uint_32 C2_HOOK_CDECL BrSwap32(br_uint_32 l);

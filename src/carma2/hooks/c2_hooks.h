@@ -20,18 +20,15 @@
 #else
 #define C2_NORETURN __attribute__ ((__noreturn__))
 #define C2_NORETURN_FUNCPTR C2_NORETURN
-// clang rejects a non-asm body in a naked function outright ("non-ASM
-// statement in naked function is not supported"), with no flag to downgrade
-// it, and every C2_NAKED body a non-MSVC build sees is plain C: the asm
-// bodies sit behind CARPOCALYPSE2_MATCHING, which only Visual C++ 5 reaches.
-// gcc tolerates a C body there, so it keeps the attribute and clang drops it
-// -- the only cost is a normal prologue on functions no non-matching build is
-// reproducing byte for byte anyway.
-#if defined(__clang__)
+// Every C2_NAKED body a non-MSVC build sees is plain C: the asm bodies sit
+// behind CARPOCALYPSE2_MATCHING, which only Visual C++ 5 reaches.  GCC does
+// not reject a C body under __attribute__((naked)), but it emits a trap (ud2)
+// for every return instead of an epilogue, so those functions return into
+// garbage.  Non-matching builds need normal functions; drop the attribute on
+// both clang (which rejects the body outright) and gcc.  GetSysQual's x86
+// segment-read asm is written without a bare `ret` so it does not need it
+// either.
 #define C2_NAKED
-#else
-#define C2_NAKED __attribute__((__naked__))
-#endif
 #define C2_HOOK_NOINLINE __attribute__((__noinline__))
 #endif
 
@@ -44,8 +41,10 @@ extern C2_NORETURN void carpocalypse2_error(const char *reason, const char *func
 #ifdef CARPOCALYPSE2_MATCHING
 #define NOT_IMPLEMENTED() carpocalypse2_error("Not implemented", C2_FUNCTION, __FILE__, __LINE__)
 #else
-/* Non-matching builds: stubs become no-ops so boot proceeds past unimplemented code. */
-#define NOT_IMPLEMENTED() do { } while (0)
+/* Non-matching builds: stubs do not abort so boot proceeds past unimplemented code;
+ * the first hit of each site is appended to porttest_notimpl.log (porttest build only). */
+extern void carpocalypse2_not_implemented(const char *function, const char *file, int line);
+#define NOT_IMPLEMENTED() carpocalypse2_not_implemented(C2_FUNCTION, __FILE__, __LINE__)
 #endif
 #define UNUSED() carpocalypse2_error("Unused", C2_FUNCTION, __FILE__, __LINE__)
 
