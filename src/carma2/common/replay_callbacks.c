@@ -33,11 +33,8 @@
 // Unmapped replay pipe worker helpers (orig PDB has no symbols for these;
 // they exist only so the wrappers can emit their call/jmp operands).
 extern void C2_HOOK_FASTCALL WorkerPedPos(tPedestrian* pPed, br_vector3* pVec);
-extern void C2_HOOK_FASTCALL WorkerNapalmBolt(int pBolt_index, tPedestrian* pPed, br_vector3* pPositions);
 extern void C2_HOOK_FASTCALL WorkerPedPhysics(int field_0x0, br_matrix34* pMatrix);
 extern void C2_HOOK_FASTCALL WorkerDroneCornerPos(int field_0x0, tU16 field_0x4, tU16 field_0x6, tU16 field_0x8, tU16* pField_0xa);
-extern void C2_HOOK_FASTCALL WorkerNonCarCreation(int field_0x0);
-extern void C2_HOOK_FASTCALL WorkerNonCarCreationUndo(int field_0x0);
 extern void C2_HOOK_FASTCALL WorkerSmashTextureChange(br_material* pMaterial, tCar_spec* pCar, br_pixelmap* pOld_texture, br_pixelmap* pNew_texture);
 extern void C2_HOOK_FASTCALL WorkerPedDismember(int field_0x0, int field_0x4, int field_0x7);
 extern void C2_HOOK_FASTCALL WorkerPedDismemberUndo(tPedestrian* pPed, int pBone, int pField_0x6);
@@ -45,8 +42,7 @@ extern void C2_HOOK_FASTCALL WorkerPedModelChange(int field_0x0, int field_0x4, 
 extern void C2_HOOK_FASTCALL WorkerPedModelChangeUndo(int field_0x0, int field_0x4, int field_0xc, int field_0xa);
 extern void C2_HOOK_FASTCALL WorkerDroneStraightPos(int field_0x0, int field_0x4, tU16 field_0x8, tU16 field_0xa);
 extern void C2_HOOK_FASTCALL WorkerRepulseRay(int field_0x0, int field_0x4, int field_0x8, int field_0xc);
-extern void C2_HOOK_FASTCALL WorkerSmashModelChangeBUndo(int field_0x0);
-extern void C2_HOOK_FASTCALL WorkerCrush(int field_0x4, void* pField_0x8, void* pField_0xe);
+extern void C2_HOOK_FASTCALL WorkerCrush(br_model* field_0x4, void* pField_0x8, void* pField_0xe);
 extern void C2_HOOK_FASTCALL WorkerShrapnel(int field_0x0, void* pField_0x4, tU16 field_0x10, int field_0x14);
 extern void C2_HOOK_FASTCALL WorkerPedMove(tPedestrian* pPed, int pMove_id, int pSpeed_bits, int pField_0x8, int pField_0x14, int pFrame, br_vector3* pField_0x24, int pAction, br_vector3* pField_0x38);
 extern void C2_HOOK_FASTCALL WorkerPedMoveUndo(tPedestrian* pPed, int field_0x6, float field_0x10, int zero, int zero2, int field_0xa, br_vector3* pField_0x18, int field_0x30, br_vector3* pField_0x38);
@@ -78,10 +74,9 @@ extern void C2_HOOK_FASTCALL UndoInitialTail(void);
 extern void C2_HOOK_FASTCALL AdjustFunkEnable(int pIndex, tS16 pEnable);
 extern void C2_HOOK_FASTCALL AdjustPedDiagnostics(tU32 pSubject_index, void* pUnused2, void* pUnused3, void* pUnused4);
 extern void C2_HOOK_FASTCALL WorkerPowerupRespawn(int field_0x0, int field_0x4);
-extern void C2_HOOK_FASTCALL WorkerShrapnelShower(int pOwner, int* pShrapnel_spec, tU32 pSeed, undefined4 pArg4, undefined4 pArg5, undefined4 pArg6, undefined4 pArg7, int pTime, undefined4 pArg9, br_matrix34* pTransform, undefined4 pFragment_owner, br_vector3* pPosition, float pDistance, undefined4 pArg14, undefined4 pArg15);
+extern void C2_HOOK_FASTCALL WorkerShrapnelShower(uintptr_t pOwner, int* pShrapnel_spec, tU32 pSeed, br_vector3* pArg4, br_vector3* pArg5, br_vector3* pArg6, br_actor* pArg7, int pTime, undefined4 pArg9, br_matrix34* pTransform, void* pFragment_owner, br_vector3* pPosition, float pDistance, br_vector3* pArg14, undefined4 pArg15);
 extern tNapalm_bolt gNapalm_bolts[5];
 extern int gDisable_sound;
-extern void C2_HOOK_FASTCALL WorkerFlame(int index, int flag, float f1, float f2, float f3, float f4);
 extern void C2_HOOK_FASTCALL WorkerSmudge(tPipe_chunk** pChunk, int pScale);
 extern int gShrapnel_flags;
 extern int gSmoke_flags;
@@ -906,8 +901,9 @@ void C2_NAKED C2_HOOK_FASTCALL ApplySound(tPipe_chunk** pChunk) {
 
 // FUNCTION: CARMA2_HW 0x004ca3f0
 int C2_HOOK_FASTCALL CalcCrushLength(tPipe_chunk* pChunk) {
-    br_model* model = *(br_model**)((tU8*)pChunk + 4);
-    return 0xa + 2 * model->nvertices;
+    /* Owner pointer, then the model pointer. Both are 4 bytes only on x86. */
+    br_model* model = *(br_model**)((tU8*)pChunk + sizeof(void*));
+    return (int)sizeof(void*) + 6 + 2 * model->nvertices;
 }
 
 // FUNCTION: CARMA2_HW 0x004c9040
@@ -1610,7 +1606,7 @@ void C2_HOOK_FASTCALL ApplyFlame(tPipe_chunk** pChunk) {
 // FUNCTION: CARMA2_HW 0x004ca420
 int C2_HOOK_FASTCALL CalcSmudgeLength(tPipe_chunk* pChunk) {
     tU16 vertex_count = ((tPipe_chunk_smudge*)pChunk)->smudge.vertex_count;
-    return 8 + vertex_count * 4;
+    return (int)offsetof(tPipe_smudge_data, vertex_changes) + vertex_count * (int)sizeof(tSmudged_vertex);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9060
@@ -1734,22 +1730,25 @@ void C2_HOOK_FASTCALL UndoFlap(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
 
 // FUNCTION: CARMA2_HW 0x004ca430
 int C2_HOOK_FASTCALL CalcModelMashLength(tPipe_chunk* pChunk) {
-    br_model* model = *(br_model**)((tU8*)pChunk + 4);
-    return 4 + 6 * model->nvertices;
+    /* Owner pointer, then the model pointer (see CalcCrushLength). The port read the model at +4, the x86
+     * offset, which on x64 is half of the owner and half of the model: a garbage pointer, and the 64-bit
+     * build crashed here as soon as a crushed car's model was recorded for the replay. */
+    br_model* model = *(br_model**)((tU8*)pChunk + sizeof(void*));
+    return (int)sizeof(br_model*) + 6 * model->nvertices;
 }
 
 // FUNCTION: CARMA2_HW 0x004c9840
 void C2_HOOK_FASTCALL ApplyModelMash(tPipe_chunk** pChunk) {
     tPipe_chunk_model_mash* chunk = (tPipe_chunk_model_mash*)*pChunk;
 
-    return ARApplyModelMash((br_model*)chunk->field_0x4, (tCompressed_vector3*)chunk->field_0x8);
+    return ARApplyModelMash(chunk->field_0x4, (tCompressed_vector3*)chunk->field_0x8);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9f80
 void C2_HOOK_FASTCALL UndoModelMash(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
     tPipe_chunk_model_mash* chunk = (tPipe_chunk_model_mash*)*pChunk;
 
-    return ARUndoModelMash((br_model*)chunk->field_0x4, (tCompressed_vector3*)chunk->field_0x8);
+    return ARUndoModelMash(chunk->field_0x4, (tCompressed_vector3*)chunk->field_0x8);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9850
@@ -1979,7 +1978,7 @@ void C2_HOOK_FASTCALL ApplyShrapnelShower(tPipe_chunk** pChunk) {
 
     memcpy(&gMatrix34_006b78a0, &chunk->field_0xa4, sizeof(chunk->field_0xa4));
 
-    return WorkerShrapnelShower(((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x4, (int*)((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x84, ((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x44, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x8, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x20, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x2c, ((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x50, ((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x48, ((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x0, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x54, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x88, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x14, *(float*)&((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0xa0, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x38, 0);
+    return WorkerShrapnelShower(((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x4, (int*)((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x84, ((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x44, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x8, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x20, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x2c, (br_actor*)(uintptr_t)((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x50, ((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x48, ((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x0, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x54, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x88, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x14, *(float*)&((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0xa0, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x38, 0);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca070
@@ -2110,7 +2109,9 @@ void C2_HOOK_FASTCALL UndoSmashModelChange(tPipe_chunk** pChunk, tPipe_chunk* pP
 
 // FUNCTION: CARMA2_HW 0x004ca460
 int C2_HOOK_FASTCALL CalcRemoveFacesLength(tPipe_chunk* pChunk) {
-    return 8 + 8 * ((tPipe_chunk_remove_faces*)pChunk)->count;
+    /* material pointer + count + 8 bytes per face (8 + 8n on x86) */
+    return (int)offsetof(tPipe_chunk_remove_faces_replay, field_0xc) - (int)sizeof(uintptr_t)
+        + 8 * ((tPipe_chunk_remove_faces*)pChunk)->count;
 }
 
 // FUNCTION: CARMA2_HW 0x004ca470

@@ -92,32 +92,32 @@ br_uint_16 C2_NAKED C2_HOOK_CDECL BrZsPrimitiveBucketSelect(br_scalar* z, br_uin
         zprim = z[0];
         break;
     case BRT_LINE:
+        zprim = z[0];
         switch (sort_type) {
-        case 1:
-            zprim = (z[0] + z[1]) / 2.f;
+        case 1: /* BR_SORT_AVERAGE */
+            zprim = (z[0] + z[1]) * 0.5f;
             break;
-        case 2:
-            zprim = z[0];
+        case 2: /* BR_SORT_MIN */
             if (z[1] < zprim) {
                 zprim = z[1];
             }
             break;
-        case 3:
-            zprim = z[0];
-            if (zprim < z[1]) {
+        case 3: /* BR_SORT_MAX */
+            if (z[1] > zprim) {
                 zprim = z[1];
             }
             break;
-        default:
-            abort();
-        }
-    case BRT_TRIANGLE:
-        switch (sort_type) {
-        case 1:
-            zprim = (z[0] + z[1] + z[3]) * (1.f / 3.f);
+        default: /* BR_SORT_FIRST_VERTEX and anything else: keep z[0] */
             break;
-        case 2:
-            zprim = z[0];
+        }
+        break;
+    case BRT_TRIANGLE:
+        zprim = z[0];
+        switch (sort_type) {
+        case 1: /* BR_SORT_AVERAGE */
+            zprim = (z[0] + z[1] + z[2]) * (1.f / 3.f);
+            break;
+        case 2: /* BR_SORT_MIN */
             if (z[1] < zprim) {
                 zprim = z[1];
             }
@@ -125,8 +125,7 @@ br_uint_16 C2_NAKED C2_HOOK_CDECL BrZsPrimitiveBucketSelect(br_scalar* z, br_uin
                 zprim = z[2];
             }
             break;
-        case 3:
-            zprim = z[0];
+        case 3: /* BR_SORT_MAX */
             if (zprim < z[1]) {
                 zprim = z[1];
             }
@@ -135,8 +134,9 @@ br_uint_16 C2_NAKED C2_HOOK_CDECL BrZsPrimitiveBucketSelect(br_scalar* z, br_uin
             }
             break;
         default:
-            abort();
+            break;
         }
+        break;
     default:
         abort();
     }

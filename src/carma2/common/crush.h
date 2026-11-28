@@ -12,6 +12,15 @@ typedef struct tCar_crush_context {
     tCar_crush* crush;
     float force;
 } tCar_crush_context;
+
+/* BendCar's stack block. Retail is a car pointer, then the bend matrix, then
+ * the crush-values pointer. Those offsets are 0 / 4 / 0x34 only while the
+ * car pointer is 4 bytes. */
+typedef struct tCrush_bend_context {
+    tCar_spec* car;
+    br_matrix34 matrix;
+    float* bounds;
+} tCrush_bend_context;
 intptr_t C2_HOOK_CDECL FUN_0043b470(br_actor* pActor, tModel_mash_context* pContext);
 int C2_HOOK_CDECL FUN_00434320(br_actor* pActor, int pArg2);
 int C2_HOOK_CDECL FindActorByCrushEntryID(br_actor* pActor, void* pArg);
@@ -285,7 +294,7 @@ void C2_HOOK_FASTCALL DoDamage(tCar_spec *pCar, tDamage_type pDamage_type, int p
 
 void C2_HOOK_FASTCALL ApplyRandomDamageToCar(tCar_spec* pCar, int pMinDamage, int pMaxDamage);
 void C2_HOOK_FASTCALL FUN_00434f60(br_vector3* pVec, void* pArg2);
-void C2_HOOK_FASTCALL FUN_00435110(int* pShape, int pMatrix);
+void C2_HOOK_FASTCALL FUN_00435110(tCar_crush_shape_info* pShape, tCrush_bend_context* pContext);
 void C2_HOOK_FASTCALL FUN_00435310(tCar_spec* pCar, void* pTransform_context);
 void C2_HOOK_FASTCALL FUN_00435550(tCar_spec* pCar, br_actor* pActor, br_angle pAngle_x, br_angle pAngle_y, br_angle pAngle_z, const br_vector3* pArg6, float pArg7, float* pArg8);
 void C2_HOOK_FASTCALL FUN_00435960(br_model* pModel, const br_vector3* pOffset, tCar_spec** ppCar, br_actor* pActor);
@@ -319,7 +328,7 @@ void C2_HOOK_FASTCALL ExpandCrush(tCar_crush* pDest, const tCompressed_car_crush
 void C2_HOOK_FASTCALL DoCrushing(void);
 
 void C2_HOOK_FASTCALL FUN_004321d0(tCar_spec* pCar, br_actor* pActor, const br_vector3* pImpact_direction, br_scalar pImpact_distance, tU32 pVertex_index, tU32 pRandom_seed);
-void C2_HOOK_FASTCALL FUN_004ee250(tCar_spec* pCar, tPhysics_object* pCollision_info, br_vector3* pPosition, br_vector3* pOptional_position, br_actor* pActor, undefined4 pArg6, tCar_crush_smashable_part* pSmashable, float pArg8, undefined4 pArg9);
+void C2_HOOK_FASTCALL FUN_004ee250(tCar_spec* pCar, tPhysics_object* pCollision_info, br_vector3* pPosition, br_vector3* pOptional_position, br_actor* pActor, tSmashable_item_spec* pArg6, tCar_crush_smashable_part* pSmashable, float pArg8, undefined4 pArg9);
 
 void C2_HOOK_FASTCALL CrushDroneObject(undefined4* pArg1, int pArg2, undefined* pArg3, br_vector3* pArg4);
 void C2_HOOK_FASTCALL FUN_0042d400(tCar_spec* pCar, int pPoint_count, const br_vector3* pPoints, const br_vector3* pForce, undefined4 pArg5);

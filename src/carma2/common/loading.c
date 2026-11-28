@@ -952,7 +952,7 @@ void C2_NAKED C2_HOOK_FASTCALL DRclearerr(FILE* pFile) {
 #ifndef CARPOCALYPSE2_MATCHING
     tTwatVfsFile* twtFile;
 
-    if ((int)pFile >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
+    if ((uintptr_t)pFile >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
         clearerr(pFile);
         return;
     }
@@ -987,7 +987,7 @@ int C2_NAKED C2_HOOK_FASTCALL DRfgetc2(FILE* pFile) {
     tTwatVfsFile* twtFile;
     int result;
 
-    if ((int)pFile >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
+    if ((uintptr_t)pFile >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
         return fgetc(pFile);
     }
     twtFile = &gTwatVfsFiles[(uintptr_t)pFile];
@@ -1034,7 +1034,7 @@ int C2_NAKED C2_HOOK_FASTCALL DRfsetpos(FILE* pF, fpos_t* pos) {
 #ifndef CARPOCALYPSE2_MATCHING
     tTwatVfsFile* twtFile;
 
-    if ((int)pF >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
+    if ((uintptr_t)pF >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
         return fsetpos(pF, pos);
     }
     twtFile = &gTwatVfsFiles[(uintptr_t)pF];
@@ -1238,6 +1238,16 @@ void C2_HOOK_FASTCALL FillInRaceInfo(tRace_info* pThe_race) {
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tRace_list_spec, file_name, 0x60);
 
     strcpy(gProgram_state.track_file_name, pThe_race->race_spec->file_name);
+    /* C2_RACE=Newsumo.TXT loads that pack instead of the menu's race. */
+    {
+        const char* jump_race;
+
+        jump_race = getenv("C2_RACE");
+        if (jump_race != NULL && jump_race[0] != '\0') {
+            strncpy(gProgram_state.track_file_name, jump_race, sizeof(gProgram_state.track_file_name) - 1);
+            gProgram_state.track_file_name[sizeof(gProgram_state.track_file_name) - 1] = '\0';
+        }
+    }
 }
 
 // FUNCTION: CARMA2_HW 0x0044f640

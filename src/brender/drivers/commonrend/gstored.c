@@ -13,6 +13,7 @@
 #include "commonrend.h"
 #include "state.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 /*
@@ -382,6 +383,135 @@ static br_boolean want_defer(const state_hidden* hidden) {
 #define SDL3GPUREND_DYN_SMALL_MAX_VERTEX_BYTES (16u * 1024u)
 #define SDL3GPUREND_DYN_SMALL_MAX_INDEX_BYTES (16u * 1024u)
 
+/* Immediate models are built and freed every frame. Releasing the GPU buffer
+ * each time fragments SDL's Vulkan allocator into a new 16MB block per frame.
+ * Keep the buffers, and only hand a slot back out on a later visit to that
+ * frame (EnsureRecording has waited its fence, so the GPU is done with it). */
+typedef struct sdl3_scrap_buf {
+    SDL_GPUBuffer* buf;
+    uint32_t cap;
+} sdl3_scrap_buf;
+
+static sdl3_scrap_buf* g_sdl3_vbo_avail[MAX_FRAMES_IN_FLIGHT];
+static int g_sdl3_vbo_avail_n[MAX_FRAMES_IN_FLIGHT];
+static int g_sdl3_vbo_avail_cap[MAX_FRAMES_IN_FLIGHT];
+static sdl3_scrap_buf* g_sdl3_vbo_pend[MAX_FRAMES_IN_FLIGHT];
+static int g_sdl3_vbo_pend_n[MAX_FRAMES_IN_FLIGHT];
+static int g_sdl3_vbo_pend_cap[MAX_FRAMES_IN_FLIGHT];
+static uint32_t g_sdl3_vbo_epoch[MAX_FRAMES_IN_FLIGHT];
+
+static sdl3_scrap_buf* g_sdl3_ibo_avail[MAX_FRAMES_IN_FLIGHT];
+static int g_sdl3_ibo_avail_n[MAX_FRAMES_IN_FLIGHT];
+static int g_sdl3_ibo_avail_cap[MAX_FRAMES_IN_FLIGHT];
+static sdl3_scrap_buf* g_sdl3_ibo_pend[MAX_FRAMES_IN_FLIGHT];
+static int g_sdl3_ibo_pend_n[MAX_FRAMES_IN_FLIGHT];
+static int g_sdl3_ibo_pend_cap[MAX_FRAMES_IN_FLIGHT];
+static uint32_t g_sdl3_ibo_epoch[MAX_FRAMES_IN_FLIGHT];
+
+static int sdl3_immediate(const br_geometry_stored* self) {
+    return self->identifier != NULL && strcmp(self->identifier, "IMMEDIATE") == 0;
+}
+
+static int scrap_push(sdl3_scrap_buf** bin, int* n, int* cap, SDL_GPUBuffer* buf, uint32_t bytes) {
+    if (*n == *cap) {
+        int ncap = *cap ? *cap * 2 : 8;
+        sdl3_scrap_buf* grown = realloc(*bin, (size_t)ncap * sizeof(*grown));
+        if (grown == NULL)
+            return 0;
+        *bin = grown;
+        *cap = ncap;
+    }
+    (*bin)[*n].buf = buf;
+    (*bin)[*n].cap = bytes;
+    (*n)++;
+    return 1;
+}
+
+static void scrap_rotate(sdl3_scrap_buf** avail, int* avail_n, int* avail_cap,
+    sdl3_scrap_buf** pend, int* pend_n, uint32_t* epoch, uint32_t slot, uint32_t frame_epoch) {
+    int i;
+    if (epoch[slot] == frame_epoch)
+        return;
+    epoch[slot] = frame_epoch;
+    for (i = 0; i < pend_n[slot]; i++) {
+        if (!scrap_push(&avail[slot], &avail_n[slot], &avail_cap[slot], pend[slot][i].buf, pend[slot][i].cap))
+            break;
+    }
+    if (i < pend_n[slot]) {
+        int left = pend_n[slot] - i;
+        memmove(pend[slot], pend[slot] + i, (size_t)left * sizeof(pend[slot][0]));
+        pend_n[slot] = left;
+        return;
+    }
+    pend_n[slot] = 0;
+}
+
+static SDL_GPUBuffer* scrap_take(sdl3_scrap_buf** avail, int* avail_n, int* avail_cap,
+    sdl3_scrap_buf** pend, int* pend_n, uint32_t* epoch,
+    HVIDEO hVideo, uint32_t need, uint32_t* out_cap) {
+    uint32_t slot = hVideo->currentFrame;
+    sdl3_scrap_buf* bin;
+    int best = -1;
+    int i;
+
+    scrap_rotate(avail, avail_n, avail_cap, pend, pend_n, epoch, slot, hVideo->frameEpoch);
+    bin = avail[slot];
+    for (i = 0; i < avail_n[slot]; i++) {
+        if (bin[i].cap >= need && (best < 0 || bin[i].cap < bin[best].cap))
+            best = i;
+    }
+    if (best < 0)
+        return NULL;
+    *out_cap = bin[best].cap;
+    {
+        SDL_GPUBuffer* buf = bin[best].buf;
+        bin[best] = bin[avail_n[slot] - 1];
+        avail_n[slot]--;
+        return buf;
+    }
+}
+
+static int scrap_give(sdl3_scrap_buf** pend, int* pend_n, int* pend_cap,
+    HVIDEO hVideo, SDL_GPUBuffer* buf, uint32_t cap) {
+    uint32_t slot = hVideo->currentFrame;
+    return scrap_push(&pend[slot], &pend_n[slot], &pend_cap[slot], buf, cap);
+}
+
+static int sdl3_is_ring_buf(HVIDEO hVideo, SDL_GPUBuffer* buf) {
+    uint32_t i;
+    if (buf == NULL)
+        return 0;
+    for (i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
+        if (buf == hVideo->dynVbo[i] || buf == hVideo->dynIbo[i])
+            return 1;
+    }
+    return 0;
+}
+
+static void scrap_release_bin(SDL_GPUDevice* device, sdl3_scrap_buf** bin, int* n, int* cap) {
+    int i;
+    for (i = 0; i < *n; i++) {
+        if (device != NULL && (*bin)[i].buf != NULL)
+            SDL3_ReleaseGPUBuffer(device, (*bin)[i].buf);
+    }
+    free(*bin);
+    *bin = NULL;
+    *n = 0;
+    *cap = 0;
+}
+
+void SDL3GPUREND_ReleaseImmediateScrap(SDL_GPUDevice* device) {
+    uint32_t s;
+    for (s = 0; s < MAX_FRAMES_IN_FLIGHT; s++) {
+        scrap_release_bin(device, &g_sdl3_vbo_avail[s], &g_sdl3_vbo_avail_n[s], &g_sdl3_vbo_avail_cap[s]);
+        scrap_release_bin(device, &g_sdl3_vbo_pend[s], &g_sdl3_vbo_pend_n[s], &g_sdl3_vbo_pend_cap[s]);
+        g_sdl3_vbo_epoch[s] = 0;
+        scrap_release_bin(device, &g_sdl3_ibo_avail[s], &g_sdl3_ibo_avail_n[s], &g_sdl3_ibo_avail_cap[s]);
+        scrap_release_bin(device, &g_sdl3_ibo_pend[s], &g_sdl3_ibo_pend_n[s], &g_sdl3_ibo_pend_cap[s]);
+        g_sdl3_ibo_epoch[s] = 0;
+    }
+}
+
 static sdl3_vertex_f* GenerateVBOData(const struct v11model* model, size_t total_vertices) {
     sdl3_vertex_f* vtx = BrScratchAllocate(total_vertices * sizeof(sdl3_vertex_f));
     sdl3_vertex_f* next = vtx;
@@ -441,14 +571,34 @@ static br_uint_16* GenerateIBOData(const struct v11model* model, size_t total_fa
     return idx;
 }
 
+static SDL_GPUBuffer* DedicatedOrScrap(HVIDEO hVideo, int immediate, SDL_GPUBufferUsageFlags usage,
+    sdl3_scrap_buf** avail, int* avail_n, int* avail_cap,
+    sdl3_scrap_buf** pend, int* pend_n, uint32_t* epoch,
+    size_t size, uint32_t* out_cap) {
+    SDL_GPUBuffer* buf = NULL;
+    uint32_t cap = (uint32_t)size;
+
+    if (immediate) {
+        buf = scrap_take(avail, avail_n, avail_cap, pend, pend_n, epoch, hVideo, cap, &cap);
+    }
+    if (buf == NULL) {
+        SDL_GPUBufferCreateInfo bi = {0};
+        bi.usage = usage;
+        bi.size = (Uint32)size;
+        buf = SDL3_CreateGPUBuffer(hVideo->device, &bi);
+        cap = (uint32_t)size;
+    }
+    *out_cap = buf != NULL ? cap : 0;
+    return buf;
+}
+
 static void UploadVBOToDedicated(HVIDEO hVideo, br_geometry_stored* self, const sdl3_vertex_f* vtx, size_t size) {
     self->inDynamicRing = 0;
     self->vboOffset = 0;
-
-    SDL_GPUBufferCreateInfo bi = {0};
-    bi.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
-    bi.size = (Uint32)size;
-    self->vbo = SDL3_CreateGPUBuffer(hVideo->device, &bi);
+    self->vbo = DedicatedOrScrap(hVideo, sdl3_immediate(self), SDL_GPU_BUFFERUSAGE_VERTEX,
+        g_sdl3_vbo_avail, g_sdl3_vbo_avail_n, g_sdl3_vbo_avail_cap,
+        g_sdl3_vbo_pend, g_sdl3_vbo_pend_n, g_sdl3_vbo_epoch,
+        size, &self->vbo_bytes);
     if (!self->vbo) {
         BR_FATAL("SDL3GPU: Failed to create dedicated VBO.");
         return;
@@ -458,11 +608,10 @@ static void UploadVBOToDedicated(HVIDEO hVideo, br_geometry_stored* self, const 
 
 static void UploadIBOToDedicated(HVIDEO hVideo, br_geometry_stored* self, const br_uint_16* idx, size_t size) {
     self->iboOffset = 0;
-
-    SDL_GPUBufferCreateInfo bi = {0};
-    bi.usage = SDL_GPU_BUFFERUSAGE_INDEX;
-    bi.size = (Uint32)size;
-    self->ibo = SDL3_CreateGPUBuffer(hVideo->device, &bi);
+    self->ibo = DedicatedOrScrap(hVideo, sdl3_immediate(self), SDL_GPU_BUFFERUSAGE_INDEX,
+        g_sdl3_ibo_avail, g_sdl3_ibo_avail_n, g_sdl3_ibo_avail_cap,
+        g_sdl3_ibo_pend, g_sdl3_ibo_pend_n, g_sdl3_ibo_epoch,
+        size, &self->ibo_bytes);
     if (!self->ibo) {
         BR_FATAL("SDL3GPU: Failed to create dedicated IBO.");
         return;
@@ -626,7 +775,8 @@ br_geometry_stored* BREND_FN(GeometryStored, Allocate)(br_geometry_v1_model* gv1
         self->hVideo = hVideo;
 
         self->num_groups = model->ngroups;
-        self->sdl3_groups = BrResAllocate(gv1model, sizeof(sdl3_groupinfo) * model->ngroups, BR_MEMORY_OBJECT_DATA);
+        /* Immediate models free this object after each draw; groups must go with it. */
+        self->sdl3_groups = BrResAllocate(self, sizeof(sdl3_groupinfo) * model->ngroups, BR_MEMORY_OBJECT_DATA);
 
         build_vbo(hVideo, self, model, total_vertices);
         build_ibo(hVideo, self, model, total_faces);
@@ -684,15 +834,18 @@ static void BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_stored), free)(br_object*
 
     ObjectContainerRemove(self->gv1model->renderer_facility, (br_object*)self);
 
-    /* SDL3 GPU resources are reference-counted: SDL_ReleaseGPUBuffer schedules
-     * the safe destruction, so freeing a buffer that may still be referenced by
-     * in-flight command buffers is handled by the backend. Ring sub-allocations
-     * (inDynamicRing) share the video context's ring buffers (owned by the video
-     * context, released in ReleaseRings) and must not be released here. */
+    /* Ring sub-allocations share the video context's buffers. Immediate
+     * dedicated buffers go back to the scrap pool; persistent ones are released. */
     HVIDEO hVideo = self->hVideo;
-    if (hVideo != NULL && !self->inDynamicRing) {
-        if (self->vbo) SDL3GPUREND_DeferFreeBuffer(hVideo, self->vbo);
-        if (self->ibo) SDL3GPUREND_DeferFreeBuffer(hVideo, self->ibo);
+    if (hVideo != NULL) {
+        if (self->vbo && !sdl3_is_ring_buf(hVideo, self->vbo)) {
+            if (!sdl3_immediate(self) || !scrap_give(g_sdl3_vbo_pend, g_sdl3_vbo_pend_n, g_sdl3_vbo_pend_cap, hVideo, self->vbo, self->vbo_bytes))
+                SDL3GPUREND_DeferFreeBuffer(hVideo, self->vbo);
+        }
+        if (self->ibo && !sdl3_is_ring_buf(hVideo, self->ibo)) {
+            if (!sdl3_immediate(self) || !scrap_give(g_sdl3_ibo_pend, g_sdl3_ibo_pend_n, g_sdl3_ibo_pend_cap, hVideo, self->ibo, self->ibo_bytes))
+                SDL3GPUREND_DeferFreeBuffer(hVideo, self->ibo);
+        }
         self->vbo = NULL;
         self->ibo = NULL;
     }

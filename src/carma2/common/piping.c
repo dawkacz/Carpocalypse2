@@ -259,8 +259,47 @@ extern const br_scalar gFLOAT_00589330;
 // FUNCTION: CARMA2_HW 0x00403d60
 int C2_NAKED C2_HOOK_FASTCALL ARToggleReplay(tTurn_on_AR_callback* pTurn_on_AR_cb, tTurn_off_AR_callback* pTurn_off_AR_cb, tAfter_AR_callback* pAfter_AR_cb, tZappy_AR_callback* pZappy_AR_cb, tPreprocess_AR_callback* pPreprocess_cb, tPostProcess_AR_callback* pPostProcess_cb, int* pArg7, int* pArg8) {
 #ifndef CARPOCALYPSE2_MATCHING
+    float saved_rate;
 
-    NOT_IMPLEMENTED();
+    if (gPipe_buffer_start == NULL) {
+        return 0;
+    }
+    if (!gAction_replay_mode) {
+        /* shortcut: original debug string at 0x0058f210 not recovered, only its "Acti" prefix */
+        dr_dprintf("Action replay on");
+        InitializeActionReplayPix();
+        gReplay_saved_frame_period = pArg7 != NULL ? (tU32)*pArg7 : gFrame_period;
+        gReplay_saved_average_frame_period = pArg8 != NULL ? (tU32)*pArg8 : gFrame_period;
+        gReplay_rate = 1.f;
+        gReplay_pause_state = 1;
+        gPlay_direction = 1;
+        gLast_replay_frame_time = GetTotalTime();
+        gPipe_play_ptr = gPipe_record_ptr;
+        pTurn_on_AR_cb();
+    } else {
+        /* replay everything up to "now" at full speed, silently */
+        gDisable_sound = 1;
+        saved_rate = gReplay_rate;
+        gReplay_rate = 100.f;
+        ARDoActionReplay(0x7fffffff, (tARDoActionReplay_step_callback*)pZappy_AR_cb,
+            (tARDoActionReplay_frame_callback*)pPreprocess_cb, (tARDoActionReplay_frame_callback*)pPostProcess_cb);
+        gDisable_sound = 0;
+        gReplay_rate = saved_rate;
+        S3SetSampleFilterCallbacks(NULL, NULL);
+        pTurn_off_AR_cb();
+        if (pArg7 != NULL) {
+            *pArg7 = gReplay_saved_frame_period;
+        }
+        if (pArg8 != NULL) {
+            *pArg8 = gReplay_saved_average_frame_period;
+        }
+        MovieStopRecordingIfNecessary();
+        dr_dprintf("Action replay off");
+        DisposeReplayPixelmaps();
+    }
+    gAction_replay_mode = !gAction_replay_mode;
+    pAfter_AR_cb();
+    return 1;
 #else
     __asm {
             push ecx
@@ -3173,11 +3212,13 @@ void C2_NAKED C2_HOOK_FASTCALL PipeSingleSmashRemoveFaces(br_model* pModel, int 
         return;
     }
     model = pModel;
+    /* chunk body = tPipe_chunk_remove_faces_replay without its owner: material pointer, count, faces.
+     * The port wrote the count at +4 and the material over it, which on x64 clobbered the count. */
     size = (tU32)pCount * 8u;
-    *(int*)(crush_space + 4) = pCount;
     *(br_material**)crush_space = pMaterial;
-    memcpy(crush_space + 8, pFaces, size);
-    size += 8;
+    *(int*)(crush_space + sizeof(br_material*)) = pCount;
+    memcpy(crush_space + sizeof(br_material*) + sizeof(int), pFaces, size);
+    size += sizeof(br_material*) + sizeof(int);
     if (size > CRUSH_SPACE_SIZE) {
         FatalError(kFatalError_ChunkIsTooLargeToPipe);
     }
@@ -5602,13 +5643,15 @@ void C2_HOOK_FASTCALL FUN_004c6e40(br_model* pModel, br_vector3* pDirection, con
 
     pipe_data = gCrush_space;
     if (pipe_data != NULL) {
-        data_size = pModel->nvertices * 2 + 10;
+        tU8* space = (tU8*)pipe_data;
+
+        data_size = pModel->nvertices * 2 + (int)sizeof(void*) + 6;
         if ((unsigned int)data_size > CRUSH_SPACE_SIZE) {
             FatalError(kFatalError_ChunkIsTooLargeToPipe);
         }
-        pipe_data[0] = (undefined4)pModel;
-        FUN_0043bca0((tCompressed_vector3*)(pipe_data + 1), (tU16*)((tU8*)pipe_data + 0xa), pModel, pDirection, pScalars);
-        ARAddDataToSession(3, -1, pipe_data, data_size);
+        *(br_model**)space = pModel;
+        FUN_0043bca0((tCompressed_vector3*)(space + sizeof(void*)), (tU16*)(space + sizeof(void*) + 6), pModel, pDirection, pScalars);
+        ARAddDataToSession(3, (uintptr_t)-1, space, data_size);
     }
 }
 
@@ -5743,13 +5786,15 @@ void C2_HOOK_FASTCALL FUN_004c7f40(br_model* pModel, br_vector3* pSrc, const flo
 
     piVar2 = gCrush_space;
     if (gCrush_space != NULL) {
-        uVar1 = (tU32)pModel->nvertices * 2 + 10;
+        tU8* space = (tU8*)piVar2;
+
+        uVar1 = (tU32)pModel->nvertices * 2 + (tU32)sizeof(void*) + 6;
         if (uVar1 > 0x4000) {
             FatalError(kFatalError_ChunkIsTooLargeToPipe);
         }
-        *piVar2 = (undefined4)pModel;
-        FUN_0043bca0((tCompressed_vector3*)(piVar2 + 1), (tU16*)((tU8*)piVar2 + 0xa), pModel, pSrc, pScalars);
-        ARDoSingleSession(3, -1, piVar2, uVar1);
+        *(br_model**)space = pModel;
+        FUN_0043bca0((tCompressed_vector3*)(space + sizeof(void*)), (tU16*)(space + sizeof(void*) + 6), pModel, pSrc, pScalars);
+        ARDoSingleSession(3, (uintptr_t)-1, space, uVar1);
     }
 }
 #pragma inline_depth()

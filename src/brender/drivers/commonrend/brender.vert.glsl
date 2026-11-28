@@ -12,12 +12,12 @@ precision lowp usampler2D;
 #extension GL_ARB_explicit_attrib_location:require
 ##endif
 
-#define MAX_LIGHTS                      48 /* Must match up with BRender */
+#define MAX_LIGHTS                      40 /* SHADER_MAX_LIGHTS: fits a 4096-byte uniform slot */
 #define MAX_CLIP_PLANES                 6
 #define SPECULARPOW_CUTOFF              0.6172
 #define BR_SCALAR_EPSILON               1.192092896e-7f
 
-#define DEBUG_DISABLE_LIGHTS            1
+#define DEBUG_DISABLE_LIGHTS            0
 #define DEBUG_DISABLE_LIGHT_AMBIENT     0
 #define DEBUG_DISABLE_LIGHT_DIRECTIONAL 0
 #define DEBUG_DISABLE_LIGHT_POINT       0
@@ -44,9 +44,8 @@ layout(std140) uniform br_scene_state
 {
     vec4 eye_view; /* Eye position in view-space */
 
-    /* Field order matters: SDL3 GPU clips each uniform slot at 4096 bytes, so
-     * everything read below lives at the front. The 4608-byte lights array
-     * sits at the tail (vertex lighting is disabled by DEBUG_DISABLE_LIGHTS). */
+    /* Field order matters: SDL3 GPU clips each uniform slot at 4096 bytes.
+     * MAX_LIGHTS is 40 so this array ends at byte 3968. */
     vec4 clip_planes[MAX_CLIP_PLANES];
     uint num_clip_planes;
 
@@ -173,8 +172,14 @@ vec3 lightingColourAmbient(in vec4 p, in vec4 n, in br_light alp)
 
 vec3 lightingColourDirect(in vec4 p, in vec4 n, in br_light alp)
 {
-    /* Notes: '_dot' is 'intensity' */
-    float _dot = max(dot(n, alp.direction), 0.0) * kd;
+    /* The light setup bakes an unattenuated intensity (16384) into the
+     * direction length. The Lambert term needs the unit direction, or every
+     * face that faces the light clamps to white. */
+    vec3 ldir = alp.direction.xyz;
+    float llen = length(ldir);
+    if (llen > 0.0)
+        ldir /= llen;
+    float _dot = max(dot(n.xyz, ldir), 0.0) * kd;
 
     /* Shading filters like 'toon' */
     _dot = shadingFilter(_dot);

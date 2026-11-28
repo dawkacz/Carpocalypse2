@@ -23,6 +23,22 @@
 extern const br_scalar gFLOAT_0058996c;
 extern const double gDouble_00589a08;
 
+/* "&£NN...." is a placed collectible. Rays must miss it; the box overlap awards it. */
+static int ActorIsPowerup(const br_actor* ap) {
+    const unsigned char* id;
+
+    for (; ap != NULL; ap = ap->parent) {
+        if (ap->identifier == NULL) {
+            continue;
+        }
+        id = (const unsigned char*)ap->identifier;
+        if (id[1] == 0xa3 && id[2] >= '0' && id[2] <= '9' && id[3] >= '0' && id[3] <= '9') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /*
  * Face-intersection raycasting (ported from finteray.c — real implementation).
  */
@@ -222,8 +238,8 @@ extern void C2_HOOK_CDECL BrMatrix34LPInverse();
 extern void C2_HOOK_CDECL BrMatrix34Mul();
 extern void C2_HOOK_CDECL BrMatrix34TApplyV();
 extern void C2_HOOK_CDECL BrVector3SetFloat();
-extern int C2_HOOK_FASTCALL FUN_00427fd0(tPhysics_object* pObj1, tPhysics_object* pObj2, tPhysics_shape* pEdgeShape, tPhysics_shape* pRayShape, int pVertices, float* pRecords, int pRecordCount, undefined4 pUnused, const tU8* pEdge_visibility, int* pCollided, float* pNormal);
-extern int C2_HOOK_FASTCALL FUN_00428530(tPhysics_object* pObject1, tPhysics_object* pObject2, tPhysics_shape* pCorner_shape, tPhysics_shape* pShape, float pT, int pEdge_count, float* pRecords, int pRecord_count, undefined4 pArg9, tU8* pEdge_visibility);
+extern int C2_HOOK_FASTCALL FUN_00427fd0(tPhysics_object* pObj1, tPhysics_object* pObj2, tPhysics_shape* pEdgeShape, tPhysics_shape* pRayShape, const br_vector3* pVertices, tCollision_contact* pRecords, int pRecordCount, undefined4 pUnused, const tU8* pEdge_visibility, int* pCollided, float* pNormal);
+extern int C2_HOOK_FASTCALL FUN_00428530(tPhysics_object* pObject1, tPhysics_object* pObject2, tPhysics_shape* pCorner_shape, tPhysics_shape* pShape, const br_vector3* pVertices, int pEdge_count, tCollision_contact* pRecords, int pRecord_count, undefined4 pArg9, tU8* pEdge_visibility);
 extern int C2_HOOK_FASTCALL FUN_004287a0(tPhysics_object* pObject1, tPhysics_object* pObject2, tPhysics_shape* pShape1, tPhysics_shape* pShape2, const br_vector3* pVertices1, const br_vector3* pVertices2, void* pRecords, int pRecord_count, undefined4 pArg11, const tU8* pVisibility1, const tU8* pVisibility2);
 extern void C2_HOOK_FASTCALL GetShapePoint(br_vector3* pPoint, tPhysics_shape* pShape, tU32 pIndex);
 extern int C2_HOOK_FASTCALL LineBoxColl(br_vector3* pStart, br_vector3* pEnd, br_bounds* pBounds, br_vector3* pPoint, br_scalar* pT);
@@ -292,21 +308,26 @@ int C2_HOOK_FASTCALL BadDiv__finteray(br_scalar a, br_scalar b) {
 }
 
 #ifdef CARPOCALYPSE2_FIX_BUGS
-/* v11group.face_colours normally points at a br_colour array; game code stores
- * the group's material through *face_colours.materials once the model has been
- * prepared. Only trust the slot when it agrees with the group's real face
- * material, otherwise fall back like the retail (32-bit) read does. */
+/* Colour slot and face material disagree until kevificate. A solid face
+ * material on that path is written by the shadow pass and then faults in
+ * CheckSingleFace. '!' and '>' are skipped there, and stay non-solid. */
 static br_material* DrGroupMaterial(br_model* model, v11group* group, br_material* fallback) {
     br_material* face_material;
+    char* id;
 
-    if (model == NULL || model->faces == NULL || group->face_user == NULL) {
+    if (model == NULL || model->faces == NULL || group->face_user == NULL
+            || group->face_user[0] >= model->nfaces) {
         return fallback;
     }
     face_material = model->faces[group->face_user[0]].material;
     if (face_material == NULL) {
         return fallback;
     }
-    if (*group->face_colours.materials == face_material) {
+    id = face_material->identifier;
+    if (id != NULL && (id[0] == '!' || id[0] == '>')) {
+        return face_material;
+    }
+    if (group->face_colours.materials != NULL && *group->face_colours.materials == face_material) {
         return face_material;
     }
     return fallback;
@@ -341,6 +362,9 @@ void C2_NAKED C2_HOOK_FASTCALL MultiRayCheckSingleFace(int pNum_rays, tFace_ref*
     d = BrVector3Dot(ray_dir, &pFace->normal);
     for (i = 0; i < pNum_rays; ++i) {
         rt[i] = 100.f;
+    }
+    if (ActorIsPowerup(pFace->a)) {
+        return;
     }
     if (this_material == NULL || (((this_material->flags & (BR_MATF_ALWAYS_VISIBLE | BR_MATF_TWO_SIDED)) != 0 || d <= 0.f)
         && (this_material == NULL || this_material->identifier == NULL || (this_material->identifier[0] != '!' && this_material->identifier[0] != '>' && this_material->identifier[0] != '?') || !gPling_materials)
@@ -1903,7 +1927,7 @@ int C2_HOOK_FASTCALL ActorRayPick2D(br_actor* ap, br_vector3* pPosition, br_vect
     } else {
         this_material = material;
     }
-    if (ap->render_style == BR_RSTYLE_NONE) {
+    if (ap->render_style == BR_RSTYLE_NONE || ActorIsPowerup(ap)) {
         return 0;
     }
     if (ap->identifier != NULL && ap->identifier[0] == '&') {
@@ -2032,6 +2056,9 @@ void C2_NAKED C2_HOOK_FASTCALL CheckSingleFace(tFace_ref* pFace, br_vector3* ray
 
     this_material = pFace->material;
     *rt = 100.f;
+    if (ActorIsPowerup(pFace->a)) {
+        return;
+    }
 
     d = BrVector3Dot(&pFace->normal, ray_dir);
     if (this_material != NULL && (this_material->flags & (BR_MATF_TWO_SIDED | BR_MATF_ALWAYS_VISIBLE)) == 0 && d > 0.f) {
@@ -2102,7 +2129,10 @@ void C2_NAKED C2_HOOK_FASTCALL CheckSingleFace(tFace_ref* pFace, br_vector3* ray
         return;
     }
     beta = v0 * v2 - v1 * u2;
-    if (fabsf(beta) > 1.0001 * fabsf(f_d) || f_d == 0.f || beta / f_d >= -0.0001 || alpha / f_d - beta / f_d > 1.0001) {
+    /* beta has the opposite sign of the original's second coordinate b = -beta / f_d, which is
+     * rejected only when b < -0.0001 (0x45f0..: fcom gDouble_0058a010 / jne reject). Rejecting
+     * beta / f_d >= -0.0001 instead dropped every hit within 0.0001 of a triangle edge. */
+    if (fabsf(beta) > 1.0001 * fabsf(f_d) || f_d == 0.f || beta / f_d > 0.0001 || alpha / f_d - beta / f_d > 1.0001) {
         return;
     }
     *rt = t;
@@ -2969,7 +2999,7 @@ int C2_NAKED C2_HOOK_FASTCALL ModelPickBox(br_actor* actor, tBounds* bnds, br_mo
 #ifdef CARPOCALYPSE2_FIX_BUGS
                 face_list->material = DrGroupMaterial(model, v11g, model_material);
 #else
-                if (*v11g->face_colours.materials != NULL) {
+                if (v11g->face_colours.materials != NULL && *v11g->face_colours.materials != NULL) {
                     face_list->material = *v11g->face_colours.materials;
                 } else {
                     face_list->material = model_material;
@@ -5382,6 +5412,9 @@ void C2_NAKED C2_HOOK_FASTCALL SphereFaceCollide(tFace_ref* pFace, br_vector3* p
 
     (void)pUnused_point;
     *pT = 100.0f;
+    if (ActorIsPowerup(pFace->a)) {
+        return;
+    }
     material = pFace->material;
     if (material != NULL && material->identifier != NULL
         && (material->identifier[0] == '!' || material->identifier[0] == '>' || material->identifier[0] == '?')) {
@@ -8022,7 +8055,7 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00425ca0(tPhysics_object* pObject1, tPhysics_o
                         }
                         BrVector3Scale(&contact2, &local_normal, shape2->sphere.sphere.radius);
                         BrVector3Accumulate(&contact2, &shape2->sphere.sphere.center);
-                        contact_count = AddObjectObjectForce((float*)((tU8*)pRecords + pRecord_count * 0x60),
+                        contact_count = AddObjectObjectForce((tPhysics_joint_force*)((tCollision_contact*)pRecords + pRecord_count),
                                 &contact1, collision_factor, &contact2, &world_normal,
                                 contact_count, pObject1, pObject2, 7, NULL, 0.0f);
                     }
@@ -8030,20 +8063,20 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00425ca0(tPhysics_object* pObject1, tPhysics_o
                     contact_count = FUN_004269c0(pObject1, pObject2, shape1, shape2,
                             vertices1_for_shape, vertices2_for_shape,
                             vertex_count1, vertex_count2,
-                            (tU8*)pRecords + pRecord_count * 0x60,
+                            (tCollision_contact*)pRecords + pRecord_count,
                             contact_count, 0x28 - pRecord_count);
                 }
             } else if (shape2->common.type == kCollisionShapeType_Sphere) {
                 contact_count = FUN_004269c0(pObject2, pObject1, shape2, shape1,
                         vertices2_for_shape, vertices1_for_shape,
                         vertex_count2, vertex_count1,
-                        (tU8*)pRecords + pRecord_count * 0x60,
+                        (tCollision_contact*)pRecords + pRecord_count,
                         contact_count, 0x28 - pRecord_count);
             } else {
                 contact_count = FUN_00427870(pObject1, pObject2, shape1, shape2,
                         vertices1_for_shape, vertices2_for_shape,
                         vertex_count1, vertex_count2,
-                        (tU8*)pRecords + pRecord_count * 0x60,
+                        (tCollision_contact*)pRecords + pRecord_count,
                         contact_count, 0x28 - pRecord_count);
             }
             vertices2_for_shape += vertex_count2 * 2;
@@ -8054,7 +8087,7 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00425ca0(tPhysics_object* pObject1, tPhysics_o
     }
 
     if (contact_count != 0) {
-        float* record;
+        tCollision_contact* contacts;
         float normal_dot;
         int result;
 
@@ -8062,22 +8095,21 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00425ca0(tPhysics_object* pObject1, tPhysics_o
         pObject2->omega = pObject2->rotate_omega;
         result = 1;
         if (contact_count > 1) {
-            record = (float*)((tU8*)pRecords + pRecord_count * 0x60 + 0x94);
+            contacts = (tCollision_contact*)pRecords + pRecord_count;
             do {
-                if (*(tPhysics_object**)(record - 12) == *(tPhysics_object**)((tU8*)pRecords + pRecord_count * 0x60 + 4)) {
-                    normal_dot = record[0] * *(float*)((tU8*)pRecords + pRecord_count * 0x60 + 0x34)
-                            + record[-1] * *(float*)((tU8*)pRecords + pRecord_count * 0x60 + 0x30)
-                            + record[-2] * *(float*)((tU8*)pRecords + pRecord_count * 0x60 + 0x2c);
+                if (contacts[result].object1 == contacts[0].object1) {
+                    normal_dot = contacts[result].normal.v[2] * contacts[0].normal.v[2]
+                            + contacts[result].normal.v[1] * contacts[0].normal.v[1]
+                            + contacts[result].normal.v[0] * contacts[0].normal.v[0];
                 } else {
-                    normal_dot = -(record[0] * *(float*)((tU8*)pRecords + pRecord_count * 0x60 + 0x40)
-                            + record[-1] * *(float*)((tU8*)pRecords + pRecord_count * 0x60 + 0x3c)
-                            + record[-2] * *(float*)((tU8*)pRecords + pRecord_count * 0x60 + 0x38));
+                    normal_dot = -(contacts[result].normal.v[2] * contacts[0].field_0x38.v[2]
+                            + contacts[result].normal.v[1] * contacts[0].field_0x38.v[1]
+                            + contacts[result].normal.v[0] * contacts[0].field_0x38.v[0]);
                 }
                 if (normal_dot < (float)gDouble_00589a08) {
                     return result;
                 }
                 result++;
-                record += 0x18;
             } while (result < contact_count);
         }
         return result;
@@ -10827,13 +10859,13 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00427870(tPhysics_object* pObject1, tPhysics_o
             normal.v[2] *= scale;
         }
         collided = 0;
-        count_after = FUN_00427fd0(pObject1, pObject2, pShape1, pShape2, (int)pVertices1, (float*)pRecords, pRecord_count, pArg11, local_40, &collided, normal.v);
+        count_after = FUN_00427fd0(pObject1, pObject2, pShape1, pShape2, pVertices1, (tCollision_contact*)pRecords, pRecord_count, pArg11, local_40, &collided, normal.v);
         BrMatrix34ApplyV(&world_normal, &normal, &pObject1->transform_matrix);
         BrMatrix34TApplyV(&normal, &world_normal, &pObject2->transform_matrix);
         normal.v[0] = -normal.v[0];
         normal.v[1] = -normal.v[1];
         normal.v[2] = -normal.v[2];
-        count_after = FUN_00427fd0(pObject2, pObject1, pShape2, pShape1, (int)pVertices2, (float*)pRecords, count_after, pArg11, local_80, &collided, normal.v);
+        count_after = FUN_00427fd0(pObject2, pObject1, pShape2, pShape1, pVertices2, (tCollision_contact*)pRecords, count_after, pArg11, local_80, &collided, normal.v);
         if (collided != 0) {
             pObject1->flags |= 0x200;
             pObject2->flags |= 0x200;
@@ -10843,14 +10875,12 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00427870(tPhysics_object* pObject1, tPhysics_o
     }
 
     if (pShape2->common.type != 2) {
-        vertices_arg.pointer = pVertices1;
-        pRecord_count = FUN_00428530(pObject1, pObject2, pShape1, pShape2, vertices_arg.scalar, pCount1, (float*)pRecords, pRecord_count, pArg11, local_40);
+        pRecord_count = FUN_00428530(pObject1, pObject2, pShape1, pShape2, pVertices1, pCount1, (tCollision_contact*)pRecords, pRecord_count, pArg11, local_40);
     }
     if (pShape1->common.type != 2) {
-        vertices_arg.pointer = pVertices2;
-        pRecord_count = FUN_00428530(pObject2, pObject1, pShape2, pShape1, vertices_arg.scalar, pCount2, (float*)pRecords, pRecord_count, pArg11, local_80);
+        pRecord_count = FUN_00428530(pObject2, pObject1, pShape2, pShape1, pVertices2, pCount2, (tCollision_contact*)pRecords, pRecord_count, pArg11, local_80);
     }
-    if (pRecord_count != 0 && pObject1 != *(tPhysics_object**)((tU8*)pRecords + count_before * 0x60 + 4)) {
+    if (pRecord_count != 0 && pObject1 != ((tCollision_contact*)pRecords)[count_before].object1) {
         return FUN_004287a0(pObject2, pObject1, pShape2, pShape1, pVertices2, pVertices1, pRecords, pRecord_count, pArg11, local_80, local_40);
     }
     return FUN_004287a0(pObject1, pObject2, pShape1, pShape2, pVertices1, pVertices2, pRecords, pRecord_count, pArg11, local_40, local_80);
@@ -11536,7 +11566,7 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00427870(tPhysics_object* pObject1, tPhysics_o
 }
 
 // FUNCTION: CARMA2_HW 0x00427fd0
-int C2_NAKED C2_HOOK_FASTCALL FUN_00427fd0(tPhysics_object* pObj1, tPhysics_object* pObj2, tPhysics_shape* pEdgeShape, tPhysics_shape* pRayShape, int pVertices, float* pRecords, int pRecordCount, undefined4 pUnused, const tU8* pEdge_visibility, int* pCollided, float* pNormal) {
+int C2_NAKED C2_HOOK_FASTCALL FUN_00427fd0(tPhysics_object* pObj1, tPhysics_object* pObj2, tPhysics_shape* pEdgeShape, tPhysics_shape* pRayShape, const br_vector3* pVertices, tCollision_contact* pRecords, int pRecordCount, undefined4 pUnused, const tU8* pEdge_visibility, int* pCollided, float* pNormal) {
 #ifndef CARPOCALYPSE2_MATCHING
     float fVar1;
     float fVar2;
@@ -11578,22 +11608,22 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00427fd0(tPhysics_object* pObj1, tPhysics_obje
     if (0 < local_54) {
         do {
             if ((pEdge_visibility[pbVar6[1]] & pEdge_visibility[pbVar6[0]]) == 0) {
-                uVar4 = ShapeRayCast((const br_vector3*)(pVertices + (tU32)pbVar6[0] * 0x18),
-                    (const br_vector3*)(pVertices + (tU32)pbVar6[1] * 0x18), pRayShape,
+                uVar4 = ShapeRayCast(&pVertices[pbVar6[0] * 2],
+                    &pVertices[pbVar6[1] * 2], pRayShape,
                     &local_18, &local_58, &local_30);
                 if (uVar4 != 0) {
                     *pCollided = 1;
                     if ((uVar4 & 0x40) == 0) {
-                        uVar5 = ShapeRayCast((const br_vector3*)(pVertices + (tU32)pbVar6[1] * 0x18),
-                            (const br_vector3*)(pVertices + (tU32)pbVar6[0] * 0x18), pRayShape,
+                        uVar5 = ShapeRayCast(&pVertices[pbVar6[1] * 2],
+                            &pVertices[pbVar6[0] * 2], pRayShape,
                             &local_48, &local_4c, &local_3c);
                         if ((uVar5 & 0x40) == 0) {
                             goto LAB_00428440;
                         }
                         uVar4 = uVar4 & 0xff;
                     } else {
-                        uVar4 = ShapeRayCast((const br_vector3*)(pVertices + (tU32)pbVar6[1] * 0x18),
-                            (const br_vector3*)(pVertices + (tU32)pbVar6[0] * 0x18), pRayShape,
+                        uVar4 = ShapeRayCast(&pVertices[pbVar6[1] * 2],
+                            &pVertices[pbVar6[0] * 2], pRayShape,
                             &local_18, &local_58, &local_30);
                         local_58 = gFLOAT_0058996c - local_58;
                     }
@@ -11634,7 +11664,7 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00427fd0(tPhysics_object* pObj1, tPhysics_obje
                             BrMatrix34TApplyV(&local_48, &local_c, &pObj1->transform_matrix);
                             if (gFLOAT_00589978 < (fVar2 + fVar1 + fVar3)
                                     - (local_3c.v[2] * local_48.v[2] + local_3c.v[1] * local_48.v[1] + local_3c.v[0] * local_48.v[0])) {
-                                pRecordCount = AddObjectObjectForce(pRecords, &local_24, 0.0f,
+                                pRecordCount = AddObjectObjectForce((tPhysics_joint_force*)pRecords, &local_24, 0.0f,
                                     &local_18, &local_c, pRecordCount,
                                     pObj1, pObj2, 6, (br_vector3*)(size_t)local_50, 0.0f);
                             }
@@ -12050,14 +12080,16 @@ LAB_00428440:
 }
 
 // FUNCTION: CARMA2_HW 0x00428530
-int C2_NAKED C2_HOOK_FASTCALL FUN_00428530(tPhysics_object* pObject1, tPhysics_object* pObject2, tPhysics_shape* pCorner_shape, tPhysics_shape* pShape, float pT, int pEdge_count, float* pRecords, int pRecord_count, undefined4 pArg9, tU8* pEdge_visibility) {
+int C2_NAKED C2_HOOK_FASTCALL FUN_00428530(tPhysics_object* pObject1, tPhysics_object* pObject2, tPhysics_shape* pCorner_shape, tPhysics_shape* pShape, const br_vector3* pVertices, int pEdge_count, tCollision_contact* pRecords, int pRecord_count, undefined4 pArg9, tU8* pEdge_visibility) {
 #ifndef CARPOCALYPSE2_MATCHING
     float fVar1;
     float fVar2;
+    float t;
     tU32 uVar3;
     int iVar4;
     tFinteray_ray_cast_locals local;
 
+    (void)pArg9;
     uVar3 = pShape->common.type;
     uVar3 -= 2;
     if (uVar3 == 0) {
@@ -12065,12 +12097,12 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00428530(tPhysics_object* pObject1, tPhysics_o
     }
     iVar4 = 0;
     if (0 < pEdge_count) {
-        local.edge_record = (br_vector3*)(uintptr_t)*(tU32*)&pT;
+        local.edge_record = (br_vector3*)pVertices;
         do {
             if (pEdge_visibility[iVar4] == 0
-                    && (uVar3 = ShapeRayCastWithSphere(local.edge_record,
-                        (br_vector3*)((tU8*)local.edge_record + 0xc), pShape,
-                        &local.hit_position_and_corner[0], &local.shape_normal, &pT)) != 0) {
+                    && (uVar3 = ShapeRayCastWithSphere(&local.edge_record[0],
+                        &local.edge_record[1], pShape,
+                        &local.hit_position_and_corner[0], &local.shape_normal, &t)) != 0) {
                 if (uVar3 == 0xFFFFFFFF) {
                     pEdge_visibility[iVar4] = 0xFF;
                     pObject1->flags |= 0x200;
@@ -12078,7 +12110,7 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00428530(tPhysics_object* pObject1, tPhysics_o
                 } else {
                     GetShapePoint(&local.hit_position_and_corner[1], (tPhysics_shape*)pCorner_shape, iVar4);
                     if ((uVar3 & 0x40) != 0) {
-                        pT = 1.05f;
+                        t = 1.05f;
                         BrMatrix34ApplyV(&local.actor_normal, &local.shape_normal, &pObject2->actor->t.t.mat);
                         local.actor_normal.v[0] = -local.actor_normal.v[0];
                         local.actor_normal.v[1] = -local.actor_normal.v[1];
@@ -12086,10 +12118,10 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00428530(tPhysics_object* pObject1, tPhysics_o
                     } else {
                         BrMatrix34ApplyV(&local.actor_normal, &local.shape_normal, &pObject2->actor->t.t.mat);
                         BrMatrix34ApplyV(&local.object_normal, &local.shape_normal, &pObject2->transform_matrix);
-                        fVar1 = -(gFLOAT_0058996c - pT);
+                        fVar1 = -(gFLOAT_0058996c - t);
                         local.object_normal.v[0] = local.object_normal.v[0] * fVar1;
                         local.object_normal.v[1] = local.object_normal.v[1] * fVar1;
-                        fVar2 = -pT;
+                        fVar2 = -t;
                         local.object_normal.v[2] = local.object_normal.v[2] * fVar1;
                         local.actor_normal.v[0] = local.actor_normal.v[0] * fVar2 + local.object_normal.v[0];
                         local.actor_normal.v[1] = local.actor_normal.v[1] * fVar2 + local.object_normal.v[1];
@@ -12108,13 +12140,13 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00428530(tPhysics_object* pObject1, tPhysics_o
                             local.actor_normal.v[2] = local.actor_normal.v[2] * fVar1;
                         }
                     }
-                    pRecord_count = AddObjectObjectForce(pRecords, &local.hit_position_and_corner[1], pT,
+                    pRecord_count = AddObjectObjectForce((tPhysics_joint_force*)pRecords, &local.hit_position_and_corner[1], t,
                         &local.hit_position_and_corner[0], &local.actor_normal, pRecord_count,
                         pObject1, pObject2, 5, NULL, 0.0f);
                 }
             }
             iVar4 = iVar4 + 1;
-            local.edge_record = (br_vector3*)((tU8*)local.edge_record + 0x18);
+            local.edge_record += 2;
         } while (iVar4 < pEdge_count);
     }
     return pRecord_count;
@@ -12345,7 +12377,6 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00428530(tPhysics_object* pObject1, tPhysics_o
 // FUNCTION: CARMA2_HW 0x004287a0
 int C2_NAKED C2_HOOK_FASTCALL FUN_004287a0(tPhysics_object* pObject1, tPhysics_object* pObject2, tPhysics_shape* pShape1, tPhysics_shape* pShape2, const br_vector3* pVertices1, const br_vector3* pVertices2, void* pRecords, int pRecord_count, undefined4 pArg11, const tU8* pVisibility1, const tU8* pVisibility2) {
 #ifndef CARPOCALYPSE2_MATCHING
-    int iVar1;
     float uVar2;
     float fVar3;
     float fVar4;
@@ -12438,19 +12469,18 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004287a0(tPhysics_object* pObject1, tPhysics_o
                     break;
                 case kCollisionShapeType_Polyhedron:
                 case kCollisionShapeType_Wireframe_Polyhedron:
-                    iVar7 = (int)(tU32)pShape2->polyhedron.polyhedron.points;
-                    goto copy_shape_points;
-                case kCollisionShapeType_Wireframe:
-                    iVar7 = (int)(tU32)pShape2->wireframe.wireframe.points;
-copy_shape_points:
-                    *(tU32*)((tU8*)edge_starts + iVar9) = *(tU32*)(iVar7 + (tU32)pbVar8[0] * 0xc);
-                    *(tU32*)((tU8*)edge_starts + iVar9 + 4) = *(tU32*)(iVar7 + 4 + (tU32)pbVar8[0] * 0xc);
-                    *(tU32*)((tU8*)edge_starts + iVar9 + 8) = *(tU32*)(iVar7 + 8 + (tU32)pbVar8[0] * 0xc);
-                    iVar1 = iVar7 + (tU32)pbVar8[1] * 0xc;
-                    shape_endpoint.v[0] = *(float*)(iVar7 + (tU32)pbVar8[1] * 0xc);
-                    shape_endpoint.v[1] = *(float*)(iVar1 + 4);
-                    shape_endpoint.v[2] = *(float*)(iVar1 + 8);
+                case kCollisionShapeType_Wireframe: {
+                    const br_vector3* points;
+
+                    /* Keep the vertex pointer intact. Stuffing it into an int
+                     * drops the top half on 64-bit and the next load faults. */
+                    points = pShape2->common.type == kCollisionShapeType_Wireframe
+                        ? pShape2->wireframe.wireframe.points
+                        : pShape2->polyhedron.polyhedron.points;
+                    ((br_vector3*)((tU8*)edge_starts + iVar9))[0] = points[pbVar8[0]];
+                    shape_endpoint = points[pbVar8[1]];
                     break;
+                }
                 default:
                     PhysicsError(ePhysicsError_UnknownShapeType, "");
                     break;
@@ -12499,7 +12529,7 @@ copy_shape_points:
                                 (float*)((tU8*)edge_deltas + iVar9),
                                 (float*)((const tU8*)pVertices1 + (tU32)local_12ec[0] * 0x18),
                                 edge_direction.v, vertex_motion.v, edge_motion.v, (float*)&candidate, 0,
-                                (int)(tU32)pObject1, (int)(tU32)pObject2);
+                                pObject1, pObject2);
                         if (iVar7 != 0) {
                             bVar5 = edge_indices[iVar9 / 0xc];
                             iVar7 = ShapeRayCast(
@@ -14408,11 +14438,11 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0045e4e0(float* param_1, float* param_2, floa
     pfVar9 = param_2 + 1;
     do {
         fVar1 = (float)((pfVar9[3] + fVar3) - gDouble_00589fe0);
-        if ((fVar1 < *(float*)(((int)param_3 - (int)param_4) + (int)pfVar5)) && (fVar1 < *pfVar5)) {
+        if ((fVar1 < param_3[iVar7]) && (fVar1 < *pfVar5)) {
             return;
         }
         fVar1 = (float)((*pfVar9 - fVar3) - gDouble_0058a000);
-        if ((*(float*)(((int)param_3 - (int)param_4) + (int)pfVar5) < fVar1) && (*pfVar5 < fVar1)) {
+        if ((param_3[iVar7] < fVar1) && (*pfVar5 < fVar1)) {
             return;
         }
         iVar7 = iVar7 + 1;
@@ -14421,15 +14451,14 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0045e4e0(float* param_1, float* param_2, floa
     } while (iVar7 < 3);
     iVar8 = 0;
     param_2 = param_2 + 4;
-    iVar7 = (int)param_4 - (int)param_3;
     pfVar9 = param_3;
     local_18 = param_2;
     do {
         fVar4 = gUNK_00589fb0;
         fVar1 = local_18[-3] - fVar3;
-        if ((*pfVar9 < fVar1) && (fVar1 - gDouble_0058a000 < *(float*)(iVar7 + (int)pfVar9))) {
-            if (fVar1 < *(float*)(iVar7 + (int)pfVar9)) {
-                fVar4 = (fVar1 - *pfVar9) / (*(float*)(iVar7 + (int)pfVar9) - *pfVar9);
+        if ((*pfVar9 < fVar1) && (fVar1 - gDouble_0058a000 < param_4[iVar8])) {
+            if (fVar1 < param_4[iVar8]) {
+                fVar4 = (fVar1 - *pfVar9) / (param_4[iVar8] - *pfVar9);
                 fVar1 = gUNK_00589fb0 - fVar4;
                 *param_5 = *param_3 * fVar1;
                 param_5[1] = param_3[1] * fVar1;
@@ -14465,9 +14494,9 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0045e4e0(float* param_1, float* param_2, floa
         }
         fVar4 = gUNK_00589fb0;
         fVar1 = fVar3 + *local_18;
-        if ((fVar1 < *pfVar9) && (*(float*)(iVar7 + (int)pfVar9) < fVar1 - gDouble_00589fe0)) {
-            if (*(float*)(iVar7 + (int)pfVar9) < fVar1) {
-                fVar4 = (fVar1 - *pfVar9) / (*(float*)(iVar7 + (int)pfVar9) - *pfVar9);
+        if ((fVar1 < *pfVar9) && (param_4[iVar8] < fVar1 - gDouble_00589fe0)) {
+            if (param_4[iVar8] < fVar1) {
+                fVar4 = (fVar1 - *pfVar9) / (param_4[iVar8] - *pfVar9);
                 fVar1 = gUNK_00589fb0 - fVar4;
                 *param_5 = *param_3 * fVar1;
                 param_5[1] = param_3[1] * fVar1;

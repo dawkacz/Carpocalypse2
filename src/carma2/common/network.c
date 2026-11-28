@@ -1477,9 +1477,50 @@ void C2_HOOK_FASTCALL NetDisposeGameDetails(tNet_game_details* pDetails) {
 // FUNCTION: CARMA2_HW 0x0049e210
 C2_NAKED tNet_game_details* C2_HOOK_FASTCALL NetHostGame(tNet_game_type pNet_type, tNet_game_options* pOptions, int pRace_index, const char* pHost_name, int pCar_index) {
 #ifndef CARPOCALYPSE2_MATCHING
+    tNet_game_details* game;
+    void* host_address;
+    tNet_game_player_info me;
+    int i;
 
-    NOT_IMPLEMENTED();
-    return NULL;
+    game = NetAllocatePIDGameDetails();
+    if (pHost_name[0] == '\0') {
+        /* the caller's name buffer gets the default, as in the original */
+        sprintf((char*)pHost_name, "%s", "HOST");
+    }
+    gNet_service_disable = 1;
+    if (!PDNetHostGame(game, (char*)pHost_name, &host_address)) {
+        if (game != NULL) {
+            BrMemFree(game);
+        }
+        return NULL;
+    }
+    gCurrent_net_game = game;
+    gSynch_race_start = 0;
+    /* the host name lives after the 14-byte system address, see frontend_network.c */
+    strcpy(game->pd_net_info.addr + 14, pHost_name);
+    game->host_ID = PDNetExtractPlayerID(game);
+    game->num_players = 1;
+    memcpy(&game->options, pOptions, sizeof(tNet_game_options));
+    game->status.stage = eNet_game_stage0;
+    game->type = pNet_type;
+    game->start_race = pRace_index;
+    game->no_races_yet = 1;
+    gINT_00690c30 = 0;
+    gINT_0068d968 = 0;
+    gNumber_of_net_players = 0;
+    gThis_net_player_index = 0;
+    gLocal_net_ID = game->host_ID;
+    FillInThisPlayer(game, &me, pCar_index, 1);
+    PDNetSetPlayerSystemInfo(&me, host_address);
+    NetPlayersChanged(1, &me);
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gNet_players); i++) {
+        gNet_players[i].last_heard_from_him = PDGetTotalTime();
+        gNet_players[i].player_status = ePlayer_status_loading;
+    }
+    gNet_mode = eNet_mode_host;
+    InitNetworkShapesStuff(gNet_players[0].car->car_crush_spec);
+    gDont_allow_joiners = 0;
+    return game;
 #else
     __asm {
             sub esp, 0xe0
@@ -1620,9 +1661,52 @@ C2_NAKED tNet_game_details* C2_HOOK_FASTCALL NetHostGame(tNet_game_type pNet_typ
 // FUNCTION: CARMA2_HW 0x0049e970
 int C2_NAKED C2_HOOK_FASTCALL NetJoinGame(tNet_game_details *pGame_details,char *pPlayer_name,int pCar_index) {
 #ifndef CARPOCALYPSE2_MATCHING
+    int result;
+    int i;
+    tU32 start_time;
+    tNet_message* message;
 
-    NOT_IMPLEMENTED();
-    return 0;
+    result = PDNetJoinGame(pGame_details, pPlayer_name);
+    if (result != 0) {
+        return result;
+    }
+    gNet_service_disable = 1;
+    gINT_00690c30 = 0;
+    gNet_mode = eNet_mode_client;
+    gCurrent_net_game = pGame_details;
+    gLocal_net_ID = PDNetExtractPlayerID(pGame_details);
+    gNumber_of_net_players = 0;
+    gINT_0068d974 = 0;
+    gINT_0068d988 = 0; /* join request denied */
+    gINT_00690234 = 0; /* ...because our car was taken */
+    gINT_0068d968 = 0;
+    message = NetBuildGuaranteedMessage(2, 0);
+    FillInThisPlayer(pGame_details, (tNet_game_player_info*)((tU8*)message + 0x1c), pCar_index, 0);
+    gNet_service_disable = 0;
+    NetGuaranteedSendMessageToAddress(pGame_details, message, pGame_details, NULL);
+    start_time = PDGetTotalTime();
+    do {
+        NetService(0);
+    } while (gNumber_of_net_players == 0 && PDGetTotalTime() - start_time < 30000
+        && !gINT_0068d988 && !gINT_0068d968);
+    gNet_service_disable = 1;
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gNet_players); i++) {
+        gNet_players[i].last_heard_from_him = PDGetTotalTime();
+        gNet_players[i].player_status = ePlayer_status_loading;
+    }
+    if (gNumber_of_net_players != 0) {
+        return result;
+    }
+    gNet_service_disable = 0;
+    if (gINT_0068d988 && gINT_00690234) {
+        return -4;
+    }
+    gNet_mode = eNet_mode_none;
+    if (gCurrent_net_game != NULL) {
+        BrMemFree(gCurrent_net_game);
+    }
+    gCurrent_net_game = NULL;
+    return gINT_0068d988 ? -2 : -1;
 #else
     __asm {
             sub esp, 8
@@ -2071,11 +2155,654 @@ C2_NAKED tNet_message* C2_HOOK_FASTCALL NetGetNextMessage(tNet_game_details* pDe
 #endif
 }
 
+extern void C2_HOOK_FASTCALL FUN_004a48d0(void* pPayload, void* pMessage);
+extern void C2_HOOK_FASTCALL FUN_0049bad0(void* pPayload, void* pMessage, int pReceive_time);
+extern void C2_HOOK_FASTCALL ReceivedRecover(tNet_message_chunk_recover* pContents);
+extern void C2_HOOK_FASTCALL ReceivedCrush(tU8* pContents);
+extern void C2_HOOK_FASTCALL FUN_0043c940(void* pPayload);
+extern void C2_HOOK_FASTCALL FUN_0043cd60(void* pPayload);
+extern void C2_HOOK_FASTCALL ReceiveMineUpdate(tNet_message_chunk_mine_explode* pChunk);
+#ifndef CARPOCALYPSE2_MATCHING
+/* Profiling timer the original pushed around each chunk type (0 = none). */
+static const tU8 gReceive_chunk_timers[52] = {
+    TIMER_MAN, TIMER_MAN, TIMER_MAN, TIMER_MAN, TIMER_GUA, TIMER_GUA, TIMER_MAN, TIMER_MAN,
+    TIMER_MAN, TIMER_MAN, TIMER_MAN, TIMER_MAN, TIMER_MAN, TIMER_MAN, TIMER_MAN, TIMER_MAN,
+    TIMER_PRC, TIMER_PRC, TIMER_MAN, TIMER_MAN, TIMER_MAN, TIMER_MAN, TIMER_MAN, TIMER_MAN,
+    TIMER_MAN, TIMER_MAN, 0, TIMER_MAN, TIMER_PRC, TIMER_MAN, TIMER_MAN, TIMER_MAN,
+    TIMER_CRC, TIMER_SRC, TIMER_SRC, TIMER_MAN, TIMER_CRC, TIMER_CRC, TIMER_CRC, TIMER_CRC,
+    TIMER_CRC, TIMER_CRC, TIMER_CRC, TIMER_CRC, TIMER_CRC, TIMER_PRC, TIMER_MAN, TIMER_MAN,
+    TIMER_PRC, TIMER_PRC, TIMER_MAN, TIMER_CRC,
+};
+
+#define RM_INT(P, O) (*(int*)((tU8*)(P) + (O)))
+#define RM_U16(P, O) (*(tU16*)((tU8*)(P) + (O)))
+
+/* Host side of a join request (chunk type 2). */
+static void ReceivedJoin(tU8* pChunk, tNet_message* pMessage, void* pSender_address) {
+    tNet_game_player_info* new_players;
+    tNet_game_player_info* new_player;
+    tNet_message* message;
+    int count;
+    int car_index;
+    int i;
+    int j;
+
+    if (gNet_mode != eNet_mode_host || gCurrent_net_game == NULL) {
+        return;
+    }
+    if (NetPlayerFromID(pMessage->header.field_0x8) != NULL) {
+        return;
+    }
+    count = gNumber_of_net_players;
+    new_players = BrMemAllocate((count + 1) * sizeof(tNet_game_player_info), 0xb8);
+    memcpy(new_players, gNet_players, count * sizeof(tNet_game_player_info));
+    if ((!gCurrent_net_game->options.open_game && gProgram_state.racing)
+            || gCurrent_net_game->num_players >= 12 || gDont_allow_joiners) {
+        BrMemFree(new_players);
+        message = NetBuildMessage(3, 0);
+        RM_INT(message, 0x1c) = 0; /* refused */
+        NetSendMessageToAddress(gCurrent_net_game, message, pSender_address);
+        return;
+    }
+    for (i = 0; i < count; i++) {
+        if (new_players[i].ID == (tPlayer_ID)RM_INT(pChunk, 4 + offsetof(tNet_game_player_info, ID))) {
+            BrMemFree(new_players);
+            return;
+        }
+    }
+    car_index = RM_INT(pChunk, 4 + offsetof(tNet_game_player_info, car_index));
+    if (car_index >= 0) {
+        for (i = 0; i < gNumber_of_net_players; i++) {
+            if (gNet_players[i].car_index == car_index) {
+                BrMemFree(new_players);
+                message = NetBuildMessage(3, 0);
+                RM_INT(message, 0x1c) = -1; /* refused: car taken */
+                NetSendMessageToAddress(gCurrent_net_game, message, pSender_address);
+                return;
+            }
+        }
+    } else {
+        car_index = PickARandomCar();
+        RM_INT(pChunk, 4 + offsetof(tNet_game_player_info, car_index)) = car_index;
+    }
+    if (car_index >= 0) {
+        gCar_details[car_index].ownership = eCar_owner_someone;
+    }
+    new_player = &new_players[count];
+    memcpy(new_player, pChunk + 4, sizeof(tNet_game_player_info));
+    new_player->player_status = ePlayer_status_loading;
+    new_player->last_heard_from_him = PDGetTotalTime();
+    new_player->grid_position_set = 0;
+    new_player->field_0x58 = 0;
+    if (new_player->player_name[0] == 0) {
+        sprintf(new_player->player_name, "%s %d", "PLAYER", count);
+    }
+    PDNetSetPlayerSystemInfo(new_player, pSender_address);
+    NetPlayersChanged(count + 1, new_players);
+    BrMemFree(new_players);
+    gCurrent_net_game->num_players = gNumber_of_net_players;
+    /* send everyone the new player list, one guaranteed entry per player */
+    for (i = 0; i < gNumber_of_net_players; i++) {
+        message = NetBuildGuaranteedMessage(3, 1);
+        RM_INT(message, 0x1c) = gNumber_of_net_players;
+        RM_INT(message, 0x20) = i;
+        RM_INT(message, 0x24) = gUINT_00690c40;
+        memcpy((tU8*)message + 0x28, &gNet_players[i], sizeof(tNet_game_player_info));
+        RM_INT(message, 0xf4) = 0;
+        if (gNumber_of_net_players == 1) {
+            /* shortcut: the original disables the lone message and never frees it; kept as is */
+            ((tU8*)message)[0x19] = 0xff;
+            continue;
+        }
+        for (j = 0; j < gNumber_of_net_players; j++) {
+            if (j != gThis_net_player_index) {
+                NetGuaranteedSendMessageToPlayer(gCurrent_net_game, message, gNet_players[j].ID, 0);
+            }
+        }
+    }
+    gUINT_00690c40++;
+    if (gInitialised_grid) {
+        SetUpNetCarPositions();
+        if (gINT_0074b780) {
+            gSynch_race_start = 1;
+            for (i = 1; i < gNumber_of_net_players; i++) {
+                gNet_players[i].awaiting_confirmation = 1;
+            }
+        }
+    }
+}
+
+/* Chunk type 12. */
+static void ReceivedStartRace(tU8* pChunk) {
+    int i;
+    int count;
+    int index;
+    tU8* car_entry;
+    tCar_spec* car;
+
+    count = (tS8)pChunk[2];
+    if (gStart_race_sent) {
+        for (i = 0, car_entry = pChunk + 6; i < count && i < gNumber_of_net_players; i++, car_entry += 0x14) {
+            gNet_players[car_entry[0] & 0x7f].next_car_index = (tS8)car_entry[1];
+        }
+        return;
+    }
+    for (i = 0, car_entry = pChunk + 6; i < count && i < gNumber_of_net_players; i++, car_entry += 0x14) {
+        index = car_entry[0] & 0x7f;
+        gCurrent_race.number_of_racers = i + 1;
+        gCurrent_race.opponent_list[i].index = -1;
+        gCurrent_race.opponent_list[i].ranking = -1;
+        car = gNet_players[index].car;
+        gCurrent_race.opponent_list[i].car_spec = car;
+        if (car == NULL) {
+            if (!gINT_0068d968) {
+                gINT_0068d968 = 1;
+                NetFullScreenMessage(0x59, 0);
+                gProgram_state.prog_status = eProg_idling;
+            }
+            return;
+        }
+        gCurrent_race.opponent_list[i].net_player_index = index;
+        gNet_players[index].last_waste_message = 0;
+        gNet_players[index].wasteage_attributed = 0;
+        gNet_players[index].field_0x80 = 0;
+        if (!gProgram_state.racing || car->driver != eDriver_local_human) {
+            ExpandMatrix34(&car->car_master_actor->t.t.mat, (tCompressed_matrix3*)(car_entry + 2), car_entry[0] & 0x80);
+            InitialiseCar(car);
+        }
+        gNet_players[index].next_car_index = (tS8)car_entry[1];
+    }
+    gPending_race = (tS8)pChunk[4];
+    gCurrent_race.number_of_racers = i;
+    gStart_race_sent = 1;
+    gWait_for_it = (pChunk[3] && !gProgram_state.racing) ? 1000 : 0;
+}
+
+/* Chunk type 25: somebody got wasted. */
+static void ReceivedWasted(tU8* pChunk) {
+    tNet_game_player_info* victim;
+    tNet_game_player_info* culprit;
+    tPlayer_ID culprit_id;
+    tU32 now;
+    char s[256];
+
+    victim = NetPlayerFromID(RM_INT(pChunk, 4));
+    if (victim == NULL) {
+        return;
+    }
+    victim->car->knackered = 1;
+    if (gNet_mode != eNet_mode_host) {
+        ExplodeMeCarUpMeOldMatey(victim->car);
+    }
+    if ((tPlayer_ID)RM_INT(pChunk, 4) == gLocal_net_ID) {
+        if (gCurrent_net_game->type != eNet_game_type_fight_to_death) {
+            now = PDGetTotalTime();
+            gUINT_00690c6c = now;
+            DoFancyHeadup(now - gUINT_00690c70 <= 1000 ? 0x19 : 0x18);
+        } else {
+            DoFancyHeadup(0x1c);
+            gRace_finished = 1;
+        }
+    }
+    culprit_id = RM_INT(pChunk, 8);
+    if (culprit_id == (tPlayer_ID)-1) {
+        if (victim->last_waste_message == 0) {
+            victim->last_waste_message = GetTotalTime();
+        }
+        return;
+    }
+    if (victim->wasteage_attributed) {
+        return;
+    }
+    culprit = culprit_id != (tPlayer_ID)-2 ? NetPlayerFromID(culprit_id) : NULL;
+    if (culprit != NULL && gNet_mode == eNet_mode_host && gCurrent_net_game->type == eNet_game_type_1) {
+        culprit->score2++;
+        if (culprit->score2 >= gCurrent_net_game->options.starting_target) {
+            DeclareWinner((int)(culprit - gNet_players));
+        }
+    }
+    victim->last_waste_message = GetTotalTime();
+    victim->wasteage_attributed = 1;
+    if ((void*)victim == (void*)gPTR_00690c78 && (void*)culprit == (void*)gPTR_00690c7c && culprit != NULL
+            && PDGetTotalTime() - gUINT_00690c74 < 1000) {
+        /* they wasted each other */
+        sprintf(s, "%s %s %s %s", victim->player_name, GetMiscString(0x7e), culprit->player_name, GetMiscString(0x7f));
+    } else {
+        sprintf(s, "%s %s %s", victim->player_name, GetMiscString(0xab),
+            culprit != NULL ? culprit->player_name : GetMiscString(0xd8));
+    }
+    NewTextHeadupSlot2(4, 0, 3000, -4, s, 0);
+    gUINT_00690c74 = PDGetTotalTime();
+    gPTR_00690c78 = (undefined4*)culprit;
+    gPTR_00690c7c = (undefined4*)victim;
+    if ((tPlayer_ID)RM_INT(pChunk, 8) == gLocal_net_ID) {
+        PratcamEvent(0x20);
+        now = PDGetTotalTime();
+        gUINT_00690c70 = now;
+        DoFancyHeadup(now - gUINT_00690c6c <= 1000 ? 0x19 : 0x14);
+    }
+}
+
+/* A player status changed: enable or disable their car to match. */
+static void ApplyPlayerStatus(tNet_game_player_info* pPlayer) {
+
+    if ((int)pPlayer->player_status < 6) {
+        DisableCar(pPlayer->car);
+    } else if (pPlayer->player_status != 8) {
+        if (pPlayer->car->disabled) {
+            SendCurrentPowerups();
+        }
+        EnableCar(pPlayer->car);
+    }
+}
+
+/* Chunk type 46: the host's status broadcast for all players. */
+static void ReceivedStatusReport(tU8* pChunk) {
+    tU32 now;
+    tU32 id_sum;
+    int i;
+
+    now = PDGetTotalTime();
+    id_sum = 0;
+    for (i = 0; i < gNumber_of_net_players; i++) {
+        id_sum += gNet_players[i].ID;
+    }
+    if (id_sum != (tU32)RM_INT(pChunk, 4) || gNumber_of_net_players != pChunk[8]) {
+        /* our player list is stale: just note that the host is alive */
+        gNet_players[0].last_heard_from_him = now;
+        gNet_players[0].player_status = pChunk[9];
+        return;
+    }
+    for (i = 0; i < gNumber_of_net_players; i++) {
+        if (i == gThis_net_player_index) {
+            continue;
+        }
+        gNet_players[i].player_status = pChunk[9 + i];
+        if (gNet_players[i].player_status == 5) {
+            continue;
+        }
+        gNet_players[i].last_heard_from_him = now;
+        ApplyPlayerStatus(&gNet_players[i]);
+    }
+}
+
+/* Chunk type 48: a non-car was knocked into life on another machine. */
+static void ReceivedNonCarActivation(tU8* pChunk) {
+    br_actor* actor;
+    tNon_car_spec* non_car;
+
+    if ((tU32)RM_INT(pChunk, 4) >= (tU32)gProgram_state.track_spec.count_non_cars) {
+        return;
+    }
+    actor = gProgram_state.track_spec.non_car_list[RM_U16(pChunk, 2)];
+    if (actor == NULL) {
+        return;
+    }
+    non_car = actor->type_data;
+    if (non_car != NULL && (non_car->driver != eDriver_4 || (tU32)(tU16)non_car->car_ID != (tU32)RM_INT(pChunk, 4))) {
+        non_car = NULL;
+    }
+    if (non_car == NULL) {
+        if (actor->identifier[1] >= '0' && actor->identifier[1] <= '9') {
+            DoPullActorFromWorld(actor);
+        }
+        non_car = actor->type_data;
+    }
+    if (non_car != NULL) {
+        non_car->flags = (non_car->flags & ~0xfeu) | 1;
+    }
+}
+#endif
+
 // FUNCTION: CARMA2_HW 0x004a0260
 void C2_NAKED C2_HOOK_FASTCALL ReceivedMessage(tNet_message* pMessage, void* pSender_address, tU32 pReceive_time) {
 #ifndef CARPOCALYPSE2_MATCHING
+    tU8* chunk;
+    tU8* prev_chunk;
+    tU8* next_chunk;
+    tNet_game_player_info* player;
+    tNet_message* message;
+    tU16 sequence;
+    int found;
+    int i;
+    int j;
+    int type;
+    int timer;
 
-    NOT_IMPLEMENTED();
+    chunk = (tU8*)pMessage + sizeof(tNet_message_header);
+    if (pMessage->header.field_0x14 == 0xff) {
+        /* a guaranteed message: payload chunk plus its guarantee chunk */
+        pMessage->header.field_0x14 = 2;
+    }
+
+    /* drop chunks whose guarantee we have already seen (resends) */
+    Timers_Push(TIMER_GUA);
+    prev_chunk = chunk;
+    next_chunk = chunk + chunk[0];
+    for (i = 1; i < pMessage->header.field_0x14; i++) {
+        if (next_chunk[1] == 5) {
+            sequence = RM_U16(next_chunk, 2);
+            found = 0;
+            for (j = 1; j < (int)CARPOCALYPSE2_ASIZE(gReceived_message_cache); j++) {
+                if (gReceived_message_cache[j].sequence == sequence
+                        && gReceived_message_cache[j].sender_id == (tPlayer_ID)pMessage->header.field_0x8
+                        && gReceived_message_cache[j].type == prev_chunk[1]) {
+                    found = 1;
+                    break;
+                }
+            }
+            if (found) {
+                prev_chunk[1] = 0xfe;
+            } else {
+                gINT_00690c50++;
+                gReceived_message_cache[gINT_00690c50].sequence = sequence;
+                gReceived_message_cache[gINT_00690c50].sender_id = pMessage->header.field_0x8;
+                gReceived_message_cache[gINT_00690c50].type = prev_chunk[1];
+                if (gINT_00690c50 >= 15) {
+                    gINT_00690c50 = 0;
+                }
+            }
+        }
+        prev_chunk = next_chunk;
+        next_chunk += next_chunk[0];
+    }
+    Timers_Pop(TIMER_GUA);
+
+    for (i = 0; i < pMessage->header.field_0x14; i++, chunk += chunk[0]) {
+        type = chunk[1];
+        if (!gProgram_state.racing && type < (int)CARPOCALYPSE2_ASIZE(gRace_only_flags) && gRace_only_flags[type]) {
+            continue;
+        }
+        if (gOnly_receive_guarantee_replies && type != 4) {
+            continue;
+        }
+        if (type >= 8) {
+            /* in-game chunks only count from players we know */
+            player = NetPlayerFromID(pMessage->header.field_0x8);
+            if (player == NULL) {
+                continue;
+            }
+            player->last_heard_from_him = PDGetTotalTime();
+        }
+        if (type >= (int)CARPOCALYPSE2_ASIZE(gReceive_chunk_timers)) {
+            continue;
+        }
+        timer = gReceive_chunk_timers[type];
+        if (timer != 0) {
+            Timers_Push(timer);
+        }
+        switch (type) {
+        case 0: /* someone is looking for games: describe ours */
+            if (!gDont_allow_joiners) {
+                message = NetBuildMessage(1, 0);
+                memcpy((tU8*)message + 0x2a, gCurrent_net_game->pd_net_info.addr + 14, 0x6a);
+                NetSendMessageToAddress(gCurrent_net_game, message, pSender_address);
+            }
+            break;
+        case 1: /* game details answering our join-list poll */
+            if (gCurrent_join_poll_game != NULL) {
+                gBastard_has_answered = 1;
+                memcpy(gCurrent_join_poll_game->pd_net_info.addr + 14, chunk + 0x12, 0x6a);
+            }
+            break;
+        case 2:
+            ReceivedJoin(chunk, pMessage, pSender_address);
+            break;
+        case 3:
+            FUN_004a48d0(chunk, pMessage);
+            break;
+        case 4: /* guarantee reply */
+            for (j = 0; j < gNext_guarantee; j++) {
+                if (gGuarantee_list[j].field_0x2c == RM_U16(chunk, 2)) {
+                    gGuarantee_list[j].recieved = 1;
+                }
+            }
+            break;
+        case 5: { /* guarantee: acknowledge it */
+            tU8* reply = NULL;
+
+            if (NetPlayerFromID(pMessage->header.field_0x8) != NULL) {
+                reply = (tU8*)NetGetToPlayerContents(4, 0, pMessage->header.field_0x8);
+            }
+            if (reply != NULL) {
+                RM_U16(reply, 2) = RM_U16(chunk, 2);
+            } else {
+                message = NetBuildMessage(4, 0);
+                RM_U16(message, 0x1a) = RM_U16(chunk, 2);
+                NetSendMessageToAddress(gCurrent_net_game, message, pSender_address);
+            }
+            break;
+        }
+        case 6: /* car ownership query */
+            message = NetBuildGuaranteedMessage(7, 0);
+            RM_INT(message, 0x1c) = gNumber_of_net_players;
+            for (j = 0; j < gNumber_of_net_players; j++) {
+                tU8* entry = (tU8*)message + 0x20 + j * 0x14;
+
+                RM_INT(entry, 0) = gNet_players[j].car_index;
+                memcpy(entry + 4, gNet_players[j].player_name, 16);
+                entry[0x13] = 0;
+            }
+            NetGuaranteedSendMessageToAddress(gCurrent_net_game, message, pSender_address, NULL);
+            break;
+        case 7: { /* car ownership answer */
+            int car;
+
+            SetNetAvailability(gChosen_net_game_options);
+            for (car = 0; car < gNumber_of_racers; car++) {
+                for (j = 0; j < RM_INT(chunk, 4); j++) {
+                    tU8* entry = chunk + 8 + j * 0x14;
+
+                    if (RM_INT(entry, 0) == car) {
+                        gCar_details[car].ownership = eCar_owner_someone;
+                        strcpy(gCar_details[car].name, (char*)entry + 4);
+                    }
+                }
+            }
+            gReceived_car_details = 1;
+            break;
+        }
+        case 8: /* leave */
+            RemoveNetPlayer(pMessage->header.field_0x8);
+            break;
+        case 9: /* host quit */
+            if (!gINT_0068d968) {
+                gINT_0068d968 = 1;
+                NetFullScreenMessage(0x49, 0);
+                gProgram_state.prog_status = eProg_idling;
+            }
+            break;
+        case 10: /* race over */
+            gRace_finished = 0;
+            if (gProgram_state.racing && (gNet_mode == eNet_mode_client || RM_INT(chunk, 4) >= 8)) {
+                RaceCompleted(RM_INT(chunk, 4));
+            }
+            break;
+        case 11: /* a player's status */
+            player = NetPlayerFromID(pMessage->header.field_0x8);
+            if (player != NULL) {
+                player->player_status = RM_U16(chunk, 2);
+                player->last_heard_from_him = PDGetTotalTime();
+                ApplyPlayerStatus(player);
+            }
+            break;
+        case 12:
+            ReceivedStartRace(chunk);
+            break;
+        case 13: /* text headup */
+            if (gProgram_state.racing) {
+                NewTextHeadupSlot(4, 0, 3000, -4, (char*)chunk + 2);
+            }
+            break;
+        case 14: /* is a race running? */
+            message = NetBuildGuaranteedMessage(0xf, 0);
+            RM_INT(message, 0x1c) = gProgram_state.racing;
+            RM_INT(message, 0x20) = gProgram_state.current_race_index;
+            RM_INT(message, 0x24) = gPending_race;
+            NetGuaranteedSendMessageToPlayer(gCurrent_net_game, message, pMessage->header.field_0x8, 0);
+            if (gProgram_state.racing) {
+                SignalToStartRace();
+                player = NetPlayerFromID(pMessage->header.field_0x8);
+                /* the original wrote through NULL for an unknown sender */
+                if (player != NULL) {
+                    player->field_0x58 = 1;
+                }
+            }
+            break;
+        case 15: /* answer to 14 */
+            if (RM_INT(chunk, 8) != gProgram_state.current_race_index) {
+                NetLeaveGame(gCurrent_net_game);
+                NetFullScreenMessage(0x80, 0);
+                gProgram_state.prog_status = eProg_idling;
+            } else if (RM_INT(chunk, 4)) {
+                if (!gCurrent_net_game->options.open_game) {
+                    NetFullScreenMessage(0x59, 0);
+                    gProgram_state.prog_status = eProg_idling;
+                } else {
+                    gPending_race = RM_INT(chunk, 0xc);
+                }
+            }
+            break;
+        case 16:
+            ReceivedCarData((tNet_message_chunk_car_data*)chunk);
+            break;
+        case 17:
+            ReceivedNonCar((tNet_message_chunk_non_car*)chunk);
+            break;
+        case 18: /* race-clock sync */
+            if (pReceive_time + 10 < pMessage->header.field_0x10 - (tU32)RM_INT(chunk, 4)) {
+                gRace_start += pReceive_time + RM_INT(chunk, 4) - pMessage->header.field_0x10;
+            }
+            break;
+        case 19: /* confirmation */
+            player = NetPlayerFromID(RM_INT(chunk, 4));
+            if (player != NULL) {
+                player->awaiting_confirmation = 0;
+            }
+            break;
+        case 20:
+        case 21:
+            break;
+        case 22:
+            ReceivedPowerup((tNet_message_chunk_powerup*)chunk);
+            break;
+        case 23:
+            ReceivedRecover((tNet_message_chunk_recover*)chunk);
+            break;
+        case 24: /* race scores */
+            FUN_0049b7e0(RM_INT(chunk, 4));
+            for (j = 0; j < gNumber_of_net_players; j++) {
+                gNet_players[j].score2 = RM_INT(chunk, 8 + 4 * j);
+            }
+            break;
+        case 25:
+            ReceivedWasted(chunk);
+            break;
+        case 27:
+            FUN_0049bad0(chunk, pMessage, pReceive_time);
+            break;
+        case 28:
+            ReceivedNonCarPosition((tNet_message_chunk_non_car_position*)chunk);
+            break;
+        case 29:
+            ReceivedCopInfo();
+            break;
+        case 30: /* game scores */
+            gReceived_game_scores = 1;
+            for (j = 0; j < gNumber_of_net_players; j++) {
+                gNet_players[j].field_0x7c = RM_INT(chunk, 4 + 0xc * j);
+                gNet_players[j].field_0x88 = RM_INT(chunk, 8 + 0xc * j);
+                gNet_players[j].score = RM_INT(chunk, 0xc + 0xc * j);
+            }
+            break;
+        case 31:
+            ReceivedOilSpill((tNet_message_chunk*)chunk);
+            break;
+        case 32:
+            ReceivedCrush(chunk);
+            break;
+        case 33:
+            QueueNetSmash((tQueued_net_smash*)chunk);
+            break;
+        case 34:
+            FUN_004f6320((tSmashable_noncar_action*)chunk);
+            break;
+        case 35:
+            ReceivedRepulseOpponents((tNet_message_chunk_powerup*)chunk);
+            break;
+        case 36:
+            FUN_0043c940(chunk);
+            break;
+        case 37:
+            ReceivedFullDetachBit(chunk);
+            break;
+        case 38:
+            FUN_0043cd60(chunk);
+            break;
+        case 39:
+            ReceivedDetachedNonCarData(chunk);
+            break;
+        case 40:
+            FUN_0043d5f0(chunk);
+            break;
+        case 41:
+            FUN_0043d810(chunk);
+            break;
+        case 42:
+            ReceivedCrushSync((tNet_message_chunk_car_crush_sync*)chunk);
+            break;
+        case 43:
+            ReceivedCrushReattachBit((tNet_message_chunk_crush_reattach_bit*)chunk);
+            break;
+        case 44:
+            ToggleFlapsFromNetwork((tNet_message_chunk*)chunk);
+            break;
+        case 45:
+            FUN_004984c0((tNet_message_chunk_car_reposition*)chunk);
+            break;
+        case 46:
+            ReceivedStatusReport(chunk);
+            break;
+        case 47:
+            FUN_00497860((tNet_message*)chunk, pMessage);
+            break;
+        case 48:
+            ReceivedNonCarActivation(chunk);
+            break;
+        case 49:
+            ReceiveMineUpdate((tNet_message_chunk_mine_explode*)chunk);
+            break;
+        case 50: { /* a car got repositioned after a recovery */
+            int index;
+
+            if (!gProgram_state.racing) {
+                break;
+            }
+            index = chunk[0xc];
+            ExpandMatrix34(&gNet_players[index].car->car_master_actor->t.t.mat, (tCompressed_matrix3*)(chunk + 0xe), RM_INT(chunk, 8));
+            ReinitialiseCar(gNet_players[index].car);
+            if (index == gThis_net_player_index) {
+                if (!gInterface_within_race_mode) {
+                    FadePaletteDown();
+                }
+                CancelPendingCunningStunt();
+                gProgram_state.credits = gCurrent_net_game->options.starting_credits;
+                InitialiseExternalCamera();
+            }
+            gNet_players[index].last_waste_message = 0;
+            gNet_players[index].wasteage_attributed = 0;
+            break;
+        }
+        case 51:
+            ReceivedCrushDetach(chunk);
+            break;
+        default:
+            break;
+        }
+        if (timer != 0) {
+            Timers_Pop(timer);
+        }
+    }
 #else
     __asm {
             sub esp, 0x11c
@@ -8317,7 +9044,7 @@ void C2_NAKED C2_HOOK_FASTCALL FillInThisPlayer(tNet_game_details* pGame, tNet_g
     pPlayer->host = pHost;
     pPlayer->ID = PDNetExtractPlayerID(pGame);
     strcpy(pPlayer->player_name, gProgram_state.player_name);
-    pPlayer->last_heard_from_him = PDGetTotalTime();
+    pPlayer->this_players_time_stamp = PDGetTotalTime();
     pPlayer->car_index = pCar_index;
     pPlayer->reposition_time = 0;
     pPlayer->last_waste_message = 0;
@@ -8594,7 +9321,7 @@ void C2_NAKED C2_HOOK_FASTCALL NetPlayersChanged(int pPlayer_count, tNet_game_pl
     gNumber_of_net_players = pPlayer_count;
     memcpy(gNet_players, pPlayers, pPlayer_count * sizeof(tNet_game_player_info));
     for (i = 0; i < gNumber_of_net_players; i++) {
-        gNet_players[i].this_players_time_stamp = PDGetTotalTime();
+        gNet_players[i].last_heard_from_him = PDGetTotalTime();
     }
     ForceRebuildActiveCarList();
     if (gCurrent_net_game->type == 7) {
@@ -9789,15 +10516,6 @@ int C2_NAKED C2_HOOK_FASTCALL NetGetContentsSize(tU8 pType, int pOption) {
 
 // FUNCTION: CARMA2_HW 0x0049f650
 tNet_message* C2_HOOK_FASTCALL NetBuildMessage(undefined pArg1, undefined4 pArg2) {
-#ifndef CARPOCALYPSE2_MATCHING
-    tNet_message* message;
-
-    message = NetAllocateMessage(sizeof(tNet_message_header) + 1);
-    message->contents.raw.header.type = pArg1;
-    message->header.field_0x14 = 0;
-    message->header.field_0x16 = sizeof(tNet_message_header) + 1;
-    return message;
-#else
     int size;
     tNet_message* message;
 
@@ -9809,7 +10527,6 @@ tNet_message* C2_HOOK_FASTCALL NetBuildMessage(undefined pArg1, undefined4 pArg2
         message->contents.raw.header.type = pArg1;
     }
     return message;
-#endif
 }
 
 // NetBuildGuaranteedMessage
@@ -12457,11 +13174,168 @@ tCar_spec* C2_HOOK_FASTCALL NetCarFromPlayerID(tPlayer_ID pPlayer) {
 // StatReceivePacket
 
 // StatSendPacket
+typedef struct tNet_score_entry {
+    int player_index;
+    int score;
+    int out_of_game;
+} tNet_score_entry;
+
+int C2_HOOK_CDECL SortNetScoresAscending(const void* pFirst, const void* pSecond);
+int C2_HOOK_CDECL SortNetScoresDescending(const void* pFirst, const void* pSecond);
+extern tU32 gNet_score_last_flash;
+extern int gNet_score_flash_state;
+
 // FUNCTION: CARMA2_HW 0x00499a00
 void C2_NAKED C2_HOOK_FASTCALL DoNetScores2(int pOnly_sort_scores) {
 #ifndef CARPOCALYPSE2_MATCHING
+    tNet_score_entry scores[12];
+    tNet_game_player_info* player;
+    br_actor** actor_ptr;
+    br_actor* actor;
+    int ascending;
+    int i;
+    int index;
+    int my_position;
+    int score;
+    int font;
+    int text_y;
+    int icon_y;
+    char rank_str[2];
+    char s[256];
 
-    NOT_IMPLEMENTED();
+    ascending = gCurrent_net_game->type == eNet_game_type_checkpoint || gCurrent_net_game->type == eNet_game_type_6;
+    Flash(200, &gNet_score_last_flash, &gNet_score_flash_state);
+    for (i = 0; i < gNumber_of_net_players; i++) {
+        player = &gNet_players[i];
+        if (player->player_status >= 6) {
+            scores[i].player_index = i;
+            scores[i].score = player->score2;
+            if (abs(player->score2) != 1000000 && (player->score2 >= 0 || gCurrent_net_game->type == eNet_game_type_1)) {
+                scores[i].out_of_game = 0;
+            } else {
+                scores[i].out_of_game = player->last_score_index + 1;
+            }
+        } else {
+            scores[i].player_index = -1;
+            scores[i].score = ascending ? 1000001 : -1000001;
+            scores[i].out_of_game = 1000;
+        }
+    }
+    for (; i < (int)CARPOCALYPSE2_ASIZE(scores); i++) {
+        scores[i].player_index = -1;
+        scores[i].score = ascending ? 1000001 : -1000001;
+        scores[i].out_of_game = 1000;
+    }
+    qsort(scores, CARPOCALYPSE2_ASIZE(scores), sizeof(scores[0]), ascending ? SortNetScoresAscending : SortNetScoresDescending);
+    my_position = -1;
+    for (i = 0; i < gNumber_of_net_players; i++) {
+        if (scores[i].player_index == gThis_net_player_index) {
+            my_position = i;
+            break;
+        }
+    }
+
+    actor_ptr = gNet_score_actors;
+    text_y = 1;
+    icon_y = -1;
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(scores); i++) {
+        index = scores[i].player_index;
+        if (index >= 0) {
+            gNet_players[index].last_score_index = i;
+        }
+        if (pOnly_sort_scores || index < 0) {
+            continue;
+        }
+        player = &gNet_players[index];
+
+        /* score box: highlighted for the local player */
+        if (!gNet_score_scene_initialised) {
+            FUN_0049a410();
+        }
+        if (gNet_score_scene_initialised) {
+            actor = *actor_ptr;
+            actor->material = gNet_score_materials[i == my_position ? 1 : 0];
+            actor->model = gNet_score_model;
+            BrMatrix34Translate(&actor->t.t.mat, 220.f, (float)(icon_y + 240), 0.f);
+            BrActorAdd(gNet_score_root, actor);
+            BrZbSceneRender(gNet_score_root, gNet_score_camera, gRender_screen, gDepth_buffer);
+            BrActorRemove(actor);
+        }
+        font = i == my_position ? 0x13 : 0x12;
+
+        /* the fox's name blinks */
+        if (gNet_score_flash_state || gCurrent_net_game->type != eNet_game_type_foxy || index != gIt_or_fox) {
+            if (player->name_not_clipped) {
+                while (DRTextWidth(&gFonts[6], player->player_name) > 77) {
+                    player->player_name[strlen(player->player_name) - 1] = '\0';
+                }
+                player->name_not_clipped = 0;
+            }
+            PolyFontText(player->player_name, 0x223, text_y + 4, font, 0, 0);
+        }
+
+        score = player->score2;
+        s[0] = '\0';
+        if (abs(score) == 1000000) {
+            if (gNet_score_flash_state) {
+                strcpy(s, GetMiscString(0xad));
+            }
+        } else {
+            switch (gCurrent_net_game->type) {
+            case eNet_game_type_fight_to_death:
+                sprintf(s, "%d%%", score);
+                break;
+            case eNet_game_type_1:
+            case eNet_game_type_2:
+                sprintf(s, "%d", score);
+                break;
+            case eNet_game_type_checkpoint:
+                sprintf(s, "%d left", score >> 16);
+                break;
+            case eNet_game_type_4:
+                if (score >= 0) {
+                    sprintf(s, "%s -%d-", GetMiscString(0x5c), score);
+                } else if (gNet_score_flash_state) {
+                    sprintf(s, "%s", GetMiscString(0x5d));
+                }
+                break;
+            case eNet_game_type_5:
+                sprintf(s, "%d-%d", score / gCurrent_race.check_point_count + 1, score % gCurrent_race.check_point_count + 1);
+                break;
+            case eNet_game_type_6:
+                if (score == 0) {
+                    sprintf(s, "%s", GetMiscString(0xc0));
+                } else if (gNet_score_flash_state) {
+                    sprintf(s, "%s", GetMiscString(0xc1));
+                }
+                break;
+            case eNet_game_type_foxy:
+                if (index != gIt_or_fox || gNet_score_flash_state) {
+                    TimerString(score, s, 0, 1, 0);
+                }
+                break;
+            default:
+                break;
+            }
+        }
+
+        rank_str[0] = (char)('0' + i);
+        rank_str[1] = '\0';
+        PolyFontText(rank_str, 0x270, text_y + 3, 0x19, 0, 0);
+
+        gCar_icons_model_actor->material->colour_map = gTexture_maps[gCar_icons[player->car_index].index];
+        BrMatrix34Translate(&gCar_icons_model_actor->t.t.mat, 610.f, (float)(icon_y - 20), 0.f);
+        BrMaterialUpdate(gCar_icons_model_actor->material, BR_MATU_COLOURMAP);
+        gCar_icons_model_actor->model = gCar_icons[player->car_index].model;
+        BrActorAdd(gNet_score_camera, gCar_icons_model_actor);
+        BrZbsSceneRender(gNet_score_camera, gNet_score_camera, gBack_screen, gDepth_buffer);
+        BrActorRemove(gCar_icons_model_actor);
+
+        PolyFontText(s, 0x223, text_y + 0x12, font, 0, 0);
+        icon_y -= 40;
+        text_y += 40;
+        actor_ptr++;
+    }
 #else
     __asm {
             sub esp, 0x1d8
@@ -13534,12 +14408,6 @@ extern void C2_HOOK_FASTCALL FUN_0043c940(void* pPayload);
 extern void C2_HOOK_FASTCALL FUN_0043cd60(void* pPayload);
 extern void C2_HOOK_FASTCALL ReceiveMineUpdate(tNet_message_chunk_mine_explode* pChunk);
 
-typedef struct tNet_score_entry {
-    int player_index;
-    int score;
-    int out_of_game;
-} tNet_score_entry;
-
 // GLOBAL: CARMA2_HW 0x0068d94c
 tU32 gNet_score_last_flash;
 
@@ -13793,7 +14661,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004a48d0(void* pPayload, void* pMessage) {
         if (gThis_net_player_index < 0) {
             FatalError(0x69);
         }
-        gNet_players[0].this_players_time_stamp = PDGetTotalTime();
+        gNet_players[0].last_heard_from_him = PDGetTotalTime();
         iVar3 = gNumber_of_net_players;
         gCurrent_race.number_of_racers = gNumber_of_net_players;
         if (gStart_race_sent != 0 && (iVar4 = 0, 0 < gNumber_of_net_players)) {

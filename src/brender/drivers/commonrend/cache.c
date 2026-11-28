@@ -18,6 +18,9 @@ static void ProcessSceneLights(state_cache* cache, const state_light* lights) {
 
         if (light->type == BRT_NONE)
             continue;
+        /* The shared shader declares SHADER_MAX_LIGHTS, not BR_MAX_LIGHTS. */
+        if (cache->scene.num_lights >= SHADER_MAX_LIGHTS)
+            break;
 
         shader_data_light* alp = cache->scene.lights + cache->scene.num_lights;
 

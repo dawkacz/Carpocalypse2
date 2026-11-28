@@ -5,6 +5,8 @@
 
 #include "carpocalypse2_types.h"
 
+struct tCollision_contact;
+
 // DRActorToRoot
 
 extern void C2_HOOK_FASTCALL InitRayCasting(void);
@@ -42,6 +44,8 @@ extern void C2_HOOK_FASTCALL InitRayCasting(void);
 #include "c2_hooks.h"
 
 #include "carpocalypse2_types.h"
+
+struct tCollision_contact;
 
 extern br_actor* gY_picking_camera;
 
@@ -109,17 +113,17 @@ int C2_HOOK_FASTCALL FUN_00423c00(tPhysics_object* pOwner, br_scalar* pSphere, v
 
 void C2_HOOK_FASTCALL FUN_0045e850(tFace_ref* pFace, br_vector3* pSphere_center, br_vector3* pSphere_vertex, br_scalar pRadius, br_vector3* pNormal, br_vector3* pClosest_point, br_scalar* pDistance);
 
-int C2_HOOK_FASTCALL FUN_00424270(float* pStart, float* pEnd, int* volatile param_3, int param_4, undefined4 param_5, int param_6, int param_7, int param_8);
+int C2_HOOK_FASTCALL FUN_00424270(float* pStart, float* pEnd, tPhysics_object* pObject, tPhysics_shape* pBounds_shape, struct tCollision_contact* pCollision_list, int pCollision_count, tFace_ref* pFace, tCollision_shape_test_data* pShape_data);
 
-int C2_HOOK_FASTCALL FUN_00424990(float* p1, float* p2, float* p3, float* p4, float* p5, float* p6, float* p7, undefined4 p8, int p9, int p10);
+int C2_HOOK_FASTCALL FUN_00424990(float* p1, float* p2, float* p3, float* p4, float* p5, float* p6, struct tCollision_contact* p7, undefined4 p8, tPhysics_object* p9, tPhysics_object* p10);
 
-int C2_HOOK_FASTCALL FUN_00422fe0(float* pCollision_list, float* pContact_pos, float pT, float* pNormal, undefined4 pUnk5, int pCollision_count, tPhysics_object* pOwner, int pType, void* pCollision_data, float* pOptional_normal);
+int C2_HOOK_FASTCALL FUN_00422fe0(struct tCollision_contact* pCollision_list, float* pContact_pos, float pT, float* pNormal, undefined4 pUnk5, int pCollision_count, tPhysics_object* pOwner, int pType, void* pCollision_data, float* pOptional_normal);
 
 int C2_HOOK_FASTCALL FUN_00423ce0(br_vector3* pStart, br_vector3* pEnd, tPhysics_object* pOwner, br_scalar* pSphere, void* pCollision_list, int pCollision_count, br_vector3* pEdge_start, br_vector3* pEdge_end, void* pCollision_data);
 
-int C2_HOOK_FASTCALL FUN_00424140(tPhysics_object* pObject, tPhysics_shape* pBounds_shape, tPhysics_shape* pRay_shape, int pCollision_count, undefined4 pArg5, tU8* pPolyhedron_data, undefined4 pArg7);
+int C2_HOOK_FASTCALL FUN_00424140(tPhysics_object* pObject, tPhysics_shape* pBounds_shape, struct tCollision_contact* pCollision_list, int pCollision_count, undefined4 pArg5, tCollision_shape_test_data* pPolyhedron_data, undefined4 pArg7);
 
-int C2_HOOK_FASTCALL FUN_00425630(const br_vector3* param_1, const br_vector3* param_2, const br_vector3* param_3, const br_vector3* param_4, const br_vector3* param_5, const br_vector3* param_6, const br_vector3* param_7, const br_vector3* param_8, float* param_9, undefined4 param_10, const tPhysics_object* param_11, const tPhysics_object* param_12);
+int C2_HOOK_FASTCALL FUN_00425630(const br_vector3* param_1, const br_vector3* param_2, const br_vector3* param_3, const br_vector3* param_4, const br_vector3* param_5, const br_vector3* param_6, const br_vector3* param_7, const br_vector3* param_8, struct tCollision_contact* param_9, undefined4 param_10, const tPhysics_object* param_11, const tPhysics_object* param_12);
 
 extern int gSensible_place_collect_active;
 

@@ -1091,6 +1091,11 @@ void C2_NAKED C2_HOOK_FASTCALL LoadPowerups(void) {
                 BRPM_convert(the_powerup->icon, gBack_screen->type);
             }
             if (the_powerup->icon != NULL) {
+                the_powerup->material_prims[0].t = BRT_BLEND_B;
+                the_powerup->material_prims[0].v.b = 1;
+                the_powerup->material_prims[1].t = BRT_OPACITY_X;
+                the_powerup->material_prims[1].v.x = BR_FIXED_INT(255);
+                the_powerup->material_prims[2].t = BR_NULL_TOKEN;
                 the_powerup->icon_actor = CreateBillBoard(the_powerup->icon);
                 the_powerup->icon_actor->material->extra_prim = the_powerup->material_prims;
             }
@@ -2420,54 +2425,49 @@ void C2_NAKED C2_HOOK_FASTCALL CloseDownPowerUps(void) {
 // FUNCTION: CARMA2_HW 0x004def00
 void C2_NAKED C2_HOOK_FASTCALL CloseDownPowerUpsForCar(tCar_spec* pCar) {
 #ifndef CARPOCALYPSE2_MATCHING
-    int powerup_address;
-    int message_address;
-    tU32 total_time;
-    int* active_powerup;
-    int* picked_up_powerup;
-    int powerup_offset;
+    /* The player's car loses every powerup it holds (wasted, race over): run each one's lose handler,
+     * tell the replay / the other players, clear it from the car and fizzle its headup icon.
+     * The port walked gPowerup_array and gPickedup_powerups through int addresses with 4-byte-pointer
+     * strides (decompiler output): fine on x86, garbage on x64. Same steps with typed pointers. */
     int i;
     int j;
+    tPowerup* powerup;
 
-    if (((pCar != NULL) && (pCar->driver == eDriver_local_human)) && (i = 0, 0 < gNumber_of_powerups)) {
-        powerup_offset = 0;
-        active_powerup = pCar->powerups;
-        do {
-            if ((*active_powerup != 0) && (powerup_address = powerup_offset + (int)gPowerup_array, (((tPowerup*)powerup_address)->net_type & 1) == 0)) {
-                if (((tPowerup*)powerup_address)->got_time != 0 && ((tPowerup*)powerup_address)->lose_proc != NULL) {
-                    ((tPowerup*)powerup_address)->lose_proc((tPowerup*)powerup_address, ((tPowerup*)powerup_address)->car);
+    if (pCar == NULL || pCar->driver != eDriver_local_human) {
+        return;
+    }
+    for (i = 0; i < gNumber_of_powerups; i++) {
+        powerup = &gPowerup_array[i];
+        if (pCar->powerups[i] == 0 || (powerup->net_type & 1) != 0) {
+            continue;
+        }
+        if (powerup->got_time != 0 && powerup->lose_proc != NULL) {
+            powerup->lose_proc(powerup, powerup->car);
+        }
+        if (powerup->net_type & 0x80) {
+            ARPowerupLose(powerup, powerup->car);
+        }
+        if (gNet_mode != eNet_mode_none) {
+            tNet_message* message;
+
+            message = NetBuildGuaranteedMessage(0x16, 0);
+            *(int*)((tU8*)message + 0x28) = 2;
+            *(tPlayer_ID*)((tU8*)message + 0x1c) = gLocal_net_ID;
+            *(int*)((tU8*)message + 0x20) = i;
+            NetGuaranteedSendMessageToAllPlayers(gCurrent_net_game, message, 0);
+        }
+        gProgram_state.current_car.powerups[i] = 0;
+        if (powerup->initial_value == 0) {
+            for (j = 0; j < gNumber_of_icons; j++) {
+                if (gPickedup_powerups[j].powerup == powerup) {
+                    gPickedup_powerups[j].fizzle_stage = 3;
+                    gPickedup_powerups[j].fizzle_direction = -1;
+                    gPickedup_powerups[j].fizzle_start = GetTotalTime();
+                    break;
                 }
-                if (((tPowerup*)powerup_address)->net_type & 0x80) {
-                    ARPowerupLose((tPowerup*)powerup_address, ((tPowerup*)powerup_address)->car);
-                }
-                if (gNet_mode != 0) {
-                    message_address = (int)NetBuildGuaranteedMessage(0x16, 0);
-                    *(int*)(message_address + 0x28) = 2;
-                    *(tPlayer_ID*)(message_address + 0x1c) = gLocal_net_ID;
-                    *(int*)(message_address + 0x20) = (powerup_address - (int)gPowerup_array) / 0xac;
-                    NetGuaranteedSendMessageToAllPlayers(gCurrent_net_game, (tNet_message*)message_address, 0);
-                }
-                gProgram_state.current_car.powerups[(powerup_address - (int)gPowerup_array) / 0xac] = 0;
-                if (((tPowerup*)powerup_address)->initial_value == 0 && (j = 0, 0 < gNumber_of_icons)) {
-                    picked_up_powerup = (int*)&gPickedup_powerups[0].powerup;
-                    while (j < gNumber_of_icons) {
-                        if (powerup_address == *picked_up_powerup) {
-                            gPickedup_powerups[j].fizzle_stage = 3;
-                            gPickedup_powerups[j].fizzle_direction = -1;
-                            total_time = GetTotalTime();
-                            gPickedup_powerups[j].fizzle_start = total_time;
-                            break;
-                        }
-                        j++;
-                        picked_up_powerup += 5;
-                    }
-                }
-                ((tPowerup*)powerup_address)->got_time = 0;
             }
-            i++;
-            active_powerup++;
-            powerup_offset += 0xac;
-        } while (i < gNumber_of_powerups);
+        }
+        powerup->got_time = 0;
     }
 #else
     __asm {
@@ -3661,7 +3661,8 @@ __inline void C2_HOOK_FASTCALL MungeKeyboardPowerup(void) {
                 if (powerup->value >= 0) {
                     KeyboardPowerupFinished(powerup, 1);
                 }
-        } else
+            }
+        } else {
             LosePowerup(powerup);
         }
     }
@@ -3680,6 +3681,21 @@ void C2_HOOK_FASTCALL LoseAllSimilarPowerups(tPowerup* pThe_powerup) {
     for (i = 0, the_powerup = gPowerup_array; i < gNumber_of_powerups; i++, the_powerup++) {
         if (the_powerup != pThe_powerup && the_powerup->got_time != 0
             && (pThe_powerup->group_inclusion & the_powerup->group_inclusion) != 0) {
+            LosePowerup(the_powerup);
+        }
+    }
+}
+
+/* No known address (likely inlined into its netgame.c caller); logic follows Carmageddon 1. */
+void C2_HOOK_FASTCALL LoseAllLocalPowerups(tCar_spec* pCar) {
+    int i;
+    tPowerup* the_powerup;
+
+    if (pCar->driver != eDriver_local_human) {
+        return;
+    }
+    for (i = 0, the_powerup = gPowerup_array; i < gNumber_of_powerups; i++, the_powerup++) {
+        if (the_powerup->got_time != 0) {
             LosePowerup(the_powerup);
         }
     }
@@ -4094,20 +4110,16 @@ void C2_NAKED C2_HOOK_FASTCALL DoPowerupPeriodics(tU32 pFrame_period) {
 
 #undef PERIODIC_POWERUP
 
+extern tU32 gFrame_period;
+
 // FUNCTION: CARMA2_HW 0x004df650
 void C2_HOOK_CDECL RenderSpinningPowerup(br_actor* actor, br_model* model, br_material* material, void* order_table, br_uint_8 style, int on_screen) {
-    if (actor->user == NULL) {
-        actor->user = (void*)(uintptr_t)GetTotalTime();
-    } else {
-        tU32 prev;
-        tU32 now;
-        tU32 diff;
+    float degrees;
 
-        now = GetTotalTime();
-        prev = (tU32)(uintptr_t)actor->user;
-        diff = (now - prev) / 16;
-        actor->user = (void*)(uintptr_t)now;
-        BrMatrix34PreRotateY(&actor->t.t.mat, BR_ANGLE_DEG(diff));
+    /* One degree per 16ms. An integer step of 16ms is zero on a faster frame, so the mesh never turns. */
+    degrees = (float)gFrame_period / 16.f;
+    if (degrees > 0.f) {
+        BrMatrix34PreRotateY(&actor->t.t.mat, BR_ANGLE_DEG(degrees));
     }
     BrZsModelRender(actor, model, material, order_table, style, on_screen, 0);
 }
@@ -4147,18 +4159,17 @@ void C2_HOOK_FASTCALL SetSpinningPowerup(br_actor* pActor, int pOpacity) {
 
 // FUNCTION: CARMA2_HW 0x004dfe10
 void C2_HOOK_CDECL RenderChangingPowerup(br_actor* actor, br_model* model, br_material* material, void* order_table, br_uint_8 style, int on_screen) {
+    float degrees;
+    tU32 now;
+    tU32 prev;
+
     if (actor->user == NULL) {
         actor->user = (void*)(uintptr_t)GetTotalTime();
         actor->model = gModel_powerup_armor;
     } else {
-        tU32 prev;
-        tU32 now;
-        tU32 diff;
-
         now = GetTotalTime();
         prev = (tU32)(uintptr_t)actor->user;
-        diff = (now - prev) / 16;
-        if (diff > 15) {
+        if (now - prev >= 256) {
             if (actor->model == gModel_powerup_armor) {
                 actor->model = gModel_powerup_power;
             } else if (actor->model == gModel_powerup_power) {
@@ -4168,7 +4179,10 @@ void C2_HOOK_CDECL RenderChangingPowerup(br_actor* actor, br_model* model, br_ma
             }
             actor->user = (void*)(uintptr_t)now;
         }
-        BrMatrix34PreRotateY(&actor->t.t.mat, BR_ANGLE_DEG(diff + 12));
+    }
+    degrees = (float)gFrame_period / 16.f * 13.f;
+    if (degrees > 0.f) {
+        BrMatrix34PreRotateY(&actor->t.t.mat, BR_ANGLE_DEG(degrees));
     }
     BrZsModelRender(actor, model, material, order_table, style, on_screen, 0);
 }
@@ -6681,7 +6695,7 @@ void C2_HOOK_FASTCALL ResetInvulnerability(tPowerup* powerup, tCar_spec* car) {
             return;
         }
     }
-    *(int *)((tU8 *)car + 0x1b4) = 0;
+    car->invulnerable_no_crushage = 0;
     *(int *)((tU8 *)car + 0x1b8) = 0;
 }
 
@@ -7533,7 +7547,9 @@ void C2_NAKED C2_HOOK_FASTCALL KeyboardPowerupFinished(tPowerup* pPowerup, int p
 int C2_NAKED C2_HOOK_FASTCALL DrawSinglePowerupIcon(int pDraw, int pTime, tPowerup* pPowerup, tHeadup_icon* pIcon, int pX, int pY, int pUpdate_x) {
 #ifndef CARPOCALYPSE2_MATCHING
     br_pixelmap *fizzle_pix;
-    char s[8];
+    /* 8 in the original; 16 so that an out-of-range value (a negative charge printed as unsigned
+     * gives "71582:47" + NUL = 9 bytes) cannot trip the stack guard and kill the game */
+    char s[16];
     int timer;
 
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tGraf_data, power_up_space_between_icon_text_dx, 0x294);

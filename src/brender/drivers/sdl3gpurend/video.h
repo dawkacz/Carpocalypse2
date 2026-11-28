@@ -97,12 +97,14 @@ typedef struct _VIDEO {
     SDL_GPUShader* textVertShader;
     SDL_GPUShader* textFragShader;
 
-    SDL_GPUGraphicsPipeline* brenderPipeline;
-    SDL_GPUGraphicsPipeline* brenderPipelineNoDepth;
-    SDL_GPUGraphicsPipeline* brenderPipelineLE;
-    SDL_GPUGraphicsPipeline* brenderBlendPipeline;
-    SDL_GPUGraphicsPipeline* brenderBlendPipelineNoDepth;
-    SDL_GPUGraphicsPipeline* brenderBlendPipelineLE;
+    /* [0] two-sided (no cull). [1] one-sided, clockwise front. [2] one-sided,
+     * winding reversed by a negative MVP determinant. Matches glrend. */
+    SDL_GPUGraphicsPipeline* brenderPipe[3];
+    SDL_GPUGraphicsPipeline* brenderPipeNoDepth[3];
+    SDL_GPUGraphicsPipeline* brenderPipeLE[3];
+    SDL_GPUGraphicsPipeline* brenderBlendPipe[3];
+    SDL_GPUGraphicsPipeline* brenderBlendPipeNoDepth[3];
+    SDL_GPUGraphicsPipeline* brenderBlendPipeLE[3];
     SDL_GPUGraphicsPipeline* defaultPipeline;
     SDL_GPUGraphicsPipeline* overlayPipeline;
     SDL_GPUGraphicsPipeline* textPipeline;
@@ -131,16 +133,12 @@ typedef struct _VIDEO {
     SDL_GPUFence* frameFence[MAX_FRAMES_IN_FLIGHT];
     SDL_GPUFence* ringUploadFence[MAX_FRAMES_IN_FLIGHT];
 
-    /* Per-frame CPU->GPU staging for texture uploads. SDL3GPUREND_UploadBufferToImage
-     * memcpy's into the current slot's mapped transfer buffer, then records a
-     * copy pass into the slot's own upload command buffer and submits it
-     * immediately with uploadFence. The slot is never reused until that fence
-     * signals, so uploads are safe to record from anywhere (frame loop or
-     * out-of-frame asset loading). No manual barriers — SDL3 GPU inserts them. */
+    /* Per-frame CPU->GPU staging. Copies in a frame share one submit from
+     * Present. EnsureRecording waits that fence before the buffer is reused. */
     SDL_GPUTransferBuffer* stagingTransfer[MAX_FRAMES_IN_FLIGHT];
     void* stagingMapped[MAX_FRAMES_IN_FLIGHT];
     size_t stagingOffset[MAX_FRAMES_IN_FLIGHT];
-    size_t stagingSize;
+    size_t stagingSize[MAX_FRAMES_IN_FLIGHT]; /* per slot: slots grow independently */
     SDL_GPUFence* uploadFence[MAX_FRAMES_IN_FLIGHT];
 
     /* Shared persistent dynamic VBO/IBO rings for small models (electro-ray
@@ -255,6 +253,12 @@ typedef struct _VIDEO {
     shader_data_model modelData;
     shader_data_light lightData;
 
+    /* Blended draws deferred to the end of the scene, sorted back to front
+     * (see SDL3GPUREND_QueueTransparent). */
+    struct sdl3_transparent_draw* transparent;
+    int transparentCount;
+    int transparentCap;
+
     /* Host-side hooks copied from br_device_sdl3gpu_callback_procs at
      * SDL3GPUREND_VideoOpen. Optional — the driver tolerates NULL (no resize
      * detection), which is what keeps the driver buildable/runnable outside
@@ -300,7 +304,7 @@ SDL_GPUGraphicsPipeline* SDL3GPUREND_CreateGraphicsPipeline(HVIDEO hVideo,
     const SDL_GPUVertexAttribute* attrDescs, uint32_t attrCount,
     uint32_t width, uint32_t height, bool blendEnable,
     bool depthTestEnable, bool depthWriteEnable,
-    SDL_GPUCompareOp compareOp);
+    SDL_GPUCompareOp compareOp, SDL_GPUCullMode cullMode, SDL_GPUFrontFace frontFace);
 
 /* Copies the scene UBO payload into hVideo->sceneData. The actual push to the
  * GPU happens in SDL3GPUREND_SceneBegin (uniform slot 1 on both stages), so the
@@ -314,6 +318,25 @@ void SDL3GPUREND_SceneBegin(HVIDEO hVideo);
 /* Pushes the per-draw model payload to uniform slot 0 on both stages. Called
  * by modelrender.c immediately before the draw. */
 void SDL3GPUREND_PushModel(HVIDEO hVideo, const void* data, size_t size);
+
+/* Defers one blended draw until the opaque geometry of the scene is down.
+ * Blended pipelines do not write depth, so drawing them in game order let
+ * anything behind them that the game drew later paint over them (the
+ * chain-link fence MESH on the Beaver City rooftop was overwritten by the
+ * concrete and cars behind it). glrend defers the same draws
+ * (glrend/transparency.c). The buffers stay valid until the frame's fence
+ * is waited, so only the binding and the model uniforms are recorded.
+ * view_z: view-space depth of the group centre (more negative = farther).
+ * Returns false if the queue could not grow; draw immediately then. */
+bool SDL3GPUREND_QueueTransparent(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
+    SDL_GPUBuffer* vbo, size_t vboOffset, SDL_GPUBuffer* ibo, size_t iboOffset,
+    SDL_GPUTexture* texture, SDL_GPUSampler* sampler, uint32_t indexCount, uint32_t firstIndex,
+    const shader_data_model* model, float view_z);
+
+/* Draws the queued blended draws farthest first and empties the queue. Runs
+ * at scene begin/end and before a render pass ends, while the scene's
+ * uniforms, viewport and depth are still those the draws were queued with. */
+void SDL3GPUREND_FlushTransparent(HVIDEO hVideo);
 
 void SDL3GPUREND_BeginRenderPass(HVIDEO hVideo);
 
@@ -365,10 +388,8 @@ void SDL3GPUREND_DrawSceneBackground(HVIDEO hVideo, int gx, int gy, int gw, int 
 
 /* Uploads `hostDataSize` bytes of host memory into `texture` (width x height
  * at dstX,dstY) through the current frame slot's staging transfer buffer. The
- * data is memcpy'd synchronously, then a copy pass is recorded into the slot's
- * upload command buffer and submitted immediately with the slot's uploadFence.
- * The next call on this slot waits that fence before reusing the staging, so
- * uploads are safe from the frame loop or out-of-frame track/asset loading.
+ * data is memcpy'd synchronously and the copy is submitted immediately. The
+ * staging buffer is cycled when the GPU still holds it, so the caller does not wait.
  * SDL3 GPU handles the layout transitions. Returns 0 on success, nonzero on
  * failure. */
 int SDL3GPUREND_UploadBufferToImage(HVIDEO hVideo, SDL_GPUTexture* texture,
@@ -388,6 +409,9 @@ int SDL3GPUREND_UploadBufferToBuffer(HVIDEO hVideo, SDL_GPUBuffer* buffer,
  * lists needed (unlike the VK driver's manual memory management). */
 void SDL3GPUREND_DeferFreeImage(HVIDEO hVideo, SDL_GPUTexture* texture, SDL_GPUSampler* sampler);
 void SDL3GPUREND_DeferFreeBuffer(HVIDEO hVideo, SDL_GPUBuffer* buffer);
+
+/* Drops buffers kept for per-frame immediate models. Call after the GPU is idle. */
+void SDL3GPUREND_ReleaseImmediateScrap(SDL_GPUDevice* device);
 
 /* Fills a screen-space rectangle in the CPU locked buffer with the transparent
  * magenta sentinel so it isn't composited over GPU-rendered content. */

@@ -101,6 +101,10 @@
       (SDL_GPUDevice* device, SDL_GPUTransferBuffer* transfer_buffer))      \
     X(ReleaseWindowFromGPUDevice, void,                                     \
       (SDL_GPUDevice* device, SDL_Window* window))                          \
+    X(SetGPUSwapchainParameters, bool,                                      \
+      (SDL_GPUDevice* device, SDL_Window* window,                           \
+       SDL_GPUSwapchainComposition swapchain_composition,                   \
+       SDL_GPUPresentMode present_mode))                                    \
     X(SetGPUScissor, void,                                                  \
       (SDL_GPURenderPass* render_pass, const SDL_Rect* rect))               \
     X(SetGPUViewport, void,                                                 \
@@ -119,6 +123,8 @@
       (SDL_GPUDevice* device, bool wait_all, SDL_GPUFence* const* fences,   \
        Uint32 num_fences))                                                  \
     X(WaitForGPUIdle, bool,                                                 \
-      (SDL_GPUDevice* device))
+      (SDL_GPUDevice* device))                                              \
+    X(WindowSupportsGPUPresentMode, bool,                                   \
+      (SDL_GPUDevice* device, SDL_Window* window, SDL_GPUPresentMode present_mode))
 
 #endif /* sdl3gpurend_syms_h */

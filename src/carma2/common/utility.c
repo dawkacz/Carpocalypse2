@@ -3424,7 +3424,8 @@ void C2_HOOK_FASTCALL PossibleService(void) {
 
 // FUNCTION: CARMA2_HW 0x00515610
 void C2_NAKED C2_HOOK_FASTCALL DRMatrix34TApplyP(br_vector3* pA, const br_vector3* pB, const br_matrix34* pC) {
-#if defined(_MSC_VER) && defined(_M_IX86)
+/* the asm reads its arguments from ecx/edx, which only holds for the naked fastcall matching build */
+#if defined(CARPOCALYPSE2_MATCHING) && defined(_MSC_VER) && defined(_M_IX86)
     __asm {
             fld dword ptr [edx + 4]
             fld dword ptr [edx + 8]
@@ -6971,7 +6972,8 @@ void C2_HOOK_FASTCALL NobbleNonzeroBlacks(br_pixelmap* pPalette) {
 // FUNCTION: CARMA2_HW 0x00518010
 C2_NAKED tU8* C2_HOOK_FASTCALL FUN_00518010(br_pixelmap* pPixelmap) {
 #ifndef CARPOCALYPSE2_MATCHING
-    int iVar1;
+    br_pixelmap* pal;
+    tU16* pal16;
     char cVar2;
     tU16 uVar3;
     char* extraout_EAX;
@@ -6995,15 +6997,15 @@ C2_NAKED tU8* C2_HOOK_FASTCALL FUN_00518010(br_pixelmap* pPixelmap) {
     br_pixelmap* pBack_screen;
     tU32* source_palette;
 
-    iVar1 = (int)gRender_palette;
+    pal = gRender_palette;
     if ((g16bit_palette == NULL) &&
         (g16bit_palette = BrPixelmapAllocate(5, 1, 0x100, NULL, 0), g16bit_palette == NULL)) {
         FatalError(kFatalError_OOM_S, "16-bit palette");
     }
-    if ((gPalette_changed == 0) || (gPalette_source != (br_pixelmap*)iVar1)) {
-        puVar7 = *(tU16**)((tU8*)g16bit_palette + 8);
+    if ((gPalette_changed == 0) || (gPalette_source != pal)) {
+        puVar7 = (tU16*)g16bit_palette->pixels;
         pBack_screen = gBack_screen;
-        source_palette = ((br_pixelmap*)iVar1)->pixels;
+        source_palette = pal->pixels;
         iVar9 = 0;
         do {
             switch (pBack_screen->type) {
@@ -7028,9 +7030,9 @@ LAB_005180d2:
             puVar7++;
         } while (iVar9 < 0x400);
         gPalette_changed = 1;
-        gPalette_source = (br_pixelmap*)iVar1;
+        gPalette_source = pal;
     }
-    iVar1 = *(int*)((tU8*)g16bit_palette + 8);
+    pal16 = (tU16*)g16bit_palette->pixels;
     extraout_EAX = BrMemAllocate((((pPixelmap->width + 0x3d) / 62) * 125 + 2), 0xfd);
     extraout_EAX_00 = BrMemAllocate((((pPixelmap->width + 0x3d) / 62) * 125 + 2) * pPixelmap->height, 0xfd);
     uVar8 = 2;
@@ -7040,9 +7042,9 @@ LAB_005180d2:
     if (pPixelmap->height != 0) {
         do {
             iVar9 = local_14 * pPixelmap->row_bytes;
-            pbVar4 = (tU8*)(iVar9 + (int)pPixelmap->pixels);
+            pbVar4 = (tU8*)pPixelmap->pixels + iVar9;
             uVar8 = 2;
-            bVar14 = *(char*)(iVar9 + (int)pPixelmap->pixels) == '\0';
+            bVar14 = *((char*)pPixelmap->pixels + iVar9) == '\0';
             iVar9 = 0;
             cVar2 = '\0';
             local_24 = 0;
@@ -7054,7 +7056,7 @@ LAB_005180d2:
                        ((local_10 = *pbVar4, (local_10 == 0) == bVar14))) {
                     if (!bVar14) {
                         uVar8 += 2;
-                        *(tU16*)pcVar12 = *(tU16*)(iVar1 + (tU32)local_10 * 2);
+                        *(tU16*)pcVar12 = pal16[local_10];
                         pcVar12 += 2;
                     }
                     iVar9++;

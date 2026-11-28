@@ -486,6 +486,20 @@ static void SDL3GPUREND_PurgeLockedRegions(HVIDEO hVideo, br_device_pixelmap* se
      * overlay, yielding a black screen. */
 }
 
+static br_uint_8 g_exp5[32];
+static br_uint_8 g_exp6[64];
+
+static void EnsureColourExpand(void) {
+    int i;
+
+    if (g_exp5[31] != 0)
+        return;
+    for (i = 0; i < 32; i++)
+        g_exp5[i] = (br_uint_8)((i * 255) / 31);
+    for (i = 0; i < 64; i++)
+        g_exp6[i] = (br_uint_8)((i * 255) / 63);
+}
+
 br_error BREND_CMETHOD_DECL(BREND_CLASS(br_device_pixelmap_), flush)(br_device_pixelmap* self) {
     HVIDEO hVideo = &self->screen->asFront.video;
 
@@ -524,28 +538,47 @@ br_error BREND_CMETHOD_DECL(BREND_CLASS(br_device_pixelmap_), flush)(br_device_p
             /* 565/555 -> BGRA8888. The transparent magenta sentinel (0xF81F)
              * becomes fully transparent so the blended overlay composite hides
              * it; overlay.frag also discards rgb==(1,0,1). */
-            int rShift = (self->pm_type == BR_PMT_RGB_565) ? 11 : 10;
-            int gShift = (self->pm_type == BR_PMT_RGB_565) ? 5 : 5;
-            int gMask = (self->pm_type == BR_PMT_RGB_565) ? 0x3F : 0x1F;
-            int gDiv = (self->pm_type == BR_PMT_RGB_565) ? 63 : 31;
+            int shift565 = self->pm_type == BR_PMT_RGB_565;
+            int rShift = shift565 ? 11 : 10;
+            int gMask = shift565 ? 0x3F : 0x1F;
+            const br_uint_8* gexp = shift565 ? g_exp6 : g_exp5;
             br_uint_32* rgba = BrScratchAllocate((size_t)self->pm_width * self->pm_height * 4);
             if (rgba == NULL)
                 return BRE_FAIL;
+            EnsureColourExpand();
             const br_uint_16* src = (const br_uint_16*)((char*)hVideo->lockedPixels + srcOffset);
+            const br_uint_16 mag = BR_COLOUR_565(31, 0, 31);
+            int row_w = self->pm_row_bytes / 2;
             for (int y = 0; y < self->pm_height; y++) {
-                for (int x = 0; x < self->pm_width; x++) {
-                    br_uint_16 p = src[y * (self->pm_row_bytes / 2) + x];
-                    if (p == BR_COLOUR_565(31, 0, 31)) {
-                        rgba[y * self->pm_width + x] = 0;  // transparent
-                    } else {
-                        int r5 = (p >> rShift) & 0x1F;
-                        int g = (p >> gShift) & gMask;
-                        int b5 = p & 0x1F;
-                        rgba[y * self->pm_width + x] = (b5 * 255 / 31)
-                            | ((g * 255 / gDiv) << 8)
-                            | ((r5 * 255 / 31) << 16)
-                            | (0xFF << 24);
+                const br_uint_16* line = src + y * row_w;
+                br_uint_32* out = rgba + y * self->pm_width;
+                int x = 0;
+                /* Most of the screen is the transparent sentinel after the sky purge. */
+                for (; x + 4 <= self->pm_width; x += 4) {
+                    if (line[x] == mag && line[x + 1] == mag && line[x + 2] == mag && line[x + 3] == mag) {
+                        out[x] = out[x + 1] = out[x + 2] = out[x + 3] = 0;
+                        continue;
                     }
+                    for (int k = 0; k < 4; k++) {
+                        br_uint_16 p = line[x + k];
+                        if (p == mag)
+                            out[x + k] = 0;
+                        else
+                            out[x + k] = g_exp5[p & 0x1F]
+                                | (gexp[(p >> 5) & gMask] << 8)
+                                | (g_exp5[(p >> rShift) & 0x1F] << 16)
+                                | (0xFF << 24);
+                    }
+                }
+                for (; x < self->pm_width; x++) {
+                    br_uint_16 p = line[x];
+                    if (p == mag)
+                        out[x] = 0;
+                    else
+                        out[x] = g_exp5[p & 0x1F]
+                            | (gexp[(p >> 5) & gMask] << 8)
+                            | (g_exp5[(p >> rShift) & 0x1F] << 16)
+                            | (0xFF << 24);
                 }
             }
             if (SDL3GPUREND_UploadBufferToImage(hVideo, hVideo->overlayTexture,
@@ -592,16 +625,21 @@ br_error BREND_CMETHOD_DECL(BREND_CLASS(br_device_pixelmap_), directLock)(br_dev
         int bpp = (self->pm_type == BR_PMT_RGB_565 || self->pm_type == BR_PMT_RGB_555) ? 2 : 4;
         br_uint_32 magenta = (bpp == 2) ? BR_COLOUR_565(31, 0, 31) : BR_COLOUR_RGB(255, 0, 255);
         {
-            /* our core has no _MemFill_A: fill the locked buffer pixel by pixel */
+            /* our core has no _MemFill_A: one 32-bit store covers two 565 pixels */
             br_uint_8* dst = hVideo->lockedPixels;
             size_t n = (size_t)self->pm_height * self->pm_row_bytes / bpp;
             size_t i;
-            for (i = 0; i < n; i++) {
-                if (bpp == 2) {
-                    ((br_uint_16*)dst)[i] = (br_uint_16)magenta;
-                } else {
+            if (bpp == 2) {
+                br_uint_32 pair = (br_uint_16)magenta | ((br_uint_32)(br_uint_16)magenta << 16);
+                br_uint_32* d32 = (br_uint_32*)dst;
+                size_t pairs = n / 2;
+                for (i = 0; i < pairs; i++)
+                    d32[i] = pair;
+                if (n & 1)
+                    ((br_uint_16*)dst)[n - 1] = (br_uint_16)magenta;
+            } else {
+                for (i = 0; i < n; i++)
                     ((br_uint_32*)dst)[i] = magenta;
-                }
             }
         }
         hVideo->frameFlushed = 1;

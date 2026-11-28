@@ -421,7 +421,7 @@ C2_NAKED FILE* C2_HOOK_FASTCALL PFfopen(const char* pPath, const char* mode) {
                         gTwatVfsFiles[file_index].pos = data;
                         gTwatVfsFiles[file_index].end = data + gTwatVfsMountPoints[twt].header->fileHeaders[i].fileSize;
                         gTwatVfsFiles[file_index].error = 0;
-                        return (FILE*)(file_index);
+                        return (FILE*)(uintptr_t)file_index;
                     }
                     return NULL;
                 }
@@ -1001,7 +1001,7 @@ void C2_NAKED C2_HOOK_FASTCALL PFrewind(FILE* pF) {
 #ifndef CARPOCALYPSE2_MATCHING
     tTwatVfsFile* twtFile;
 
-    if ((int)pF >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
+    if ((uintptr_t)pF >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
         rewind(pF);
     } else {
         twtFile = &gTwatVfsFiles[(uintptr_t)pF];
@@ -1039,7 +1039,7 @@ int C2_NAKED C2_HOOK_FASTCALL PFfeof(FILE* pFile) {
 #ifndef CARPOCALYPSE2_MATCHING
     tTwatVfsFile* twtFile;
 
-    if ((int)pFile >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
+    if ((uintptr_t)pFile >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
         return feof(pFile);
     } else {
         twtFile = &gTwatVfsFiles[(uintptr_t)pFile];

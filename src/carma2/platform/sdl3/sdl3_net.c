@@ -223,6 +223,11 @@ tU32 PDNetExtractGameID(tNet_game_details* pDetails) {
 tPlayer_ID PDNetExtractPlayerID(tNet_game_details* pDetails) {
 
     (void)pDetails;
+    /* shortcut: the original (0x0051a130, not recovered) derived the ID from the local address;
+     * a random non-zero one only has to differ between the players of one game */
+    if (gLocal_net_ID == 0) {
+        gLocal_net_ID = SDL_rand_bits() | 1;
+    }
     return gLocal_net_ID;
 }
 

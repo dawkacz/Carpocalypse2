@@ -2085,7 +2085,9 @@ void C2_NAKED C2_HOOK_FASTCALL FRONTEND_CreateMenuButton(tFrontend_brender_item*
     }
     if (pMap == NULL) {
         pFrontend_brender_item->field_0x10 = BrPixelmapAllocate(BR_PMT_RGBA_4444, 8, 8, NULL, 0);
-        BrPixelmapFill(pFrontend_brender_item->field_0x10, 0x80);
+        /* 0x80 is ARGB4444 with a zero alpha nibble, so the plate is discarded.
+         * Opaque black; the material opacity supplies the dark tint. */
+        BrPixelmapFill(pFrontend_brender_item->field_0x10, 0xF000);
         pFrontend_brender_item->field_0xc = BrPixelmapAllocate(BR_PMT_RGBA_4444, 8, 8, NULL, 0);
         BrPixelmapCopy(pFrontend_brender_item->field_0xc, pFrontend_brender_item->field_0x10);
         pFrontend_brender_item->field_0xc->identifier = BrResStrDup(pFrontend_brender_item->field_0xc, pText);
@@ -2946,6 +2948,10 @@ void C2_HOOK_FASTCALL FRONTEND_Setup2D(void) {
     gFrontend_backdrop_materials[0]->colour = 0;
     gFrontend_backdrop_materials[1]->colour = 0;
     gFrontend_backdrop_materials[2]->colour = 0;
+    /* These blobs sit behind the buttons. One-sided cull drops the winding the menu uses. */
+    gFrontend_backdrop_materials[0]->flags = BR_MATF_TWO_SIDED;
+    gFrontend_backdrop_materials[1]->flags = BR_MATF_TWO_SIDED;
+    gFrontend_backdrop_materials[2]->flags = BR_MATF_TWO_SIDED;
     gFrontend_backdrop_materials[0]->index_base = 0;
     gFrontend_backdrop_materials[1]->index_base = 0;
     gFrontend_backdrop_materials[2]->index_base = 0;

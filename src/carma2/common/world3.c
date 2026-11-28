@@ -388,7 +388,8 @@ void C2_HOOK_FASTCALL MungeTrackModel(br_model* pModel) {
     vertex_index_buffer = BrMemAllocate((pModel->nvertices + 1) * sizeof(int), BR_MEMORY_APPLICATION);
     face_index_buffer = BrMemAllocate(pModel->nfaces * 3 * sizeof(int), BR_MEMORY_APPLICATION);
 
-    for (i = 1; i < pModel->nvertices; i++) {
+    /* 1-based: the last vertex needs an index too, or faces using it read vertices[-1] */
+    for (i = 1; i <= pModel->nvertices; i++) {
         if (vertex_index_buffer[i] == 0) {
             int j;
 

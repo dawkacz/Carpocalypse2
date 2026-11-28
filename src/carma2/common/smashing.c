@@ -183,7 +183,7 @@ extern int C2_HOOK_FASTCALL PointOutOfSight(const br_vector3* pPoint, undefined4
 extern void QueueOilSpill2();
 extern void C2_HOOK_FASTCALL RaceCompleted(tRace_over_reason pReason);
 extern int C2_HOOK_FASTCALL ToggleRuntimeVariable(int pAddress);
-extern void C2_HOOK_FASTCALL WorkerShrapnelShower(int pOwner, int* pShrapnel_spec, tU32 pSeed, undefined4 pArg4, undefined4 pArg5, undefined4 pArg6, undefined4 pArg7, int pTime, undefined4 pArg9, br_matrix34* pTransform, undefined4 pFragment_owner, br_vector3* pPosition, float pDistance, undefined4 pArg14, undefined4 pArg15);
+extern void C2_HOOK_FASTCALL WorkerShrapnelShower(uintptr_t pOwner, int* pShrapnel_spec, tU32 pSeed, br_vector3* pArg4, br_vector3* pArg5, br_vector3* pArg6, br_actor* pArg7, int pTime, undefined4 pArg9, br_matrix34* pTransform, void* pFragment_owner, br_vector3* pPosition, float pDistance, br_vector3* pArg14, undefined4 pArg15);
 extern void C2_HOOK_FASTCALL XZToColumnXZ(tU8* pColumn_x, tU8* pColumn_z, br_scalar pX, br_scalar pZ, tTrack_spec* pTrack_spec);
 extern void __cdecl _ftol();
 extern int gCount_track_smashable_environment_specs;
@@ -208,6 +208,7 @@ extern tS3_outlet* gXXX_outlet;
 extern float gYon_squared;
 extern br_vector3 gZero_v__car;
 #endif
+extern int gNumber_of_powerups;
 #ifdef CARPOCALYPSE2_MATCHING
 extern void C2_HOOK_CDECL BrMatrix34ApplyP();
 #endif
@@ -1441,309 +1442,171 @@ int C2_HOOK_CDECL FUN_004edb20(br_actor* pActor, tSmash_actor_search_context* pC
 }
 
 // FUNCTION: CARMA2_HW 0x004edbe0
-void C2_NAKED C2_HOOK_FASTCALL FUN_004edbe0(undefined4 param_1, int* param_2, int* param_3, undefined4 param_4, float param_5) {
+void C2_NAKED C2_HOOK_FASTCALL FUN_004edbe0(tSmashable_item_spec* param_1, tPhysics_object* param_2, tShrapnel_side_effects* param_3, undefined4 param_4, float param_5) {
 #ifndef CARPOCALYPSE2_MATCHING
-  typedef unsigned char byte;
-  typedef unsigned short ushort;
-  typedef unsigned int uint;
-
-  float fVar1;
-  byte bVar2;
-  float fVar3;
-  float fVar4;
-  float fVar5;
-  int iVar6;
-  byte *pbVar7;
-  int *piVar8;
-  int iVar9;
-  float *pfVar10;
-  int iVar11;
-  int iVar12;
-  byte *pbVar13;
-  undefined2 *puVar14;
-  int *piVar15;
-  float *pfVar16;
-  byte *pbVar17;
-  int *piVar18;
-  int bVar19;
-  float local_7e08;
-  float local_7e04;
-  float local_7e00;
-  int local_7dfc;
-  float local_7df8;
-  float local_7df4;
-  float local_7df0;
-  int local_7de8;
-  int local_7de0;
-  int local_7dd8 [3];
-  float local_7dcc;
-  float local_7dc8;
-  float local_7dc4;
-  int local_7dc0;
-  float local_7dbc;
-  float local_7db8;
-  float local_7db4;
-  int local_7da4;
-  int local_7da0 [20];
-  int local_7d50;
-  float local_7d4c;
-  int *local_7d48;
+  tU32 now;
+  int side_idx;
+  int face_idx;
+  int face_count;
   tBounds local_bounds;
   tFace_ref face_list[400];
+  br_vector3 dir;
+  br_vector3 face_center;
+  br_vector3 vel;
+  tSmash_side_effect* side_effect;
 
-  iVar6 = GetTotalTime();
-  local_7de8 = 0;
-  puVar14 = (undefined2 *)param_3[1];
-  if (0 < *param_3) {
-    do {
-      if (*(int *)(puVar14 + 2) == 1) {
-        memcpy(&local_bounds.original_bounds.min, puVar14 + 0x16, sizeof(br_bounds3));
+  (void)param_1;
+  (void)param_4;
+  now = GetTotalTime();
+  dir.v[0] = 0.0f;
+  dir.v[1] = 0.0f;
+  dir.v[2] = 0.0f;
+  side_effect = param_3->side_effects;
+  for (side_idx = 0; side_idx < param_3->count_side_effects; side_idx++, side_effect++) {
+    if (side_effect->field_0x4 == 1) {
+      local_bounds.original_bounds = side_effect->bounds;
+    } else {
+      int k;
+      BrMatrix34ApplyP(&local_bounds.original_bounds.min, &side_effect->bounds.min, &param_2->transform_matrix);
+      BrMatrix34ApplyP(&local_bounds.original_bounds.max, &side_effect->bounds.max, &param_2->transform_matrix);
+      for (k = 0; k < 3; k++) {
+        if (local_bounds.original_bounds.max.v[k] < local_bounds.original_bounds.min.v[k]) {
+          float tmp = local_bounds.original_bounds.min.v[k];
+          local_bounds.original_bounds.min.v[k] = local_bounds.original_bounds.max.v[k];
+          local_bounds.original_bounds.max.v[k] = tmp;
+        }
       }
-      else {
-        BrMatrix34ApplyP(&local_bounds.original_bounds.min, (br_vector3 *)(puVar14 + 0x16),
-                         (br_matrix34 *)((tU8 *)(uintptr_t)param_1 + 0x8c));
-        BrMatrix34ApplyP(&local_bounds.original_bounds.max, (br_vector3 *)(puVar14 + 0x1c),
-                         (br_matrix34 *)((tU8 *)(uintptr_t)param_1 + 0x8c));
-        pfVar10 = (float *)&local_bounds.original_bounds.max;
-        iVar9 = 3;
-        do {
-          if (*pfVar10 < pfVar10[-3]) {
-            fVar1 = pfVar10[-3];
-            pfVar10[-3] = *pfVar10;
-            *pfVar10 = fVar1;
+    }
+    local_bounds.mat = &gTrack_actor->t.t.mat;
+    face_count = FindFacesInBox(&local_bounds, face_list, 400, NULL);
+    if (side_effect->field_0x44 == 0 && param_5 != 0.0f) {
+      dir.v[0] = param_2->v.v[0] / param_5;
+      dir.v[1] = param_2->v.v[1] / param_5;
+      dir.v[2] = param_2->v.v[2] / param_5;
+    }
+    for (face_idx = 0; face_idx < face_count; face_idx++) {
+      tFace_ref* face = &face_list[face_idx];
+      int smash_type = -1;
+      tSmashable_item_spec* spec = NULL;
+
+      if (face->material != NULL && face->material->identifier != NULL) {
+        const tU8* id = (const tU8*)face->material->identifier;
+        if (strlen((const char*)id) == 11 && id[5] == '|') {
+          int mode = side_effect->field_0x28;
+          if (mode == 0 || mode == 1 || (mode == 4 && strcmp((const char*)id, side_effect->field_0x8) == 0)) {
+            face_center.v[0] = (face->v[0].v[0] + face->v[1].v[0] + face->v[2].v[0]) * (float)gFloat_0058af38;
+            face_center.v[1] = (face->v[0].v[1] + face->v[1].v[1] + face->v[2].v[1]) * (float)gFloat_0058af38;
+            face_center.v[2] = (face->v[0].v[2] + face->v[1].v[2] + face->v[2].v[2]) * (float)gFloat_0058af38;
+            smash_type = 0;
+            spec = &gTrack_smashable_environment_specs[id[6] - 1];
+          } else {
+            continue;
           }
-          pfVar10 = pfVar10 + 1;
-          iVar9 = iVar9 + -1;
-        } while (iVar9 != 0);
+        }
       }
-      local_bounds.mat = &gTrack_actor->t.t.mat;
-      local_7de0 = FindFacesInBox(&local_bounds,face_list,400,NULL);
-      if (*(int *)(puVar14 + 0x22) == 0) {
-        local_7e08 = local_7e08 / param_5;
-        local_7e04 = local_7e04 / param_5;
-        local_7e00 = local_7e00 / param_5;
-      }
-      if (0 < local_7de0) {
-        piVar15 = (int *)&face_list[0].a;
-        do {
-          iVar9 = -1;
-          local_7dfc = 0;
-          if ((piVar15[-0x12] != 0) &&
-             (pbVar13 = *(byte **)(piVar15[-0x12] + 4), pbVar13 != (byte *)0x0)) {
-            iVar11 = -1;
-            pbVar17 = pbVar13;
-            do {
-              if (iVar11 == 0) break;
-              iVar11 = iVar11 + -1;
-              bVar2 = *pbVar17;
-              pbVar17 = pbVar17 + 1;
-            } while (bVar2 != 0);
-            if ((iVar11 != -0xd) || (pbVar13[5] != 0x7c)) goto LAB_004ede0f;
-            iVar9 = *(int *)(puVar14 + 0x14);
-            if ((iVar9 == 0) || (iVar9 == 1)) {
-LAB_004edd98:
-              local_7df8 = ((float)piVar15[-0x11] + (float)piVar15[-0xe] + (float)piVar15[-0xb]) *
-                           gFloat_0058af38;
-              local_7df4 = ((float)piVar15[-0x10] + (float)piVar15[-0xd] + (float)piVar15[-10]) *
-                           gFloat_0058af38;
-              local_7df0 = ((float)piVar15[-0xf] + (float)piVar15[-9] + (float)piVar15[-0xc]) *
-                           gFloat_0058af38;
-              iVar9 = 0;
-              local_7dfc = (int)(uintptr_t)&gTrack_smashable_environment_specs[pbVar13[6] - 1];
-              goto LAB_004edf55;
+
+      if (spec == NULL) {
+        if (face->a == NULL) {
+          /* continue to smash_type check (which is -1) */
+        } else {
+          const tU8* id = (const tU8*)face->a->identifier;
+          int matched_noncar = 0;
+          if (id != NULL) {
+            if ((strlen((const char*)id) == 11 && id[5] == '|') || id[1] == 0xa3) {
+              matched_noncar = 1;
+            } else if (id[0] == '&' && gUnknown_006b9c60[(int)(char)id[2] + (char)id[1] * 10] != 0) {
+              matched_noncar = 1;
             }
-            if (iVar9 == 4) {
-              pbVar17 = (byte *)(puVar14 + 4);
-              pbVar7 = pbVar13;
-              do {
-                bVar2 = *pbVar7;
-                bVar19 = bVar2 < *pbVar17;
-                if (bVar2 != *pbVar17) {
-LAB_004edd8b:
-                  iVar9 = (1 - (uint)bVar19) - (uint)(bVar19 != 0);
-                  goto LAB_004edd90;
-                }
-                if (bVar2 == 0) break;
-                bVar2 = pbVar7[1];
-                bVar19 = bVar2 < pbVar17[1];
-                if (bVar2 != pbVar17[1]) goto LAB_004edd8b;
-                pbVar7 = pbVar7 + 2;
-                pbVar17 = pbVar17 + 2;
-              } while (bVar2 != 0);
-              iVar9 = 0;
-LAB_004edd90:
-              if (iVar9 == 0) goto LAB_004edd98;
-            }
-            goto LAB_004ee209;
           }
-LAB_004ede0f:
-          iVar11 = *piVar15;
-          if (iVar11 == 0) {
-LAB_004edf55:
-            if (iVar9 != -1) {
-              piVar8 = (int *)&gSmash_explosions[0].what.smash.field_0x80;
-              iVar12 = 0;
-              do {
-                if (((piVar8[-0x21] != 0) && (piVar8[-0x22] == 1)) &&
-                   (((iVar9 == 1 && (*piVar8 == *piVar15)) ||
-                    ((((iVar9 == 0 && (*piVar8 == *piVar15)) &&
-                      ((short)piVar8[1] == (short)piVar15[1])) &&
-                     (*(short *)((int)piVar8 + 6) == *(short *)((int)piVar15 + 6))))))) {
-                  local_7dfc = 0;
-                  break;
-                }
-                piVar8 = piVar8 + 0x32;
-                iVar12++;
-              } while (iVar12 < CARPOCALYPSE2_ASIZE(gSmash_explosions));
-              if ((local_7dfc != 0) && (*piVar15 != *param_2)) {
-                local_7dd8[0] = param_2[0x1a];
-                local_7dd8[1] = param_2[0x1b];
-                local_7dd8[2] = param_2[0x1c];
-                iVar11 = IRandomBetween(*puVar14,puVar14[1]);
-                local_7d50 = iVar9;
-                local_7dc0 = iVar11 + iVar6;
-                if (*(int *)(puVar14 + 0x22) == 1) {
-                  fVar5 = (float)param_2[0x2c] - local_7df8;
-                  fVar1 = (float)param_2[0x2d] - local_7df4;
-                  fVar4 = (float)param_2[0x2e] - local_7df0;
-                  fVar3 = fVar4 * fVar4 + fVar1 * fVar1 + fVar5 * fVar5;
-                }
-                else {
-                  if (*(int *)(puVar14 + 0x22) != 2) goto LAB_004ee0fc;
-                  fVar5 = local_7df8 - (float)param_2[0x2c];
-                  fVar1 = local_7df4 - (float)param_2[0x2d];
-                  fVar4 = local_7df0 - (float)param_2[0x2e];
-                  fVar3 = fVar4 * fVar4 + fVar1 * fVar1 + fVar5 * fVar5;
-                }
-                if (sqrt((double)fVar3) <= gFloat_0058aec4) {
-                  local_7e08 = 1.0;
-                  local_7e04 = 0.0;
-                  local_7e00 = 0.0;
-                }
-                else {
-                  fVar3 = (float)((double)gDouble_0058aec8 / sqrt((double)fVar3));
-                  local_7e08 = fVar3 * fVar5;
-                  local_7e04 = fVar3 * fVar1;
-                  local_7e00 = fVar3 * fVar4;
-                }
-LAB_004ee0fc:
-                if (*(float *)(puVar14 + 0x24) < gFloat_0058aec0) {
-                  local_7d4c = -(param_5 * *(float *)(puVar14 + 0x24));
-                  local_7dbc = local_7e08 * local_7d4c;
-                  local_7db8 = local_7e04 * local_7d4c;
-                  local_7db4 = local_7e00 * local_7d4c;
-                }
-                else {
-                  local_7dbc = *(float *)(puVar14 + 0x24) * local_7e08;
-                  local_7db8 = *(float *)(puVar14 + 0x24) * local_7e04;
-                  local_7db4 = *(float *)(puVar14 + 0x24) * local_7e00;
-                  local_7d4c = *(float *)(puVar14 + 0x24);
-                }
-                local_7dc8 = local_7df4;
-                local_7dcc = local_7df8;
-                local_7dc4 = local_7df0;
-                piVar8 = piVar15 + -0x12;
-                piVar18 = local_7da0;
-                for (iVar9 = 0x14; iVar9 != 0; iVar9 = iVar9 + -1) {
-                  *piVar18 = *piVar8;
-                  piVar8 = piVar8 + 1;
-                  piVar18 = piVar18 + 1;
-                }
-                local_7da4 = local_7dfc;
-                local_7d48 = param_2;
-                iVar9 = 0;
-                piVar8 = (int *)&gSmash_explosions[0].active;
-LAB_004ee1c9:
-                if (*piVar8 != 0) goto code_r0x004ee1ce;
-                gSmash_explosions[iVar9].type = 1;
-                gSmash_explosions[iVar9].active = (int)(uintptr_t)param_3;
-                piVar8 = local_7dd8;
-                piVar18 = (int *)&gSmash_explosions[iVar9].what;
-                for (iVar11 = 0x25; iVar11 != 0; iVar11 = iVar11 + -1) {
-                  *piVar18 = *piVar8;
-                  piVar8 = piVar8 + 1;
-                  piVar18 = piVar18 + 1;
-                }
+          if (matched_noncar) {
+            int mode = side_effect->field_0x28;
+            int ok = 0;
+            if (id[0] == '&' && (char)id[1] > '/' && (char)id[1] < ':') {
+              if (id[3] == '!' || mode == 0 || mode == 3 ||
+                  (mode == 6 && id[1] == (tU8)side_effect->field_0x8[1] && id[2] == (tU8)side_effect->field_0x8[2])) {
+                ok = 1;
               }
+            } else if (mode == 0 || mode == 2 || (mode == 5 && strcmp((const char*)id, side_effect->field_0x8) == 0)) {
+              ok = 1;
             }
+            if (!ok) {
+              continue;
+            }
+            face_center.v[0] = face->a->t.t.mat.m[3][0];
+            face_center.v[1] = face->a->t.t.mat.m[3][1];
+            face_center.v[2] = face->a->t.t.mat.m[3][2];
+            smash_type = 1;
+            spec = &gTrack_smashable_environment_specs[id[6] - 1];
           }
-          else {
-            pbVar13 = *(byte **)(iVar11 + 0x14);
-            if (pbVar13 == (byte *)0x0) {
-LAB_004ede3d:
-              if (((iVar11 == 0) || (pbVar13 = *(byte **)(iVar11 + 0x14), pbVar13 == (byte *)0x0))
-                 || ((*pbVar13 != 0x26 ||
-                     (gUnknown_006b9c60[(int)(char)pbVar13[2] + (char)pbVar13[1] * 10]
-                      == 0)))) goto LAB_004edf55;
-            }
-            else {
-              iVar12 = -1;
-              pbVar17 = pbVar13;
-              do {
-                if (iVar12 == 0) break;
-                iVar12 = iVar12 + -1;
-                bVar2 = *pbVar17;
-                pbVar17 = pbVar17 + 1;
-              } while (bVar2 != 0);
-              if (((iVar12 != -0xd) || (pbVar13[5] != 0x7c)) && (pbVar13[1] != 0xa3))
-              goto LAB_004ede3d;
-            }
-            if (((*pbVar13 == 0x26) && (bVar2 = pbVar13[1], '/' < (char)bVar2)) &&
-               ((char)bVar2 < ':')) {
-              if ((pbVar13[3] == 0x21) ||
-                 (((iVar9 = *(int *)(puVar14 + 0x14), iVar9 != 0 && (iVar9 != 3)) &&
-                  ((iVar9 != 6 ||
-                   ((bVar2 != *(byte *)((int)puVar14 + 9) || (pbVar13[2] != *(byte *)(puVar14 + 5)))
-                   )))))) goto LAB_004ee209;
-LAB_004edf18:
-              iVar11 = *piVar15;
-              iVar9 = 1;
-              local_7df8 = *(float *)(iVar11 + 0x50);
-              local_7df4 = *(float *)(iVar11 + 0x54);
-              local_7df0 = *(float *)(iVar11 + 0x58);
-              local_7dfc = (int)(uintptr_t)&gTrack_smashable_environment_specs[pbVar13[6] - 1];
-              goto LAB_004edf55;
-            }
-            iVar9 = *(int *)(puVar14 + 0x14);
-            if ((iVar9 == 0) || (iVar9 == 2)) goto LAB_004edf18;
-            if (iVar9 == 5) {
-              pbVar17 = (byte *)(puVar14 + 4);
-              pbVar7 = pbVar13;
-              do {
-                bVar2 = *pbVar7;
-                bVar19 = bVar2 < *pbVar17;
-                if (bVar2 != *pbVar17) {
-LAB_004edf0b:
-                  iVar9 = (1 - (uint)bVar19) - (uint)(bVar19 != 0);
-                  goto LAB_004edf10;
-                }
-                if (bVar2 == 0) break;
-                bVar2 = pbVar7[1];
-                bVar19 = bVar2 < pbVar17[1];
-                if (bVar2 != pbVar17[1]) goto LAB_004edf0b;
-                pbVar7 = pbVar7 + 2;
-                pbVar17 = pbVar17 + 2;
-              } while (bVar2 != 0);
-              iVar9 = 0;
-LAB_004edf10:
-              if (iVar9 == 0) goto LAB_004edf18;
-            }
-          }
-LAB_004ee209:
-          piVar15 = piVar15 + 0x14;
-          local_7de0 = local_7de0 + -1;
-        } while (local_7de0 != 0);
+        }
       }
-      local_7de8 = local_7de8 + 1;
-      puVar14 = puVar14 + 0x26;
-    } while (local_7de8 < *param_3);
+
+      if (smash_type != -1 && spec != NULL) {
+        int exp_idx;
+        for (exp_idx = 0; exp_idx < (int)CARPOCALYPSE2_ASIZE(gSmash_explosions); exp_idx++) {
+          tSmash_explosion* exp = &gSmash_explosions[exp_idx];
+          if (exp->active != 0 && exp->type == 1) {
+            if ((smash_type == 1 && exp->what.smash.face.a == face->a) ||
+                (smash_type == 0 && exp->what.smash.face.a == face->a &&
+                 exp->what.smash.face.g == face->g && exp->what.smash.face.f == face->f)) {
+              spec = NULL;
+              break;
+            }
+          }
+        }
+        if (spec != NULL && face->a != param_2->actor) {
+          float speed;
+          if (side_effect->field_0x44 == 1 || side_effect->field_0x44 == 2) {
+            float dx = (side_effect->field_0x44 == 1)
+                ? (param_2->transform_matrix.m[3][0] - face_center.v[0])
+                : (face_center.v[0] - param_2->transform_matrix.m[3][0]);
+            float dy = (side_effect->field_0x44 == 1)
+                ? (param_2->transform_matrix.m[3][1] - face_center.v[1])
+                : (face_center.v[1] - param_2->transform_matrix.m[3][1]);
+            float dz = (side_effect->field_0x44 == 1)
+                ? (param_2->transform_matrix.m[3][2] - face_center.v[2])
+                : (face_center.v[2] - param_2->transform_matrix.m[3][2]);
+            double dist = sqrt((double)(dx * dx + dy * dy + dz * dz));
+            if (dist <= gFloat_0058aec4) {
+              dir.v[0] = 1.0f;
+              dir.v[1] = 0.0f;
+              dir.v[2] = 0.0f;
+            } else {
+              float inv = (float)(gDouble_0058aec8 / dist);
+              dir.v[0] = inv * dx;
+              dir.v[1] = inv * dy;
+              dir.v[2] = inv * dz;
+            }
+          }
+          if (side_effect->field_0x48 < gFloat_0058aec0) {
+            speed = -(param_5 * side_effect->field_0x48);
+          } else {
+            speed = side_effect->field_0x48;
+          }
+          vel.v[0] = speed * dir.v[0];
+          vel.v[1] = speed * dir.v[1];
+          vel.v[2] = speed * dir.v[2];
+          for (exp_idx = 0; exp_idx < (int)CARPOCALYPSE2_ASIZE(gSmash_explosions); exp_idx++) {
+            tSmash_explosion* exp = &gSmash_explosions[exp_idx];
+            if (exp->active == 0) {
+              exp->type = 1;
+              exp->active = 1;
+              exp->what.smash.field_0x0 = param_2->v;
+              exp->what.smash.field_0xc = face_center;
+              exp->what.smash.field_0x18 = now + IRandomBetween(side_effect->field_0x0, side_effect->field_0x2);
+              exp->what.smash.field_0x1c = vel;
+              exp->what.smash.face = *face;
+              exp->what.smash.field_0x88 = smash_type;
+              exp->what.smash.field_0x8c = spec;
+              exp->what.smash.field_0x90 = param_2;
+              break;
+            }
+          }
+        }
+      }
+    }
   }
   return;
-code_r0x004ee1ce:
-  piVar8 = piVar8 + 0x32;
-  iVar9 = iVar9 + 1;
-  if (piVar8 > (int *)((tU8 *)&gSmash_explosions[0].active + sizeof(gSmash_explosions) - 1)) goto LAB_004ee209;
-  goto LAB_004ee1c9;
 #else
     __asm {
             mov eax, 0x7e0c
@@ -2297,7 +2160,8 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004f1030(tPhysics_object* pObject, int pMode,
     info = (tU8*)pObject->owner;
     if (pMode == 0xe) {
         if (pObject != NULL && info != NULL && pObject->flags_0x238 == 1) {
-            type = *(int*)(info + 0xc);
+            /* driver sits at 0xc in the 32-bit car. On 64-bit that slot is the top of the pointer. */
+            type = ((tCar_spec*)info)->driver;
             if ((type == 0 || (type != 2 && type != 3)) && gSize_powerup_queue < 0x32 && type > 5) {
                 gPowerup_queue[gSize_powerup_queue].actor = pActor;
                 gPowerup_queue[gSize_powerup_queue].car = (tCar_spec*)info;
@@ -2310,7 +2174,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004f1030(tPhysics_object* pObject, int pMode,
         return;
     }
     if (pObject != NULL && info != NULL && pObject->flags_0x238 == 1) {
-        type = *(int*)(info + 0xc);
+        type = ((tCar_spec*)info)->driver;
         if ((type == 0 || (type != 2 && type != 3)) && gSize_powerup_queue < 0x32 && type == 8) {
             goto enqueue;
         }
@@ -2422,8 +2286,81 @@ enqueue:
 #endif
 }
 
+static int CollectibleIndexOf(const br_actor* pActor) {
+    const unsigned char* id;
+    int index;
+
+    if (pActor == NULL || pActor->identifier == NULL) {
+        return -1;
+    }
+    id = (const unsigned char*)pActor->identifier;
+    /* Placed collectibles are "&£NN....". The two digits are the powerup index. */
+    if (id[1] != 0xa3 || id[2] < '0' || id[2] > '9' || id[3] < '0' || id[3] > '9') {
+        return -1;
+    }
+    index = (id[2] - '0') * 10 + (id[3] - '0');
+    if (index >= gNumber_of_powerups) {
+        return -1;
+    }
+    return index;
+}
+
+int C2_HOOK_FASTCALL ActorCollectibleIndex(br_actor* pActor) {
+    int index;
+
+    for (; pActor != NULL; pActor = pActor->parent) {
+        index = CollectibleIndexOf(pActor);
+        if (index >= 0) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+void C2_HOOK_FASTCALL TouchCollectibleActor(tPhysics_object* pObject, br_actor* pActor) {
+    br_actor* actor;
+    int index;
+    br_vector3 pos;
+
+    index = -1;
+    for (actor = pActor; actor != NULL; actor = actor->parent) {
+        index = CollectibleIndexOf(actor);
+        if (index >= 0) {
+            break;
+        }
+    }
+    if (actor == NULL || actor->render_style == BR_RSTYLE_NONE) {
+        return;
+    }
+    FUN_004f1030(pObject, index, actor);
+    if (index == 0xe && actor->model != NULL) {
+        BrVector3Copy(&pos, &actor->t.t.translate.t);
+        Explode(&gExplosion_pix_animation_groups, actor, &actor->model->bounds, NULL);
+        DRS3StartSound3D(gXXX_outlet, 0x1518, &pos, &gZero_v__car, 1, 255, 0x10000, 0x10000);
+    } else {
+        tConnotations* connotations;
+
+        /* Track file stores the pickup burst on this smashable. Remove-mode never plays it. */
+        connotations = &gPowerup_pickup_smashable.mode_data.shrapnel.connotations;
+        BrVector3Copy(&pos, &actor->t.t.translate.t);
+        if (connotations->count_sounds > 0) {
+            DRS3StartSound3D(gXXX_outlet,
+                connotations->sounds[IRandomBetween(0, connotations->count_sounds - 1)],
+                &pos, &gZero_v__car, 1, 255, IRandomBetween(0xe000, 0x12000), 0x10000);
+        }
+        if (actor->model != NULL && connotations->special_effects.explosion_animation.count_groups != 0) {
+            Explode(&connotations->special_effects.explosion_animation, actor, &actor->model->bounds, NULL);
+        }
+        if (connotations->special_effects.slick.material != NULL) {
+            DoSpillage(&connotations->special_effects.slick, actor);
+        }
+    }
+    /* Same test SmashEnvironment uses for "already taken". Respawn puts FACES back. */
+    actor->render_style = BR_RSTYLE_NONE;
+}
+
 // FUNCTION: CARMA2_HW 0x004ed490
-void C2_NAKED C2_HOOK_FASTCALL SmashItIntoVerySmallPiecesIndeed(tPhysics_object* pObject, tSmashable_item_spec* pSpec, undefined4 pArg3, tConnotations* pConnotations, tU32 pSeed, undefined4 pArg6, const br_vector3* pPoint, const br_vector3* pSound_position, br_actor* pActor, tU32 pTime, undefined4 pArg11, br_matrix34* pTransform, br_bounds3* pBounds, br_vector3* pPosition, float pDistance, undefined4 pArg16, int pFlag) {
+void C2_NAKED C2_HOOK_FASTCALL SmashItIntoVerySmallPiecesIndeed(tPhysics_object* pObject, tSmashable_item_spec* pSpec, uintptr_t pArg3, tConnotations* pConnotations, tU32 pSeed, const br_vector3* pArg6, const br_vector3* pPoint, const br_vector3* pSound_position, br_actor* pActor, tU32 pTime, undefined4 pArg11, br_matrix34* pTransform, br_bounds3* pBounds, br_vector3* pPosition, float pDistance, undefined4 pArg16, int pFlag) {
 #ifndef CARPOCALYPSE2_MATCHING
     int i;
     tCar_spec* owner;
@@ -2444,7 +2381,7 @@ void C2_NAKED C2_HOOK_FASTCALL SmashItIntoVerySmallPiecesIndeed(tPhysics_object*
             QueueNonCarCuboidActivation(pActor, &side_effects->activations, pObject);
         }
         if (side_effects->side_effects.count_side_effects != 0) {
-            FUN_004edbe0((undefined4)(uintptr_t)pSpec, (int*)pObject, (int*)&side_effects->side_effects, pArg16, pDistance);
+            FUN_004edbe0(pSpec, pObject, &side_effects->side_effects, pArg16, pDistance);
         }
         if (side_effects->room_turn_on_code != 0
                 && pObject != NULL
@@ -2457,7 +2394,7 @@ void C2_NAKED C2_HOOK_FASTCALL SmashItIntoVerySmallPiecesIndeed(tPhysics_object*
         }
     }
     for (i = 0; i < pConnotations->count_shrapnel; i++) {
-        WorkerShrapnelShower((int)pArg3, (int*)&pConnotations->shrapnel[i], pSeed, pArg6, (undefined4)(uintptr_t)pPoint, (undefined4)(uintptr_t)pSound_position, (undefined4)(uintptr_t)pActor, (int)pTime, pArg11, pTransform, (undefined4)(uintptr_t)pBounds, pPosition, pDistance, (undefined4)(uintptr_t)&pObject->transform_matrix.m[3], pFlag);
+        WorkerShrapnelShower(pArg3, (int*)&pConnotations->shrapnel[i], pSeed, (br_vector3*)pArg6, (br_vector3*)pPoint, (br_vector3*)pSound_position, pActor, (int)pTime, pArg11, pTransform, pBounds, pPosition, pDistance, pObject != NULL ? (br_vector3*)&pObject->transform_matrix.m[3] : NULL, pFlag);
     }
     if (pFlag == 0) {
         owner = (pObject != NULL && pObject->owner != NULL && pObject->flags_0x238 == 1) ? (tCar_spec*)pObject->owner : NULL;
@@ -2495,7 +2432,7 @@ void C2_NAKED C2_HOOK_FASTCALL SmashItIntoVerySmallPiecesIndeed(tPhysics_object*
     }
     special_effects = &pConnotations->special_effects;
     pDistance = gYon_squared;
-    if (gAction_replay_mode != 0 || !((int (C2_HOOK_FASTCALL*)(const br_vector3*, br_scalar))PointOutOfSight)(&pActor->t.t.translate.t, pDistance)) {
+    if (gAction_replay_mode != 0 || !PointOutOfSight(&pActor->t.t.translate.t, 0, pDistance)) {
         actor = pActor;
         if (special_effects->explosion_animation.count_groups != 0) {
             Explode(&special_effects->explosion_animation, actor, pBounds, NULL);
@@ -2892,21 +2829,17 @@ void C2_NAKED C2_HOOK_FASTCALL FlushSmashQueue(int pFlush_powerups) {
     int count_shrapnel_calls;
     char* identifier;
     br_model* model;
-    int* smash_flag;
-    int* next_actor;
-    int* queue_matrix;
     int outer_count;
 
     C2_HOOK_BUG_ON(sizeof(tQueued_smash) != 0x88);
 
-    queue_matrix = (int*)&gQueued_smashes[0].field_0x4c;
-    for (i = 0; i < gCount_queued_smashes; i++, queue_matrix += 0x22) {
-        queued_smash = (tQueued_smash*)((char*)queue_matrix - 0x4c);
-        actor = (br_actor*)queue_matrix[-0x11];
+    for (i = 0; i < gCount_queued_smashes; i++) {
+        queued_smash = &gQueued_smashes[i];
+        actor = queued_smash->actor;
         if (actor->model != NULL) {
-            if (queue_matrix[-3] != 0) {
-                gMatrix34_006b78a0 = *(br_matrix34*)queue_matrix;
-                gVector3_006a4688 = *(br_vector3*)&queue_matrix[12];
+            if (queued_smash->field_0x40 != 0) {
+                gMatrix34_006b78a0 = queued_smash->field_0x4c;
+                gVector3_006a4688 = queued_smash->field_0x7c;
                 gINT_006a3334 = 1;
             } else {
                 gINT_006a3334 = 0;
@@ -2926,10 +2859,10 @@ void C2_NAKED C2_HOOK_FASTCALL FlushSmashQueue(int pFlush_powerups) {
                 connotations = (tConnotations*)&smashable->levels[target_level].count_sounds;
                 for (k = level + 1; k <= target_level; k++) {
                     if ((smashable->levels[k].flags & 1) == 0 || target_level - level == 1) {
-                        SmashItIntoVerySmallPiecesIndeed((tPhysics_object*)(uintptr_t)queued_smash->field_0x4,
-                            (tSmashable_item_spec*)(uintptr_t)queued_smash->field_0x48,
-                            (undefined4)(uintptr_t)smashable, connotations, seed,
-                            (undefined4)(uintptr_t)&queued_smash->field_0x14,
+                        SmashItIntoVerySmallPiecesIndeed(queued_smash->field_0x4,
+                            queued_smash->field_0x48,
+                            (uintptr_t)smashable, connotations, seed,
+                            &queued_smash->field_0x14,
                             &queued_smash->field_0x2c, &queued_smash->field_0x2c, actor, time,
                             count_shrapnel_calls, &actor_to_world, NULL, NULL,
                             (float)sqrt(BR_SQR(queued_smash->field_0x20.v[1])
@@ -2964,30 +2897,18 @@ void C2_NAKED C2_HOOK_FASTCALL FlushSmashQueue(int pFlush_powerups) {
             }
         }
     }
-    smash_flag = &gQueued_smashes[0].field_0x44;
     outer_count = gCount_queued_smashes;
-    i = 1;
-    if (0 < outer_count) {
-        do {
-            if (*smash_flag != 0) {
-                model = ((br_actor*)smash_flag[-0xf])->model;
-                DRModelUpdateAndKevificateMaterials(model, BR_MODU_ALL);
-                outer_count = gCount_queued_smashes;
-                if (i < gCount_queued_smashes) {
-                    next_actor = smash_flag + 0x13;
-                    j = gCount_queued_smashes - i;
-                    do {
-                        if (model == ((br_actor*)*next_actor)->model) {
-                            *smash_flag = 0;
-                        }
-                        next_actor += 0x22;
-                        j--;
-                    } while (j != 0);
+    for (i = 0; i < outer_count; i++) {
+        if (gQueued_smashes[i].field_0x44 != 0) {
+            model = gQueued_smashes[i].actor->model;
+            DRModelUpdateAndKevificateMaterials(model, BR_MODU_ALL);
+            outer_count = gCount_queued_smashes;
+            for (j = i + 1; j < gCount_queued_smashes; j++) {
+                if (model == gQueued_smashes[j].actor->model) {
+                    gQueued_smashes[i].field_0x44 = 0;
                 }
             }
-            smash_flag += 0x22;
-            i++;
-        } while (i <= outer_count);
+        }
     }
     if (!pFlush_powerups) {
         FlushPowerupQueue();
@@ -3290,8 +3211,7 @@ void C2_NAKED C2_HOOK_FASTCALL ActuallySmashCarPart(tCar_spec* pCar_spec, tCar_c
     i = pSmashable->levels[pLevel].count_pixelmaps;
     if (i != 0) {
         i = IRandomBetween(0, i - 1);
-        pixelmaps = (br_pixelmap**)pSmashable->levels;
-        texture = pixelmaps[pLevel * 0xb1 + i];
+        texture = pSmashable->levels[pLevel].pixelmaps[i];
     }
     PipeSingleSmashTextureChange(pCar_spec, pSmashable->funk_material, texture);
     pSmashable->funk_material->user = texture;
@@ -3576,26 +3496,25 @@ void C2_HOOK_FASTCALL DoDelayedSmash(tDelayed_smash* pDelayed_smash) {
 
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tDelayed_smash, field_0xc, 0xc);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tDelayed_smash, field_0x1c, 0x1c);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tDelayed_smash, field_0x38, 0x38);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tDelayed_smash, field_0x80, 0x80);
+    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tDelayed_smash, face, 0x38);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tDelayed_smash, field_0x8c, 0x8c);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tDelayed_smash, field_0x90, 0x90);
 
     if (pDelayed_smash->field_0x88 == 1) {
-        if (pDelayed_smash->field_0x80->identifier[0] == '&' && (pDelayed_smash->field_0x80->identifier[1] >= '0' && pDelayed_smash->field_0x80->identifier[1] <= '9')) {
-            DoPullActorFromWorld(pDelayed_smash->field_0x80);
-            pDelayed_smash->field_0x80->identifier[3] = '!';
+        if (pDelayed_smash->face.a->identifier[0] == '&' && (pDelayed_smash->face.a->identifier[1] >= '0' && pDelayed_smash->face.a->identifier[1] <= '9')) {
+            DoPullActorFromWorld(pDelayed_smash->face.a);
+            pDelayed_smash->face.a->identifier[3] = '!';
             BashObject(
-                pDelayed_smash->field_0x90, pDelayed_smash->field_0x80,
-                pDelayed_smash->field_0x8c, &pDelayed_smash->field_0xc,
+                pDelayed_smash->field_0x90, pDelayed_smash->face.a,
+                (int)(uintptr_t)pDelayed_smash->field_0x8c, &pDelayed_smash->field_0xc,
                 &pDelayed_smash->field_0x0, &pDelayed_smash->field_0x1c,
                 1, 0);
             return;
         }
     }
     SmashEnvironment(
-        pDelayed_smash->field_0x90, &pDelayed_smash->field_0x38,
-        pDelayed_smash->field_0x8c, &pDelayed_smash->field_0xc,
+        pDelayed_smash->field_0x90, &pDelayed_smash->face,
+        (int)(uintptr_t)pDelayed_smash->field_0x8c, &pDelayed_smash->field_0xc,
         &pDelayed_smash->field_0x0, &pDelayed_smash->field_0x1c,
         1, 0);
 }
@@ -4509,7 +4428,7 @@ static void LogGlassFragmentSource(br_actor* actor, int faces, int vertices, con
 // FUNCTION: CARMA2_HW 0x004ec370
 void C2_HOOK_FASTCALL CreateSmashedGlassFragments(tU32 pSeed, br_vector3* pDirection,
         br_actor* pSource_actor, tU32 pTime, int pFace_count, const tU16* pSource_faces,
-        int pVertex_count, const tU16* pSource_vertices, tU32 pOwner, tU32 pFlags,
+        int pVertex_count, const tU16* pSource_vertices, br_material* pOwner, tU32 pFlags,
         float pLongest_edge_squared, tSmashable_initial_speed_spec* pInitial_speed,
 C2_NAKED         const int* pLifetime_range, tU32 pFragment_owner, br_matrix34* pSource_transform) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -4551,7 +4470,7 @@ C2_NAKED         const int* pLifetime_range, tU32 pFragment_owner, br_matrix34* 
         face_data[i * 20 + 0] = pSource_faces[i * 3 + 0];
         face_data[i * 20 + 1] = pSource_faces[i * 3 + 1];
         face_data[i * 20 + 2] = pSource_faces[i * 3 + 2];
-        *(tU32*)&face_data[i * 20 + 4] = pOwner;
+        *(tU32*)&face_data[i * 20 + 4] = (tU32)(uintptr_t)pOwner;
         face_data[i * 20 + 8] = 0;
     }
 
@@ -4641,13 +4560,13 @@ C2_NAKED         const int* pLifetime_range, tU32 pFragment_owner, br_matrix34* 
             face_data[face_count * 20 + 0] = face[order[1]];
             face_data[face_count * 20 + 1] = (tU16)first_midpoint;
             face_data[face_count * 20 + 2] = (tU16)second_midpoint;
-            *(tU32*)&face_data[face_count * 20 + 4] = pOwner;
+            *(tU32*)&face_data[face_count * 20 + 4] = (tU32)(uintptr_t)pOwner;
             face_data[face_count * 20 + 8] = 0;
 
             face_data[(face_count + 1) * 20 + 0] = face[order[1]];
             face_data[(face_count + 1) * 20 + 1] = face[order[2]];
             face_data[(face_count + 1) * 20 + 2] = (tU16)second_midpoint;
-            *(tU32*)&face_data[(face_count + 1) * 20 + 4] = pOwner;
+            *(tU32*)&face_data[(face_count + 1) * 20 + 4] = (tU32)(uintptr_t)pOwner;
             face_data[(face_count + 1) * 20 + 8] = 0;
 
             face[order[1]] = (tU16)first_midpoint;
@@ -4707,7 +4626,7 @@ C2_NAKED         const int* pLifetime_range, tU32 pFragment_owner, br_matrix34* 
                 model->vertices[vertex].map.v[0] = source[3];
                 model->vertices[vertex].map.v[1] = source[4];
             }
-            model->faces[0].material = (br_material*)pOwner;
+            model->faces[0].material = pOwner;
 
             vertex_count_float = (float)model->nvertices;
             fragment_centre.v[0] = (model->vertices[0].p.v[0] + model->vertices[1].p.v[0] + model->vertices[2].p.v[0]) / vertex_count_float;
@@ -6092,7 +6011,7 @@ void C2_HOOK_FAKE_THISCALL FUN_004f0380(tU32 pCurrent_time, int pArg2, int* pArg
     tSmash_vertex* fragment;
     float time_since;
 
-    WorkerShrapnelShower(pArg2, pArg3, pArg4, pArg5, pArg6, pArg7, pArg8, pStart_time, pOwner, (br_matrix34*)pArg11, pArg12, (br_vector3*)pArg13, pArg14, pArg15, 0);
+    WorkerShrapnelShower((uintptr_t)pArg2, pArg3, pArg4, (br_vector3*)(uintptr_t)pArg5, (br_vector3*)(uintptr_t)pArg6, (br_vector3*)(uintptr_t)pArg7, (br_actor*)(uintptr_t)pArg8, pStart_time, pOwner, (br_matrix34*)(uintptr_t)pArg11, (void*)(uintptr_t)pArg12, (br_vector3*)pArg13, pArg14, (br_vector3*)(uintptr_t)pArg15, 0);
     time_since = (float)(pCurrent_time - pStart_time);
     fragment = gSmash_glass_fragments;
     i = CARPOCALYPSE2_ASIZE(gSmash_glass_fragments);

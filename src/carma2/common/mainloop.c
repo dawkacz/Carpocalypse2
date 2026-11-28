@@ -3133,15 +3133,17 @@ void C2_NAKED C2_HOOK_FASTCALL UpdateFramePeriod(tU32* pCamera_period) {
         *pCamera_period = gFrame_period;
         gActual_last_tick_count = new_tick_count;
     }
-    if (gFrame_period < 10) {
-        gFrame_period = 10;
-        gLast_tick_count = new_tick_count;
+    /* A 10ms floor billed every fast frame as 10ms of race time once the
+     * display stopped waiting on the monitor. Keep a 1ms floor only so a
+     * zero-length frame does not divide by zero. */
+    if (gFrame_period < 1) {
+        gFrame_period = 1;
     } else if (gFrame_period > 1000) {
         gFrame_period = 1000;
         gLast_tick_count = new_tick_count;
     }
-    if (*pCamera_period < 10) {
-        *pCamera_period = 10;
+    if (*pCamera_period < 1) {
+        *pCamera_period = 1;
     } else if (*pCamera_period > 1000) {
         *pCamera_period = 1000;
     }

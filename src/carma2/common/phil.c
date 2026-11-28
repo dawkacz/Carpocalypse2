@@ -684,13 +684,18 @@ int C2_HOOK_FASTCALL PHILRemoveObject(tPhysics_object* pObject) {
     }
 
     if (pObject->field_0x239 == 2) {
-        ((tQueued_object_info*)pObject->field_0x240)->object = NULL;
+        if (pObject->field_0x240 != NULL) {
+            ((tQueued_object_info*)pObject->field_0x240)->object = NULL;
+        }
         pObject->field_0x240 = NULL;
         pObject->field_0x239 = 0;
         return 0;
     }
 
     if (gPHIL_munging_objects && !gPHIL_object_added) {
+        if (gPHIL_count_queued_objects_for_removal >= (int)CARPOCALYPSE2_ASIZE(gPHIL_queued_objects_for_removal)) {
+            return 3;
+        }
         gPHIL_queued_objects_for_removal[gPHIL_count_queued_objects_for_removal] = pObject;
         gPHIL_count_queued_objects_for_removal += 1;
         return 0;
@@ -707,6 +712,7 @@ int C2_HOOK_FASTCALL PHILRemoveObject(tPhysics_object* pObject) {
     }
     owner->field_0x00 = NULL;
     pObject->field_0x240 = NULL;
+    pObject->field_0x239 = 0;
     gPHIL_count_list_collision_infos -= 1;
     if (pObject == gList_collision_infos) {
         gList_collision_infos = pObject->next;

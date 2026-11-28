@@ -9,6 +9,7 @@
 #include "pratcam.h"
 #include "spark.h"
 #include "globvrpb.h"
+#include "network.h" /* gLocal_net_ID */
 #include "powerups.h"
 #include "utility.h"
 #include "carpocalypse2_macros.h"
@@ -157,14 +158,67 @@ extern char gMatchFloat_0058acdc[];
 extern char gMatchFloat_0058ace0[];
 extern char gMatchFloat_0058ace4[];
 #endif
+/* Is powerup pIndex unsuitable right now, so that it must be swapped for powerup 0? Shared by
+ * GotPowerupX and GotPowerupEarwig (both inline the same checks in the original):
+ *   - ped powerups (net_type & 0x40) when there are no pedestrians;
+ *   - powerups marked unsuitable for net games (net_type & eNet_powerup_inappropriate), or 0x61
+ *     in single player;
+ *   - napalm (0x5b) / mines and shells (0x34, 0x60) / the blood ones (4, 0x39) when the gore and
+ *     violence settings forbid them;
+ *   - anything on the current race's exclusion list. */
+static int PowerupNotAllowedHere(tPowerup* pPowerup, int pIndex) {
+    tRace_list_spec* race = gCurrent_race.race_spec;
+    int i;
+
+    if (GetPedCount() < 1 && (pPowerup->net_type & 0x40)) {
+        return 1;
+    }
+    if (gNet_mode != eNet_mode_none ? (pPowerup->net_type & eNet_powerup_inappropriate) != 0 : pIndex == 0x61) {
+        return 1;
+    }
+    if (!IsItOkayToFireHorribleBallsOfNastyNapalmDeathAtPerfectlyInnocentPassersByAndByInnocentIDoMeanInTheBiblicalSense() && pIndex == 0x5b) {
+        return 1;
+    }
+    if (!IsItReallyOKThatWeDontMakeAnyEffortToProtectAnySadFuckersOutThereThatDontWishToSeeInnocentPeopleBlownToBitsByHighExplosiveMinesAndShells() && (pIndex == 0x34 || pIndex == 0x60)) {
+        return 1;
+    }
+    if (GetHowMuchBloodAndSnotToSmearAbout() > 0 && (pIndex == 4 || pIndex == 0x39)) {
+        return 1;
+    }
+    for (i = 0; i < race->count_powerup_exclusions; i++) {
+        if (race->powerup_exclusions[i] == pIndex) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 // FUNCTION: CARMA2_HW 0x004d9150
+/* Make powerup pIndex take effect on pCar NOW. Called for ordinary pickups by GotPowerupEarwig,
+ * and for consumables by MungeKeyboardPowerup when the use key goes down.
+ *
+ *   pArg3: 0 = single-player pickup / net copy (see pTime), 1 = the local player's own pickup in a
+ *          net game (its full duration; the gain is broadcast to the other players)
+ *   pMessage: 0 = silent, 1 = show the name, 2 = "<misc string 0xbe> <name>"
+ *   pTime: in a net game with pArg3 == 0, the time left as reported by the other player
+ * Returns the index of the powerup that was actually applied (got_proc may pick another one,
+ * e.g. PickAtRandom), or -1.
+ *
+ * Fixed 2026-11 from the asm: the timed duration was taken from pTime in single player (always 0:
+ * timed powerups ran out the moment they were picked up); the message and HUD icon were shown for
+ * consumables too (each use re-announced it, and the icon showed the draining charge, whose
+ * negative value overflowed DrawSinglePowerupIcon's text buffer); after got_proc the original
+ * continues with the returned powerup; and an extra "driver <= 5: stop here" early return skipped
+ * the timing for AI cars. */
 int C2_NAKED C2_HOOK_FASTCALL GotPowerupX(tCar_spec* pCar, int pIndex, int pArg3, int pMessage, tU32 pTime) {
 #ifndef CARPOCALYPSE2_MATCHING
     tPowerup* the_powerup;
-    int i;
+    int requested_index;
+    int result;
     int ps_power;
+    int i;
     char s[256];
-    char* s2;
+    char* text;
 
     if (pIndex >= gNumber_of_powerups || pIndex < 0) {
         return -1;
@@ -173,79 +227,98 @@ int C2_NAKED C2_HOOK_FASTCALL GotPowerupX(tCar_spec* pCar, int pIndex, int pArg3
     if (the_powerup->type == ePowerup_dummy) {
         return -1;
     }
-    if (the_powerup->got_proc == NULL) {
-        return -1;
-    }
-    while (((gProgram_state.sausage_eater_mode || gCount_active_peds < 2)
-            && (strstr(the_powerup->message, "Ped") != NULL
-                || strstr(the_powerup->message, "ped") != NULL
-                || strstr(the_powerup->message, "corpses") != NULL))
-        || (gNet_mode != eNet_mode_none && the_powerup->net_type == eNet_powerup_inappropriate)) {
+    if (PowerupNotAllowedHere(the_powerup, pIndex)) {
         pIndex = 0;
-        the_powerup = &gPowerup_array[pIndex];
+        the_powerup = &gPowerup_array[0];
     }
     the_powerup->current_value = -1;
-    LoseAllSimilarPowerups(the_powerup);
+    LoseAllSimilarPowerups(the_powerup); /* only one powerup of each group at a time */
+    /* in a net game, "time or power" pickups are handled (and announced) by the host */
     ps_power = gNet_mode != eNet_mode_none && the_powerup->got_proc == GotTimeOrPower;
-    if (the_powerup->message[0] != '\0' && pMessage && !ps_power) {
-        s2 = s;
-        strcpy(s2, the_powerup->message);
+    requested_index = pIndex;
+
+    the_powerup->car = pCar;
+    result = pIndex;
+    if (the_powerup->got_proc != NULL) {
+        result = the_powerup->got_proc(the_powerup, pCar);
+    }
+    if (result < 0) {
+        return -1;
+    }
+    the_powerup = &gPowerup_array[result]; /* got_proc may have applied a different one */
+
+    /* name on screen: ordinary powerups only (a consumable is announced when picked up) */
+    if (the_powerup->message[0] != '\0' && pMessage != 0 && the_powerup->initial_value == 0 && !ps_power) {
+        if (pMessage == 2) {
+            sprintf(s, "%s %s", GetMiscString(0xbe), the_powerup->message);
+        } else {
+            strcpy(s, the_powerup->message);
+        }
+        text = s;
         if (the_powerup->got_proc == FreezeTimer) {
-            s2 = strtok(s, "/");
+            text = strtok(s, "/"); /* "freeze/unfreeze": show the half that applies */
             if (gFreeze_timer) {
-                s2 = strtok(NULL, "/");
+                text = strtok(NULL, "/");
             }
         }
-        NewTextHeadupSlot(4, 0, 3000, -4, s2);
+        NewTextHeadupSlot(4, 0, 3000, -4, text);
     }
-    the_powerup->car = pCar;
-    if (the_powerup->got_proc != NULL) {
-        pIndex = the_powerup->got_proc(the_powerup, pCar);
-    }
-    if (pCar->driver <= 5) {
-        return pIndex;
+    /* action replay records powerups it is told about (net_type & 0x80) */
+    if ((the_powerup->net_type & 0x80) && gProgram_state.current_car.powerups[result] == 0) {
+        ARPowerupGot(the_powerup, pCar);
     }
     switch (the_powerup->type) {
-    case ePowerup_instantaneous:
-        break;
     case ePowerup_timed:
         the_powerup->got_time = GetTotalTime();
-        if (pArg3) {
-            the_powerup->lose_time = the_powerup->got_time + the_powerup->duration;
+        if (pArg3 == 0 && gNet_mode != eNet_mode_none) {
+            the_powerup->lose_time = the_powerup->got_time + pTime; /* net copy: time left */
         } else {
-            the_powerup->lose_time = the_powerup->got_time + pTime;
+            the_powerup->lose_time = the_powerup->got_time + the_powerup->duration;
         }
-        gProgram_state.current_car.powerups[pIndex] = the_powerup->lose_time;
+        gProgram_state.current_car.powerups[result] = the_powerup->lose_time;
         break;
     case ePowerup_whole_race:
         the_powerup->got_time = GetTotalTime();
-        gProgram_state.current_car.powerups[pIndex] = -1;
+        gProgram_state.current_car.powerups[result] = -1;
         break;
-    default:
+    default: /* instantaneous: nothing to time */
         break;
     }
     if (the_powerup->prat_cam_event >= 0) {
         PratcamEvent(the_powerup->prat_cam_event);
     }
-    /* NOTE: retail also broadcasts a guaranteed "powerup gained" net message
-     * here; omitted like the rest of the netcode (cf. CloseDownPowerUps). */
-    if (the_powerup->type != ePowerup_instantaneous && the_powerup->icon != NULL) {
+    /* tell the other players about our own pickup (not repulsion: it acts on them directly) */
+    if (gNet_mode != eNet_mode_none && pArg3 != 0 && requested_index == result && !ps_power
+            && the_powerup->got_proc != RepulseOpponents) {
+        tNet_message* message = NetBuildGuaranteedMessage(0x16, 0);
+
+        *(int*)((tU8*)message + 0x28) = 0;
+        *(tPlayer_ID*)((tU8*)message + 0x1c) = gLocal_net_ID;
+        *(int*)((tU8*)message + 0x20) = result;
+        *(int*)((tU8*)message + 0x24) = the_powerup->type == ePowerup_timed ? the_powerup->duration : 0;
+        NetGuaranteedSendMessageToAllPlayers(gCurrent_net_game, message, NULL);
+    }
+    /* HUD icon for ordinary non-instant powerups (consumables are drawn from the inventory) */
+    if (the_powerup->type != ePowerup_instantaneous && the_powerup->icon != NULL && the_powerup->initial_value == 0) {
         for (i = 0; i < gNumber_of_icons; i++) {
             if (gPickedup_powerups[i].powerup == the_powerup) {
-                gPickedup_powerups[i].fizzle_stage = 4;
-                return pIndex;
+                gPickedup_powerups[i].fizzle_stage = 4; /* already shown: just keep it */
+                return result;
             }
         }
         if (gNumber_of_icons == CARPOCALYPSE2_ASIZE(gPickedup_powerups)) {
-            return pIndex;
+            return result;
         }
         gPickedup_powerups[gNumber_of_icons].powerup = the_powerup;
         gPickedup_powerups[gNumber_of_icons].fizzle_stage = 0;
         gPickedup_powerups[gNumber_of_icons].fizzle_direction = 1;
         gPickedup_powerups[gNumber_of_icons].fizzle_start = GetTotalTime();
+        /* shortcut: the original also resets the 3D icon's material (prims from the matching-only
+         * data gMatchData_0065e8f8, colour 0xff0000) and renders it once; not done, as before */
+        gPickedup_powerups[gNumber_of_icons].icon_actor = the_powerup->icon_actor;
         gNumber_of_icons++;
     }
-    return pIndex;
+    return result;
 #else
     __asm {
             sub esp, 0x114
@@ -693,22 +766,108 @@ int C2_NAKED C2_HOOK_FASTCALL GotPowerupX(tCar_spec* pCar, int pIndex, int pArg3
 // GotPowerupEarwig
 
 // FUNCTION: CARMA2_HW 0x004d8d40
+/* Pick up powerup pIndex (from a pickup on the track, a cheat key, a net goody, ...).
+ *
+ * Carmageddon 2 has two kinds of powerups:
+ *   - ordinary ones (initial_value == 0): take effect at once, through GotPowerupX, and run out
+ *     by their own rules (timed / whole race / instantaneous);
+ *   - CONSUMABLES (initial_value != 0, e.g. afterburner): go into the inventory (gInventory, 20
+ *     slots, gInventory_selected = the one the use key acts on) and only work while the player uses
+ *     them. initial_value > 0 is a charge in milliseconds (the data file's seconds * 1000), spent
+ *     while the use key is held; initial_value < 0 is a number of uses (value counts up to 0).
+ *     MungeKeyboardPowerup does the using: GotPowerupX when the key goes down, LosePowerup when
+ *     it comes up, and drains `value` by the frame time meanwhile.
+ * Picking up a consumable never activates it: it adds initial_value to the stored `value` (so a
+ * second pickup tops the charge up) and puts it in the inventory.
+ *
+ * pMessage: 0 = silent, 1 = show the powerup's name, 2 = "<misc string 0xbe> <name>" (net goodies).
+ * pSelect_inventory: make the picked-up consumable the selected inventory item.
+ *
+ * The port used to always call GotPowerupX (activate now), so consumables were on permanently and
+ * never ran out. Ported from the asm below. */
 void C2_NAKED C2_HOOK_FASTCALL GotPowerupEarwig(tCar_spec* pCar, int pIndex, int pMessage, int pSelect_inventory) {
 #ifndef CARPOCALYPSE2_MATCHING
+    tPowerup* powerup;
+    char s[256];
+    char* text;
+    int slot;
     int i;
+    int force_timed;
 
-    GotPowerupX(pCar, pIndex, 0, pMessage, 0);
-    if (pSelect_inventory) {
-        for (i = 0; i < CARPOCALYPSE2_ASIZE(gInventory); i++) {
+    if (pIndex >= gNumber_of_powerups) {
+        return;
+    }
+    powerup = &gPowerup_array[pIndex];
+    /* in a net game, powerups the local player's car (driver 8) gets use their full duration */
+    force_timed = gNet_mode != eNet_mode_none && pCar != NULL && pCar->driver == 8;
+
+    if (powerup->initial_value == 0) {
+        /* ordinary powerup: takes effect now */
+        GotPowerupX(pCar, pIndex, force_timed, pMessage, 0);
+        return;
+    }
+
+    /* a consumable that is not allowed here is swapped for powerup 0 (activated at once) */
+    if (PowerupNotAllowedHere(powerup, pIndex)) {
+        GotPowerupX(pCar, 0, force_timed, pMessage, 0);
+        return;
+    }
+
+    /* "picked up" message (FreezeTimer's text is "freeze/unfreeze": show the half that applies) */
+    if (pMessage != 0) {
+        if (pMessage == 2) {
+            sprintf(s, "%s %s", GetMiscString(0xbe), powerup->message);
+        } else {
+            strcpy(s, powerup->message);
+        }
+        text = s;
+        if (powerup->got_proc == FreezeTimer) {
+            text = strtok(s, "/");
+            if (gFreeze_timer) {
+                text = strtok(NULL, "/");
+            }
+        }
+        NewTextHeadupSlot(4, 0, 3000, -4, text);
+    }
+
+    /* its inventory slot: the one it already has, else the first free one (fresh charge) */
+    slot = -1;
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gInventory); i++) {
+        if (gInventory[i] == pIndex) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gInventory); i++) {
             if (gInventory[i] < 0) {
+                slot = i;
+                powerup->value = 0;
                 break;
             }
         }
-        if (i < CARPOCALYPSE2_ASIZE(gInventory)) {
-            gInventory[i] = pIndex;
-            gInventory_selected = i;
+        if (slot < 0) {
+            return; /* inventory full: the pickup is lost */
         }
     }
+
+    /* Switching away from another selected consumable: if it is in use right now (use key held,
+     * gINT_006a0a6c) or is a counted one, switch it off first. gINT_006a0a5c = 1 makes
+     * MungeKeyboardPowerup wait for the use key to be released before it acts again. */
+    if (slot != gInventory_selected && gInventory_selected >= 0) {
+        tPowerup* current = &gPowerup_array[gInventory[gInventory_selected]];
+
+        if (current->initial_value < 0 || gINT_006a0a6c != 0) {
+            LosePowerup(current);
+        }
+        gINT_006a0a5c = 1;
+    }
+    if (pSelect_inventory != 0 || gInventory_selected < 0) {
+        gInventory_selected = slot;
+    }
+    /* add the charge (ms) or the uses, and store it; it is NOT activated here */
+    powerup->value += powerup->initial_value;
+    gInventory[slot] = pIndex;
 #else
     __asm {
             sub esp, 0x108
@@ -1529,9 +1688,12 @@ void C2_NAKED C2_HOOK_FASTCALL PrintPowerupIconIn3D(int pX, int pY, tHeadup_icon
     br_fixed_ls prev_opacity;
 
     if (pIcon == NULL) {
+        if (pPowerup->icon_actor == NULL) {
+            return;
+        }
         pPowerup->icon_actor->render_style = BR_RSTYLE_FACES;
-        BrVector3Set(&pIcon->icon_actor->t.t.translate.t, (float)pX + 16.0f, (float)-(pY + 16), 0.0f);
-        RenderThisHeadup(pIcon->icon_actor);
+        BrVector3Set(&pPowerup->icon_actor->t.t.translate.t, (float)pX + 16.0f, (float)-(pY + 16), 0.0f);
+        RenderThisHeadup(pPowerup->icon_actor);
         return;
     }
     if (pIcon->icon_actor != NULL) {

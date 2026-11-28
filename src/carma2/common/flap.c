@@ -169,7 +169,7 @@ extern tCrush_info* C2_HOOK_FASTCALL FUN_0042f170(tCrush_info_buffer* pInfo_buff
 extern int C2_HOOK_FASTCALL FUN_00430e30(tPhysics_joint_data* pJoint_data, float* pForces, int pCount);
 extern void C2_HOOK_FASTCALL FUN_00433b90(br_model* pModel, const br_vector3* pOffset);
 extern void C2_HOOK_FASTCALL FUN_00434f60(br_vector3* pVec, void* pArg2);
-extern void C2_HOOK_FASTCALL FUN_00435110(int* pShape, int pMatrix);
+extern void C2_HOOK_FASTCALL FUN_00435110(tCar_crush_shape_info* pShape, tCrush_bend_context* pContext);
 extern void C2_HOOK_FASTCALL FUN_00435310(tCar_spec* pCar, void* pTransform_context);
 extern void C2_HOOK_FASTCALL FUN_00435550(tCar_spec* pCar, br_actor* pActor, br_angle pAngle_x, br_angle pAngle_y, br_angle pAngle_z, const br_vector3* pArg6, float pArg7, float* pArg8);
 extern void C2_HOOK_FASTCALL FUN_00437480(tPhysics_joint* pJoint, tCar_crush_detach_data* pDetach_data, tCar_crush_flap_data* pFlap_data, br_model* pModel, tPhysics_object* pObject, br_vector3* pPoint);
@@ -1410,7 +1410,7 @@ C2_NAKED tPhysics_object* C2_HOOK_FASTCALL SemiDetachBit(tCar_spec* pCar, br_act
 	model = actor_user->models[0];
 	InitDetachedBitPhysicsObject(collision_info, actor, model, detach_data, car_crush, pArg6, car->collision_info);
 	if (flap_data == NULL) {
-		FUN_00437480((undefined4*)collision_info->physics_joint1, (int)detach_data, 0, (int)model, (undefined4)collision_info, (undefined4*)pArg5);
+		FUN_00437480(collision_info->physics_joint1, detach_data, NULL, model, collision_info, pArg5);
 	} else {
 		SetUpFlapJoint(collision_info->physics_joint1, flap_data, model, collision_info, pArg5, pArg7, pArg8);
 		flap_data->physics_object = collision_info;
@@ -2165,8 +2165,8 @@ void C2_HOOK_FASTCALL SendDetachBit(tCar_spec* pCar, br_actor* pActor) {
     br_vector3 p2;
     br_vector3 p3;
     br_bounds3 bnds;
-
-    NOT_IMPLEMENTED(); /* FIXME: what type is pActor->user? */
+    tUser_crush_data* user;
+    tNet_game_player_info* player;
 
 #ifndef CARPOCALYPSE2_MATCHING
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tNet_message, guaranteed.contents.detach_bit.ID, 0x1c);
@@ -2176,9 +2176,15 @@ void C2_HOOK_FASTCALL SendDetachBit(tCar_spec* pCar, br_actor* pActor) {
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tNet_message, guaranteed.contents.detach_bit.bounds_max, 0x2e);
 #endif
 
+    user = pActor->user;
+    player = NetPlayerFromCar(pCar);
+    if (user == NULL || user->crush_data == NULL || player == NULL) {
+        return;
+    }
     message = NetBuildGuaranteedMessage(51, 0);
-    message->guaranteed.contents.detach_bit.ID = NetPlayerFromCar(pCar)->ID;
-    message->guaranteed.contents.detach_bit.field_0x4 = ((undefined**)pActor->user)[0x8][0x20];
+    message->guaranteed.contents.detach_bit.ID = player->ID;
+    /* receivers find the part by this id, see ReceivedCrushDetach */
+    message->guaranteed.contents.detach_bit.field_0x4 = user->crush_data->id;
     message->guaranteed.contents.detach_bit.field_0x8 = gPHIL_last_physics_tick + 120;
     if (!GetSDBJointPosAndBounds(&p1, &p2, &p3, &bnds, pActor)) {
         CompressVector3(&message->guaranteed.contents.detach_bit.bounds_min, &bnds.min, -10.f, 10.f);
@@ -2252,8 +2258,14 @@ void C2_NAKED C2_HOOK_FASTCALL DoDetaching(void) {
                     }
                 }
             }
-            if (keep && i != new_count_crush_detach_list) {
-                gCrush_detach_list[new_count_crush_detach_list] = gCrush_detach_list[i];
+            /* Compact the list: entries still waiting (or semi-detached bits that want another go) move
+             * down. The write index advances for every kept entry (0x436d17); the port advanced it only
+             * when it moved one, so the first kept entry pinned it at 0 and every pending detach was
+             * thrown away -- panels then almost never came off. */
+            if (keep) {
+                if (i != new_count_crush_detach_list) {
+                    gCrush_detach_list[new_count_crush_detach_list] = gCrush_detach_list[i];
+                }
                 new_count_crush_detach_list += 1;
             }
         }
@@ -2639,7 +2651,10 @@ intptr_t C2_NAKED C2_HOOK_FASTCALL FlapBit(br_actor* pActor, br_matrix34* pMat, 
     {
         br_vector3 cross;
 
-        BrVector3Cross(&cross, &hinge_axis, &transformed_hinge2_offset);
+        /* The turning moment of the car's acceleration on the panel: (panel direction x hinge axis) . force.
+         * The port had the cross product the other way round (hinge x panel), so every flapping door,
+         * bonnet and boot swung against the push instead of with it (0x4386a0, damage_tests: flap_bit). */
+        BrVector3Cross(&cross, &transformed_hinge2_offset, &hinge_axis);
         moment = BrVector3Dot(&cross, &((tFlapBit_arg*)pContext)->force);
     }
     angle_delta = (int)(atan2(moment * gFlap_inertia_fudge_biscuit,
@@ -2975,7 +2990,8 @@ static __inline void C2_HOOK_FASTCALL StartFlapping(br_actor* pActor, tCar_spec*
 }
 
 // GLOBAL: CARMA2_HW 0x0067be88
-static tU32 last_flap_bits;
+/* tick of the last flap update (not static: the damage tests link the original asm against it) */
+tU32 last_flap_bits;
 
 /* The shared BrVector3InvScale macro multiplies by a reciprocal; retail's
  * inlined code divides each component, so use a division form here. */
@@ -3418,30 +3434,37 @@ int C2_NAKED C2_HOOK_FASTCALL BitObjectIsSufficientlyOutsideCarObjectToDetach(tP
 #endif
 }
 
+/* A hanging panel comes off for good: it leaves its parent chain and joint, becomes a free non-car
+ * (driven by gDetached_bit_driver) queued into the physics world, the replay is told, its actor is marked
+ * loose ('!') and its detach state goes from 1 (hanging) to 2 (gone).
+ * Byte-identical to the original on x86 (reccmp 1.0), but it was written with raw x86 offsets
+ * (actor + 0x60 for user, + 0x5c for type_data, ...), which point elsewhere on x64 and crashed there.
+ * Same steps through the named fields. */
 // FUNCTION: CARMA2_HW 0x0042f4e0
 void C2_HOOK_FASTCALL FullyDetachBit(tCar_spec* pCar, tPhysics_object* pObject) {
-    void* bit;
-    void* b2;
-    void* b3;
-    void* state;
+    br_actor* bit;
+    tUser_crush_data* user;
+    tCar_crush_buffer_entry* crush_data;
+    tCar_crush_detach_data* state;
+    tNon_car_spec* non_car;
 
     bit = pObject->actor;
     if (bit == NULL) {
         return;
     }
-    b2 = *(void**)((tU8*)bit + 0x60);
-    if (b2 == NULL) {
+    user = bit->user;
+    if (user == NULL) {
         return;
     }
-    b3 = *(void**)((tU8*)b2 + 0x8);
-    if (b3 == NULL) {
+    crush_data = user->crush_data;
+    if (crush_data == NULL) {
         return;
     }
-    state = *(void**)((tU8*)b3 + 0x34);
+    state = crush_data->detach_data;
     if (state == NULL) {
         return;
     }
-    if (*(int*)((tU8*)state + 0x28) != 1) {
+    if (state->field_0x28 != 1) {
         return;
     }
 
@@ -3455,16 +3478,16 @@ void C2_HOOK_FASTCALL FullyDetachBit(tCar_spec* pCar, tPhysics_object* pObject) 
     }
     pObject->flags |= 0x100;
 
-    b2 = *(void**)((tU8*)bit + 0x5c);
+    non_car = bit->type_data;
     if (gNum_active_non_cars != 0x63) {
-        *(int*)((tU8*)b2 + 0xc) = gDetached_bit_driver;
-        gActive_non_car_list[gNum_active_non_cars] = (tNon_car_spec*)b2;
+        non_car->driver = gDetached_bit_driver;
+        gActive_non_car_list[gNum_active_non_cars] = non_car;
         gNum_active_non_cars += 1;
-        PHILQueueDetachBit(*(void**)((tU8*)b2 + 0x8), 0, 0, 0);
+        PHILQueueDetachBit(non_car->collision_info, 0, 0, 0);
     }
-    PHILSendDetachBit(*(tU16*)((tU8*)b2 + 0x80), bit);
-    *(tU8*)((tU8*)(*(void**)((tU8*)bit + 0x14)) + 0x3) = 0x21;
-    *(int*)((tU8*)state + 0x28) = 2;
+    PHILSendDetachBit((tU16)non_car->car_ID, bit);
+    bit->identifier[3] = '!';
+    state->field_0x28 = 2;
     pCar->use_shell_model = 0;
 }
 
@@ -4931,7 +4954,7 @@ int C2_NAKED C2_HOOK_FASTCALL TrySplitCarOnVerticalForce(tPhysics_joint_data* pJ
                 && car->driver > 5
                 && (crush_spec = car->car_crush_spec) != NULL
                 && crush_spec->field_0x4b8 == 0
-                && *(int*)((tU8*)car + 0x1b4) == 0) {
+                && car->invulnerable_no_crushage == 0) {
             split_y = crush_spec->split_y_pos - car->collision_info->cmpos.v[1];
             can_split = 1;
             if (joint_data->anchor1.v[1] < split_y) {
@@ -4971,7 +4994,7 @@ int C2_NAKED C2_HOOK_FASTCALL TrySplitCarOnVerticalForce(tPhysics_joint_data* pJ
                     / (crush_spec->snappability_factor * *(float*)((tU8*)car + 0x18d0));
                 if (force_threshold < total_force
                         && SplitCheck(car, 1, NULL, crush_spec->split_y_pos, split_plane) != 0) {
-                    ScaleCollisionImpulses((int)joint_base, pForces, pCount, split_joint_indices, split_joint_count, force_threshold);
+                    ScaleCollisionImpulses((tCollision_contact*)joint_base, pForces, pCount, split_joint_indices, split_joint_count, force_threshold);
                     FUN_0042e2e0(car, split_plane, 1);
                     return 1;
                 }
@@ -5284,7 +5307,7 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00430e30(tPhysics_joint_data* pJoint_data, flo
                 && (car = (tCar_spec*)object->owner) != NULL
                 && car->driver > 5 && car->car_crush_spec != NULL
                     && car->car_crush_spec->field_0x4b8 == 0
-                    && *(int*)((tU8*)car + 0x1b4) == 0) {
+                    && car->invulnerable_no_crushage == 0) {
                 crush_spec = car->car_crush_spec;
                 car_physics = car->collision_info;
                 force_threshold = (car_physics->M * gMin_force_to_split_XZ_per_tonne)
@@ -5361,7 +5384,7 @@ found_two_faces:
                                 split_input[1] = horizontal_z;
                                 split_input[2] = horizontal_z * centre_z + horizontal_x * centre_x;
                                 if (SplitCheck(car, 0, split_input, 0.0f, split_plane) != 0) {
-                                    ScaleCollisionImpulses((int)pJoint_data, pForces, pCount, &joint_index, 1, force_threshold);
+                                    ScaleCollisionImpulses((tCollision_contact*)pJoint_data, pForces, pCount, &joint_index, 1, force_threshold);
                                     FUN_0042e2e0(car, split_plane, 1);
                                     return 1;
                                 }
@@ -5786,6 +5809,11 @@ found_two_faces:
 }
 
 // FUNCTION: CARMA2_HW 0x0042f3d0
+/* Re-sorts a car's loose bits between its two lists after one of them changed state:
+ * field_0x274 (count field_0x270) holds bits in state 1, field_0x2b4 (count field_0x2b0) bits in state 2
+ * (field_0xc->field_0x28). Each list keeps its own bits in order and hands the others to the other list.
+ * The port only counted a kept bit when it had to move it, so a list whose first bit stayed put was
+ * emptied: hanging/detached panels were forgotten and never flapped, fell off or reattached. */
 void C2_NAKED C2_HOOK_FASTCALL MungeDetachLists(tCar_crush_spec* pCar_crush) {
 #ifndef CARPOCALYPSE2_MATCHING
     int i;
@@ -5799,8 +5827,8 @@ void C2_NAKED C2_HOOK_FASTCALL MungeDetachLists(tCar_crush_spec* pCar_crush) {
         if (car_bit->field_0xc->field_0x28 == 1) {
             if (i != new_count) {
                 pCar_crush->field_0x274[new_count] = *car_bit;
-                new_count += 1;
             }
+            new_count += 1; /* every kept bit counts, moved or not (0x42f42d / 0x42f486) */
         } else if (car_bit->field_0xc->field_0x28 == 2) {
             pCar_crush->field_0x2b4[pCar_crush->field_0x2b0] = *car_bit;
             pCar_crush->field_0x2b0 += 1;
@@ -5819,8 +5847,8 @@ void C2_NAKED C2_HOOK_FASTCALL MungeDetachLists(tCar_crush_spec* pCar_crush) {
         } else if (car_bit->field_0xc->field_0x28 == 2) {
             if (i != new_count) {
                 pCar_crush->field_0x2b4[new_count] = *car_bit;
-                new_count += 1;
             }
+            new_count += 1; /* every kept bit counts, moved or not (0x42f42d / 0x42f486) */
         }
     }
     pCar_crush->field_0x2b0 = new_count;
@@ -6177,15 +6205,16 @@ void C2_NAKED C2_HOOK_FASTCALL BendCar(tCar_spec* pCar, br_angle pAngle_x, br_an
     float fVar2;
     float fVar3;
     float fVar4;
-    float matrix_storage[17];
-    br_matrix34* matrix;
+    tCrush_bend_context bend;
+    float scratch_min_y;
+    float scratch_min_z;
     float* crush_values;
 
     crush_spec = pCar->car_crush_spec;
-    if (crush_spec == NULL || *(int*)((tU8*)pCar + 0x1b4) != 0 || crush_spec->field_0x144 != 0) {
+    if (crush_spec == NULL || pCar->invulnerable_no_crushage != 0 || crush_spec->field_0x144 != 0) {
         return;
     }
-    matrix = (br_matrix34*)&matrix_storage[3];
+    bend.car = pCar;
 
     i = 0;
     fVar2 = pArg5->v[2];
@@ -6226,24 +6255,22 @@ void C2_NAKED C2_HOOK_FASTCALL BendCar(tCar_spec* pCar, br_angle pAngle_x, br_an
     FUN_00435550(pCar, pCar->car_master_actor, pAngle_x, pAngle_y, pAngle_z, pArg5, pArg6,
             (float*)&crush_spec->field_0x154[0]);
     crush_values = (float*)&crush_spec->field_0x154[0];
-    /* Retail keeps crush_values in the local right after the matrix (0x433d93); FUN_00435110
-     * reads it back as *(matrix + 0x34) to get the pivot z (crush_values[8]). */
-    *(float**)&matrix_storage[16] = crush_values;
+    bend.bounds = crush_values;
 
-    BrMatrix34Translate(matrix,
+    BrMatrix34Translate(&bend.matrix,
             -crush_values[6],
             -crush_values[7],
             -crush_values[8]);
     if (crush_spec->field_0x192 != 0) {
-        BrMatrix34PostRotateY(matrix, crush_spec->field_0x192);
+        BrMatrix34PostRotateY(&bend.matrix, crush_spec->field_0x192);
     }
     if (crush_spec->field_0x190 != 0) {
-        BrMatrix34PostRotateX(matrix, crush_spec->field_0x190);
+        BrMatrix34PostRotateX(&bend.matrix, crush_spec->field_0x190);
     }
     if (crush_spec->field_0x194 != 0) {
-        BrMatrix34PostRotateZ(matrix, crush_spec->field_0x194);
+        BrMatrix34PostRotateZ(&bend.matrix, crush_spec->field_0x194);
     }
-    BrMatrix34PostTranslate(matrix,
+    BrMatrix34PostTranslate(&bend.matrix,
             crush_values[6],
             crush_values[7],
             crush_values[8]);
@@ -6254,21 +6281,17 @@ void C2_NAKED C2_HOOK_FASTCALL BendCar(tCar_spec* pCar, br_angle pAngle_x, br_an
     i = 0;
     if (0 < crush_spec->count_shapes) {
         do {
-            FUN_00435110((int*)&crush_spec->field_0x4[i], (int)matrix);
+            FUN_00435110(&crush_spec->field_0x4[i], &bend);
             i++;
         } while (i < crush_spec->count_shapes);
     }
 
-    crush_spec->field_0x264.v[0] = *(float*)((tU8*)pCar->collision_info + 0x14);
-    crush_spec->field_0x264.v[1] = *(float*)((tU8*)pCar->collision_info + 0x18);
-    crush_spec->field_0x264.v[2] = *(float*)((tU8*)pCar->collision_info + 0x1c);
-    crush_spec->field_0x10.v[0] = *(float*)((tU8*)pCar->collision_info + 0x14);
-    crush_spec->field_0x10.v[1] = *(float*)((tU8*)pCar->collision_info + 0x18);
-    crush_spec->field_0x10.v[2] = *(float*)((tU8*)pCar->collision_info + 0x1c);
-    FUN_00434f60(&crush_spec->field_0x10, matrix);
+    crush_spec->field_0x264 = pCar->collision_info->cmpos;
+    crush_spec->field_0x10 = pCar->collision_info->cmpos;
+    FUN_00434f60(&crush_spec->field_0x10, &bend);
     crush_spec->expand_bounding_box = 0xb;
     SwapShapesIfPossible(pCar);
-    FUN_00435310(pCar, matrix);
+    FUN_00435310(pCar, &bend);
     FUN_004f5a60(pCar);
     if (pArg7 != 0) {
         ApplyRandomDamageToCar(pCar, gMin_bend_damage, gMax_bend_damage);
@@ -6280,11 +6303,11 @@ void C2_NAKED C2_HOOK_FASTCALL BendCar(tCar_spec* pCar, br_angle pAngle_x, br_an
     fVar4 = (pCar->collision_info->bb1.max.v[1] - pCar->collision_info->bb1.min.v[1]) * gFloat_00589ae8;
     fVar1 = pCar->collision_info->bb1.min.v[2];
     crush_spec->field_0x11c.min.v[0] = fVar3 + pCar->collision_info->bb1.min.v[0];
-    matrix_storage[1] = pCar->collision_info->bb1.min.v[1];
-    matrix_storage[2] = pCar->collision_info->bb1.min.v[2];
+    scratch_min_y = pCar->collision_info->bb1.min.v[1];
+    scratch_min_z = pCar->collision_info->bb1.min.v[2];
     fVar2 = (fVar2 - fVar1) * gFloat_00589ae8;
-    crush_spec->field_0x11c.min.v[1] = matrix_storage[1] + fVar4;
-    crush_spec->field_0x11c.min.v[2] = matrix_storage[2] + fVar2;
+    crush_spec->field_0x11c.min.v[1] = scratch_min_y + fVar4;
+    crush_spec->field_0x11c.min.v[2] = scratch_min_z + fVar2;
     crush_spec->field_0x11c.max.v[0] = pCar->collision_info->bb1.max.v[0] - fVar3;
     crush_spec->field_0x11c.max.v[1] = pCar->collision_info->bb1.max.v[1] - fVar4;
     crush_spec->field_0x11c.max.v[2] = pCar->collision_info->bb1.max.v[2] - fVar2;
@@ -6604,6 +6627,9 @@ void C2_NAKED C2_HOOK_FASTCALL BendCar(tCar_spec* pCar, br_angle pAngle_x, br_an
 #endif
 }
 
+/* Clamp a bend angle to [pMin (as a negative angle), pMax], else snap it down to a multiple of pQuant.
+ * Angles below 0x7ff8 count as positive, the rest as negative. A clamped angle is not snapped. The
+ * original passes the limits as exact numbers (see BendCarOneForce), not BrDegreeToAngle values. */
 br_angle C2_HOOK_FASTCALL QuantizeAngle(br_angle pAngle, br_angle pMin, br_angle pMax, br_angle pQuant) {
     if (pAngle < BrDegreeToAngle(179.96f) && pAngle > pMax) {
         return pMax;
@@ -6614,6 +6640,16 @@ br_angle C2_HOOK_FASTCALL QuantizeAngle(br_angle pAngle, br_angle pMin, br_angle
     }
 }
 
+/* One crush force of DoBending (0x438a90, inlined there in the original; this helper is the port's).
+ * Bends the car's body when the dent is near its front or rear end:
+ *   - the dent's z (field_0x34.z, car space) must be beyond the car's bend_z_max (front) or
+ *     bend_z_min (rear), else nothing happens (returns 0, DoBending tries the next force);
+ *   - the force direction (field_0x44) picks the bend: mostly along z (head-on) -> bend about x,
+ *     up or down at random (seeded with field_0x50, so replays repeat it); mostly along x (side)
+ *     -> bend about y away from the hit; otherwise -> about x by the y direction;
+ *   - the angle is atan2(force * direction component, gMin_bend_force), clamped to 70 / 50 degrees
+ *     and snapped to 20-degree steps; BendCar rotates the part of the body beyond bend_v by it.
+ * Returns 1 after a bend (one bend per car per frame). */
 int C2_HOOK_FASTCALL BendCarOneForce(tCar_spec* pCar, tCar_crush* pCar_crush) {
     tPhysics_object* object;
     int bend_max;
@@ -6621,6 +6657,11 @@ int C2_HOOK_FASTCALL BendCarOneForce(tCar_spec* pCar, tCar_crush* pCar_crush) {
     br_vector3 bend_v;
     br_angle angle_x;
     br_angle angle_y;
+
+    /* bend angle of a force: atan2(force, gMin_bend_force) in BRender angle units, truncated like the
+     * original (0x438c22: fpatan, * 65536/2pi in double, _ftol). BrRadianToAngle(atan2f()) rounded
+     * differently near the snap points. */
+#define BEND_ANGLE(pForce) ((br_angle)(int)(atan2((double)(pForce), (double)gMin_bend_force) * gDOUBLE_00589ad0))
 
     object = pCar->collision_info;
 
@@ -6646,33 +6687,35 @@ int C2_HOOK_FASTCALL BendCarOneForce(tCar_spec* pCar, tCar_crush* pCar_crush) {
         if (PercentageChance(50)) {
             bend_v.v[1] = object->bb1.max.v[1];
             if (bend_max) {
-                angle_x = BrRadianToAngle(atan2f(f, gMin_bend_force));
+                angle_x = BEND_ANGLE(f);
             } else {
-                angle_x = BrRadianToAngle(atan2f(-f, gMin_bend_force));
+                angle_x = BEND_ANGLE(-f);
             }
         } else {
             bend_v.v[1] = object->bb1.min.v[1];
             if (bend_max) {
-                angle_x = BrRadianToAngle(atan2f(-f, gMin_bend_force));
+                angle_x = BEND_ANGLE(-f);
             } else {
-                angle_x = BrRadianToAngle(atan2f(f, gMin_bend_force));
+                angle_x = BEND_ANGLE(f);
             }
         }
-    } else if (fabsf(pCar_crush->field_0x44.v[1]) > sqrtf(.5f)) {
-        float f = fabsf(pCar_crush->field_0x44.v[1]) * pCar_crush->field_0x40;
+    } else if (fabsf(pCar_crush->field_0x44.v[0]) > sqrtf(.5f)) {
+        /* hit mostly from the side (|x| of the direction): bend about y. The port tested and scaled
+         * by y here; the original (0x438d84) uses x for the test, the size and the side. */
+        float f = fabsf(pCar_crush->field_0x44.v[0]) * pCar_crush->field_0x40;
         if (pCar_crush->field_0x44.v[0] < 0.f) {
             bend_v.v[0] = object->bb1.max.v[0];
             if (bend_max) {
-                angle_y = BrRadianToAngle(atan2f(-f, gMin_bend_force));
+                angle_y = BEND_ANGLE(-f);
             } else {
-                angle_y = BrRadianToAngle(atan2f(f, gMin_bend_force));
+                angle_y = BEND_ANGLE(f);
             }
         } else {
             bend_v.v[0] = object->bb1.min.v[0];
             if (bend_max) {
-                angle_y = BrRadianToAngle(atan2f(f, gMin_bend_force));
+                angle_y = BEND_ANGLE(f);
             } else {
-                angle_y = BrRadianToAngle(atan2f(-f, gMin_bend_force));
+                angle_y = BEND_ANGLE(-f);
             }
         }
     } else {
@@ -6680,22 +6723,26 @@ int C2_HOOK_FASTCALL BendCarOneForce(tCar_spec* pCar, tCar_crush* pCar_crush) {
         if (pCar_crush->field_0x44.v[1] < 0.f) {
             bend_v.v[1] = object->bb1.max.v[1];
             if (bend_max) {
-                angle_x = BrRadianToAngle(atan2f(f, gMin_bend_force));
+                angle_x = BEND_ANGLE(f);
             } else {
-                angle_x = BrRadianToAngle(atan2f(-f, gMin_bend_force));
+                angle_x = BEND_ANGLE(-f);
             }
         } else {
             bend_v.v[1] = object->bb1.min.v[1];
             if (bend_max) {
-                angle_x = BrRadianToAngle(atan2f(-f, gMin_bend_force));
+                angle_x = BEND_ANGLE(-f);
             } else {
-                angle_x = BrRadianToAngle(atan2f(f, gMin_bend_force));
+                angle_x = BEND_ANGLE(f);
             }
         }
     }
+#undef BEND_ANGLE
+    /* About x at most 3.5 steps of 3640 (~70 degrees) either way, about y 2.5 steps (~50 degrees), else
+     * snapped to whole steps (0x438c31 / 0x438c83). The port used BrDegreeToAngle(70 / 290 / 50 / 310 /
+     * 20), a few units off those numbers, so a full-strength bend was 3 units too far and not snapped. */
     BendCar(pCar,
-        QuantizeAngle(angle_x, BrDegreeToAngle(290), BrDegreeToAngle(70), BrDegreeToAngle(20)),
-        QuantizeAngle(angle_y, BrDegreeToAngle(310), BrDegreeToAngle(50), BrDegreeToAngle(20)),
+        QuantizeAngle(angle_x, 0xce3c, 0x31c4, 3640),
+        QuantizeAngle(angle_y, 0xdc74, 0x238c, 3640),
         0, &bend_v, bb_z, 1);
     DRS3StartSound3D(gXXX_outlet, eSoundId_BendCar, &pCar->collision_info->actor->t.t.translate.t, &gZero_v__car, 1, 255, IRandomBetween(0xe000, 0x12000), 0x10000);
     return 1;
@@ -6710,7 +6757,8 @@ void C2_NAKED C2_HOOK_FASTCALL DoBending(void) {
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tCar_crush_spec, field_0x4b8, 0x4b8);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tCar_crush_spec, field_0x144, 0x144);
 
-    for (i = 0; gCrush_lists[i].car_spec != NULL; i++) {
+    /* bounded: all 8 crush-list slots may be in use (no NULL terminator then) */
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gCrush_lists) && gCrush_lists[i].car_spec != NULL; i++) {
 
         tCar_crush_spec* ptVar2 = gCrush_lists[i].car_spec->car_crush_spec;
         if (!ptVar2->field_0x4b8 && !ptVar2->field_0x144) {
@@ -6725,8 +6773,8 @@ void C2_NAKED C2_HOOK_FASTCALL DoBending(void) {
                 }
             }
         }
+        /* the original empties each entry once its car has been considered (0x438d3e) */
         gCrush_lists[i].car_spec = NULL;
-        i = i + 1;
     }
 #else
     __asm {

@@ -31,8 +31,8 @@ extern br_matrix34 gMatrix34_006b78a0;
 extern br_vector3 gVector3_006a4688;
 extern int gINT_006a3334;
 
-void C2_HOOK_FASTCALL SmashItIntoVerySmallPiecesIndeed(tPhysics_object* pObject, tSmashable_item_spec* pSpec, undefined4 pArg3, tConnotations* pConnotations, tU32 pSeed, undefined4 pArg6, const br_vector3* pPoint, const br_vector3* pSound_position, br_actor* pActor, tU32 pTime, undefined4 pArg11, br_matrix34* pTransform, br_bounds3* pBounds, br_vector3* pPosition, float pDistance, undefined4 pArg16, int pFlag);
-void C2_HOOK_FASTCALL FUN_004edbe0(undefined4 pArg1, int* pArg2, int* pArg3, undefined4 pArg4, float pArg5);
+void C2_HOOK_FASTCALL SmashItIntoVerySmallPiecesIndeed(tPhysics_object* pObject, tSmashable_item_spec* pSpec, uintptr_t pArg3, tConnotations* pConnotations, tU32 pSeed, const br_vector3* pArg6, const br_vector3* pPoint, const br_vector3* pSound_position, br_actor* pActor, tU32 pTime, undefined4 pArg11, br_matrix34* pTransform, br_bounds3* pBounds, br_vector3* pPosition, float pDistance, undefined4 pArg16, int pFlag);
+void C2_HOOK_FASTCALL FUN_004edbe0(tSmashable_item_spec* pArg1, tPhysics_object* pArg2, tShrapnel_side_effects* pArg3, undefined4 pArg4, float pArg5);
 
 void C2_HOOK_FASTCALL InitGlassFragments(void);
 
@@ -44,7 +44,7 @@ float C2_HOOK_FASTCALL PositionFragment(br_actor* pActor, tSmashable_initial_pos
 
 void C2_HOOK_FASTCALL GenerateRandomRotationMatrix34(br_matrix34* pMatrix);
 
-void C2_HOOK_FASTCALL WorkerShrapnelShower(int pOwner, int* pShrapnel_spec, tU32 pSeed, undefined4 pArg4, undefined4 pArg5, undefined4 pArg6, undefined4 pArg7, int pTime, undefined4 pArg9, br_matrix34* pTransform, undefined4 pFragment_owner, br_vector3* pPosition, float pDistance, undefined4 pArg14, undefined4 pArg15);
+void C2_HOOK_FASTCALL WorkerShrapnelShower(uintptr_t pOwner, int* pShrapnel_spec, tU32 pSeed, br_vector3* pArg4, br_vector3* pArg5, br_vector3* pArg6, br_actor* pArg7, int pTime, undefined4 pArg9, br_matrix34* pTransform, void* pFragment_owner, br_vector3* pPosition, float pDistance, br_vector3* pArg14, undefined4 pArg15);
 
 void C2_HOOK_FAKE_THISCALL FUN_004f0380(tU32 pCurrent_time, int pArg2, int* pArg3, tU32 pArg4, undefined4 pArg5, undefined4 pArg6, undefined4 pArg7, undefined4 pArg8, tU32 pStart_time, tU32 pOwner, undefined4 pArg11, undefined4 pArg12, undefined* pArg13, float pArg14, undefined4 pArg15);
 
@@ -67,6 +67,12 @@ void C2_HOOK_FASTCALL SplondificatalizeIdentifier(br_material* pMaterial, char**
 void C2_HOOK_FASTCALL MungeSmashMaterialNames(void);
 
 void C2_HOOK_FASTCALL FUN_004f1030(tPhysics_object* pObject, int pMode, br_actor* pActor);
+
+/* Two digits after '&£' are the powerup index. -1 if this actor is not one. */
+int C2_HOOK_FASTCALL ActorCollectibleIndex(br_actor* pActor);
+
+/* Overlap with a '&£NN' actor. The index picks the effect: 14 explodes, the rest are taken. */
+void C2_HOOK_FASTCALL TouchCollectibleActor(tPhysics_object* pObject, br_actor* pActor);
 
 void C2_HOOK_FASTCALL CleanUpSmashStuff(void);
 
@@ -111,7 +117,7 @@ void C2_HOOK_FASTCALL ActuallyRepairSmashThunk(tCar_spec* pCar_spec, tCar_crush_
 
 void C2_HOOK_FASTCALL ApplyInitialMovement(undefined4* pArg1, br_vector3* pArg2, br_vector3* pArg3, br_vector3* pArg4, float pArg5, br_vector3* pArg6, br_vector3* pArg7, br_vector3* pArg8);
 
-void C2_HOOK_FASTCALL CreateSmashedGlassFragments(tU32 pSeed, br_vector3* pDirection, br_actor* pSource_actor, tU32 pTime, int pFace_count, const tU16* pSource_faces, int pVertex_count, const tU16* pSource_vertices, tU32 pOwner, tU32 pFlags, float pLongest_edge_squared, tSmashable_initial_speed_spec* pInitial_speed, const int* pLifetime_range, tU32 pFragment_owner, br_matrix34* pSource_transform);
+void C2_HOOK_FASTCALL CreateSmashedGlassFragments(tU32 pSeed, br_vector3* pDirection, br_actor* pSource_actor, tU32 pTime, int pFace_count, const tU16* pSource_faces, int pVertex_count, const tU16* pSource_vertices, br_material* pOwner, tU32 pFlags, float pLongest_edge_squared, tSmashable_initial_speed_spec* pInitial_speed, const int* pLifetime_range, tU32 pFragment_owner, br_matrix34* pSource_transform);
 
 
 // UNLABELED: CARMA2_HW 0x004eb120

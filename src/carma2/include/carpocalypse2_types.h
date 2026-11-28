@@ -548,9 +548,11 @@ typedef struct {
     tS16 field_0x8;
 } tPipe_chunk_flap;
 
+/* Owner, then the model, then its compressed vertices (as written by AddModelMashToPipingSession).
+ * Both leading fields are pointer-sized: 4 bytes each on x86 (the original offsets), 8 on x64. */
 typedef struct {
-    int field_0x0;
-    int field_0x4;
+    uintptr_t field_0x0;
+    br_model* field_0x4;
     tU8 field_0x8[4];
 } tPipe_chunk_model_mash;
 
@@ -592,11 +594,13 @@ typedef struct {
     int field_0x10;
 } tPipe_chunk_smash_texture_change_replay;
 
+/* Every chunk starts with the owner ARAddDataToSession writes, a uintptr_t: 4 bytes on x86 (the original
+ * offsets), 8 on x64. A 4-byte field there shifted everything after it in the 64-bit build. */
 typedef struct {
-    int field_0x0;
-    int field_0x4;
-    int field_0x8;
-    int field_0xc;
+    uintptr_t field_0x0;    /* owner: the model */
+    uintptr_t field_0x4;    /* br_material* of the removed faces */
+    int field_0x8;          /* face count */
+    int field_0xc;          /* first of the removed faces */
 } tPipe_chunk_remove_faces_replay;
 
 typedef struct {
@@ -671,8 +675,8 @@ typedef struct {
 } tPipe_stack_word;
 
 typedef struct {
-    int field_0x0;
-    int field_0x4;
+    uintptr_t field_0x0;
+    br_model* field_0x4;
     tU8 field_0x8[0x10];
 } tPipe_chunk_crush;
 
@@ -905,14 +909,16 @@ typedef struct {
     br_scalar z;
 } tReplay_actor_trans_effect;
 
+/* Every chunk starts with the owner ARAddDataToSession writes, a uintptr_t: 4 bytes on x86 (the original
+ * offsets), 8 on x64. A 4-byte field there shifted everything after it in the 64-bit build. */
 typedef struct {
-    undefined4 field_0x0;
+    uintptr_t field_0x0;    /* owner: subject index of the car */
     tPipe_smudge_data smudge;
 } tPipe_chunk_smudge;
 
 typedef struct {
-    undefined4 field_0x0;
-    undefined4 field_0x4;
+    uintptr_t field_0x0;    /* owner: the model */
+    uintptr_t field_0x4;    /* br_material* */
     tU32 count;
 } tPipe_chunk_remove_faces;
 
@@ -2327,18 +2333,29 @@ typedef struct {
     tDelayed_non_car_actor_item actor_time_actions[20];
 } tDelayed_non_car;
 
+typedef struct tFace_ref {
+    br_material* material;
+    br_vector3 v[3];
+    br_vector2* map[3];
+    br_vector3 normal;
+    int flags;
+    br_scalar d;
+    br_actor* a;
+    tS16 g;
+    tS16 f;
+} tFace_ref;
+
+typedef struct tSmashable_item_spec tSmashable_item_spec;
+
 typedef struct {
     br_vector3 field_0x0;
     br_vector3 field_0xc;
     tU32 field_0x18;
     br_vector3 field_0x1c;
     undefined field_0x28[0x38 - 0x28];
-    undefined4 field_0x38;
-    undefined field_0x3c[0x80 - 0x3c];
-    br_actor *field_0x80;
-    undefined field_0x84[0x88 - 0x84];
+    tFace_ref face;
     undefined4 field_0x88;
-    float field_0x8c;
+    tSmashable_item_spec* field_0x8c;
     tPhysics_object* field_0x90;
     undefined field_0x94[0xc0 - 0x94];
 } tDelayed_smash;
@@ -2360,7 +2377,7 @@ typedef struct {
 
 typedef struct {
     tCar_spec* car;
-    undefined4 field_0x4;
+    tPhysics_object* field_0x4;
     br_actor* actor;
     undefined field_0xc;
     undefined field_0xd;
@@ -2374,7 +2391,7 @@ typedef struct {
     undefined4 field_0x3c;
     undefined4 field_0x40;
     undefined4 field_0x44;
-    undefined4 field_0x48;
+    tSmashable_item_spec* field_0x48;
     br_matrix34 field_0x4c;
     br_vector3 field_0x7c;
 } tQueued_smash;
@@ -3825,7 +3842,7 @@ typedef struct {
     tSmokeFireChance smoke_fire_chance;
 } tSmashReplace;
 
-typedef struct {
+typedef struct tSmashable_item_spec {
     int flags;
     tSmashable_item_spec_trigger trigger_object;
     tSmashable_trigger_type trigger_type;
@@ -4674,7 +4691,10 @@ typedef struct tPhysics_joint_data {
     int field_0x00;
     tPhysics_object* object1;
     tPhysics_object* object2;
-    undefined field_0x0c[8];
+    /* A collision contact is applied as one of these. This gap is the contact's
+     * pointer-then-float, so the normal lands on axis1 on both pointer sizes. */
+    void* field_0x0c;
+    float field_0x10;
     br_vector3 anchor1;
     br_vector3 anchor2;
     br_vector3 axis1;
@@ -4682,6 +4702,15 @@ typedef struct tPhysics_joint_data {
     undefined field_0x44[0x5c - 0x44];
     int field_0x5c;
 } tPhysics_joint_data;
+
+typedef struct tPhysics_quick_hinge_data {
+    int active;
+    struct tPhysics_object* partner;
+    br_matrix34 mat1;
+    undefined field_0x2c[0x38 - 0x2c];
+    br_matrix34 mat2;
+    undefined field_0x5c[0x68 - 0x5c];
+} tPhysics_quick_hinge_data;
 
 typedef struct tPhysics_object {
     br_actor* actor;
@@ -4718,8 +4747,8 @@ typedef struct tPhysics_object {
     tPhysics_joint* physics_joint2;
     tU8 uid;
     undefined field_0x191[3];
-    undefined4 field_0x194;
-    undefined4 field_0x198;
+    void* field_0x194; /* joint callbacks (int (*)(tPhysics_object*)): pointer-sized, so x64 does not cut them */
+    void* field_0x198;
     int flags;                  /* 0x19c */
     int field_0x1a0;            /* 0x1a0 */
     undefined4 field_0x1a4;     /* 0x1a4 */
@@ -4733,9 +4762,9 @@ typedef struct tPhysics_object {
     tU8 field_0x1de;
     tU8 field_0x1df;
     tU8 field_0x1e0[4];
-    int field_0x1e4;
+    tPhysics_quick_hinge_data* field_0x1e4;
     br_matrix34 field_0x1e8;
-    undefined4 field_0x218;
+    void* field_0x218;
     float field_0x21c;
     tPhysics_object* next;
     tPhysics_object* child;
@@ -4863,6 +4892,11 @@ typedef struct {
     float field_0xdc;
     float field_0xe0;
     undefined field_0xe4[0x20];
+    /* MoveNonCar stores tNon_car_spec.flags through this object. On 64-bit that
+     * dword lies past the 32-bit tail and would land on the next slot's pointer. */
+#ifdef _WIN64
+    undefined non_car_tail[0x10];
+#endif
 } tCrush_info;
 
 typedef struct {
@@ -5156,7 +5190,7 @@ typedef struct tPed_character_instance {
     tPed_personality* personality;
     tS8 field_0x4;
     tS8 field_0x5;
-    undefined field_0x6;
+    tS8 field_0x6; /* boned-physics slot, -1 when none; was unsigned, so every >= 0 test passed */
     tS8 field_0x7;
     tS8 field_0x8;
     tU8 field_0x9;
@@ -5264,7 +5298,8 @@ typedef struct tNon_car_spec {
     br_material* shrapnel_materials[3];
     undefined field_0x90[52];
     float dt;
-    undefined field_0xc8[4];
+    undefined* field_0xc8; /* tCar_spec::field_0xc8 (who hit it last): non-cars are passed around as cars, so
+                            * this must be pointer-sized like there, or x64 reads it together with free_mass */
     float free_mass;
     float attached_mass;
     float min_torque_squared;
@@ -5493,8 +5528,8 @@ typedef struct {
 
 typedef struct {
     tPD_net_player_info pd_net_info;
-    tU32 last_heard_from_him;
-    tU32 this_players_time_stamp;
+    tU32 this_players_time_stamp; /* 0x10 */
+    tU32 last_heard_from_him;     /* 0x14 */
     tU32 reposition_time;
     int last_waste_message;
     int host;
@@ -5588,17 +5623,6 @@ typedef struct tDrone_path_node {
     undefined field_0x132[2];
 } tDrone_path_node;
 
-typedef struct tFace_ref {
-    br_material* material;
-    br_vector3 v[3];
-    br_vector2* map[3];
-    br_vector3 normal;
-    int flags;
-    br_scalar d;
-    br_actor* a;
-    tS16 g;
-    tS16 f;
-} tFace_ref;
 
 typedef struct {
     tSmoke_column_core core;
@@ -5940,7 +5964,7 @@ typedef struct {
 
 typedef struct tWorld_callbacks {
     int (C2_HOOK_FASTCALL * process_forces)(void*, float*, int arg3);
-    int (C2_HOOK_FASTCALL * process_joint_forces)(undefined4, undefined4, undefined4);
+    int (C2_HOOK_FASTCALL * process_joint_forces)(void*, float*, int);
     void (C2_HOOK_FASTCALL * new_face_list)(tPhysics_object*, undefined4 *);
     int (C2_HOOK_FASTCALL * find_faces_in_box)(tBounds*, tFace_ref*, int, struct tWorld_callbacks*);
     tNon_car_spec* (C2_HOOK_FASTCALL * pull_actor_from_world)(br_actor*);

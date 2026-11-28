@@ -15,14 +15,10 @@
 #define VPB(x) ((void)0)
 #define VPE(x) ((void)0)
 #endif
-#if defined(BREND_DRIVER_GL)
-#include "transparency.h"
+#include "core/v1db/custsupt.h"
 
-/* BRender front faces in GL window space (determined on the desktop port). */
-#define C2_GL_FRONT GL_CW
-#define C2_GL_FRONT_REVERSED GL_CCW
-/* Sign of det(mvp): a negative determinant (mirror view, flipped target) reverses the
- * screen-space winding of every face. */
+/* BRender front faces are clockwise in window space. A negative MVP determinant
+ * (mirror view, flipped target) reverses the screen-space winding of every face. */
 static int mvp_reverses_winding(const br_matrix4* m) {
     float a = m->m[0][0], b = m->m[0][1], c = m->m[0][2], d = m->m[0][3];
     float e = m->m[1][0], f = m->m[1][1], g = m->m[1][2], h = m->m[1][3];
@@ -33,8 +29,13 @@ static int mvp_reverses_winding(const br_matrix4* m) {
         - (b * h - d * f) * (i * p - k * n) + (c * h - d * g) * (i * o - j * n);
     return det < 0.f;
 }
+
+#if defined(BREND_DRIVER_GL)
+#include "transparency.h"
+
+#define C2_GL_FRONT GL_CW
+#define C2_GL_FRONT_REVERSED GL_CCW
 #endif
-#include "core/v1db/custsupt.h"
 
 /*
  * Per-group model render, shared by the glrend/sdl3gpurend drivers.
@@ -196,16 +197,19 @@ void StoredSDL3GPURENDRenderGroup(br_geometry_stored* self, br_renderer* rendere
         br_boolean depth_off = !depth_valid ||
             renderer->state.current->surface.force_front || renderer->state.current->surface.force_back;
         br_boolean depth_le = renderer->state.current->prim.depth_test == BRT_LESS_OR_EQUAL;
+        /* Same policy as glrend: one-sided materials cull back faces. BRT_NONE
+         * and BRT_TWO_SIDED stay double-sided. Slot 2 is the reversed winding. */
+        int cull_i = 0;
+        if (renderer->state.current->cull.type != BRT_TWO_SIDED
+            && renderer->state.current->cull.type != BRT_NONE) {
+            cull_i = mvp_reverses_winding(&model.mvp) ? 2 : 1;
+        }
 
         SDL_GPUGraphicsPipeline* pipeline = blending_on
-            ? (depth_off ? hVideo->brenderBlendPipelineNoDepth
-                : (depth_le ? hVideo->brenderBlendPipelineLE : hVideo->brenderBlendPipeline))
-            : (depth_off ? hVideo->brenderPipelineNoDepth
-                : (depth_le ? hVideo->brenderPipelineLE : hVideo->brenderPipeline));
-        if (pipeline != hVideo->lastPipeline) {
-            SDL3_BindGPUGraphicsPipeline(hVideo->currentPass, pipeline);
-            hVideo->lastPipeline = pipeline;
-        }
+            ? (depth_off ? hVideo->brenderBlendPipeNoDepth[cull_i]
+                : (depth_le ? hVideo->brenderBlendPipeLE[cull_i] : hVideo->brenderBlendPipe[cull_i]))
+            : (depth_off ? hVideo->brenderPipeNoDepth[cull_i]
+                : (depth_le ? hVideo->brenderPipeLE[cull_i] : hVideo->brenderPipe[cull_i]));
 
         /* Small ring models (sub-allocated from the per-frame dynamic rings in
          * build_vbo/build_ibo) are only valid within the frame they were rebuilt:
@@ -217,31 +221,67 @@ void StoredSDL3GPURENDRenderGroup(br_geometry_stored* self, br_renderer* rendere
             SDL3GPUREND_RefreshRingStored(hVideo, self);
         }
 
-        if (self->vbo != hVideo->lastVbo || self->vboOffset != hVideo->lastVboOffset ||
-            self->ibo != hVideo->lastIbo || self->iboOffset != hVideo->lastIboOffset) {
-            SDL_GPUBufferBinding vb = { self->vbo, (Uint32)self->vboOffset };
-            SDL3_BindGPUVertexBuffers(hVideo->currentPass, 0, &vb, 1);
-            SDL_GPUBufferBinding ib = { self->ibo, (Uint32)self->iboOffset };
-            SDL3_BindGPUIndexBuffer(hVideo->currentPass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-            hVideo->lastVbo = self->vbo;
-            hVideo->lastVboOffset = self->vboOffset;
-            hVideo->lastIbo = self->ibo;
-            hVideo->lastIboOffset = self->iboOffset;
-        }
-
-        if (texture != NULL) {
-            if (texture != hVideo->lastTexture || sampler != hVideo->lastSampler) {
-                SDL_GPUTextureSamplerBinding tsb = { texture, sampler };
-                SDL3_BindGPUFragmentSamplers(hVideo->currentPass, SDL3GPUREND_FRAGMENT_SAMPLER_SLOT, &tsb, 1);
-                hVideo->lastTexture = texture;
-                hVideo->lastSampler = sampler;
+        /* Fix (missing/overdrawn alpha surfaces): blended pipelines do not write
+         * depth, so a blended group drawn in game order was painted over by
+         * anything behind it that the game drew later. The chain-link fence
+         * (MESH, keyed INDEX_8 texture -> blended) on the Beaver City rooftop lost
+         * whole triangles to the concrete and cars behind it. glrend defers the
+         * same draws (glrend/transparency.c, same conditions); here they go to
+         * SDL3GPUREND_QueueTransparent and are drawn back to front after the
+         * scene's opaque geometry. Depth-off draws (HUD, dim quads, pratcam) keep
+         * their immediate order. */
+        const state_stack* st = renderer->state.current;
+        if (st->surface.force_front)
+            SDL3GPUREND_FlushTransparent(hVideo); /* forced-front draws stay on top of the alpha queue */
+        br_boolean queued = BR_FALSE;
+        if (blending_on && !depth_off
+            && (st->hidden.type == BRT_BUCKET_AND_BUFFER || st->hidden.type == BRT_BUCKET_SORT)
+            && groupinfo->group->nvertices != 0) {
+            const struct v11group* gp = groupinfo->group;
+            float z = 0.f;
+            br_uint_16 v;
+            for (v = 0; v < gp->nvertices; v++) {
+                z += gp->vertices[v].p.v[0] * model.model_view.m[0][2]
+                    + gp->vertices[v].p.v[1] * model.model_view.m[1][2]
+                    + gp->vertices[v].p.v[2] * model.model_view.m[2][2] + model.model_view.m[3][2];
             }
+            queued = SDL3GPUREND_QueueTransparent(hVideo, pipeline, self->vbo, self->vboOffset,
+                self->ibo, self->iboOffset, texture, sampler, groupinfo->count,
+                (uint32_t)(groupinfo->offset / sizeof(br_uint_16)), &model, z / gp->nvertices);
         }
 
-        SDL3GPUREND_PushModel(hVideo, &model, sizeof(model));
+        if (!queued) {
+            if (pipeline != hVideo->lastPipeline) {
+                SDL3_BindGPUGraphicsPipeline(hVideo->currentPass, pipeline);
+                hVideo->lastPipeline = pipeline;
+            }
 
-        SDL3_DrawGPUIndexedPrimitives(hVideo->currentPass, groupinfo->count, 1,
-            groupinfo->offset / sizeof(br_uint_16), 0, 0);
+            if (self->vbo != hVideo->lastVbo || self->vboOffset != hVideo->lastVboOffset ||
+                self->ibo != hVideo->lastIbo || self->iboOffset != hVideo->lastIboOffset) {
+                SDL_GPUBufferBinding vb = { self->vbo, (Uint32)self->vboOffset };
+                SDL3_BindGPUVertexBuffers(hVideo->currentPass, 0, &vb, 1);
+                SDL_GPUBufferBinding ib = { self->ibo, (Uint32)self->iboOffset };
+                SDL3_BindGPUIndexBuffer(hVideo->currentPass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+                hVideo->lastVbo = self->vbo;
+                hVideo->lastVboOffset = self->vboOffset;
+                hVideo->lastIbo = self->ibo;
+                hVideo->lastIboOffset = self->iboOffset;
+            }
+
+            if (texture != NULL) {
+                if (texture != hVideo->lastTexture || sampler != hVideo->lastSampler) {
+                    SDL_GPUTextureSamplerBinding tsb = { texture, sampler };
+                    SDL3_BindGPUFragmentSamplers(hVideo->currentPass, SDL3GPUREND_FRAGMENT_SAMPLER_SLOT, &tsb, 1);
+                    hVideo->lastTexture = texture;
+                    hVideo->lastSampler = sampler;
+                }
+            }
+
+            SDL3GPUREND_PushModel(hVideo, &model, sizeof(model));
+
+            SDL3_DrawGPUIndexedPrimitives(hVideo->currentPass, groupinfo->count, 1,
+                groupinfo->offset / sizeof(br_uint_16), 0, 0);
+        }
 
         /* Dim quad detection: a blended black quad, depth off, untextured
          * (game DimRectangle -> DeviouslyDimRectangle). The GPU quad dims the

@@ -191,7 +191,8 @@ void C2_NAKED C2_HOOK_FASTCALL MungeExplosions(void) {
         }
         explosion->actor->t.t.mat = gCamera->t.t.mat;
         BrMatrix34ApplyV(&tv, &explosion->field_0x1c, &explosion->collision_actor->t.t.mat);
-        BrVector3Accumulate(&explosion->actor->t.t.translate.t, &tv);
+        /* Camera copy above plants the sprite on the camera. Retail replaces that with the collectible position. */
+        BrVector3Add(&explosion->actor->t.t.translate.t, &explosion->collision_actor->t.t.translate.t, &tv);
         BrMatrix34PreScale(&explosion->actor->t.t.mat,
             (float)explosion->actor->material->colour_map->width * explosion->field_0x14 / 128.f,
             (float)explosion->actor->material->colour_map->height * explosion->field_0x14 / 128.f,

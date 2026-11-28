@@ -110,6 +110,7 @@ void C2_HOOK_FASTCALL AutoGoody(tU32 pTime);
 void C2_HOOK_FASTCALL PeriodicCloaking(void);
 
 void C2_HOOK_FASTCALL LosePowerup(tPowerup* pPowerup);
+void C2_HOOK_FASTCALL LoseAllLocalPowerups(tCar_spec* pCar);
 
 
 int C2_HOOK_FASTCALL GotPowerupXX(tCar_spec* pCar, int pArg2, int pArg3);

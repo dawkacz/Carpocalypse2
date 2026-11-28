@@ -1,5 +1,6 @@
 #include "graphics.h"
 
+#include "collision_debug.h"
 #include "car.h"
 #include "controls.h"
 #include "depth.h"
@@ -498,14 +499,14 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0047c670(br_pixelmap* pDest, br_pixelmap* pSr
     tU8 pixel_low;
     tU8* dest_top;
     tU8* dest_bottom;
-    int src_row;
+    tU8* src_row;
 
     dest_width = (short)pDest->row_bytes;
     dest_step = dest_width - pWidth;
     dest_step *= 2;
     src_step = ((short)pSrc->row_bytes - pWidth) / 2;
-    src_row = (int)pSrc->pixels + ((pHeight * (short)pSrc->row_bytes) / 2 - src_step) * 2;
-    dest_top = (tU8*)((pDest_y - 1 + pHeight * 2) * dest_width + (int)pDest->pixels + pWidth * 2);
+    src_row = (tU8*)pSrc->pixels + ((pHeight * (short)pSrc->row_bytes) / 2 - src_step) * 2;
+    dest_top = (tU8*)pDest->pixels + (pDest_y - 1 + pHeight * 2) * dest_width + pWidth * 2;
     dest_bottom = dest_top - dest_width;
     src_pixels_per_row = pWidth / 2;
     if (pHeight > 0) {
@@ -5057,7 +5058,9 @@ void C2_NAKED C2_HOOK_FASTCALL DoARenderPass(br_matrix34* pMat34, br_actor* pCam
         RenderSmoke(pColour, pDepth, pCamera, pMat34, gFrame_period);
         RenderElectroBastardRays(pColour, pDepth, pCamera, pMat34, gFrame_period);
     }
+    CollisionDebug_Draw();
     BrZbsSceneRenderEnd();
+    CollisionDebug_DrawText();
     CancelificateClipulatingPlaneyThings();
     camera_data->yon_z = original_yon;
 #else
@@ -6848,6 +6851,9 @@ void C2_NAKED C2_HOOK_FASTCALL DR16BitPixelmapRotatedAndFeatheredCopy(br_matrix2
     float src_f_x;
     float src_f_y;
 
+    if (pSrc == NULL || pDest == NULL || pSrc->pixels == NULL || pDest->pixels == NULL) {
+        return;
+    }
     width_div_2 = pSrc_width / 2;
     height_div_2 = pSrc_height / 2;
     src_x0 = (float)pSrc_x;
@@ -6856,12 +6862,21 @@ void C2_NAKED C2_HOOK_FASTCALL DR16BitPixelmapRotatedAndFeatheredCopy(br_matrix2
     base_x = -(pMat->m[0][0] * (float)width_div_2);
     base_y = -(pMat->m[1][0] * (float)width_div_2);
     for (dy = -height_div_2; dy < height_div_2; dy++) {
+        int dest_y = pDest_y + dy + height_div_2;
         float dyf = (float)dy;
+        if (dest_y < 0 || dest_y >= pDest->height) {
+            continue;
+        }
         src_f_x = base_x - pMat->m[0][1] * dyf + src_x0;
-        ptr_write = (tU16*)((tU8*)pDest->pixels + (pDest_y + dy + height_div_2) * pDest->row_bytes) + pDest_x;
+        ptr_write = (tU16*)((tU8*)pDest->pixels + dest_y * pDest->row_bytes) + pDest_x;
         src_f_y = pMat->m[1][1] * dyf - base_y + height_half + src_y0;
         for (dx = -width_div_2; dx < width_div_2; dx++, ptr_write++) {
-            *ptr_write = *((tU16*)((tU8*)pSrc->pixels + ((int)src_f_y * pSrc->row_bytes)) + width_div_2 + (int)src_f_x);
+            int dest_x = pDest_x + (dx + width_div_2);
+            int sx = width_div_2 + (int)src_f_x;
+            int sy = (int)src_f_y;
+            if (dest_x >= 0 && dest_x < pDest->width && sx >= 0 && sx < pSrc->width && sy >= 0 && sy < pSrc->height) {
+                *ptr_write = *((tU16*)((tU8*)pSrc->pixels + (sy * pSrc->row_bytes)) + sx);
+            }
             src_f_x += pMat->m[0][0];
             src_f_y -= pMat->m[1][0];
         }

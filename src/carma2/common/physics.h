@@ -38,7 +38,7 @@ extern int gUNK_006793d0;
 float C2_HOOK_FASTCALL PhysicsObjectWeightedSquareSum(tPhysics_object* pObject);
 float C2_HOOK_FASTCALL PhysicsObjectsWeightedSquareSum(tPhysics_object* pObject);
 void C2_HOOK_FASTCALL UpdateChildTransforms(tPhysics_object* pObject, br_matrix34* pParent_matrix);
-void C2_HOOK_FASTCALL FUN_004c4850(float* pA, int pMatrix, int pFrom, int pTo, float* pB, int pPivot_indices);
+void C2_HOOK_FASTCALL FUN_004c4850(float* pA, const float* pMatrix, int pFrom, int pTo, float* pB, const tU8* pPivot_indices);
 
 int C2_HOOK_FASTCALL RayCastInBox(br_vector3* pRay_pos, br_vector3* pRay_dir, br_vector3* pHit_pos, br_scalar* pT, tPhysics_object* pObject);
 
@@ -511,7 +511,11 @@ extern int gPHIL_munging_objects;
 
 extern int gPHIL_count_queued_objects_for_removal;
 
-extern tPhysics_object* gPHIL_queued_objects_for_removal[];
+#ifdef CARPOCALYPSE2_MATCHING
+extern tPhysics_object* gPHIL_queued_objects_for_removal[1];
+#else
+extern tPhysics_object* gPHIL_queued_objects_for_removal[25];
+#endif
 
 extern tPHIL_queued_objects gPhil_queued_objects;
 
@@ -718,7 +722,7 @@ void C2_HOOK_FASTCALL MarkObjectAndChildrenAsPassive(tPhysics_object* pObject);
 void C2_HOOK_FASTCALL DoCollisions(tPhysics_object** pObject_list, tWorld_callbacks* volatile pWorld_callbacks);
 
 void C2_HOOK_FASTCALL ClearPhysicsScratchSpace(void);
-undefined4 C2_HOOK_FASTCALL FUN_004c5830(int pMatrix, int pSize, undefined4* pQMatrix);
+undefined4 C2_HOOK_FASTCALL FUN_004c5830(br_scalar* pMatrix, int pSize, undefined4* pQMatrix);
 
 void C2_HOOK_FASTCALL PhysicsWarning(const char* pMessage);
 
@@ -731,7 +735,7 @@ int C2_HOOK_FASTCALL SetUpQuickHingeData(tPhysics_object** pObject_list, tPhysic
 
 int C2_HOOK_FASTCALL CopyPhysicsJointData(tPhysics_joint_data* pDestination, int pDestination_index, const tPhysics_joint_data* pSource, int pCount);
 
-void C2_HOOK_FASTCALL FUN_004bc190(int* pObject_list, float* pVectors, int pCount, int pUnused);
+void C2_HOOK_FASTCALL FUN_004bc190(tCollision_contact** pObject_list, float* pVectors, int pCount, tWorld_callbacks* pUnused);
 int C2_HOOK_FASTCALL CollectJointLimitsIntoBuffer(tPhysics_object* pObject, tQuickHinge_record* pRecords, int pCount, int pMaxRecords);
 void C2_HOOK_FASTCALL FUN_004bd4f0(const br_matrix34* pTransform, const br_matrix34* pInverse_transform, const br_vector3* pVector1, const br_vector3* pVector2, const br_vector3* pVector3, const br_vector3* pVector4, br_vector3* pVector5, br_vector3* pVector6);
 int C2_HOOK_FASTCALL CollectJointLimitsOfTree(tPhysics_object* pObject, void* pCollision_data, int pCollision_count, int pCollision_capacity);
@@ -748,9 +752,9 @@ tPhysics_object* C2_HOOK_FASTCALL FUN_004becf0(br_vector3* pAngular_delta, br_ve
 
 void C2_HOOK_FAKE_THISCALL FUN_004b7960(tPhysics_joint_data* pJoint_data, float pDt);
 
-void C2_HOOK_FASTCALL FUN_004b77b0(int* pDestination, int* pJoint_data, int pCount);
+void C2_HOOK_FASTCALL FUN_004b77b0(float* pDestination, tPhysics_joint_data** pJoint_data, int pCount);
 void C2_HOOK_FASTCALL FUN_004be350(float* pDestination, const float* pSource);
-void C2_HOOK_FASTCALL FUN_004bf490(int* pDestination, int pCount, int* pJoint_data, int pJoint_count);
+void C2_HOOK_FASTCALL FUN_004bf490(float* pDestination, int pStride, tCollision_contact** pRows, int pCount);
 void C2_HOOK_FASTCALL FUN_004c53b0(float* pMatrix, float* pData, float* pJoint_data, float* pJoint_dt, int pCount);
 void C2_HOOK_FASTCALL FUN_004b8cf0(tPhysics_object* pObject);
 void C2_HOOK_FAKE_THISCALL FUN_004bc8e0(tPhysics_object* pObject, br_scalar pScale);
@@ -787,7 +791,7 @@ int C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU8* pBuffe
 
 int C2_HOOK_FASTCALL SetObjectNetworkStuff(const tU8* pBuffer, tPhysics_object* pObject, int pMode);
 
-void C2_HOOK_FASTCALL FUN_0049cb00(tPhysics_object* pObject, br_matrix34* pMatrix, int pParent_matrix);
+void C2_HOOK_FASTCALL FUN_0049cb00(tPhysics_object* pObject, br_matrix34* pMatrix, br_matrix34* pParent_matrix);
 
 int C2_HOOK_FASTCALL GetHierarchyNetworkStuff(tPhysics_object* pObject, tU8* pNet_data, int pRemaining);
 

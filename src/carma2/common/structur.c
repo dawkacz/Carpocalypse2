@@ -245,8 +245,65 @@ void C2_HOOK_FASTCALL RecordAPOAndCredits(void) {
 // FUNCTION: CARMA2_HW 0x004e3440
 int C2_NAKED C2_HOOK_FASTCALL DoPostRace(tRace_result pRace_result) {
 #ifndef CARPOCALYPSE2_MATCHING
+    tRace_group_spec* group;
+    int i;
+    int best;
+    int least_finished;
 
-    NOT_IMPLEMENTED();
+    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tRace_list_spec, count_opponents, 0x184);
+    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tRace_list_spec, is_boundary, 0x190);
+    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tRace_list_spec, group, 0x240);
+    C2_HOOK_BUG_ON(sizeof(tRace_list_spec) != 0x244);
+    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tRace_info, race_spec, 0x98);
+    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tProgram_state, current_race_index, 0x78);
+    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tProgram_state, game_completed, 0x84);
+
+    if (pRace_result != eRace_completed) {
+        if (!gNo_credits_APO_restore) {
+            gProgram_state.credits = gMoney_pre_race;
+            gProgram_state.current_car.power_up_levels[0] = gAPO_pre_race[0];
+            gProgram_state.current_car.power_up_levels[1] = gAPO_pre_race[1];
+            gProgram_state.current_car.power_up_levels[2] = gAPO_pre_race[2];
+        }
+        return 0;
+    }
+    /* count_opponents doubles as the race's "times finished" counter after loading */
+    gCurrent_race.race_spec->count_opponents++;
+    if (gProgram_state.game_completed) {
+        gProgram_state.current_race_index = IRandomBetween(0, gNumber_of_races - 1);
+        gCurrent_race_group = gRace_list[gProgram_state.current_race_index].group;
+        return 0;
+    }
+    if (gCurrent_race.race_spec->is_boundary) {
+        gIs_boundary_race = 0;
+        gCurrent_race_group++;
+        if (gCurrent_race_group - gRace_groups >= gCountRaceGroups) {
+            gProgram_state.game_completed = 1;
+            DoGameCompletedAnimation();
+            FrontEndProcessMenus(kFrontend_menu_credits);
+            gProgram_state.current_race_index = IRandomBetween(0, gNumber_of_races - 1);
+            gCurrent_race_group = gRace_list[gProgram_state.current_race_index].group;
+            return 1;
+        }
+        gProgram_state.current_race_index = (int)(gCurrent_race_group->races - gRace_list);
+        return 0;
+    }
+    group = gCurrent_race_group;
+    least_finished = 10000;
+    best = 0;
+    for (i = 0; i < group->count_races; i++) {
+        if (group->races[i].count_opponents < least_finished) {
+            least_finished = group->races[i].count_opponents;
+            best = i;
+        }
+    }
+    if (least_finished != 0) {
+        /* every race in the group finished at least once: on to the boundary mission */
+        gIs_boundary_race = 1;
+        gProgram_state.current_race_index = (int)(group->mission - gRace_list);
+    } else {
+        gProgram_state.current_race_index = (int)(&group->races[best] - gRace_list);
+    }
     return 0;
 #else
     __asm {
@@ -573,6 +630,10 @@ C2_MATCHING_INLINE void C2_HOOK_FASTCALL DoGame(void) {
     }
     InitialiseAIWorldForRace(&gCurrent_race);
     InitialiseCarsEtc(&gCurrent_race);
+    /* The main menu normally builds the car-icon actor. The race HUD translates it. */
+    if (getenv("C2_RACE") != NULL && getenv("C2_RACE")[0] != '\0') {
+        InitPolyFonts();
+    }
     InitSoundSources();
     InitLastDamageArrayEtc();
     FogificateMaterials(kRendererShadingType_Default);
@@ -1038,6 +1099,8 @@ int C2_HOOK_FASTCALL RayHitFace(br_vector3* pV0, br_vector3* pV1, br_vector3* pV
     br_vector3 rp;
 
     the_face.material = NULL;
+    /* Checkpoint rays have no actor. An unset pointer faults in ActorIsPowerup. */
+    the_face.a = NULL;
     BrVector3Copy(&the_face.v[0], pV0);
     BrVector3Copy(&the_face.v[1], pV1);
     BrVector3Copy(&the_face.v[2], pV2);
@@ -1930,6 +1993,11 @@ void C2_NAKED C2_HOOK_FASTCALL DoProgram(void) {
     gProgram_state.cockpit_on = 1;
 #endif
     gProgram_state.frank_or_anniness = eFrankie;
+
+    /* C2_RACE skips the frontend and starts that track. */
+    if (getenv("C2_RACE") != NULL && getenv("C2_RACE")[0] != '\0') {
+        gProgram_state.prog_status = eProg_game_starting;
+    }
 
     do {
         switch (gProgram_state.prog_status) {

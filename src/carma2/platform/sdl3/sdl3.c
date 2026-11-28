@@ -469,6 +469,11 @@ int PDGetMicroseconds(void) {
 
 void PDEnterDebugger(const char *pStr) {
     dr_dprintf("PDEnterDebugger(): %s", pStr);
+#ifdef SDL_PLATFORM_WINDOWS
+    if (!IsDebuggerPresent()) {
+        return;
+    }
+#endif
     SDL_ShowCursor();
     SDL_TriggerBreakpoint();
     SDL_HideCursor();

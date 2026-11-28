@@ -345,6 +345,9 @@ static void BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), sceneEnd)(br_renderer* 
         br_device_pixelmap* screen = self->pixelmap->screen;
         HVIDEO hVideo = &screen->asFront.video;
 
+        /* Blended draws deferred by modelrender.c go last, as in glrend. */
+        SDL3GPUREND_FlushTransparent(hVideo);
+
         if (hVideo->sceneCount > 0) {
             hVideo->sceneCount--;
         }

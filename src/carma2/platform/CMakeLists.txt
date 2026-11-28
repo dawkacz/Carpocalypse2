@@ -55,7 +55,6 @@ elseif(CARPOCALYPSE2_PLATFORM_SDL3)
     )
     target_link_libraries(c2_platform_brender PRIVATE SDL3::SDL3)
     target_sources(c2_platform PRIVATE
-        sdl3/main.c
         sdl3/sdl3.c
         sdl3/sdl3.h
         sdl3/sdl3_hwrend.c
@@ -135,15 +134,21 @@ if(ANDROID)
     add_library(carpocalypse2 SHARED
         $<TARGET_OBJECTS:c2_common>
         $<TARGET_OBJECTS:c2_platform>
+        sdl3/main.c
     )
     set_target_properties(carpocalypse2 PROPERTIES
         LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
     )
+    target_link_libraries(carpocalypse2 PRIVATE SDL3::SDL3)
 else()
     add_executable(carpocalypse2 WIN32
         $<TARGET_OBJECTS:c2_common>
         $<TARGET_OBJECTS:c2_platform>
     )
+    if(CARPOCALYPSE2_PLATFORM_SDL3)
+        target_sources(carpocalypse2 PRIVATE sdl3/main.c)
+        target_link_libraries(carpocalypse2 PRIVATE SDL3::SDL3)
+    endif()
 endif()
 target_link_libraries(carpocalypse2 PRIVATE
     BRender::BRender
@@ -152,6 +157,38 @@ target_link_libraries(carpocalypse2 PRIVATE
 )
 if(MSVC)
     target_link_options(carpocalypse2 PRIVATE "-MAP:$<TARGET_FILE_DIR:carpocalypse2>/$<TARGET_FILE_BASE_NAME:carpocalypse2>.map")
+endif()
+
+if(NOT CARPOCALYPSE2_MATCHING)
+    enable_testing()
+    add_executable(c2_element_tests ../tests/element_tests.c)
+    target_link_libraries(c2_element_tests PRIVATE c2_common BRender::BRender)
+    add_test(NAME element_tests COMMAND c2_element_tests)
+    add_executable(c2_physics_tests ../tests/physics_tests.c ../tests/asm_check_single_face.c ../tests/asm_apply_impulse.c ../tests/asm_rotate_object.c ../tests/asm_friction.c)
+    target_link_libraries(c2_physics_tests PRIVATE c2_common BRender::BRender)
+    if(MSVC)
+        target_link_options(c2_physics_tests PRIVATE "-MAP:$<TARGET_FILE_DIR:c2_physics_tests>/c2_physics_tests.map")
+    endif()
+    add_test(NAME physics_tests COMMAND c2_physics_tests)
+    # car damage: C ports vs the original asm (asm_damage.c from tests/regen_asm_damage.sh)
+    add_executable(c2_damage_tests ../tests/damage_tests.c ../tests/asm_damage.c)
+    target_link_libraries(c2_damage_tests PRIVATE c2_common BRender::BRender)
+    if(MSVC)
+        target_link_options(c2_damage_tests PRIVATE "-MAP:$<TARGET_FILE_DIR:c2_damage_tests>/c2_damage_tests.map")
+    endif()
+    add_test(NAME damage_tests COMMAND c2_damage_tests)
+    add_executable(c2_collision_tests ../tests/collision_tests.c)
+    target_link_libraries(c2_collision_tests PRIVATE c2_common BRender::BRender)
+    add_test(NAME collision_tests COMMAND c2_collision_tests)
+    add_executable(c2_math_util_tests ../tests/math_util_tests.c)
+    target_link_libraries(c2_math_util_tests PRIVATE c2_common BRender::BRender)
+    add_test(NAME math_util_tests COMMAND c2_math_util_tests)
+    add_executable(c2_car_tests ../tests/car_tests.c)
+    target_link_libraries(c2_car_tests PRIVATE c2_common BRender::BRender)
+    add_test(NAME car_tests COMMAND c2_car_tests)
+    add_executable(c2_gameplay_tests ../tests/gameplay_tests.c)
+    target_link_libraries(c2_gameplay_tests PRIVATE c2_common BRender::BRender)
+    add_test(NAME gameplay_tests COMMAND c2_gameplay_tests)
 endif()
 if(CARPOCALYPSE2_PLATFORM_SDL3 AND UNIX AND NOT APPLE)
     # Interpose fopen() with a case-insensitive resolver; the game requests its

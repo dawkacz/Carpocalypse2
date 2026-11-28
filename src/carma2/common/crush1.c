@@ -254,6 +254,7 @@ void C2_HOOK_FASTCALL InitCrushSystems(void) {
     gDAT_00679440 = 0;
     gDetached_bit_crush_info_buffer.capacity = 16;
     gDetached_bit_crush_info_buffer.crush_infos = BrMemAllocate(gDetached_bit_crush_info_buffer.capacity * sizeof(tCrush_info), kMem_crush_data);
+    memset(gDetached_bit_crush_info_buffer.crush_infos, 0, gDetached_bit_crush_info_buffer.capacity * sizeof(tCrush_info));
     gDetached_bit_collision_infos = BrMemAllocate(gDetached_bit_crush_info_buffer.capacity * sizeof(tPhysics_object), kMem_crush_data);
     for (i = 0; i < gDetached_bit_crush_info_buffer.capacity; i++) {
         gDetached_bit_crush_info_buffer.crush_infos[i].field_0xdc = 1.f;
@@ -267,6 +268,7 @@ void C2_HOOK_FASTCALL InitCrushSystems(void) {
     }
     gSplit_car_crush_info_buffer.capacity = 3;
     gSplit_car_crush_info_buffer.crush_infos = BrMemAllocate(gSplit_car_crush_info_buffer.capacity * sizeof(tCrush_info), kMem_crush_data);
+    memset(gSplit_car_crush_info_buffer.crush_infos, 0, gSplit_car_crush_info_buffer.capacity * sizeof(tCrush_info));
     gSplit_car_collision_infos = BrMemAllocate(gSplit_car_crush_info_buffer.capacity * sizeof(tPhysics_object), kMem_crush_data);
     for (i = 0; i < gSplit_car_crush_info_buffer.capacity; i++) {
         int j;

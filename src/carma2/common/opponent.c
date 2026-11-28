@@ -37,6 +37,7 @@
 
 #include "c2_string.h"
 
+#include <math.h>
 #include <stdarg.h>
 #include "c2_math.h"
 
@@ -2200,8 +2201,121 @@ void C2_NAKED C2_HOOK_FASTCALL CalcPlayerConspicuousness(tOpponent_spec* pOppone
 // FUNCTION: CARMA2_HW 0x004ab190
 void C2_NAKED C2_HOOK_FASTCALL ProcessPursueAndTwat(tOpponent_spec* pOpponent_spec, tProcess_objective_command pCommand) {
 #ifndef CARPOCALYPSE2_MATCHING
+    tPursue_car_data* data;
+    tCar_spec* car;
+    br_vector3 gap;
+    br_vector3 rel_v;
+    br_scalar distance;
+    br_scalar closing;
+    br_scalar lead;
 
-    NOT_IMPLEMENTED();
+    data = &pOpponent_spec->pursue_car_data;
+    car = pOpponent_spec->car_spec;
+    switch (pCommand) {
+    case ePOC_start:
+        DoNotDprintf_opponent("%s: ProcessPursueAndTwat() - new objective started", car->driver_name);
+        data->direct_line_nodes[0].number_of_sections = 1;
+        data->direct_line_nodes[0].sections[0] = 10000;
+        data->direct_line_nodes[1].number_of_sections = 1;
+        data->direct_line_nodes[1].sections[0] = 10000;
+        data->direct_line_section.node_indices[0] = 10000;
+        data->direct_line_section.node_indices[1] = 10001;
+        data->direct_line_section.min_speed[0] = 0;
+        data->direct_line_section.min_speed[1] = 0;
+        data->direct_line_section.max_speed[0] = 255;
+        data->direct_line_section.max_speed[1] = 255;
+        data->direct_line_section.width = 0.5f;
+        data->direct_line_section.type = ePST_normal;
+        data->direct_line_section.one_way = 0;
+        data->start_backup_time = 0;
+        data->time_of_next_visibility_check = 0;
+        data->time_pursuee_last_visible = 0;
+        data->time_last_twatted_em = 0;
+        data->time_last_away_from_pursuee = gTime_stamp_for_this_munging;
+        data->state = ePCS_what_now;
+        return;
+    case ePOC_run:
+        if (CAR_SPEC_IS_ROZZER(car) && pOpponent_spec->distance_from_home > gOppo_pursuit_precinct_distance) {
+            DoNotDprintf_opponent("%s: Completing pursuit objective because I'm out of my precinct", car->driver_name);
+            NewObjective(pOpponent_spec, eOOT_return_to_start);
+            return;
+        }
+        data->direct_line_section.length = MAX(pOpponent_spec->player_to_oppo_d, gOppo_pursuit_near_distance);
+        if (pOpponent_spec->player_to_oppo_d > gOppo_pursuit_near_distance) {
+            data->time_last_away_from_pursuee = gTime_stamp_for_this_munging;
+        }
+        if (pOpponent_spec->field_0xb4 != 3 && gOpponents[pOpponent_spec->index].psyche.grudge_against_player < 15) {
+            DoNotDprintf_opponent("%s: Completing pursuit objective because I'm happy now", car->driver_name);
+            ObjectiveComplete(pOpponent_spec);
+            return;
+        }
+        if (data->state != ePCS_backing_up) {
+            if (data->pursuee != NULL
+                && data->time_last_twatted_em + 1000 < gTime_stamp_for_this_munging
+                && gTime_stamp_for_this_munging < data->time_last_twatted_em + 3000
+                && BrVector3Length(&data->pursuee->collision_info->v) < gOppo_pursuit_stationary_speed) {
+                DoNotDprintf_opponent("%s: Backing up because we're 'stationary' after colliding with pursuee", car->driver_name);
+                data->start_backup_time = gTime_stamp_for_this_munging;
+                data->state = ePCS_backing_up;
+            } else if (data->time_last_away_from_pursuee + 7000 < gTime_stamp_for_this_munging
+                && data->time_last_twatted_em + 7000 < gTime_stamp_for_this_munging
+                && data->start_backup_time + 10000 < gTime_stamp_for_this_munging) {
+                DoNotDprintf_opponent("%s: Backing up because we're too close to pursuee without having twatted him", car->driver_name);
+                data->start_backup_time = gTime_stamp_for_this_munging;
+                data->state = ePCS_backing_up;
+            } else if (data->state != ePCS_following_line_of_sight) {
+                // shortcut: no trail follow when the pursuee is out of sight, upgrade when pursuit should follow my_trail instead of a straight line
+                DoNotDprintf_opponent("%s: Commencing ePCS_following_line_of_sight state", car->driver_name);
+                data->state = ePCS_following_line_of_sight;
+                data->time_pursuee_last_visible = gTime_stamp_for_this_munging;
+                ProcessFollowPath(pOpponent_spec, ePOC_start, 1, 1, 0);
+            }
+        }
+        switch (data->state) {
+        case ePCS_backing_up:
+            if (data->start_backup_time + 2200 < gTime_stamp_for_this_munging) {
+                car->acc_force = 0.f;
+                car->brake_force = car->collision_info->M * gOppo_pursuit_reverse_brake;
+                if (data->start_backup_time + 3000 < gTime_stamp_for_this_munging) {
+                    car->brake_force = 0.f;
+                    data->state = ePCS_what_now;
+                    DoNotDprintf_opponent("%s: Finished backing up.", car->driver_name);
+                }
+            } else {
+                car->curvature = 0.f;
+                car->brake_force = 0.f;
+                car->acc_force = car->collision_info->M * gOppo_pursuit_reverse_acceleration;
+            }
+            break;
+        case ePCS_following_line_of_sight:
+            if (data->pursuee == NULL || data->pursuee->car_master_actor == NULL || car->car_master_actor == NULL) {
+                break;
+            }
+            BrVector3Copy(&data->direct_line_nodes[0].pos, &car->car_master_actor->t.t.translate.t);
+            BrVector3Sub(&gap, &data->pursuee->car_master_actor->t.t.translate.t, &car->car_master_actor->t.t.translate.t);
+            distance = BrVector3Length(&gap);
+            BrVector3Sub(&rel_v, &data->pursuee->collision_info->v, &car->collision_info->v);
+            closing = BrVector3Length(&rel_v);
+            if (closing < gOppo_pursuit_one) {
+                lead = 0.f;
+            } else {
+                lead = distance / closing * gOppo_pursuit_velocity_scale;
+            }
+            BrVector3Scale(&data->direct_line_nodes[1].pos, &data->pursuee->collision_info->v, lead);
+            BrVector3Accumulate(&data->direct_line_nodes[1].pos, &data->pursuee->car_master_actor->t.t.translate.t);
+            ProcessFollowPath(pOpponent_spec, ePOC_run, 1, 1, distance < gOppo_pursuit_minimum_velocity_ratio);
+            break;
+        case ePCS_following_trail:
+            // shortcut: trail state is not driven, upgrade with the ePCS_following_trail path from the asm
+            data->state = ePCS_what_now;
+            break;
+        case ePCS_what_now:
+            break;
+        }
+        return;
+    default:
+        return;
+    }
 #else
     __asm {
             sub esp, 0x148
@@ -11993,16 +12107,26 @@ void C2_NAKED C2_HOOK_FASTCALL TopUpRandomRoute(tOpponent_spec* pOpponent_spec, 
     if (!pSections_to_add) {
         PDEnterDebugger("TopUpRandomRoute() called with no seed (woof, bark, etc.)");
     }
+    if (pOpponent_spec->nnext_sections <= 0) {
+        return;
+    }
     if (pSections_to_add < 0) {
         target = CARPOCALYPSE2_ASIZE(pOpponent_spec->next_sections);
     } else {
         target = MIN(pSections_to_add + pOpponent_spec->nnext_sections, (int)CARPOCALYPSE2_ASIZE(pOpponent_spec->next_sections));
     }
     while (pOpponent_spec->nnext_sections < target) {
+        int section_count;
+
         node_no = gProgram_state.AI_vehicles.path_sections[pOpponent_spec->next_sections[pOpponent_spec->nnext_sections - 1].section_no].node_indices[pOpponent_spec->next_sections[pOpponent_spec->nnext_sections - 1].direction];
-        if (gProgram_state.AI_vehicles.path_nodes[node_no].number_of_sections > 1) {
+        section_count = gProgram_state.AI_vehicles.path_nodes[node_no].number_of_sections;
+        /* A count past the 8 stored sections overwrites the loop index and never returns. */
+        if (section_count > 8) {
+            section_count = 8;
+        }
+        if (section_count > 1) {
             num_of_temp_sections = 0;
-            for (i = 0; i < gProgram_state.AI_vehicles.path_nodes[node_no].number_of_sections; i++) {
+            for (i = 0; i < section_count; i++) {
                 section_no = gProgram_state.AI_vehicles.path_nodes[node_no].sections[i];
                 if (pOpponent_spec->next_sections[pOpponent_spec->nnext_sections - 1].section_no != section_no
                     && (!gProgram_state.AI_vehicles.path_sections[section_no].one_way || gProgram_state.AI_vehicles.path_sections[section_no].node_indices[1] != node_no)
@@ -12026,7 +12150,9 @@ void C2_NAKED C2_HOOK_FASTCALL TopUpRandomRoute(tOpponent_spec* pOpponent_spec, 
             section_no = pOpponent_spec->next_sections[pOpponent_spec->nnext_sections - 1].section_no;
             direction = pOpponent_spec->next_sections[pOpponent_spec->nnext_sections - 1].direction == 0;
         }
-        AddToOpponentsProjectedRoute(pOpponent_spec, section_no, direction);
+        if (!AddToOpponentsProjectedRoute(pOpponent_spec, section_no, direction)) {
+            break;
+        }
     }
 #else
     __asm {
@@ -12181,8 +12307,41 @@ void C2_NAKED C2_HOOK_FASTCALL TopUpRandomRoute(tOpponent_spec* pOpponent_spec, 
 // FUNCTION: CARMA2_HW 0x004ac890
 void C2_NAKED C2_HOOK_FASTCALL ProcessGetNearPlayer(tOpponent_spec* pOpponent_spec, tProcess_objective_command pCommand) {
 #ifndef CARPOCALYPSE2_MATCHING
+    tFollow_path_result res;
 
-    NOT_IMPLEMENTED();
+    switch (pCommand) {
+    case ePOC_start:
+        DoNotDprintf_opponent("%s: ProcessGetNearPlayer() - new objective started", pOpponent_spec->car_spec->driver_name);
+        NewCalcGetNearPlayerRoute(pOpponent_spec, &gProgram_state.current_car, 1);
+        ProcessFollowPath(pOpponent_spec, ePOC_start, 0, 0, 0);
+        break;
+    case ePOC_run:
+        if (CAR_SPEC_IS_ROZZER(pOpponent_spec->car_spec) && pOpponent_spec->distance_from_home > gOppo_pursuit_precinct_distance) {
+            DoNotDprintf_opponent("%s: Completing get_near objective because I'm out of my precinct", pOpponent_spec->car_spec->driver_name);
+            NewObjective(pOpponent_spec, eOOT_return_to_start);
+            return;
+        }
+        if (pOpponent_spec->follow_path_data.section_no > 20000) {
+            ShiftOpponentsProjectedRoute(pOpponent_spec, pOpponent_spec->follow_path_data.section_no - 20000);
+            pOpponent_spec->follow_path_data.section_no = 20000;
+        }
+        if (pOpponent_spec->nnext_sections <= 10) {
+            NewCalcGetNearPlayerRoute(pOpponent_spec, &gProgram_state.current_car, 0);
+        }
+        res = ProcessFollowPath(pOpponent_spec, ePOC_run, 0, 0, 0);
+        if (res == eFPR_given_up) {
+            NewObjective(pOpponent_spec, eOOT_pursue_and_twat, &gProgram_state.current_car);
+            return;
+        }
+        if (res == eFPR_end_of_path) {
+            DoNotDprintf_opponent("%s: Restarting get_near_player route because ran out of path!", pOpponent_spec->car_spec->driver_name);
+            NewCalcGetNearPlayerRoute(pOpponent_spec, &gProgram_state.current_car, 1);
+            ProcessFollowPath(pOpponent_spec, ePOC_start, 0, 0, 0);
+        }
+        break;
+    default:
+        break;
+    }
 #else
     __asm {
             mov eax, edx
@@ -12642,9 +12801,84 @@ void C2_NAKED C2_HOOK_FASTCALL ProcessLevitate(tOpponent_spec* pOpponent_spec, t
 // FUNCTION: CARMA2_HW 0x004a87a0
 int C2_NAKED C2_HOOK_FASTCALL RematerialiseOpponent(tOpponent_spec* pOpponent_spec, br_scalar pSpeed) {
 #ifndef CARPOCALYPSE2_MATCHING
+    tCar_spec* car;
+    br_actor* actor;
+    br_matrix34* mat;
+    br_vector3 origin;
+    br_vector3 down;
+    br_vector3 normal;
+    br_vector3 delta;
+    br_scalar t;
+    br_scalar ts;
+    br_material* material;
+    br_scalar speed;
+    int i;
 
-    NOT_IMPLEMENTED();
-    return 0;
+    car = pOpponent_spec->car_spec;
+    if (pOpponent_spec->physics_me) {
+        DoNotDprintf_opponent("%s: Actually, we're already materialised", car->driver_name);
+        return 1;
+    }
+    gRematerialisation_count++;
+    actor = car->car_master_actor;
+    mat = &actor->t.t.mat;
+    BrVector3Copy(&origin, &actor->t.t.translate.t);
+    origin.v[1] += 1.f;
+    BrVector3Set(&down, 0.f, -100.f, 0.f);
+    FindFace(&origin, &down, &normal, &t, &material);
+    if (t >= 0.f && t <= gOppo_pursuit_one) {
+        actor->t.t.translate.t.v[1] = origin.v[1] + down.v[1] * t + 2.f;
+        ts = BrVector3Dot((br_vector3*)mat->m[2], &normal);
+        if (ts > 1.f) {
+            ts = 1.f;
+        } else if (ts < -1.f) {
+            ts = -1.f;
+        }
+        BrMatrix34PreRotateX(mat, BR_ASIN(ts));
+        ts = BrVector3Dot((br_vector3*)mat->m[0], &normal);
+        if (ts > 1.f) {
+            ts = 1.f;
+        } else if (ts < -1.f) {
+            ts = -1.f;
+        }
+        BrMatrix34PreRotateZ(mat, BR_ASIN(-ts));
+    }
+    // shortcut: no second floor ray and no MassageOpponentPosition nudge, upgrade when a respawn still intersects the world
+    BrVector3Negate(&car->collision_info->v, (br_vector3*)mat->m[2]);
+    if (BrVector3Length(&car->collision_info->v) > DAT_0058a4e8) {
+        BrVector3Normalise(&car->collision_info->v, &car->collision_info->v);
+    } else {
+        BrVector3Set(&car->collision_info->v, 1.f, 0.f, 0.f);
+    }
+    speed = pSpeed < DAT_0058a4ec ? pSpeed : DAT_0058a4ec;
+    BrVector3Scale(&car->collision_info->v, &car->collision_info->v, speed);
+    BrVector3Set(&car->collision_info->omega, 0.f, 0.f, 0.f);
+    car->curvature = 0.f;
+    car->gear = 0;
+    car->revs = 0.f;
+    car->traction_control = 1;
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(car->oldd); i++) {
+        car->oldd[i] = car->ride_height;
+    }
+    BrMatrix34Copy(&car->collision_info->transform_matrix, mat);
+    BrMatrix34Copy(&car->old_frame_mat, mat);
+    BrMatrix34ApplyP(&car->pos, &car->centre_of_mass_world_scale, mat);
+    BrVector3InvScale(&car->pos, &car->pos, WORLD_SCALE);
+    BrVector3Negate(&car->direction, (br_vector3*)car->collision_info->transform_matrix.m[2]);
+    car->collision_info->box_face_ref = (tU16)(gFace_num__car - 2);
+    car->collision_info->disable_move_rotate = 0;
+    car->collision_info->flags |= 0x100;
+    TurnOpponentPhysicsOn(pOpponent_spec);
+    RebuildActiveCarList();
+    BrVector3Set(&delta, 0.f, 0.f, 0.f);
+    if (!TestForCarInSensiblePlace(car, &delta)) {
+        TurnOpponentPhysicsOff(pOpponent_spec);
+        RebuildActiveCarList();
+        TeleportOpponentToNearestSafeLocation(pOpponent_spec);
+        return 1;
+    }
+    ResetCarSpecialVolume(car->collision_info);
+    return 1;
 #else
     __asm {
             sub esp, 0x90
@@ -14864,6 +15098,7 @@ void C2_NAKED C2_HOOK_FASTCALL TeleportOpponentToNearestSafeLocation(tOpponent_s
     br_vector3 intersect;
     int section_counter;
     int found_safe_place;
+    int attempts;
 
     found_safe_place = 0;
     section_no = FindNearestGeneralSection(NULL, &pOpponent_spec->car_spec->car_master_actor->t.t.translate.t, &direction_v, &intersect, &distance);
@@ -14877,17 +15112,27 @@ void C2_NAKED C2_HOOK_FASTCALL TeleportOpponentToNearestSafeLocation(tOpponent_s
     AddToOpponentsProjectedRoute(pOpponent_spec, section_no, section_direction);
     TopUpRandomRoute(pOpponent_spec, -1);
     section_counter = 1;
-    while (!found_safe_place) {
+    attempts = 0;
+    /* A small track can keep every node inside the view distance. Stop after
+     * two laps of the route instead of searching forever. */
+    while (!found_safe_place && attempts < 24) {
+        if (section_counter >= pOpponent_spec->nnext_sections) {
+            break;
+        }
         BrVector3Copy(&pOpponent_spec->car_spec->car_master_actor->t.t.translate.t, &gProgram_state.AI_vehicles.path_nodes[gProgram_state.AI_vehicles.path_sections[pOpponent_spec->next_sections[section_counter].section_no].node_indices[pOpponent_spec->next_sections[section_counter].direction]].pos);
         CalcOpponentConspicuousnessWithAViewToCheatingLikeFuck(pOpponent_spec);
         if (pOpponent_spec->player_to_oppo_d > gIn_view_distance) {
             found_safe_place = 1;
         }
         section_counter++;
+        attempts++;
         if (pOpponent_spec->nnext_sections <= section_counter) {
             ShiftOpponentsProjectedRoute(pOpponent_spec, section_counter - 1);
             section_counter = 0;
             TopUpRandomRoute(pOpponent_spec, -1);
+            if (pOpponent_spec->nnext_sections <= 0) {
+                break;
+            }
         }
     }
 #else

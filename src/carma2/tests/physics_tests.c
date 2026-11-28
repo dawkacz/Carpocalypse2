@@ -1,0 +1,1124 @@
+/* Physics behaviour tests: run the real PHIL simulation (c2_common) on simple boxes, with a
+ * test-supplied flat ground, and check what any correct rigid-body port must do. They need no
+ * game data, window or renderer.
+ *
+ * Each test states one physical expectation. A failure prints the numbers that broke it.
+ *   c2_physics_tests            run all
+ *   c2_physics_tests rest       run tests whose name contains "rest"
+ *   C2_PHYS_TRACE=1             print the body state every tick of every test
+ */
+#include "drmem.h"
+#include "finteray.h"
+#include "physics.h"
+
+#include <brender/brender.h>
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern float gGravity_multiplier;
+extern br_actor* gTrack_actor;
+
+#define TICK_MS 40
+#define MAX_BODIES 4
+
+/* same layout the game passes at startup: 3 x 40000 matrix buffers + scratch */
+static tU8 g_physics_workspace[3 * 40000 + 200000];
+
+static int g_failed;
+static int g_trace;
+static const char* g_test;
+
+static void Fail(const char* what, const char* fmt, double a, double b) {
+    printf("FAIL %s: %s: ", g_test, what);
+    printf(fmt, a, b);
+    printf("\n");
+    g_failed = 1;
+}
+
+/* got <= limit */
+static int ExpectAtMost(const char* what, double got, double limit) {
+    if (!(got <= limit)) {
+        Fail(what, "got %g, want <= %g", got, limit);
+        return 0;
+    }
+    return 1;
+}
+
+static int ExpectNear(const char* what, double got, double want, double tolerance) {
+    if (!(fabs(got - want) <= tolerance)) {
+        Fail(what, "got %g, want %g", got, want);
+        return 0;
+    }
+    return 1;
+}
+
+/* ---- the test world ---- */
+
+static br_material g_ground_material;
+#define MAX_GROUND_FACES 64
+static tFace_ref g_ground[MAX_GROUND_FACES];
+static int g_ground_count;
+
+/* one world-space triangle; normal from the winding (a, b, c) must point up/out; d = v0 . n */
+static void AddTriangle(const br_vector3* a, const br_vector3* b, const br_vector3* c) {
+    tFace_ref* f = &g_ground[g_ground_count++];
+    br_vector3 e1, e2;
+    float len;
+
+    memset(f, 0, sizeof(*f));
+    f->v[0] = *a;
+    f->v[1] = *b;
+    f->v[2] = *c;
+    BrVector3Sub(&e1, b, a);
+    BrVector3Sub(&e2, c, a);
+    BrVector3Cross(&f->normal, &e1, &e2);
+    len = sqrtf(BrVector3Dot(&f->normal, &f->normal));
+    BrVector3InvScale(&f->normal, &f->normal, len);
+    if (f->normal.v[1] < 0.f) { /* keep every test face facing up */
+        BrVector3Negate(&f->normal, &f->normal);
+        f->v[1] = *c;
+        f->v[2] = *b;
+    }
+    f->d = BrVector3Dot(&f->v[0], &f->normal);
+    f->material = &g_ground_material;
+}
+
+/* quad across the whole x range [-50, 50], from z0 (height y0) to z1 (height y1) */
+static void AddStrip(float z0, float y0, float z1, float y1) {
+    br_vector3 p00 = { { -50.f, y0, z0 } }, p10 = { { 50.f, y0, z0 } };
+    br_vector3 p01 = { { -50.f, y1, z1 } }, p11 = { { 50.f, y1, z1 } };
+    AddTriangle(&p00, &p01, &p11);
+    AddTriangle(&p00, &p11, &p10);
+}
+
+static void MarkCoplanarEdges(void);
+
+static void FlatGround(float y) {
+    g_ground_count = 0;
+    AddStrip(-50.f, y, 50.f, y);
+    MarkCoplanarEdges();
+}
+
+/* Like the game's FindFacesInBox: only faces whose triangle's bounding box overlaps the query
+ * box (world space). Returning every face would make far-away faces act as infinite planes. */
+static int SamePoint(const br_vector3* a, const br_vector3* b) {
+    return fabsf(a->v[0] - b->v[0]) < 1e-5f && fabsf(a->v[1] - b->v[1]) < 1e-5f && fabsf(a->v[2] - b->v[2]) < 1e-5f;
+}
+
+/* As BRender's model prep does: flags bit i (BR_FACEF_COPLANAR_i) = the face across edge i
+ * (v[i] -> v[i+1]) is coplanar, so that edge is not a real edge and gives no edge contacts. */
+static void MarkCoplanarEdges(void) {
+    int f, g, e, k;
+
+    for (f = 0; f < g_ground_count; f++) {
+        g_ground[f].flags = 0;
+        for (e = 0; e < 3; e++) {
+            const br_vector3* a = &g_ground[f].v[e];
+            const br_vector3* b = &g_ground[f].v[(e + 1) % 3];
+            for (g = 0; g < g_ground_count; g++) {
+                if (g == f || BrVector3Dot(&g_ground[f].normal, &g_ground[g].normal) < 0.9999f) {
+                    continue;
+                }
+                for (k = 0; k < 3; k++) {
+                    if (SamePoint(a, &g_ground[g].v[(k + 1) % 3]) && SamePoint(b, &g_ground[g].v[k])) {
+                        g_ground[f].flags |= 1 << e;
+                    }
+                }
+            }
+        }
+    }
+}
+
+static int C2_HOOK_FASTCALL GroundFacesInBox(tBounds* pBounds, tFace_ref* pFaces, int pMax, struct tWorld_callbacks* pCallbacks) {
+    int f, i, n = 0;
+
+    (void)pCallbacks;
+    FillInBounds(pBounds);
+    for (f = 0; f < g_ground_count && n < pMax; f++) {
+        int overlaps = 1;
+        for (i = 0; i < 3; i++) {
+            float lo = g_ground[f].v[0].v[i], hi = lo;
+            if (g_ground[f].v[1].v[i] < lo) lo = g_ground[f].v[1].v[i];
+            if (g_ground[f].v[2].v[i] < lo) lo = g_ground[f].v[2].v[i];
+            if (g_ground[f].v[1].v[i] > hi) hi = g_ground[f].v[1].v[i];
+            if (g_ground[f].v[2].v[i] > hi) hi = g_ground[f].v[2].v[i];
+            if (hi < pBounds->real_bounds.min.v[i] || lo > pBounds->real_bounds.max.v[i]) {
+                overlaps = 0;
+            }
+        }
+        if (overlaps) {
+            pFaces[n++] = g_ground[f];
+        }
+    }
+    return n;
+}
+
+static float C2_HOOK_FASTCALL GroundFriction(void* pFace) {
+    (void)pFace;
+    return 0.5f;
+}
+
+static tWorld_callbacks g_world = {
+    NULL, NULL, NULL, GroundFacesInBox, NULL, NULL, GroundFriction, NULL,
+};
+static tPhysics_callbacks g_callbacks = {
+    &g_world, NULL, NULL, NULL, NULL, NULL, NULL,
+};
+
+typedef struct {
+    tPhysics_object* obj;
+    br_model model;
+} tBody;
+
+static tBody g_bodies[MAX_BODIES];
+static int g_body_count;
+static tU32 g_time;
+
+static void ResetWorld(float pGround_y, int pGround_on) {
+    PHILInit();
+    g_body_count = 0;
+    g_time = 0;
+    g_ground_count = 0;
+    if (pGround_on) {
+        FlatGround(pGround_y);
+    }
+    gGravity_multiplier = 1.f;
+}
+
+/* a car-sized box: half extents (hx, hy, hz), centre at pos, given velocity / spin */
+static tPhysics_object* AddBox(float hx, float hy, float hz, float mass, const br_vector3* pPos, const br_vector3* pVel, const br_vector3* pOmega) {
+    tBody* body = &g_bodies[g_body_count++];
+    tPhysics_object* obj;
+
+    memset(&body->model, 0, sizeof(body->model));
+    BrVector3Set(&body->model.bounds.min, -hx, -hy, -hz);
+    BrVector3Set(&body->model.bounds.max, hx, hy, hz);
+    obj = MungeBoxObject(&body->model, 0, mass);
+    BrMatrix34Translate(&obj->actor->t.t.mat, pPos->v[0], pPos->v[1], pPos->v[2]);
+    BrMatrix34Copy(&obj->transform_matrix, &obj->actor->t.t.mat);
+    BrVector3Set(&obj->v, 0.f, 0.f, 0.f);
+    BrVector3Set(&obj->omega, 0.f, 0.f, 0.f);
+    UpdateCollisionObject(obj);
+    PHILAddObject(obj);
+    PHILMakeObjectActive(obj, pVel, pOmega, 1);
+    PHILSetObjectProperty(obj, 0, 1.0); /* gravity factor 1, as the game sets for drones and peds */
+    body->obj = obj;
+    return obj;
+}
+
+static tPhysics_object* AddSphere(float radius, float mass, const br_vector3* pPos, const br_vector3* pVel, int pActive) {
+    tBody* body = &g_bodies[g_body_count++];
+    tPhysics_object* obj;
+
+    memset(&body->model, 0, sizeof(body->model));
+    BrVector3Set(&body->model.bounds.min, -radius, -radius, -radius);
+    BrVector3Set(&body->model.bounds.max, radius, radius, radius);
+    body->model.radius = radius;
+    obj = MungeSphereObject(&body->model, mass);
+    BrMatrix34Translate(&obj->actor->t.t.mat, pPos->v[0], pPos->v[1], pPos->v[2]);
+    BrMatrix34Copy(&obj->transform_matrix, &obj->actor->t.t.mat);
+    BrVector3Set(&obj->v, 0.f, 0.f, 0.f);
+    BrVector3Set(&obj->omega, 0.f, 0.f, 0.f);
+    UpdateCollisionObject(obj);
+    PHILAddObject(obj);
+    if (pActive) {
+        PHILMakeObjectActive(obj, pVel, NULL, 1);
+    }
+    PHILSetObjectProperty(obj, 0, 1.0);
+    body->obj = obj;
+    return obj;
+}
+
+static const br_vector3* Pos(tPhysics_object* pObj) {
+    return (const br_vector3*)pObj->actor->t.t.mat.m[3];
+}
+
+static double Len(const br_vector3* v) {
+    return sqrt(v->v[0] * v->v[0] + v->v[1] * v->v[1] + v->v[2] * v->v[2]);
+}
+
+/* linear + rotational kinetic energy (I is the body-axis diagonal) */
+static double Energy(tPhysics_object* o) {
+    return .5 * o->M * (o->v.v[0] * o->v.v[0] + o->v.v[1] * o->v.v[1] + o->v.v[2] * o->v.v[2])
+        + .5 * (o->I.v[0] * o->omega.v[0] * o->omega.v[0] + o->I.v[1] * o->omega.v[1] * o->omega.v[1]
+               + o->I.v[2] * o->omega.v[2] * o->omega.v[2]);
+}
+
+static void Step(int pTicks) {
+    int t, b;
+    for (t = 0; t < pTicks; t++) {
+        PHILDoPhysics(&g_callbacks, g_time, TICK_MS);
+        g_time += TICK_MS;
+        if (g_trace) {
+            for (b = 0; b < g_body_count; b++) {
+                tPhysics_object* o = g_bodies[b].obj;
+                printf("  %s t=%4u body %d pos (%.4f %.4f %.4f) v (%.4f %.4f %.4f) w (%.4f %.4f %.4f)\n",
+                    g_test, g_time, b, Pos(o)->v[0], Pos(o)->v[1], Pos(o)->v[2],
+                    o->v.v[0], o->v.v[1], o->v.v[2], o->omega.v[0], o->omega.v[1], o->omega.v[2]);
+            }
+        }
+    }
+}
+
+/* ---- the expectations ---- */
+
+/* Nothing touches the body: gravity changes only the vertical speed, and nothing starts a spin. */
+static void test_free_fall(void) {
+    br_vector3 pos = { { 0.f, 10.f, 0.f } };
+    tPhysics_object* box;
+    double vy_after_1s;
+
+    ResetWorld(0.f, 0);
+    box = AddBox(.1f, .05f, .2f, 1.f, &pos, NULL, NULL);
+    Step(25);
+    vy_after_1s = box->v.v[1];
+    ExpectAtMost("falls (vertical speed after 1 s is negative)", vy_after_1s, -0.1);
+    ExpectNear("no sideways drift x", Pos(box)->v[0], 0., 1e-4);
+    ExpectNear("no sideways drift z", Pos(box)->v[2], 0., 1e-4);
+    ExpectAtMost("no spin from nothing |omega|", Len(&box->omega), 1e-4);
+    Step(25);
+    /* constant acceleration: speed after 2 s is twice the speed after 1 s */
+    ExpectNear("constant gravity (v at 2 s = 2 x v at 1 s)", box->v.v[1], 2. * vy_after_1s, fabs(vy_after_1s) * 0.05);
+}
+
+/* A box placed on flat ground stays there: no bounce, no creep, no spin. */
+static void test_rest_on_ground(void) {
+    br_vector3 pos = { { 0.f, .0505f, 0.f } };
+    tPhysics_object* box;
+    double max_y = 0., max_speed = 0.;
+    int t;
+
+    ResetWorld(0.f, 1);
+    box = AddBox(.1f, .05f, .2f, 1.f, &pos, NULL, NULL);
+    for (t = 0; t < 100; t++) {
+        Step(1);
+        if (Pos(box)->v[1] > max_y) {
+            max_y = Pos(box)->v[1];
+        }
+        if (Len(&box->v) > max_speed) {
+            max_speed = Len(&box->v);
+        }
+    }
+    ExpectAtMost("never rises (max height above start)", max_y - pos.v[1], 0.005);
+    ExpectAtMost("never moves fast (max speed)", max_speed, 0.1);
+    ExpectNear("does not sink through the ground (final height)", Pos(box)->v[1], .05, 0.01);
+    ExpectAtMost("ends at rest |v|", Len(&box->v), 0.02);
+    ExpectAtMost("ends without spin |omega|", Len(&box->omega), 0.05);
+    ExpectNear("does not slide x", Pos(box)->v[0], 0., 0.005);
+    ExpectNear("does not slide z", Pos(box)->v[2], 0., 0.005);
+}
+
+/* Dropped from 0.5 above the ground: it never bounces higher than it fell, and settles. */
+static void test_drop_onto_ground(void) {
+    br_vector3 pos = { { 0.f, .55f, 0.f } };
+    tPhysics_object* box;
+    double max_rebound = 0.;
+    int t, landed = 0;
+
+    ResetWorld(0.f, 1);
+    box = AddBox(.1f, .05f, .2f, 1.f, &pos, NULL, NULL);
+    for (t = 0; t < 150; t++) {
+        Step(1);
+        if (box->v.v[1] > 0.) {
+            landed = 1;
+        }
+        if (landed && Pos(box)->v[1] > max_rebound) {
+            max_rebound = Pos(box)->v[1];
+        }
+    }
+    ExpectAtMost("rebound never higher than the drop height", max_rebound, pos.v[1]);
+    ExpectNear("rests on the ground at the end (height)", Pos(box)->v[1], .05, 0.01);
+    ExpectAtMost("ends at rest |v|", Len(&box->v), 0.05);
+    ExpectAtMost("ends without spin |omega|", Len(&box->omega), 0.1);
+}
+
+/* Two equal boxes drive into each other head on (no ground, no gravity effect between them):
+ * total momentum is kept, total kinetic energy does not grow, and a centred hit adds no spin. */
+static void test_head_on(void) {
+    br_vector3 pa = { { -0.5f, 10.f, 0.f } }, pb = { { 0.5f, 10.f, 0.f } };
+    br_vector3 va = { { 3.f, 0.f, 0.f } }, vb = { { -3.f, 0.f, 0.f } };
+    tPhysics_object* a;
+    tPhysics_object* b;
+    double e_before, e_max = 0., px_before;
+    int t, touched = 0;
+
+    ResetWorld(0.f, 0);
+    gGravity_multiplier = 0.f;
+    a = AddBox(.1f, .05f, .2f, 1.f, &pa, &va, NULL);
+    b = AddBox(.1f, .05f, .2f, 1.f, &pb, &vb, NULL);
+    e_before = Energy(a) + Energy(b);
+    px_before = a->M * a->v.v[0] + b->M * b->v.v[0];
+    for (t = 0; t < 50; t++) {
+        Step(1);
+        if (a->v.v[0] < 2.9f) {
+            touched = 1;
+        }
+        if (Energy(a) + Energy(b) > e_max) {
+            e_max = Energy(a) + Energy(b);
+        }
+    }
+    if (!touched) {
+        Fail("the boxes collide", "box a speed stayed %g (want < %g)", a->v.v[0], 2.9);
+        return;
+    }
+    ExpectNear("momentum x is kept", a->M * a->v.v[0] + b->M * b->v.v[0], px_before, 0.05);
+    ExpectAtMost("kinetic energy never grows (max / before)", e_max / e_before, 1.01);
+    ExpectAtMost("no vertical launch |vy a|", fabs(a->v.v[1]), 0.1);
+    ExpectAtMost("no vertical launch |vy b|", fabs(b->v.v[1]), 0.1);
+    /* the bodies end up resting face to face, settled one corner contact at a time: a little of
+     * the leftover motion may turn into spin, but nothing like the impact energy */
+    ExpectAtMost("spin energy after a centred hit (fraction of the impact energy)",
+        (Energy(a) - .5 * a->M * BrVector3Dot(&a->v, &a->v) + Energy(b) - .5 * b->M * BrVector3Dot(&b->v, &b->v)) / e_before, 0.05);
+    ExpectAtMost("they separate or stop, they do not pass through each other", Pos(a)->v[0], Pos(b)->v[0]);
+}
+
+/* A box driving along flat ground over time keeps to the ground: no launch. */
+static void test_drive_on_ground(void) {
+    br_vector3 pos = { { 0.f, .0505f, 0.f } };
+    br_vector3 vel = { { 0.f, 0.f, 5.f } };
+    tPhysics_object* box;
+    double max_y = 0.;
+    int t;
+
+    ResetWorld(0.f, 1);
+    box = AddBox(.1f, .05f, .2f, 1.f, &pos, &vel, NULL);
+    for (t = 0; t < 50; t++) {
+        Step(1);
+        if (Pos(box)->v[1] > max_y) {
+            max_y = Pos(box)->v[1];
+        }
+    }
+    ExpectAtMost("stays on the ground (max height above start)", max_y - pos.v[1], 0.02);
+    ExpectAtMost("friction never speeds it up (speed / start speed)", Len(&box->v) / 5., 1.0);
+    ExpectAtMost("no spin builds up |omega|", Len(&box->omega), 0.5);
+}
+
+/* Driving over a low ramp and a curb at road speed: the box may hop a little, but it must not be
+ * launched (bounded height), must not pick up spin, and must not gain speed. */
+static void test_drive_over_bump(void) {
+    br_vector3 pos = { { 0.f, .0505f, 0.f } };
+    br_vector3 vel = { { 0.f, 0.f, 5.f } };
+    tPhysics_object* box;
+    double max_y = 0., max_w = 0., max_speed = 0.;
+    int t;
+
+    ResetWorld(0.f, 0);
+    AddStrip(-50.f, 0.f, 1.f, 0.f);    /* road */
+    AddStrip(1.f, 0.f, 1.3f, .03f);    /* ramp up 3 cm over 30 cm */
+    AddStrip(1.3f, .03f, 2.f, .03f);   /* plateau */
+    AddStrip(2.f, .03f, 2.05f, 0.f);   /* sharp drop (curb) */
+    AddStrip(2.05f, 0.f, 50.f, 0.f);   /* road */
+    MarkCoplanarEdges();
+    if (g_trace) {
+        int f;
+        for (f = 0; f < g_ground_count; f++) {
+            printf("  face %d flags %d v (%.2f %.2f %.2f) (%.2f %.2f %.2f) (%.2f %.2f %.2f)\n", f, g_ground[f].flags,
+                g_ground[f].v[0].v[0], g_ground[f].v[0].v[1], g_ground[f].v[0].v[2], g_ground[f].v[1].v[0], g_ground[f].v[1].v[1],
+                g_ground[f].v[1].v[2], g_ground[f].v[2].v[0], g_ground[f].v[2].v[1], g_ground[f].v[2].v[2]);
+        }
+    }
+    box = AddBox(.1f, .05f, .2f, 1.f, &pos, &vel, NULL);
+    for (t = 0; t < 30; t++) {
+        Step(1);
+        if (Pos(box)->v[1] > max_y) {
+            max_y = Pos(box)->v[1];
+        }
+        if (Len(&box->omega) > max_w) {
+            max_w = Len(&box->omega);
+        }
+        if (Len(&box->v) > max_speed) {
+            max_speed = Len(&box->v);
+        }
+    }
+    ExpectAtMost("crossed the bump (want z >= 2.5; this is 2.5 - z)", 2.5 - Pos(box)->v[2], 0.);
+    /* a 3 cm ramp at 5 u/s gives at most ~0.5 u/s upward: a hop of a few cm, never a launch */
+    ExpectAtMost("not launched (max height of the box centre)", max_y, .05 + .03 + .10);
+    ExpectAtMost("no big spin from the bump (max |omega|)", max_w, 3.);
+    ExpectAtMost("the bump never adds speed (max speed / start speed)", max_speed / 5., 1.02);
+}
+
+/* A body spinning freely in empty space (no gravity, nothing to hit) keeps its kinetic energy,
+ * also with car-like uneven inertia where the spin axis wobbles. */
+static void test_free_tumble_keeps_energy(void) {
+    br_vector3 pos = { { 0.f, 10.f, 0.f } };
+    br_vector3 w = { { 1.f, 4.f, 2.f } };
+    tPhysics_object* box;
+    double e0, e_max = 0.;
+    int t;
+
+    ResetWorld(0.f, 0);
+    gGravity_multiplier = 0.f;
+    box = AddBox(.1f, .05f, .2f, 1.5f, &pos, NULL, &w);
+    Step(1);
+    e0 = Energy(box);
+    for (t = 0; t < 100; t++) {
+        Step(1);
+        if (Energy(box) > e_max) {
+            e_max = Energy(box);
+        }
+    }
+    ExpectAtMost("spin energy never grows (max / start)", e_max / e0, 1.05);
+    ExpectAtMost("no drift from spinning (|v|)", Len(&box->v), 1e-3);
+}
+
+/* ---- CheckSingleFace (ray vs one triangle) ---- */
+
+static unsigned g_rng = 12345u;
+
+static float Rand(float lo, float hi) {
+    g_rng = g_rng * 1664525u + 1013904223u;
+    return lo + (hi - lo) * (float)(g_rng >> 8) / (float)(1u << 24);
+}
+
+static void RandomTriangle(tFace_ref* f) {
+    br_vector3 e1, e2;
+    int i;
+    float len;
+
+    memset(f, 0, sizeof(*f));
+    do {
+        for (i = 0; i < 3; i++) {
+            BrVector3Set(&f->v[i], Rand(-1.f, 1.f), Rand(-1.f, 1.f), Rand(-1.f, 1.f));
+        }
+        BrVector3Sub(&e1, &f->v[1], &f->v[0]);
+        BrVector3Sub(&e2, &f->v[2], &f->v[0]);
+        BrVector3Cross(&f->normal, &e1, &e2);
+        len = sqrtf(BrVector3Dot(&f->normal, &f->normal));
+    } while (len < 0.05f);
+    BrVector3InvScale(&f->normal, &f->normal, len);
+    f->d = BrVector3Dot(&f->v[0], &f->normal);
+    f->material = &g_ground_material;
+}
+
+/* a ray towards a point of the triangle: inside, on an edge, or on a vertex (the hard cases) */
+static void RandomRay(const tFace_ref* f, br_vector3* pPos, br_vector3* pDir) {
+    float a = Rand(0.f, 1.f), b = Rand(0.f, 1.f - a), c;
+    int kind = (int)Rand(0.f, 3.f);
+    br_vector3 target;
+    int i;
+
+    if (kind == 1) { /* on an edge */
+        b = 1.f - a;
+    } else if (kind == 2) { /* on a vertex */
+        a = 1.f;
+        b = 0.f;
+    }
+    c = 1.f - a - b;
+    for (i = 0; i < 3; i++) {
+        target.v[i] = a * f->v[0].v[i] + b * f->v[1].v[i] + c * f->v[2].v[i];
+    }
+    BrVector3Set(pPos, Rand(-2.f, 2.f), Rand(-2.f, 2.f), Rand(-2.f, 2.f));
+    BrVector3Sub(pDir, &target, pPos);
+    BrVector3Scale(pDir, pDir, Rand(0.5f, 1.5f)); /* sometimes stops short of the face */
+}
+
+#if defined(_M_IX86)
+int CALL_ASM_CheckSingleFace(tFace_ref* pFace, br_vector3* ray_pos, br_vector3* ray_dir, br_vector3* normal, br_scalar* rt, br_vector3* coll_pos);
+/* matching-build-only constants the original asm reads (bytes from matching_globals.c) */
+const unsigned char gMatchData_00589fbc[16] = { 0xff, 0xff, 0x7f, 0x7f, 0xff, 0xff, 0x7f, 0xff, 0x00, 0x00, 0x80, 0x34, 0xac, 0xc5, 0x27, 0x37 };
+const unsigned char gMatchDouble_0058a020[8] = { 0xfa, 0x7e, 0x6a, 0xbc, 0x74, 0x93, 0x68, 0x3f };
+const unsigned char gMatchDouble_0058a028[8] = { 0xfa, 0x7e, 0x6a, 0xbc, 0x74, 0x93, 0x68, 0xbf };
+#endif
+
+/* A ray that hits a triangle reports that triangle's plane normal (either side), and a hit point
+ * on the triangle's plane. Anything else (e.g. a sideways normal at an edge) turns flat ground
+ * into a wall for the contact code. */
+static void test_ray_hit_normal_is_face_normal(void) {
+    int n, hits = 0, bad = 0;
+
+    g_rng = 1;
+    for (n = 0; n < 20000; n++) {
+        tFace_ref face;
+        br_vector3 pos, dir, normal, hit;
+        br_scalar t;
+        double dot;
+
+        RandomTriangle(&face);
+        RandomRay(&face, &pos, &dir);
+        CheckSingleFace(&face, &pos, &dir, &normal, &t, &hit);
+        if (!(t >= 0.f && t <= 1.f)) {
+            continue;
+        }
+        hits++;
+        dot = fabs(BrVector3Dot(&normal, &face.normal));
+        /* the original accepts a ray that ends up to 0.003 short of the plane (gMatchDouble_0058a020),
+         * reporting the ray's end (t = 1) as the hit */
+        if (dot < 0.999 || fabs(BrVector3Dot(&hit, &face.normal) - face.d) > 0.0031) {
+            if (bad++ < 5) {
+                printf("  ray %d: t %g normal (%g %g %g) face normal (%g %g %g) hit off-plane by %g\n", n, t,
+                    normal.v[0], normal.v[1], normal.v[2], face.normal.v[0], face.normal.v[1], face.normal.v[2],
+                    BrVector3Dot(&hit, &face.normal) - face.d);
+            }
+        }
+    }
+    ExpectAtMost("some rays hit (sanity)", 100 - hits, 0);
+    ExpectAtMost("hits with a wrong normal or an off-plane point", bad, 0);
+}
+
+/* The C port of CheckSingleFace gives the same answer as the original asm on 20000 rays. */
+static void test_ray_matches_original(void) {
+#if defined(_M_IX86)
+    int n, bad = 0;
+
+    g_rng = 2;
+    for (n = 0; n < 20000; n++) {
+        tFace_ref face;
+        br_vector3 pos, dir, nc, na, hc, ha;
+        br_scalar tc, ta;
+        int same;
+
+        RandomTriangle(&face);
+        RandomRay(&face, &pos, &dir);
+        memset(&nc, 0, sizeof(nc));
+        memset(&na, 0, sizeof(na));
+        memset(&hc, 0, sizeof(hc));
+        memset(&ha, 0, sizeof(ha));
+        CheckSingleFace(&face, &pos, &dir, &nc, &tc, &hc);
+        CALL_ASM_CheckSingleFace(&face, &pos, &dir, &na, &ta, &ha);
+        same = fabsf(tc - ta) <= 1e-4f * fmaxf(1.f, fabsf(ta));
+        if (same && ta >= 0.f && ta <= 1.f) {
+            same = fabsf(nc.v[0] - na.v[0]) < 1e-4f && fabsf(nc.v[1] - na.v[1]) < 1e-4f && fabsf(nc.v[2] - na.v[2]) < 1e-4f
+                && fabsf(hc.v[0] - ha.v[0]) < 1e-3f && fabsf(hc.v[1] - ha.v[1]) < 1e-3f && fabsf(hc.v[2] - ha.v[2]) < 1e-3f;
+        }
+        if (!same && bad++ < 5) {
+            printf("  ray %d: C t %g n (%g %g %g) hit (%g %g %g) | asm t %g n (%g %g %g) hit (%g %g %g)\n", n,
+                tc, nc.v[0], nc.v[1], nc.v[2], hc.v[0], hc.v[1], hc.v[2], ta, na.v[0], na.v[1], na.v[2], ha.v[0], ha.v[1], ha.v[2]);
+        }
+    }
+    ExpectAtMost("rays where the C port differs from the original asm", bad, 0);
+#endif
+}
+
+/* Two car-sized boxes on the ground, under gravity. Box a drives into box b (va, vb along z),
+ * hitting off-centre by `offset` in x. Whatever happens, the crash must not create energy and
+ * must not throw either car into the air. */
+static br_vector3 g_crash_cmpos; /* centre of mass offset given to both cars (real cars have one) */
+
+static void CarCrash(float va, float vb, float offset) {
+    br_vector3 pa = { { 0.f, .0505f, 0.f } }, pb = { { offset, .0505f, 0.7f } };
+    br_vector3 vel_a = { { 0.f, 0.f, va } }, vel_b = { { 0.f, 0.f, vb } };
+    tPhysics_object* a;
+    tPhysics_object* b;
+    double e_start, e_max = 0., max_y = 0., max_w = 0.;
+    int t, touched = 0;
+
+    ResetWorld(0.f, 1);
+    a = AddBox(.1f, .05f, .2f, 1.5f, &pa, &vel_a, NULL);
+    b = AddBox(.1f, .05f, .2f, 1.5f, &pb, &vel_b, NULL);
+    a->cmpos = g_crash_cmpos;
+    b->cmpos = g_crash_cmpos;
+    e_start = Energy(a) + Energy(b);
+    for (t = 0; t < 50; t++) {
+        Step(1);
+        if (fabsf(a->v.v[2] - va) > 0.5f) {
+            touched = 1;
+        }
+        if (Energy(a) + Energy(b) > e_max) {
+            e_max = Energy(a) + Energy(b);
+        }
+        if (Pos(a)->v[1] > max_y) {
+            max_y = Pos(a)->v[1];
+        }
+        if (Pos(b)->v[1] > max_y) {
+            max_y = Pos(b)->v[1];
+        }
+        if (Len(&a->omega) > max_w) {
+            max_w = Len(&a->omega);
+        }
+        if (Len(&b->omega) > max_w) {
+            max_w = Len(&b->omega);
+        }
+    }
+    if (!touched) {
+        Fail("the cars collide", "car a speed stayed %g (start %g)", a->v.v[2], va);
+        return;
+    }
+    ExpectAtMost("kinetic energy never grows (max / start)", e_max / e_start, 1.05);
+    ExpectAtMost("no car is thrown up (max height of a centre)", max_y, .05 + .1);
+    /* bound from the impulse: |J| <= m * closing speed, lever <= half diagonal, I_min of the box */
+    ExpectAtMost("spin no larger than the impact can give (max |omega|)", max_w,
+        1.5 * fabs(va - vb) * sqrt(.1 * .1 + .2 * .2) / (1.5 * (.2 * .2 + .1 * .1) / 12.));
+}
+
+static void test_car_hits_parked_car(void) {
+    CarCrash(8.f, 0.f, 0.08f);
+}
+
+static void test_cars_head_on_on_ground(void) {
+    CarCrash(6.f, -6.f, 0.05f);
+}
+
+/* A car sliding sideways into a street lamp: a tall, thin, light (0.1 against the car's 1.5)
+ * non-car standing on the ground. In game this threw the car hundreds of units per second
+ * (solver impulse ~600 where ~0.3 stops the pole). The hit must not create energy and must not
+ * throw the car up. */
+static void LampHit(float pSpeed, float pPole_half_width) {
+    br_vector3 pc = { { 0.f, .0505f, 0.f } };
+    br_vector3 pp = { { .1f + pPole_half_width + .15f, .7005f, .05f } };
+    br_vector3 vel = { { pSpeed, 0.f, 0.f } };
+    tPhysics_object* car;
+    tPhysics_object* pole;
+    double e_start, e_max = 0., max_v = 0.;
+    int t, touched = 0;
+
+    ResetWorld(0.f, 1);
+    car = AddBox(.1f, .05f, .2f, 1.5f, &pc, &vel, NULL);
+    pole = AddBox(pPole_half_width, .7f, pPole_half_width, .1f, &pp, NULL, NULL);
+    e_start = Energy(car) + Energy(pole);
+    for (t = 0; t < 40; t++) {
+        Step(1);
+        if (Len(&pole->v) > .05f) {
+            touched = 1;
+        }
+        if (Energy(car) + Energy(pole) > e_max) {
+            e_max = Energy(car) + Energy(pole);
+        }
+        if (Len(&car->v) > max_v) {
+            max_v = Len(&car->v);
+        }
+    }
+    if (!touched) {
+        Fail("the car hits the pole", "pole speed stayed %g (car %g)", Len(&pole->v), car->v.v[0]);
+        return;
+    }
+    ExpectAtMost("kinetic energy never grows (max / start)", e_max / e_start, 1.05);
+    ExpectAtMost("the car is never faster than before the hit (max |v| / start)", max_v / pSpeed, 1.05);
+}
+
+static void test_car_hits_lamp_post(void) {
+    LampHit(2.f, .12f);
+    LampHit(8.f, .12f);
+    LampHit(2.f, .02f);
+}
+
+/* the same crashes with the centre of mass off the box centre, as on a real car */
+static void test_crash_with_cm_offset(void) {
+    BrVector3Set(&g_crash_cmpos, 0.f, -.02f, .05f);
+    CarCrash(8.f, 0.f, 0.08f);
+    CarCrash(6.f, -6.f, 0.05f);
+    BrVector3Set(&g_crash_cmpos, 0.f, 0.f, 0.f);
+}
+
+/* ---- FUN_004b7960: apply a solved impulse to the two bodies of a contact row ---- */
+
+#if defined(_M_IX86)
+int CALL_ASM_FUN_004b7960(tPhysics_joint_data* pJoint_data, int pUnused_edx, float pDt);
+#endif
+
+static void RandomRotation(br_matrix34* m) {
+    BrMatrix34Identity(m);
+    BrMatrix34PostRotateX(m, BrDegreeToAngle(Rand(-180.f, 180.f)));
+    BrMatrix34PostRotateY(m, BrDegreeToAngle(Rand(-180.f, 180.f)));
+    BrMatrix34PostRotateZ(m, BrDegreeToAngle(Rand(-180.f, 180.f)));
+    BrMatrix34PostTranslate(m, Rand(-5.f, 5.f), Rand(-5.f, 5.f), Rand(-5.f, 5.f));
+}
+
+static void RandomBody(tPhysics_object* o) {
+    memset(o, 0, sizeof(*o));
+    o->M = Rand(0.5f, 3.f);
+    BrVector3Set(&o->I, Rand(0.01f, 0.5f), Rand(0.01f, 0.5f), Rand(0.01f, 0.5f));
+    RandomRotation(&o->transform_matrix);
+    BrVector3Set(&o->v, Rand(-5.f, 5.f), Rand(-5.f, 5.f), Rand(-5.f, 5.f));
+    BrVector3Set(&o->omega, Rand(-3.f, 3.f), Rand(-3.f, 3.f), Rand(-3.f, 3.f));
+    BrVector3Set(&o->velocity_car_space, Rand(-5.f, 5.f), Rand(-5.f, 5.f), Rand(-5.f, 5.f));
+}
+
+static int SameVec(const br_vector3* a, const br_vector3* b) {
+    int i;
+    for (i = 0; i < 3; i++) {
+        if (fabsf(a->v[i] - b->v[i]) > 1e-4f * fmaxf(1.f, fabsf(b->v[i]))) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* The C port of FUN_004b7960 changes both bodies exactly as the original asm does, for contact
+ * rows of every common type, with and without a second body. */
+static void test_apply_impulse_matches_original(void) {
+#if defined(_M_IX86)
+    static const int types[] = { 0, 1, 2, 5, 6 };
+    static tPhysics_object c1, c2, a1, a2;
+    int n, bad = 0;
+
+    g_rng = 3;
+    for (n = 0; n < 5000; n++) {
+        tCollision_contact rec;
+        float impulse = Rand(-2.f, 2.f);
+        int with_o2 = n % 3 != 0;
+
+        RandomBody(&c1);
+        RandomBody(&c2);
+        memset(&rec, 0, sizeof(rec));
+        rec.object1 = &c1;
+        rec.object2 = with_o2 ? &c2 : NULL;
+        rec.type = types[n % 5];
+        BrVector3Set(&rec.r1, Rand(-.3f, .3f), Rand(-.1f, .1f), Rand(-.5f, .5f));
+        BrVector3Set(&rec.r2, Rand(-.3f, .3f), Rand(-.1f, .1f), Rand(-.5f, .5f));
+        BrVector3Set(&rec.normal, Rand(-1.f, 1.f), Rand(-1.f, 1.f), Rand(-1.f, 1.f));
+        BrVector3Normalise(&rec.normal, &rec.normal);
+        BrVector3Set(&rec.field_0x38, Rand(-1.f, 1.f), Rand(-1.f, 1.f), Rand(-1.f, 1.f));
+        BrVector3Normalise(&rec.field_0x38, &rec.field_0x38);
+        a1 = c1;
+        a2 = c2;
+        FUN_004b7960((tPhysics_joint_data*)&rec, impulse);
+        rec.object1 = &a1;
+        rec.object2 = with_o2 ? &a2 : NULL;
+        CALL_ASM_FUN_004b7960((tPhysics_joint_data*)&rec, 0, impulse);
+        if (!SameVec(&c1.v, &a1.v) || !SameVec(&c1.omega, &a1.omega) || !SameVec(&c1.velocity_car_space, &a1.velocity_car_space)
+            || !SameVec(&c2.v, &a2.v) || !SameVec(&c2.omega, &a2.omega) || !SameVec(&c2.velocity_car_space, &a2.velocity_car_space)) {
+            if (bad++ < 6) {
+                printf("  case %d type %d object2 %d impulse %g\n", n, rec.type, with_o2, impulse);
+                printf("    o1 v   C (%g %g %g) asm (%g %g %g)\n", c1.v.v[0], c1.v.v[1], c1.v.v[2], a1.v.v[0], a1.v.v[1], a1.v.v[2]);
+                printf("    o1 w   C (%g %g %g) asm (%g %g %g)\n", c1.omega.v[0], c1.omega.v[1], c1.omega.v[2], a1.omega.v[0], a1.omega.v[1], a1.omega.v[2]);
+                printf("    o1 vcs C (%g %g %g) asm (%g %g %g)\n", c1.velocity_car_space.v[0], c1.velocity_car_space.v[1], c1.velocity_car_space.v[2],
+                    a1.velocity_car_space.v[0], a1.velocity_car_space.v[1], a1.velocity_car_space.v[2]);
+                printf("    o2 v   C (%g %g %g) asm (%g %g %g)\n", c2.v.v[0], c2.v.v[1], c2.v.v[2], a2.v.v[0], a2.v.v[1], a2.v.v[2]);
+                printf("    o2 w   C (%g %g %g) asm (%g %g %g)\n", c2.omega.v[0], c2.omega.v[1], c2.omega.v[2], a2.omega.v[0], a2.omega.v[1], a2.omega.v[2]);
+                printf("    o2 vcs C (%g %g %g) asm (%g %g %g)\n", c2.velocity_car_space.v[0], c2.velocity_car_space.v[1], c2.velocity_car_space.v[2],
+                    a2.velocity_car_space.v[0], a2.velocity_car_space.v[1], a2.velocity_car_space.v[2]);
+            }
+        }
+    }
+    ExpectAtMost("rows where the C port changes the bodies differently from the original asm", bad, 0);
+#endif
+}
+
+/* ---- RotateObject: one integration step of the orientation and spin ---- */
+
+#if defined(_M_IX86)
+int CALL_ASM_RotateObject(tPhysics_object* pObject, int pUnused_edx, float pDelta_time);
+#endif
+
+static int SameFloatBlock(const void* c, const void* a, size_t size, const char* what, int report) {
+    size_t i;
+    int same = 1;
+    for (i = 0; i + 4 <= size; i += 4) {
+        float fc, fa;
+        memcpy(&fc, (const char*)c + i, 4);
+        memcpy(&fa, (const char*)a + i, 4);
+        tU32 wc, wa;
+        int floats;
+        memcpy(&wc, &fc, 4);
+        memcpy(&wa, &fa, 4);
+        /* Read as floats, small integers (flags, counts) are denormals and pointers are ~1e-38, which
+         * any absolute tolerance accepts: only words that look like real floats get one. */
+        floats = ((wc & 0x7fffffffu) == 0 || (((wc >> 23) & 0xff) >= 0x20 && ((wc >> 23) & 0xff) != 0xff))
+            && ((wa & 0x7fffffffu) == 0 || (((wa >> 23) & 0xff) >= 0x20 && ((wa >> 23) & 0xff) != 0xff));
+        /* same value: identical bits, or within 1e-4 relative (the original rounds through 80-bit
+         * x87 registers, the port through 32-bit floats) */
+        if (wc != wa && !(floats && fabsf(fc - fa) <= 1e-4f * fmaxf(1.f, fabsf(fa)))) {
+            if (report) {
+                printf("    %s+0x%03x: C %g  asm %g\n", what, (unsigned)i, fc, fa);
+            }
+            same = 0;
+        }
+    }
+    return same;
+}
+
+/* The C RotateObject integrates a spinning body exactly like the original, including car-like
+ * uneven inertia and fast spins. */
+static void test_rotate_matches_original(void) {
+#if defined(_M_IX86)
+    static tPhysics_object c, a;
+    static br_actor actor_c, actor_a;
+    int n, bad = 0;
+
+    g_rng = 4;
+    for (n = 0; n < 3000; n++) {
+        float m = Rand(0.8f, 3.f);
+        RandomBody(&c);
+        c.M = m;
+        BrVector3Set(&c.I, m * Rand(0.005f, 0.05f), m * Rand(0.01f, 0.08f), m * Rand(0.005f, 0.05f));
+        BrVector3Set(&c.omega, Rand(-6.f, 6.f), Rand(-6.f, 6.f), Rand(-6.f, 6.f));
+        c.rotate_omega = c.omega;
+        BrVector3Set(&c.cmpos, Rand(-.05f, .05f), Rand(-.05f, .05f), Rand(-.1f, .1f));
+        memset(&actor_c, 0, sizeof(actor_c));
+        actor_c.t.t.mat = c.transform_matrix;
+        c.actor = &actor_c;
+        a = c;
+        actor_a = actor_c;
+        a.actor = &actor_a;
+        RotateObject(&c, 0, 0.04f);
+        CALL_ASM_RotateObject(&a, 0, 0.04f);
+        c.actor = &actor_a; /* pointers differ by construction: compare the rest */
+        if (!SameFloatBlock(&c, &a, sizeof(c), "obj", 0) || !SameFloatBlock(&actor_c.t.t.mat, &actor_a.t.t.mat, sizeof(br_matrix34), "actor mat", 0)) {
+            if (bad++ < 4) {
+                printf("  case %d: I (%g %g %g) omega in (%g %g %g)\n", n, c.I.v[0], c.I.v[1], c.I.v[2],
+                    a.rotate_omega.v[0], a.rotate_omega.v[1], a.rotate_omega.v[2]);
+                SameFloatBlock(&c, &a, sizeof(c), "obj", 1);
+                SameFloatBlock(&actor_c.t.t.mat, &actor_a.t.t.mat, sizeof(br_matrix34), "actor mat", 1);
+            }
+        }
+    }
+    ExpectAtMost("integration steps where the C port differs from the original asm", bad, 0);
+#endif
+}
+
+/* ---- RotateObjectFirstOrder: friction for one solved contact ---- */
+
+#if defined(_M_IX86)
+int CALL_ASM_RotateObjectFirstOrder(void* pContact, tWorld_callbacks* pWorld_callbacks);
+/* the original asm calls the friction callback fastcall (face in ECX); native code calls cdecl */
+static float __fastcall FrictionFastcall(void* pFace) {
+    (void)pFace;
+    return 0.5f;
+}
+#endif
+
+/* The C friction step changes both bodies exactly like the original, for car-vs-car contacts and
+ * for body-vs-ground contacts. */
+static void test_friction_matches_original(void) {
+#if defined(_M_IX86)
+    static tPhysics_object c1, c2, a1, a2;
+    static br_actor ac1, ac2, aa1, aa2;
+    tWorld_callbacks world_c = g_world;
+    tWorld_callbacks world_a = g_world;
+    int n, bad = 0;
+
+    world_a.get_friction_from_face = (float (C2_HOOK_FASTCALL*)(void*))(void*)FrictionFastcall;
+    g_rng = 5;
+    for (n = 0; n < 5000; n++) {
+        tCollision_contact rec, rec_a;
+        int with_o2 = n % 2 == 0;
+
+        RandomBody(&c1);
+        RandomBody(&c2);
+        c1.object_friction = Rand(0.f, 1.f);
+        c2.object_friction = Rand(0.f, 1.f);
+        memset(&ac1, 0, sizeof(ac1));
+        memset(&ac2, 0, sizeof(ac2));
+        RandomRotation(&ac1.t.t.mat);
+        RandomRotation(&ac2.t.t.mat);
+        c1.actor = &ac1;
+        c2.actor = &ac2;
+        memset(&rec, 0, sizeof(rec));
+        rec.object1 = &c1;
+        rec.object2 = with_o2 ? &c2 : NULL;
+        rec.field_0xc = with_o2 ? NULL : (void*)&g_ground[0];
+        rec.type = with_o2 ? 5 : 1;
+        rec.impulse = Rand(0.f, 3.f); /* the solved normal impulse */
+        BrVector3Set(&rec.r1, Rand(-.3f, .3f), Rand(-.1f, .1f), Rand(-.5f, .5f));
+        BrVector3Set(&rec.r2, Rand(-.3f, .3f), Rand(-.1f, .1f), Rand(-.5f, .5f));
+        BrVector3Set(&rec.normal, Rand(-1.f, 1.f), Rand(-1.f, 1.f), Rand(-1.f, 1.f));
+        BrVector3Normalise(&rec.normal, &rec.normal);
+        BrVector3Set(&rec.field_0x38, Rand(-1.f, 1.f), Rand(-1.f, 1.f), Rand(-1.f, 1.f));
+        BrVector3Normalise(&rec.field_0x38, &rec.field_0x38);
+        a1 = c1;
+        a2 = c2;
+        aa1 = ac1;
+        aa2 = ac2;
+        a1.actor = &aa1;
+        a2.actor = &aa2;
+        /* each side gets its own copy of the contact: the step writes into it (type |= 0x100,
+         * impulse1/2), and the original reads type to decide how to treat the contact point */
+        rec_a = rec;
+        rec_a.object1 = &a1;
+        rec_a.object2 = with_o2 ? &a2 : NULL;
+        RotateObjectFirstOrder(&rec, &world_c);
+        CALL_ASM_RotateObjectFirstOrder(&rec_a, &world_a);
+        if (!SameFloatBlock(&rec.impulse1, &rec_a.impulse1, 2 * sizeof(br_vector3), "contact impulses", 0) || rec.type != rec_a.type) {
+            if (bad++ < 4) {
+                printf("  case %d: contact record differs (type C %d asm %d)\n", n, rec.type, rec_a.type);
+                SameFloatBlock(&rec.impulse1, &rec_a.impulse1, 2 * sizeof(br_vector3), "impulse1/2", 1);
+            }
+        }
+        c1.actor = a1.actor;
+        c2.actor = a2.actor;
+        if (!SameFloatBlock(&c1, &a1, sizeof(c1), "o1", 0) || !SameFloatBlock(&c2, &a2, sizeof(c2), "o2", 0)) {
+            if (bad++ < 4) {
+                printf("  case %d object2 %d normal impulse %g\n", n, with_o2, rec.impulse);
+                SameFloatBlock(&c1, &a1, sizeof(c1), "o1", 1);
+                SameFloatBlock(&c2, &a2, sizeof(c2), "o2", 1);
+            }
+        }
+    }
+    ExpectAtMost("contacts where the C friction step differs from the original asm", bad, 0);
+#endif
+}
+
+static void test_sphere_drop_and_rest(void) {
+    br_vector3 pos = { { 0.f, 0.5f, 0.f } };
+    tPhysics_object* sphere;
+    double max_rebound = 0.;
+    int t, landed = 0;
+
+    ResetWorld(0.f, 1);
+    sphere = AddSphere(0.1f, 1.f, &pos, NULL, 1);
+    for (t = 0; t < 150; t++) {
+        Step(1);
+        if (sphere->v.v[1] > 0.) {
+            landed = 1;
+        }
+        if (landed && Pos(sphere)->v[1] > max_rebound) {
+            max_rebound = Pos(sphere)->v[1];
+        }
+    }
+    ExpectAtMost("sphere rebound never higher than drop", max_rebound, pos.v[1]);
+    ExpectNear("sphere rests on ground at radius", Pos(sphere)->v[1], 0.1, 0.02);
+    ExpectAtMost("sphere ends at rest |v|", Len(&sphere->v), 0.1);
+}
+
+static void test_sphere_hits_sphere(void) {
+    br_vector3 pa = { { -0.5f, 10.f, 0.f } }, pb = { { 0.5f, 10.f, 0.f } };
+    br_vector3 va = { { 3.f, 0.f, 0.f } }, vb = { { -3.f, 0.f, 0.f } };
+    tPhysics_object* a;
+    tPhysics_object* b;
+    double e_before, e_max = 0., px_before;
+    int t, touched = 0;
+
+    ResetWorld(0.f, 0);
+    gGravity_multiplier = 0.f;
+    a = AddSphere(0.15f, 1.f, &pa, &va, 1);
+    b = AddSphere(0.15f, 1.f, &pb, &vb, 1);
+    e_before = Energy(a) + Energy(b);
+    px_before = a->M * a->v.v[0] + b->M * b->v.v[0];
+    for (t = 0; t < 50; t++) {
+        Step(1);
+        if (a->v.v[0] < 2.9f) {
+            touched = 1;
+        }
+        if (Energy(a) + Energy(b) > e_max) {
+            e_max = Energy(a) + Energy(b);
+        }
+    }
+    if (!touched) {
+        Fail("spheres collide", "sphere a vx stayed %g (want < %g)", a->v.v[0], 2.9);
+        return;
+    }
+    ExpectNear("sphere momentum x is kept", a->M * a->v.v[0] + b->M * b->v.v[0], px_before, 0.05);
+    ExpectAtMost("sphere energy never grows", e_max / e_before, 1.02);
+    ExpectAtMost("spheres do not pass through", Pos(a)->v[0], Pos(b)->v[0]);
+}
+
+static void test_ramp_slide(void) {
+    br_vector3 pos = { { 0.f, 2.06f, 0.f } };
+    tPhysics_object* box;
+
+    ResetWorld(0.f, 0);
+    /* Ramp sloping down from z=-5 (y=4.5) to z=5 (y=-0.5) */
+    AddStrip(-5.f, 4.5f, 5.f, -0.5f);
+    MarkCoplanarEdges();
+    box = AddBox(.1f, .05f, .2f, 1.f, &pos, NULL, NULL);
+    Step(25);
+    ExpectAtMost("slides downhill (+z, want z > 0.1)", 0.1 - Pos(box)->v[2], 0.);
+    ExpectAtMost("descends (-y, want y < 1.95)", Pos(box)->v[1] - 1.95, 0.);
+}
+
+static void test_phil_lifecycle_and_properties(void) {
+    br_vector3 pos = { { 0.f, 1.f, 0.f } };
+    tPhysics_object* a;
+    tPhysics_object* b;
+    tPhysics_object* first;
+    int count = 0;
+    tPhysics_object* cur;
+
+    ResetWorld(0.f, 0);
+    a = AddBox(.1f, .05f, .2f, 2.f, &pos, NULL, NULL);
+    b = AddSphere(0.1f, 3.f, &pos, NULL, 1);
+
+    PHILSetObjectProperty(a, 0, 0.5);
+    ExpectNear("gravity factor property roundtrip", PHILGetObjectProperty(a, 0), 0.5, 1e-4);
+
+    first = PHILGetFirstObject();
+    for (cur = first; cur != NULL; cur = PHILGetNextObject(cur)) {
+        count++;
+    }
+    ExpectAtMost("2 objects in PHIL list (want >= 2)", 2 - count, 0);
+
+    PHILRemoveObject(b);
+    count = 0;
+    for (cur = PHILGetFirstObject(); cur != NULL; cur = PHILGetNextObject(cur)) {
+        count++;
+    }
+    ExpectNear("1 object remains after remove", (double)count, 1., 0.1);
+    PHILDisable();
+}
+
+static void test_passive_wakes_on_hit(void) {
+    br_vector3 pa = { { -0.5f, 10.f, 0.f } }, pb = { { 0.f, 10.f, 0.f } };
+    br_vector3 va = { { 4.f, 0.f, 0.f } };
+    tPhysics_object* active_box;
+    tPhysics_object* passive_sphere;
+
+    ResetWorld(0.f, 0);
+    gGravity_multiplier = 0.f;
+    active_box = AddBox(.1f, .1f, .1f, 2.f, &pa, &va, NULL);
+    passive_sphere = AddSphere(0.1f, 1.f, &pb, NULL, 0);
+    (void)active_box;
+    Step(25);
+    ExpectAtMost("passive object pushed +x (want vx > 0.1)", 0.1 - passive_sphere->v.v[0], 0.);
+}
+
+static void test_zero_gravity(void) {
+    br_vector3 pos = { { 0.f, 5.f, 0.f } };
+    tPhysics_object* box;
+
+    ResetWorld(0.f, 0);
+    gGravity_multiplier = 0.f;
+    box = AddBox(.1f, .05f, .2f, 1.f, &pos, NULL, NULL);
+    Step(25);
+    ExpectNear("zero gravity keeps y", Pos(box)->v[1], 5.0, 1e-4);
+    ExpectAtMost("zero gravity keeps |v| near 0", Len(&box->v), 1e-4);
+}
+
+typedef struct {
+    const char* name;
+    void (*fn)(void);
+} tTest;
+
+static const tTest g_tests[] = {
+    { "ray_hit_normal_is_face_normal", test_ray_hit_normal_is_face_normal },
+    { "ray_matches_original", test_ray_matches_original },
+    { "apply_impulse_matches_original", test_apply_impulse_matches_original },
+    { "rotate_matches_original", test_rotate_matches_original },
+    { "friction_matches_original", test_friction_matches_original },
+    { "free_fall", test_free_fall },
+    { "free_tumble_keeps_energy", test_free_tumble_keeps_energy },
+    { "rest_on_ground", test_rest_on_ground },
+    { "drop_onto_ground", test_drop_onto_ground },
+    { "head_on", test_head_on },
+    { "drive_on_ground", test_drive_on_ground },
+    { "drive_over_bump", test_drive_over_bump },
+    { "car_hits_parked_car", test_car_hits_parked_car },
+    { "cars_head_on_on_ground", test_cars_head_on_on_ground },
+    { "crash_with_cm_offset", test_crash_with_cm_offset },
+    { "car_hits_lamp_post", test_car_hits_lamp_post },
+    { "sphere_drop_and_rest", test_sphere_drop_and_rest },
+    { "sphere_hits_sphere", test_sphere_hits_sphere },
+    { "ramp_slide", test_ramp_slide },
+    { "phil_lifecycle_and_properties", test_phil_lifecycle_and_properties },
+    { "passive_wakes_on_hit", test_passive_wakes_on_hit },
+    { "zero_gravity", test_zero_gravity },
+};
+
+int main(int argc, char** argv) {
+    size_t i;
+    int ran = 0;
+
+    g_trace = getenv("C2_PHYS_TRACE") != NULL;
+    BrV1dbBeginWrapper_Float();
+    CreateStainlessClasses();
+    /* the game looks up special volumes (water) under each new body on the track; give it an empty track */
+    InitPhysicsWorkspace(g_physics_workspace, (int)sizeof(g_physics_workspace));
+    gTrack_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    g_ground_material.identifier = "TESTGROUND"; /* contact code reads identifier[0] ('!' = special) */
+    for (i = 0; i < sizeof(g_tests) / sizeof(g_tests[0]); i++) {
+        int was_failed = g_failed;
+        if (argc > 1 && strstr(g_tests[i].name, argv[1]) == NULL) {
+            continue;
+        }
+        g_test = g_tests[i].name;
+        g_failed = 0;
+        g_tests[i].fn();
+        printf("%s %s\n", g_failed ? "FAIL" : "ok  ", g_test);
+        g_failed |= was_failed;
+        ran++;
+    }
+    printf("%d test(s), %s\n", ran, g_failed ? "FAILED" : "all passed");
+    return g_failed;
+}

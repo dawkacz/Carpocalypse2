@@ -34,6 +34,10 @@ typedef struct br_geometry_stored {
 
     SDL_GPUBuffer* vbo;
     SDL_GPUBuffer* ibo;
+    /* Capacity of a dedicated buffer. Immediate models recycle these instead
+     * of Create/Release every frame (that fragments SDL's Vulkan allocator). */
+    uint32_t vbo_bytes;
+    uint32_t ibo_bytes;
 
     /* Non-zero when vbo/ibo are sub-allocations of the shared dynamic rings
      * (see VIDEO.dynVbo/dynIbo). The ring is owned by the video context, so

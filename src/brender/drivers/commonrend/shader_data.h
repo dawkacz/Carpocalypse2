@@ -14,7 +14,14 @@
 extern "C" {
 #endif
 
+#include <stddef.h>
+
 #define BR_STATIC_ASSERT(cond, msg) _Static_assert((cond), msg)
+
+/* SDL3 GPU keeps only the first 4096 bytes of a uniform slot. A light is 96
+ * bytes and the scene prefix is 128, so 40 lights fit (3968 bytes) and the
+ * renderer's full BR_MAX_LIGHTS (48) does not. */
+#define SHADER_MAX_LIGHTS 40
 
 #pragma pack(push, 16)
 
@@ -39,12 +46,8 @@ typedef struct shader_data_light {
 BR_STATIC_ASSERT(sizeof(shader_data_light) % 16 == 0, "shader_data_light is not aligned");
 
 /* NOTE on field order: matches the shared GLSL block (drivers/commonrend).
- * SDL3 GPU's per-slot uniform data window is capped at 4096 bytes
- * (MAX_UBO_SECTION_SIZE in its backends), so every field the shaders actually
- * read must sit within the first 4096 bytes of the block. The lights array
- * (96 * 48 = 4608 bytes) therefore goes LAST: it is dead weight today (vertex
- * lighting is compiled out by DEBUG_DISABLE_LIGHTS and the fragment shader
- * never references it), and its tail is clipped by SDL3. */
+ * Lights stay last. The shader only reads the first SHADER_MAX_LIGHTS of them,
+ * which is what fits in SDL3 GPU's 4096-byte uniform window. */
 typedef struct shader_data_scene {
     alignas(16) br_vector4 eye_view;
     alignas(16) br_vector4 clip_planes[BR_MAX_CLIP_PLANES];
@@ -54,6 +57,8 @@ typedef struct shader_data_scene {
     alignas(16) shader_data_light lights[BR_MAX_LIGHTS];
 
 } shader_data_scene;
+#define SHADER_SCENE_UNIFORM_BYTES (offsetof(shader_data_scene, lights) + sizeof(shader_data_light) * SHADER_MAX_LIGHTS)
+BR_STATIC_ASSERT(SHADER_SCENE_UNIFORM_BYTES <= 4096, "scene lights must fit SDL3 GPU's 4096-byte uniform slot");
 /* The native Cg scene block ends before the unused GLSL lights array.
  * Keep both allocation and every upload bounded to the same block size. */
 #ifdef __vita__

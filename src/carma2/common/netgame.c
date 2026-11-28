@@ -582,8 +582,53 @@ void C2_HOOK_FASTCALL InitNetGameplayStuff(void) {
 // FUNCTION: CARMA2_HW 0x0049a760
 void C2_NAKED C2_HOOK_FASTCALL DeclareWinner(int pWinner_index) {
 #ifndef CARPOCALYPSE2_MATCHING
+    tNet_message* message;
+    int i;
+    int j;
+    int best_score_index;
+    tU8* score_entry;
+    char s[256];
 
-    NOT_IMPLEMENTED();
+    if (gWinner_declared) {
+        return;
+    }
+    gWinner_declared = 1;
+    DoNetScores2(1);
+    message = NetBuildGuaranteedMessage(0xa, 0);
+    *(int*)((tU8*)message + 0x1c) = 8; /* race over: you won */
+    NetGuaranteedSendMessageToPlayer(gCurrent_net_game, message, gNet_players[pWinner_index].ID, 0);
+    gNet_players[pWinner_index].field_0x88++; /* races won */
+    if (gCurrent_net_game->type == eNet_game_type_4 || gCurrent_net_game->type == eNet_game_type_fight_to_death) {
+        gNet_players[pWinner_index].score += gScore_winner;
+    }
+    sprintf(s, "%s %s", gNet_players[pWinner_index].player_name, GetMiscString(0xbd));
+    for (i = 0; i < gNumber_of_net_players; i++) {
+        if (gCurrent_net_game->type != eNet_game_type_4 && gCurrent_net_game->type != eNet_game_type_fight_to_death) {
+            /* players tied on race score share the best placing among them */
+            best_score_index = gNet_players[i].last_score_index;
+            for (j = 0; j < gNumber_of_net_players; j++) {
+                if (gNet_players[j].score2 == gNet_players[i].score2 && gNet_players[j].last_score_index < best_score_index) {
+                    best_score_index = gNet_players[j].last_score_index;
+                }
+            }
+            gNet_players[i].score += (&gScore_winner)[-best_score_index];
+        }
+        gNet_players[i].field_0x7c++; /* races played */
+        if (i != pWinner_index) {
+            message = NetBuildGuaranteedMessage(0xa, 0);
+            *(int*)((tU8*)message + 0x1c) = 9; /* race over: you lost */
+            NetGuaranteedSendMessageToPlayer(gCurrent_net_game, message, gNet_players[i].ID, 0);
+            NetSendHeadupToPlayer(s, gNet_players[i].ID);
+        }
+    }
+    gReceived_game_scores = 1;
+    message = NetBuildGuaranteedMessage(0x1e, 0);
+    for (i = 0, score_entry = (tU8*)message + 0x1c; i < gNumber_of_net_players; i++, score_entry += 0xc) {
+        ((int*)score_entry)[0] = gNet_players[i].field_0x7c;
+        ((int*)score_entry)[1] = gNet_players[i].field_0x88;
+        ((int*)score_entry)[2] = gNet_players[i].score;
+    }
+    NetGuaranteedSendMessageToAllPlayers(gCurrent_net_game, message, NULL);
 #else
     __asm {
             sub esp, 0x108
@@ -1884,7 +1929,7 @@ void C2_NAKED C2_HOOK_FASTCALL PlayerIsInfected(tNet_game_player_info* pPlayer) 
     if (pPlayer->field_0x80 == 0) {
         DisposeKevStuffCar(pPlayer->car);
         *(int*)((tU8*)pPlayer->car + 0x1bc) = 1;
-        *(int*)((tU8*)pPlayer->car + 0x1b4) = 1;
+        pPlayer->car->invulnerable_no_crushage = 1;
         *(int*)((tU8*)pPlayer->car + 0x1b8) = 1;
         pPlayer->field_0x80 = 1;
         offset = 0x18a8;
@@ -2041,10 +2086,7 @@ void C2_NAKED C2_HOOK_FASTCALL PlayerIsInfected(tNet_game_player_info* pPlayer) 
 }
 #pragma auto_inline(on)
 
-void C2_HOOK_FASTCALL LoseAllLocalPowerups(tCar_spec* pCar) {
-
-    NOT_IMPLEMENTED();
-}
+/* LoseAllLocalPowerups: implemented in powerups.c, next to the inlined LosePowerup */
 
 __inline void C2_HOOK_FASTCALL SendPlayerScores(void) {
     tNet_message_chunk* the_contents;
@@ -4240,14 +4282,211 @@ void C2_NAKED C2_HOOK_FASTCALL DoNetworkHeadups(int pCredits) {
 #endif
 }
 
+void C2_HOOK_FASTCALL CompressCarDataChunk(tU8* pChunk, int pPlayer_index);
+extern void C2_HOOK_FASTCALL CompressPlane(tU16 pDest[4], const br_vector4* pSrc);
+
 // FUNCTION: CARMA2_HW 0x00497900
 void C2_NAKED C2_HOOK_FASTCALL SendCarData(tU32 pNext_frame_time) {
 #ifndef CARPOCALYPSE2_MATCHING
+    union {
+        tNet_message_chunk_car_data data;
+        tU8 raw[0x200];
+    } packet;
+    tNet_message_chunk_car_data* message;
+    tNet_message_chunk* contents;
+    tCar_spec* car;
+    tCar_crush_spec* crush;
+    br_vector3 offset;
+    tU8 flags;
+    tU8 crush_flags;
+    tU8 base_size;
+    tU8* pData;
+    int hierarchy_size;
+    int crush_size;
+    int crush_bytes;
+    int view_index;
+    int i;
+    int j;
+    int k;
 
     if (gNet_mode == eNet_mode_none) {
         return;
     }
-    NOT_IMPLEMENTED();
+    if (gNet_mode == eNet_mode_host) {
+        contents = NetStartBroadcastContents(0x12, 0);
+        if (contents != NULL) {
+            *(tU32*)((tU8*)contents + 4) = gRace_start;
+            NetBroadcastContents(contents);
+        }
+    } else {
+        contents = NetGetToHostContents(0x12, 0);
+        *(tU32*)((tU8*)contents + 4) = gRace_start;
+    }
+    if (gNet_mode != eNet_mode_host) {
+        if (gNet_mode == eNet_mode_client) {
+            SendLocalCarData(pNext_frame_time);
+        }
+        return;
+    }
+
+    /* host: relay every car to every client */
+    message = &packet.data;
+    for (i = 0; i < gNumber_of_net_players; i++) {
+        car = gNet_players[i].car;
+        if (car->disabled) {
+            continue;
+        }
+        flags = 0;
+        hierarchy_size = (tU8)GetHierarchyNetworkSize(car->collision_info);
+        base_size = (tU8)(hierarchy_size + 0x34);
+        if (car->damage_units[8].damage_level > 0x1e || car->damage_units[9].damage_level > 0x1e
+                || car->damage_units[10].damage_level > 0x1e || car->damage_units[11].damage_level > 0x1e) {
+            flags = 8;
+            base_size += 0x10;
+        }
+        message->header.size = base_size;
+        message->header.type = 0x10;
+        message->player_id = gNet_players[i].ID;
+        message->next_frame_time = pNext_frame_time;
+        message->curvature = (tU16)(car->curvature / car->maxcurve * gFLOAT_0058a3d0);
+        message->controls = *(tU32*)&car->keys;
+        message->controls = (message->controls & 0xffffff00U) | ((car->joystick.acc >> 9) & 0xff);
+        message->controls = (message->controls & 0xffff00ffU) | ((car->joystick.dec >> 1) & 0xff00);
+        message->revs = (tU16)car->revs;
+        for (k = 0; k < 4; k++) {
+            message->suspension_compression[k] = (tU8)(car->oldd[k] / car->susp_height[k >> 1] * gFLOAT_0058a3d4);
+        }
+        for (k = 0; k < 12; k++) {
+            message->damage_levels[k] = (tU8)car->damage_units[k].damage_level;
+        }
+        message->power_up_levels[0] = (tU8)car->power_up_levels[0];
+        message->power_up_levels[1] = (tU8)car->power_up_levels[1];
+        message->power_up_levels[2] = (tU8)car->power_up_levels[2];
+        message->repair_time = car->repair_time;
+        message->hierarchy_flags = car->collision_info->field_0x49c;
+        message->crush_state = car->car_crush_spec->field_0x24;
+        message->flags = flags;
+        if (GetHierarchyNetworkStuff(car->collision_info, message->object_hierarchy, 0x68) != hierarchy_size) {
+            FatalError(0x72, "in car object data");
+        }
+        if (flags & 8) {
+            pData = message->object_hierarchy + hierarchy_size;
+            for (k = 0; k < 4; k++) {
+                *(float*)pData = car->wheel_dam_offset[k];
+                pData += sizeof(float);
+            }
+        }
+
+        for (j = 1; j < gNumber_of_net_players; j++) {
+            if (i == j && car->collision_info->field_0x49c == *(tU32*)((tU8*)car->collision_info + 0x274)) {
+                /* the player's own car, and nothing new to tell them */
+                continue;
+            }
+            /* whose car is player j looking at? */
+            if (gNet_players[j].field_0xd0 != 0) {
+                for (view_index = 0; view_index < gNumber_of_net_players - 1; view_index++) {
+                    if (gNet_players[view_index].ID == gNet_players[j].field_0xd0) {
+                        break;
+                    }
+                }
+            } else {
+                view_index = j;
+            }
+            if (i != j) {
+                BrVector3Sub(&offset, &car->car_master_actor->t.t.translate.t,
+                    &gNet_players[view_index].car->car_master_actor->t.t.translate.t);
+                if (BrVector3Length(&offset) >= gFLOAT_0058a3d8) {
+                    /* far away: a cheap compressed update is enough */
+                    CompressCarDataChunk((tU8*)NetGetToPlayerContents(0x2d, 0, gNet_players[j].ID), i);
+                    continue;
+                }
+            }
+            message->flags &= 0xf8;
+            message->header.size = base_size;
+            crush = car->car_crush_spec;
+            if (crush->version_le_100 != 0) {
+                if (crush->field_0x28 != 0) {
+                    crush->field_0x24 = (tU16)(crush->field_0x24 + 2 - ((crush->field_0x24 & 1) != 0));
+                    SetAllShapeStatusFlags(crush->network_stuff);
+                    ClearShapeStatusFlag(crush->network_stuff, gNet_players[i].ID);
+                    crush->field_0x28 = 0;
+                }
+                if (CarShapeNeedsSendingToPlayer(crush->network_stuff, gNet_players[view_index].ID)) {
+                    crush_size = FUN_0043d900(car);
+                    crush_flags = 1;
+                    crush_bytes = crush_size;
+                    if (crush->field_0x144 != 0) {
+                        crush_flags = 3;
+                        crush_bytes += 3;
+                    }
+                    if (crush->field_0x4b8 != 0) {
+                        crush_flags |= 4;
+                        crush_bytes += 8;
+                    }
+                    message->flags |= crush_flags;
+                    pData = packet.raw + message->header.size;
+                    message->header.size = (tU8)(message->header.size + crush_bytes);
+                    if (crush_flags & 1) {
+                        EncodeNetShapeData(pData, car);
+                        pData += crush_size;
+                    }
+                    if (crush_flags & 2) {
+                        tU8 deformation_flags;
+                        tU16 deformation_value;
+
+                        deformation_flags = 0;
+                        if (crush->field_0x174 == crush->bend_z_min) {
+                            deformation_flags |= 1;
+                        }
+                        if (crush->field_0x190 != 0) {
+                            deformation_flags |= 2;
+                            deformation_value = crush->field_0x190;
+                        } else if (crush->field_0x192 != 0) {
+                            deformation_flags |= 4;
+                            deformation_value = crush->field_0x192;
+                        } else {
+                            deformation_flags |= 8;
+                            deformation_value = crush->field_0x194;
+                        }
+                        *pData++ = deformation_flags;
+                        *(tU16*)pData = deformation_value;
+                        pData += sizeof(tU16);
+                    }
+                    if (crush_flags & 4) {
+                        CompressPlane((tU16*)pData, (const br_vector4*)&crush->field_0x548);
+                    }
+                }
+            }
+            /* chunks stay 2-byte aligned */
+            message->header.size = (tU8)(message->header.size + (message->header.size & 1));
+            contents = NetGetToPlayerContents(0x10, message->header.size, gNet_players[j].ID);
+            memcpy(contents, packet.raw, message->header.size);
+        }
+
+        if (car->time_to_recover != 0 && car->time_to_recover - 500U < pNext_frame_time) {
+            contents = NetStartBroadcastContents(0x17, 0);
+            if (contents != NULL) {
+                *(tPlayer_ID*)((tU8*)contents + 4) = gNet_players[i].ID;
+                *(tU32*)((tU8*)contents + 8) = car->time_to_recover;
+                NetBroadcastContents(contents);
+            }
+        }
+    }
+
+    for (i = 0; i < gNum_active_non_cars; i++) {
+        tNon_car_spec* non_car = gActive_non_car_list[i];
+
+        if (!(non_car->flags & 0x100000)) {
+            continue;
+        }
+        if (non_car->driver == eDriver_detached_bit) {
+            SendDetachedNonCarData(non_car, pNext_frame_time, NULL);
+        } else if (non_car->driver == eDriver_split_car) {
+            SendSplitHalfNonCarData(non_car, pNext_frame_time, NULL);
+        } else {
+            SendNonCar(non_car, pNext_frame_time);
+        }
+    }
 #else
     __asm {
             sub esp, 0x268

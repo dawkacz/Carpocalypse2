@@ -1,8 +1,10 @@
 #include "physics.h"
 
+#include "collision_debug.h"
 #include "pedestrn.h"
 
 #include "crush.h"
+#include "smashing.h"
 
 #include "car.h"
 #include "errors.h"
@@ -60,6 +62,9 @@ typedef struct {
     br_scalar* field_0x18;
 } tPhysics_group_data;
 
+/* defined further down (joint rows for MoveJointedObject) */
+int C2_HOOK_FASTCALL FUN_004b8350(tPhysics_object* pObject, tCollision_contact* pContacts);
+
 
 extern const br_scalar gFLOAT_0058a3f8;
 extern const br_scalar gFLOAT_0058a40c;
@@ -113,7 +118,7 @@ extern void C2_HOOK_FASTCALL ClearPhysicsScratchSpace(void);
 extern void C2_HOOK_FASTCALL DrMatrix34ApplyLPInverse(br_vector3* pDest, const br_vector3* pOrigin, const br_matrix34* pMatrix);
 extern tPhysicsError C2_HOOK_FASTCALL FUN_00422400(tCollision_shape_polyhedron_data* pPolyhedron, int* pVertex_indices, br_model* pModel, int pCount_vertices);
 extern int C2_HOOK_FASTCALL FUN_004228b0(tPhysics_object* pObject, void* pCollision_buffer, int pIndex);
-extern void C2_HOOK_FASTCALL FUN_004b77b0(int* pDestination, int* pJoint_data, int pCount);
+extern void C2_HOOK_FASTCALL FUN_004b77b0(float* pDestination, tPhysics_joint_data** pJoint_data, int pCount);
 extern void C2_HOOK_FAKE_THISCALL FUN_004b7960(tPhysics_joint_data* pJoint_data, float pDt);
 extern int C2_HOOK_FASTCALL FUN_004b8350(tPhysics_object* pObject, tCollision_contact* pContacts);
 extern void C2_HOOK_FASTCALL FUN_004b8cf0(tPhysics_object* pObject);
@@ -123,8 +128,8 @@ extern void C2_HOOK_FAKE_THISCALL FUN_004b9230(tPhysics_object* pObject, tPhysic
 extern int C2_HOOK_FASTCALL FUN_004b9650(tPhysics_object* pObject, tPhysics_object* pParent_context);
 extern tPhysics_object* C2_HOOK_FASTCALL FUN_004be550(br_vector3* pAngular_delta, br_vector3* pLinear_delta, br_vector3* pAngular_delta_other, br_vector3* pLinear_delta_other, const br_vector3* pImpulse, tPhysics_object* pObject);
 extern tPhysics_object* C2_HOOK_FASTCALL FUN_004becf0(br_vector3* pAngular_delta, br_vector3* pLinear_delta, br_vector3* pAngular_delta_other, br_vector3* pLinear_delta_other, tPhysics_object* pObject);
-extern void C2_HOOK_FASTCALL FUN_004bf490(int* pDestination, int pCount, int* pJoint_data, int pJoint_count);
-extern undefined4 C2_HOOK_FASTCALL FUN_004c5830(int pMatrix, int pSize, undefined4* pQMatrix);
+extern void C2_HOOK_FASTCALL FUN_004bf490(float* pDestination, int pStride, tCollision_contact** pRows, int pCount);
+extern undefined4 C2_HOOK_FASTCALL FUN_004c5830(br_scalar* pMatrix, int pSize, undefined4* pQMatrix);
 extern void C2_HOOK_FASTCALL GetFacesInBox(tPhysics_object* pCollision, tWorld_callbacks* pWorld_callbacks);
 extern void C2_HOOK_FASTCALL GetMatrixFromOrientation(br_matrix34* pMatrix, const tU16* pOrientation);
 extern void C2_HOOK_FASTCALL GetNewBoundingBox(br_bounds* b2, br_bounds* b1, br_matrix34* m);
@@ -169,7 +174,7 @@ extern int C2_HOOK_FASTCALL DRStricmp(const char* p1, const char* p2);
 extern void C2_HOOK_FASTCALL DRVector3Diminish(br_vector3* pV1, const br_vector3* pV2);
 extern void C2_HOOK_FASTCALL DisablePlingMaterials(void);
 extern void C2_HOOK_FASTCALL EnablePlingMaterials(void);
-extern void C2_HOOK_FASTCALL FUN_004bc190(int* pObject_list, float* pVectors, int pCount, int pUnused);
+extern void C2_HOOK_FASTCALL FUN_004bc190(tCollision_contact** pObject_list, float* pVectors, int pCount, tWorld_callbacks* pUnused);
 extern int C2_HOOK_FASTCALL FUN_004c0430(float* pFactors, void* pContact_list, int pCapacity, int pCount);
 extern void C2_NORETURN C2_HOOK_CDECL FatalError();
 extern void C2_HOOK_FASTCALL FillInShape(tPhysics_shape* pShape);
@@ -202,7 +207,7 @@ extern int C2_HOOK_FASTCALL FUN_004236a0(tPhysics_object* pObject, tPhysics_shap
 extern int C2_HOOK_FASTCALL FUN_00423c00(tPhysics_object* pOwner, br_scalar* pSphere, void* pCollision_list, int pCollision_count, int pUnused5, br_vector3* pEdge_start, br_vector3* pEdge_end, void* pUnused8);
 extern int C2_HOOK_FASTCALL FUN_00423ed0(tPhysics_object* pObject, tPhysics_shape* pShape, void* pCollision_slot, int pCollision_count, int pMax_collisions, tCollision_shape_test_data* pShape_data, void* pScratch);
 extern int C2_HOOK_FASTCALL FUN_00424140(tPhysics_object* pObject, tPhysics_shape* pBounds_shape, tPhysics_shape* pRay_shape, int pCollision_count, undefined4 pArg5, tU8* pPolyhedron_data, undefined4 pArg7);
-extern void C2_HOOK_FASTCALL FUN_0049cb00(tPhysics_object* pObject, br_matrix34* pMatrix, int pParent_matrix);
+extern void C2_HOOK_FASTCALL FUN_0049cb00(tPhysics_object* pObject, br_matrix34* pMatrix, br_matrix34* pParent_matrix);
 extern void C2_HOOK_FASTCALL SphereFaceCollide(tFace_ref* pFace, br_vector3* pStart, br_vector3* pEnd, br_scalar pRadius, void* pUnused_point, br_vector3* pNormal, br_scalar* pT);
 extern char gDouble_00589970[];
 extern char gFLOAT_0058a3fc[];
@@ -731,7 +736,7 @@ void C2_HOOK_FAKE_THISCALL RotateObjectFirstOrderRigid(tPhysics_object* pObject,
 
 // FUNCTION: CARMA2_HW 0x004c5b50
 int C2_HOOK_FASTCALL MatrixProcess(br_scalar* pR, br_scalar* pQ, int pDim) {
-    return FUN_004c5830((int)pR, pDim, (undefined4*)pQ);
+    return FUN_004c5830(pR, pDim, (undefined4*)pQ);
 }
 
 // FUNCTION: CARMA2_HW 0x004c5b60
@@ -862,7 +867,7 @@ void C2_NAKED C2_HOOK_FASTCALL IncreasePhysicsScratchPointer(int pSize) {
 // FUNCTION: CARMA2_HW 0x004c53b0
 void C2_NAKED C2_HOOK_FASTCALL FUN_004c53b0(float* pMatrix, float* pData, float* pJoint_data, float* pJoint_dt, int pCount) {
 #ifndef CARPOCALYPSE2_MATCHING
-    FUN_004c5830((int)pMatrix, pCount, (undefined4*)pData);
+    FUN_004c5830(pMatrix, pCount, (undefined4*)pData);
     if (pJoint_data == NULL || pJoint_dt == NULL) {
         return;
     }
@@ -1357,6 +1362,14 @@ tCollision_shape_polyhedron_data* gPolyhedron_to_sort;
 // GLOBAL: CARMA2_HW 0x006923f0
 tPHIL_queued_objects gPhil_queued_objects = { 0 };
 
+#ifdef CARPOCALYPSE2_MATCHING
+#define gPHIL_queued_adds gPhil_queued_objects.objects
+#else
+/* The original keeps queued adds in a union with the header table, so queuing more than one
+ * object per physics tick overwrote headers (header 21 got collision_info = 1). Separate here. */
+static tPHIL_queued_object_info gPHIL_queued_adds[25];
+#endif
+
 // GLOBAL: CARMA2_HW 0x00692db8
 tWorld_callback_active_passive_cbfn* gPHIL_original_activate_passive = NULL;
 
@@ -1525,7 +1538,12 @@ int gDAT_006940b8;
 int gINT_00692dc8;
 
 // GLOBAL: CARMA2_HW 0x006923ec
+#ifdef CARPOCALYPSE2_MATCHING
 tPhysics_object* gPHIL_queued_objects_for_removal[1];
+#else
+/* the original has room for one; removals queued during a physics tick need more */
+tPhysics_object* gPHIL_queued_objects_for_removal[25];
+#endif
 
 // GLOBAL: CARMA2_HW 0x006923e8
 tPhysics_callbacks* gPHIL_callbacks;
@@ -1552,7 +1570,7 @@ void C2_HOOK_FASTCALL PHILRemoveFromParentChain(tPhysics_object* pObject) {
 // FUNCTION: CARMA2_HW 0x004b9750
 void C2_HOOK_FASTCALL PHILDetachObjectState(tPhysics_object* pObject) {
     pObject->field_0x218 = 0;
-    ((void (C2_HOOK_FASTCALL *)(tPhysics_object*, float))MoveJointedObject)(pObject, 0.f);
+    MoveJointedObject(pObject CARPOCALYPSE2_THISCALL_EDX, 0.f); /* the 2-arg cast put 0 into the dummy slot and left dt as stack garbage */
     gINT_00692dc8 = 1;
 }
 
@@ -1683,12 +1701,12 @@ int C2_HOOK_FASTCALL PHILInit(void) {
 }
 
 // FUNCTION: CARMA2_HW 0x004c4850
-void C2_NAKED C2_HOOK_FASTCALL FUN_004c4850(float* param_1, int param_2, int param_3, int param_4, float* param_5, int param_6) {
+void C2_NAKED C2_HOOK_FASTCALL FUN_004c4850(float* param_1, const float* param_2, int param_3, int param_4, float* param_5, const tU8* param_6) {
 #ifndef CARPOCALYPSE2_MATCHING
     typedef unsigned char byte;
     typedef unsigned int uint;
   float local_190 [100];
-  byte *pbVar1;
+  const byte *pbVar1;
   float fVar2;
   float fVar3;
   float fVar4;
@@ -1711,22 +1729,23 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c4850(float* param_1, int param_2, int par
   float *local_1ac;
   int local_1a0;
   float *local_19c;
-  float *local_198;
+  int idx_1ac;
+  int off_198;
 
   local_1bc = param_3;
   if (param_3 < param_4) {
     local_1b8_offset = param_3 * 100;
     local_1ac = param_1 + param_3;
     do {
-      bVar8 = *(byte *)(local_1bc + param_6);
+      bVar8 = param_6[local_1bc];
       iVar9 = 0;
       if (0 < param_3) {
         local_1b0 = local_1ac;
         pfVar14 = local_190;
         do {
-          pbVar1 = (byte *)(iVar9 + param_6);
+          pbVar1 = param_6 + iVar9;
           iVar9 = iVar9 + 1;
-          fVar2 = *(float *)((uint)bVar8 * 400 + param_2 + (uint)*pbVar1 * 4);
+          fVar2 = param_2[(uint)bVar8 * 100 + (uint)*pbVar1];
           *pfVar14 = fVar2;
           *local_1b0 = fVar2;
           local_1b0 = local_1b0 + 100;
@@ -1761,20 +1780,19 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c4850(float* param_1, int param_2, int par
     } while (local_1bc < param_4);
   }
   if (param_3 < param_4) {
-    pfVar14 = param_5 + param_3 * 0x65;
+    float* diag = param_5 + param_3 * 0x65;
+    pfVar14 = diag;
     local_1b8 = param_5 + param_3;
     local_1ac = param_5 + param_3 * 100;
     iVar9 = param_3;
-    local_198 = pfVar14;
     do {
-      bVar8 = *(byte *)(iVar9 + param_6);
+      bVar8 = param_6[iVar9];
       pfVar11 = pfVar14;
       iVar15 = param_3;
       do {
-        pbVar1 = (byte *)(iVar15 + param_6);
+        pbVar1 = param_6 + iVar15;
         iVar15 = iVar15 + 1;
-        *(undefined4 *)((int)param_1 + (-4 - (int)param_5) + (int)(pfVar11 + 1)) =
-             *(undefined4 *)((uint)bVar8 * 400 + param_2 + (uint)*pbVar1 * 4);
+        param_1[pfVar11 - param_5] = param_2[(uint)bVar8 * 100 + (uint)*pbVar1];
         *pfVar11 = 0.0;
         pfVar11 = pfVar11 + 1;
       } while (iVar15 < param_4);
@@ -1790,22 +1808,22 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c4850(float* param_1, int param_2, int par
           pfVar13 = pfVar13 + 100;
         } while (iVar15 != 0);
       }
-      *local_198 = 1.0;
+      *diag = 1.0;
       iVar9 = iVar9 + 1;
       pfVar14 = pfVar14 + 100;
       local_1ac = local_1ac + 100;
       local_1b8 = local_1b8 + 1;
-      local_198 = local_198 + 0x65;
+      diag = diag + 0x65;
     } while (iVar9 < param_4);
   }
-  local_1ac = (float *)0x0;
+  idx_1ac = 0;
   if (0 < param_3) {
     local_19c = param_1 + param_3 + 100;
-    local_198 = (float *)0x64;
+    off_198 = 100;
     pfVar14 = param_1;
     local_1b0 = param_1;
     do {
-      fVar2 = pfVar14[(int)local_1ac];
+      fVar2 = pfVar14[idx_1ac];
       local_1b4 = 0.0;
       if (param_3 < param_4) {
         pfVar11 = pfVar14 + param_3;
@@ -1853,7 +1871,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c4850(float* param_1, int param_2, int par
         fVar2 = fVar2 + fVar4;
         iVar9 = 0;
         if (0 < param_4) {
-          pfVar11 = (float *)(((int)param_5 - (int)param_1) + (int)pfVar14);
+          pfVar11 = param_5 + (pfVar14 - param_1);
           do {
             fVar5 = fVar2 * *pfVar11;
             if (param_3 < param_4) {
@@ -1887,9 +1905,9 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c4850(float* param_1, int param_2, int par
             pfVar11 = pfVar11 + 1;
           } while (iVar9 < param_4);
         }
-        if ((int)local_1ac + 1 < param_4) {
-          local_1a0 = param_4 - ((int)local_1ac + 1);
-          pfVar11 = param_1 + (int)local_1ac + (int)local_198;
+        if (idx_1ac + 1 < param_4) {
+          local_1a0 = param_4 - (idx_1ac + 1);
+          pfVar11 = param_1 + idx_1ac + off_198;
           pfVar13 = local_19c;
           do {
             fVar5 = fVar2 * *pfVar11;
@@ -1934,12 +1952,12 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c4850(float* param_1, int param_2, int par
           }
         }
       }
-      local_1ac = (float *)((int)local_1ac + 1);
+      idx_1ac = idx_1ac + 1;
       pfVar14 = pfVar14 + 100;
-      local_198 = (float *)((int)local_198 + 100);
+      off_198 = off_198 + 100;
       local_19c = local_19c + 100;
       local_1b0 = local_1b0 + 0x65;
-    } while ((int)local_1ac < param_3);
+    } while (idx_1ac < param_3);
   }
   if (param_3 < param_4) {
     local_1bc = param_3 * 100;
@@ -2717,7 +2735,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c4850(float* param_1, int param_2, int par
 }
 
 // FUNCTION: CARMA2_HW 0x004c4f40
-void C2_NAKED C2_HOOK_FASTCALL FUN_004c4f40(void* pA, undefined4 pArg1, int pCount, void* pB, void* pTableArg) {
+void C2_NAKED C2_HOOK_FASTCALL FUN_004c4f40(float* pA, const float* pSource, int pCount, float* pB, const tU8* pTable) {
 #ifndef CARPOCALYPSE2_MATCHING
     const tU8* pbVar1;
     float fVar2;
@@ -2734,12 +2752,10 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c4f40(void* pA, undefined4 pArg1, int pCou
     float* pfVar13;
     float* pfVar14;
     float* pfVar15;
-    int iVar16;
+    ptrdiff_t iVar16;
     float* pfVar17;
     int iVar18;
     int iVar19;
-    const float* pSource = (const float*)(uintptr_t)pArg1;
-    const tU8* pTable = (const tU8*)pTableArg;
     int local_1b4;
     float* local_1b0;
     float* local_1a4;
@@ -2791,13 +2807,13 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c4f40(void* pA, undefined4 pArg1, int pCou
             iVar12--;
         } while (iVar12 != 0);
         if (0 < pCount) {
-            local_1a4 = (float*)pB;
-            iVar16 = (int)((float*)pB + pCount * 100) - (int)pB;
-            local_1b0 = (float*)pA + pCount;
+            local_1a4 = pB;
+            iVar16 = (ptrdiff_t)pCount * 100;
+            local_1b0 = pA + pCount;
             pfVar13 = local_190;
-            local_1b4 = 400;
+            local_1b4 = 100;
             iVar12 = 1;
-            pfVar17 = (float*)pA;
+            pfVar17 = pA;
             do {
                 fVar8 = fabsf(*pfVar13);
                 *local_1b0 = 0.0f;
@@ -2821,16 +2837,16 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c4f40(void* pA, undefined4 pArg1, int pCou
                     iVar18 = iVar19;
                     if (0 < iVar19) {
                         do {
-                            fVar4 = fVar8 * *(float*)(iVar16 + (int)pfVar14) + fVar3 * *pfVar14;
+                            fVar4 = fVar8 * pfVar14[iVar16] + fVar3 * *pfVar14;
                             iVar18--;
-                            *(float*)(iVar16 - 4 + (int)(pfVar14 + 1)) = *(float*)(iVar16 + (int)pfVar14) - fVar10 * fVar4;
+                            pfVar14[iVar16] = pfVar14[iVar16] - fVar10 * fVar4;
                             *pfVar14 = *pfVar14 - fVar11 * fVar4;
                             pfVar14++;
                         } while (iVar18 != 0);
                     }
                     if (iVar12 < iVar19) {
                         iVar19 -= iVar12;
-                        pfVar15 = (float*)((int)pA + (local_1b4 - (int)local_190) + (int)pfVar13);
+                        pfVar15 = pA + local_1b4 + (pfVar13 - local_190);
                         pfVar14 = pfVar13;
                         do {
                             pfVar14++;
@@ -2845,8 +2861,8 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c4f40(void* pA, undefined4 pArg1, int pCou
                     *pfVar17 = -(fVar9 * fVar2);
                 }
                 local_1b0 += 100;
-                iVar16 -= 400;
-                local_1b4 += 400;
+                iVar16 -= 100;
+                local_1b4 += 100;
                 pfVar13++;
                 local_1a4 += 100;
                 pfVar17 += 0x65;
@@ -3130,65 +3146,63 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c4f40(void* pA, undefined4 pArg1, int pCou
 }
 
 // FUNCTION: CARMA2_HW 0x004c5220
-void C2_NAKED C2_HOOK_FASTCALL FUN_004c5220(int pParam1, int pParam2, undefined4 pArg1, undefined4* pArg2, int* pArg3, tU8* pArg4, int pArg5, int** pArg6, int pCount) {
+void C2_NAKED C2_HOOK_FASTCALL FUN_004c5220(float* pParam1, float* pParam2, const float* pArg1, float* pArg2, const float* pArg3, const tU8* pArg4, int pArg5, tPhysics_group_data** pArg6, int pCount) {
 #ifndef CARPOCALYPSE2_MATCHING
     int iVar2;
-    int iVar3;
     int iVar5;
     int iVar6;
     int iVar7;
     int local_14;
     int local_18;
     int local_c;
-    int* param_9_val;
-    int* param_8;
-    int** param_9;
-    undefined4* puVar4;
-    undefined4* puVar8;
-    undefined4* puVar9;
-    undefined4* puVar10;
+    tPhysics_group_data* group;
+    float* param_8;
+    tPhysics_group_data** param_9;
+    float* puVar4;
+    float* puVar8;
+    float* puVar9;
+    float* puVar10;
 
     iVar5 = 0;
     if (0 < pCount) {
         local_c = pCount;
         param_9 = pArg6;
         do {
-            param_9_val = (int*)*param_9;
-            iVar2 = *param_9_val;
+            group = *param_9;
+            iVar2 = group->count;
             if (0 < iVar2) {
-                param_8 = (int*)(pParam2 + iVar5 * 4);
+                param_8 = pParam2 + iVar5;
                 local_18 = 0;
-                puVar4 = (undefined4*)(iVar5 * 400 + pParam2);
-                puVar9 = (undefined4*)(pParam2 + iVar5 * 0x194);
+                puVar4 = pParam2 + iVar5 * 100;
+                puVar9 = pParam2 + iVar5 * 0x65;
                 local_14 = iVar2;
                 do {
-                    iVar3 = pParam1 - pParam2;
                     iVar6 = iVar2;
                     iVar7 = local_18;
                     puVar8 = puVar9;
                     do {
-                        iVar7 += 4;
                         iVar6--;
-                        *(undefined4*)((char*)puVar8 + iVar3) = *(undefined4*)((char*)*(int*)((char*)param_9_val + 0x18) + iVar7 - 4);
-                        *puVar8 = *(undefined4*)((char*)*(int*)((char*)param_9_val + 0x14) + iVar7 - 4);
+                        pParam1[puVar8 - pParam2] = group->field_0x18[iVar7];
+                        *puVar8 = group->field_0x14[iVar7];
+                        iVar7++;
                         puVar8++;
                     } while (iVar6 != 0);
                     iVar6 = iVar5;
                     puVar8 = puVar4;
-                    puVar10 = (undefined4*)param_8;
+                    puVar10 = param_8;
                     if (0 < iVar5) {
                         do {
-                            *(undefined4*)((char*)puVar10 + iVar3) = 0;
-                            *(undefined4*)((char*)puVar8 + iVar3) = 0;
-                            *puVar10 = 0;
-                            *puVar8 = 0;
+                            pParam1[puVar10 - pParam2] = 0.0f;
+                            pParam1[puVar8 - pParam2] = 0.0f;
+                            *puVar10 = 0.0f;
+                            *puVar8 = 0.0f;
                             iVar6--;
                             puVar8++;
                             puVar10 += 100;
                         } while (iVar6 != 0);
                     }
                     param_8 = param_8 + 1;
-                    local_18 = local_18 + iVar2 * 4;
+                    local_18 = local_18 + iVar2;
                     puVar9 += 100;
                     puVar4 += 100;
                     local_14--;
@@ -3200,9 +3214,9 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c5220(int pParam1, int pParam2, undefined4
         } while (local_c != 0);
     }
     if (pArg5 - iVar5 == 1) {
-        FUN_004c4f40(pParam1, pArg1, iVar5, (void*)pParam2, pArg4);
+        FUN_004c4f40(pParam1, pArg1, iVar5, pParam2, pArg4);
     } else if (iVar5 < pArg5) {
-        FUN_004c4850((float*)(uintptr_t)pParam1, pArg1, iVar5, pArg5, (float*)pParam2, (int)(uintptr_t)pArg4);
+        FUN_004c4850(pParam1, pArg1, iVar5, pArg5, pParam2, pArg4);
     }
     iVar5 = 0;
     if (0 < pArg5) {
@@ -8335,83 +8349,8 @@ int C2_NAKED C2_HOOK_FASTCALL CullPlacementFaces(tPhysics_object* pObject, tPhys
 //  - field_0xed receives the accumulated per-shape flags byte (0 here),
 //  - omega is reloaded from rotate_omega when contacts were appended
 //    (0x422fa1), impulsive response is left to the PFC callback.
+#ifdef CARPOCALYPSE2_MATCHING
 int C2_NAKED C2_HOOK_FASTCALL CollectPlacementFaces(tPhysics_object* pObject, tCollision_contact* pContacts, int pCount) {
-#ifndef CARPOCALYPSE2_MATCHING
-    br_matrix34 inv_transform;
-    br_vector3 corners[8];
-    br_vector3 local;
-    br_vector3 point;
-    br_vector3 rel;
-    tFace_ref* face;
-    tCollision_contact* contact;
-    float d;
-    float deepest;
-    int i;
-    int j;
-    int added;
-
-    if (pObject->box_face_start == pObject->box_face_end) {
-        return 0;
-    }
-    if (pCount > 0x24) {
-        return 0;
-    }
-    BrMatrix34LPInverse(&inv_transform, &pObject->transform_matrix);
-    for (i = 0; i < 8; i++) {
-        local.v[0] = (i & 4) ? pObject->bb1.max.v[0] : pObject->bb1.min.v[0];
-        local.v[1] = (i & 2) ? pObject->bb1.max.v[1] : pObject->bb1.min.v[1];
-        local.v[2] = (i & 1) ? pObject->bb1.max.v[2] : pObject->bb1.min.v[2];
-        BrMatrix34ApplyP(&corners[i], &local, &pObject->transform_matrix);
-    }
-    added = 0;
-    for (i = pObject->box_face_start; i < pObject->box_face_end && pCount + added < 0x28; i++) {
-        face = &gFace_list__car[i];
-        if ((face->flags & 0x80) != 0) {
-            continue;
-        }
-        /* The in-place culler used by the 32-bit path (FUN_00423320) marks
-           water/pling faces ('!' and '>') non-solid for the duration of the
-           collision pass. The portable collector has no culler, so water
-           surfaces used to generate support contacts and the car stood on
-           them instead of sinking. */
-        if (face->material != NULL && face->material->identifier != NULL
-                && (face->material->identifier[0] == '!' || face->material->identifier[0] == '>')) {
-            continue;
-        }
-        deepest = 1.e30f;
-        for (j = 0; j < 8; j++) {
-            d = BrVector3Dot(&face->normal, &corners[j]) - face->d;
-            if (d < deepest) {
-                deepest = d;
-                BrVector3Copy(&point, &corners[j]);
-            }
-        }
-        if (deepest > 0.02f) {
-            continue;
-        }
-        contact = &pContacts[pCount + added];
-        contact->impulse = 0.f;
-        contact->object1 = pObject;
-        contact->object2 = NULL;
-        contact->field_0xc = face;
-        contact->field_0x10 = 0.f;
-        BrMatrix34ApplyP(&rel, &point, &inv_transform);
-        BrVector3Copy(&contact->r1, &rel);
-        BrVector3SetFloat(&contact->r2, 0.f, 0.f, 0.f);
-        BrMatrix34TApplyV(&contact->normal, &face->normal, &pObject->transform_matrix);
-        BrVector3SetFloat(&contact->field_0x38, 0.f, 0.f, 0.f);
-        BrVector3SetFloat(&contact->impulse1, 0.f, 0.f, 0.f);
-        BrVector3SetFloat(&contact->impulse2, 0.f, 0.f, 0.f);
-        contact->type = 0;
-        added++;
-    }
-    pObject->field_0xed = 0;
-    if (added == 0) {
-        return 0;
-    }
-    BrVector3Copy(&pObject->omega, &pObject->rotate_omega);
-    return added;
-#else
     __asm {
             sub esp, 0x7d8
             push ebx
@@ -8995,8 +8934,8 @@ int C2_NAKED C2_HOOK_FASTCALL CollectPlacementFaces(tPhysics_object* pObject, tC
             _emit 0x42
             _emit 0x00
     }
-#endif
 }
+#endif
 
 #pragma auto_inline(off)
 #pragma inline_depth(0)
@@ -9955,15 +9894,7 @@ int C2_NAKED C2_HOOK_FASTCALL TestForObjectInSensiblePlace(tPhysics_object* pCol
     GetNewBoundingBox(&pCollision_info_1->field_0xf4, &pCollision_info_1->bb1, &pCollision_info_1->transform_matrix);
     GetFacesInBox(pCollision_info_1, pCar_callbacks);
     gSensible_place_collect_active = 1;
-#if UINTPTR_MAX > 0xffffffffu
-    /* The Vita-port collector (FUN_004228b0) hardcodes the original 32-bit
-     * tCollision_contact stride (0x60) and object/material offsets, so it is
-     * only valid for the matching build.  Keep the portable reconstruction on
-     * 64-bit hosts. */
-    count = CollectPlacementFaces(pCollision_info_1, contacts, 0);
-#else
     count = FUN_004228b0(pCollision_info_1, contacts, 0);
-#endif
     gSensible_place_collect_active = 0;
     if (count != 0) {
         float x = contacts[0].normal.v[0];
@@ -10560,6 +10491,8 @@ void C2_HOOK_FASTCALL PhysicsAddObject(tPhysics_object* pParent, tPhysics_object
     pChild->parent = pParent;
 }
 
+
+
 // FUNCTION: CARMA2_HW 0x004b5fd0
 tPhysics_object* C2_HOOK_FASTCALL PHILGetFirstObject(void) {
     if (gPHIL_enabled) {
@@ -10578,48 +10511,81 @@ tPhysics_object* C2_HOOK_FASTCALL PHILGetNextObject(tPhysics_object* pCollision_
 
 #pragma auto_inline(off)
 // FUNCTION: CARMA2_HW 0x004b7510
-/* Non-matching body of MoveJointedObject (0x4b7510).
- * Retail entry does `xor edx, edx` immediately, so pArg2 is unused.
- * The leaf path (0x4b7743) does actor->t.t.mat.m[3] += v * pDt then calls the
- * omega integrator at 0x4c1be0; objects with children go through 0x4b8ee0,
- * which we approximate by applying the same integration to the whole subtree. */
+/* MoveJointedObject: advance one body (and the bodies jointed to it) by pDelta_time.
+ *
+ *   - No active joints (FUN_004b9650 returns 0): plain rigid-body step. A body without children
+ *     moves by v * dt and RotateObject turns it by omega * dt (and refreshes rotate_omega, which the
+ *     contact code reloads omega from). A body with children goes through FUN_004b8ee0.
+ *   - Active joints (e.g. a bonnet or door hanging off a car on a hinge): first solve the joint
+ *     constraints so the parts stay attached, then integrate the whole tree:
+ *       1. allocate a joint group from physics scratch: count, one tCollision_contact-shaped row
+ *          per joint, and the two n x n matrices the solver works in;
+ *       2. FUN_004b8350 fills one row per joint. It also turns the -1 placeholders FUN_004b9650
+ *          left in field_0x1e4 into real quick-hinge data;
+ *       3. FUN_004bf490 builds the system matrix, FUN_004b77b0 the right-hand side, FUN_004c53b0
+ *          solves it for one impulse per joint;
+ *       4. FUN_004b7960 applies those impulses, FUN_004b8ee0 integrates the tree.
+ *     pDelta_time == 0 only (re)builds the group (SetUpQuickHingeData does this when a jointed body
+ *     wakes up); the group is remembered in field_0x218.
+ * The port used to skip step 1-4; the -1 placeholders then crashed FUN_004becf0 once colliding cars
+ * were grouped (see QuickHingeGen). */
 void C2_NAKED C2_HOOK_FAKE_THISCALL MoveJointedObject(tPhysics_object* pObject, undefined4 pArg2, float pDelta_time) {
 #ifndef CARPOCALYPSE2_MATCHING
-    tPhysics_object* pChild;
+    tPhysics_group_data* group;
+    tCollision_contact* rows[100];
+    float joint_b[100];
+    float joint_a[100];
+    int joints;
+    int count;
+    int size;
+    int i;
 
     (void)pArg2;
-    if (pDelta_time != 0.f) {
-        pObject->actor->t.t.mat.m[3][0] += pObject->v.v[0] * pDelta_time;
-        pObject->actor->t.t.mat.m[3][1] += pObject->v.v[1] * pDelta_time;
-        pObject->actor->t.t.mat.m[3][2] += pObject->v.v[2] * pDelta_time;
-
-        /* 0x4c1be0: rotate about the centre of mass by omega * pDt */
-        {
-            br_matrix34 rot;
-            br_vector3 axis;
-            br_scalar len2;
-
-            len2 = pObject->omega.v[0] * pObject->omega.v[0]
-                 + pObject->omega.v[1] * pObject->omega.v[1]
-                 + pObject->omega.v[2] * pObject->omega.v[2];
-            if (len2 > 1.e-7f) {
-                br_scalar len;
-
-                len = sqrtf(len2);
-                axis.v[0] = pObject->omega.v[0] / len;
-                axis.v[1] = pObject->omega.v[1] / len;
-                axis.v[2] = pObject->omega.v[2] / len;
-                BrMatrix34Rotate(&rot, BR_ANGLE_RAD(len * pDelta_time), &axis);
-                BrMatrix34PreTranslate(&rot,
-                    -pObject->cmpos.v[0], -pObject->cmpos.v[1], -pObject->cmpos.v[2]);
-                BrMatrix34PostTranslate(&rot,
-                    pObject->cmpos.v[0], pObject->cmpos.v[1], pObject->cmpos.v[2]);
-                BrMatrix34Pre(&pObject->actor->t.t.mat, &rot);
-            }
+    joints = FUN_004b9650(pObject, NULL);
+    if (joints == 0) {
+        /* no active joints: exactly the retail paths (0x4b771d / 0x4b7743). RotateObject also
+         * refreshes rotate_omega, which contacts reload omega from; the old hand-rolled rotation
+         * left it stale, so spins came back after every contact and survived a respawn. */
+        if (pObject->child != NULL) {
+            FUN_004b8ee0(pObject CARPOCALYPSE2_THISCALL_EDX, pDelta_time);
+        } else {
+            pObject->actor->t.t.mat.m[3][0] += pObject->v.v[0] * pDelta_time;
+            pObject->actor->t.t.mat.m[3][1] += pObject->v.v[1] * pDelta_time;
+            pObject->actor->t.t.mat.m[3][2] += pObject->v.v[2] * pDelta_time;
+            RotateObject(pObject CARPOCALYPSE2_THISCALL_EDX, pDelta_time);
         }
+        return;
     }
-    for (pChild = pObject->child; pChild != NULL; pChild = pChild->next) {
-        MoveJointedObject(pChild, 0, pDelta_time);
+    /* joint-constraint solve (0x4b7546..0x4b7717). FUN_004b8350 builds one row per joint and
+     * replaces the -1 placeholders FUN_004b9650 left in field_0x1e4 with real quick-hinge data;
+     * skipping it left those placeholders for other code to dereference. */
+    size = (int)(sizeof(tPhysics_group_data) + joints * sizeof(tCollision_contact) + joints * joints * 2 * sizeof(br_scalar));
+    group = (tPhysics_group_data*)GetPhysicsScratchPointer(size);
+    IncreasePhysicsScratchPointer(size);
+    group->count = joints;
+    group->data = (tCollision_contact*)(group + 1);
+    group->field_0x14 = (br_scalar*)(group->data + joints);
+    group->field_0x18 = group->field_0x14 + joints * joints;
+    count = FUN_004b8350(pObject, group->data);
+    pObject->field_0x218 = group;
+    if (count > (int)CARPOCALYPSE2_ASIZE(rows)) {
+        count = CARPOCALYPSE2_ASIZE(rows);
+    }
+    for (i = 0; i < count; i++) {
+        rows[i] = &group->data[i];
+    }
+    FUN_004bf490(group->field_0x18, count, rows, count);
+    FUN_004b77b0(joint_b, (tPhysics_joint_data**)rows, count);
+    FUN_004c53b0(group->field_0x18, group->field_0x14, joint_b, joint_a, count);
+    if (pDelta_time == gFLOAT_0058a768) {
+        return;
+    }
+    /* (the original also sums the tree's kinetic energy before and after; nothing uses it) */
+    for (i = 0; i < count; i++) {
+        FUN_004b7960((tPhysics_joint_data*)rows[i], joint_a[i]);
+    }
+    if (pDelta_time > gFLOAT_0058a768) {
+        FUN_004b8ee0(pObject CARPOCALYPSE2_THISCALL_EDX, pDelta_time);
     }
 #else
     __asm {
@@ -13136,6 +13102,13 @@ void C2_HOOK_FASTCALL CheckObjectsPostionInList(tPhysics_object* pObject, tPhysi
         do {
             SwapPair(pObject, pObject->next);
         } while (pObject->next != NULL && pObject->transform_matrix.m[3][0] > pObject->next->transform_matrix.m[3][0]);
+        /* if the head moved back, its old neighbour is the head now; leaving the list
+         * pointing at the moved object orphaned that neighbour and later looped the list */
+        if (*pList == pObject) {
+            while ((*pList)->prev != NULL) {
+                *pList = (*pList)->prev;
+            }
+        }
     }
 }
 
@@ -13654,14 +13627,17 @@ int C2_NAKED C2_HOOK_FASTCALL PHILAddObject(tPhysics_object* pObject) {
         return 0;
     }
     if (gPHIL_munging_objects && !gPHIL_object_added) {
+        if (gPHIL_count_queued_objects >= (int)CARPOCALYPSE2_ASIZE(gPHIL_queued_adds)) {
+            return 1;
+        }
         C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tQueued_object_info, object, 0x0);
         C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tQueued_object_info, field_0x8, 0x8);
         C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tQueued_object_info, flags, 0x60);
 
-        gPhil_queued_objects.objects[gPHIL_count_queued_objects].collision_info = pObject;
-        gPhil_queued_objects.objects[gPHIL_count_queued_objects].field_0x8 = 1;
-        gPhil_queued_objects.objects[gPHIL_count_queued_objects].flags = 0;
-        pObject->field_0x240 = &gPhil_queued_objects.objects[gPHIL_count_queued_objects];
+        gPHIL_queued_adds[gPHIL_count_queued_objects].collision_info = pObject;
+        gPHIL_queued_adds[gPHIL_count_queued_objects].field_0x8 = 1;
+        gPHIL_queued_adds[gPHIL_count_queued_objects].flags = 0;
+        pObject->field_0x240 = &gPHIL_queued_adds[gPHIL_count_queued_objects];
         pObject->field_0x239 = 2;
         gPHIL_count_queued_objects += 1;
         return 0;
@@ -13891,7 +13867,7 @@ C2_MATCHING_INLINE void C2_HOOK_FASTCALL FlushQueuedAddsAndRemoves(void) {
         tPHIL_queued_object_info* queued_object_info;
         tPHIL_queued_header* object_info;
 
-        queued_object_info = &gPhil_queued_objects.objects[i];
+        queued_object_info = &gPHIL_queued_adds[i];
         if (queued_object_info->collision_info == NULL) {
             continue;
         }
@@ -13929,6 +13905,10 @@ C2_MATCHING_INLINE void C2_HOOK_FASTCALL FlushQueuedAddsAndRemoves(void) {
             }
         }
     }
+    /* the queues are consumed: without this every tick re-added old entries and the
+     * counts ran past the arrays, corrupting the object list */
+    gPHIL_count_queued_objects = 0;
+    gPHIL_count_queued_objects_for_removal = 0;
 }
 
 C2_MATCHING_INLINE void C2_HOOK_FASTCALL PHILInterpolateObjects(tPhysics_object* pObjects, tU32 pTime) {
@@ -15260,7 +15240,7 @@ const double gDOUBLE_0058a8f8 = 0.01;
 const double gDOUBLE_0058a900 = -0.01;
 
 // FUNCTION: CARMA2_HW 0x004c3b60
-undefined4 C2_NAKED C2_HOOK_FASTCALL FUN_004c3b60(float* param_1, float* param_2, float* param_3, int param_4, undefined4 param_5, int param_6, int* param_7, int param_8, undefined4 param_9, undefined4 param_10, undefined4 param_11) {
+undefined4 C2_NAKED C2_HOOK_FASTCALL FUN_004c3b60(float* param_1, float* param_2, float* param_3, int param_4, undefined4 param_5, tU8* param_6, int* param_7, int param_8, undefined4 param_9, tPhysics_group_data** param_10, int param_11) {
 #ifndef CARPOCALYPSE2_MATCHING
   tU8 *pbVar1;
   tU32 *puVar2;
@@ -15306,6 +15286,8 @@ undefined4 C2_NAKED C2_HOOK_FASTCALL FUN_004c3b60(float* param_1, float* param_2
   float afStack_374 [101];
   tU32 local_1e0 [115];
 
+  (void)param_5;
+  (void)param_9;
   local_8c0 = -1;
   *param_7 = 0;
   if (param_4 == 1) {
@@ -15329,11 +15311,11 @@ undefined4 C2_NAKED C2_HOOK_FASTCALL FUN_004c3b60(float* param_1, float* param_2
   *param_7 = iVar17;
   if (0 < iVar17) {
     do {
-      *(char *)(iVar10 + param_6) = (char)iVar10 + (char)param_8 + '\x01';
+      param_6[iVar10] = (tU8)(iVar10 + param_8 + 1);
       iVar10 = iVar10 + 1;
     } while (iVar10 < *param_7);
   }
-  FUN_004c5220((int)gPhysics_buffer1_ptr, (int)gPhysics_buffer2_ptr, (undefined4)(tU32)param_1, (undefined4*)(afStack_694 + 1), (int*)param_2, local_884, local_8e4, (int**)param_10, (int)param_11);
+  FUN_004c5220((float*)gPhysics_buffer1_ptr, (float*)gPhysics_buffer2_ptr, param_1, afStack_694 + 1, param_2, local_884, local_8e4, param_10, param_11);
   local_8b8[1] = 0;
   local_8b8[0] = 1;
   local_8d8 = 0;
@@ -15350,14 +15332,13 @@ undefined4 C2_NAKED C2_HOOK_FASTCALL FUN_004c3b60(float* param_1, float* param_2
     local_1e0[local_8d8 * 2 + 1] = local_8b8[1];
     local_820[0] = afStack_694[1] / *((float*)gPhysics_buffer1_ptr);
     if (1 < local_8e4) {
-      iVar17 = 0;
       pfVar16 = ((float*)gPhysics_buffer1_ptr);
       pfVar13 = ((float*)gPhysics_buffer1_ptr);
       do {
         pfVar13 = pfVar13 + 100;
         pfVar16 = pfVar16 + 0x65;
         fVar5 = gFLOAT_0058a8b8;
-        if (-4 < iVar17) {
+        if (0 < iVar10) {
           pfVar14 = local_820;
           pfVar15 = pfVar13;
           iVar22 = iVar10;
@@ -15370,10 +15351,8 @@ undefined4 C2_NAKED C2_HOOK_FASTCALL FUN_004c3b60(float* param_1, float* param_2
             fVar5 = fVar3 * fVar4 + fVar5;
           } while (iVar22 != 0);
         }
+        local_820[iVar10] = (afStack_694[iVar10 + 1] - fVar5) / *pfVar16;
         iVar10 = iVar10 + 1;
-        *(float *)((int)local_820 + iVar17 + 4) =
-             (*(float *)((int)afStack_694 + iVar17 + 8U) - fVar5) / *pfVar16;
-        iVar17 = iVar17 + 4;
       } while (iVar10 < local_8e4);
     }
     iVar10 = local_8e4 + -1;
@@ -15391,11 +15370,11 @@ undefined4 C2_NAKED C2_HOOK_FASTCALL FUN_004c3b60(float* param_1, float* param_2
         pfVar16 = afStack_374;
         iVar17 = local_8e4;
         do {
-          pfVar16 = (float *)((int)pfVar16 + 4);
+          pfVar16++;
           *pfVar16 = 0.0;
           pfVar14 = local_820;
           fVar5 = *pfVar16;
-          pfVar13 = (float *)(((int)gPhysics_buffer2_ptr - (int)(afStack_374 + 1)) + (int)pfVar16);
+          pfVar13 = (float*)gPhysics_buffer2_ptr + (pfVar16 - (afStack_374 + 1));
           iVar22 = local_8e4;
           do {
             fVar3 = *pfVar13;
@@ -15412,7 +15391,7 @@ undefined4 C2_NAKED C2_HOOK_FASTCALL FUN_004c3b60(float* param_1, float* param_2
       local_8c8 = -1;
       if (-1 < local_8c0) {
         local_8c0 = -1;
-        bVar7 = *(tU8 *)(*param_7 + -1 + param_6);
+        bVar7 = param_6[*param_7 - 1];
         if (param_2[bVar7] == gFLOAT_0058a8b8) {
           param_2[bVar7] = -10000.0;
         }
@@ -15449,7 +15428,7 @@ undefined4 C2_NAKED C2_HOOK_FASTCALL FUN_004c3b60(float* param_1, float* param_2
           iVar17 = 0;
         }
         if (local_8c8 < iVar17) {
-          *(tU8 *)(*param_7 + param_6) = local_884[local_8c8];
+          param_6[*param_7] = local_884[local_8c8];
           iVar17 = (tU32)local_884[local_8c8] - param_8;
           local_884[local_8c8] = 0xff;
           iVar10 = iVar17 >> 5;
@@ -15497,7 +15476,7 @@ undefined4 C2_NAKED C2_HOOK_FASTCALL FUN_004c3b60(float* param_1, float* param_2
               local_8c8 = iVar22;
             }
           }
-          *(tU8 *)(*param_7 + param_6) = local_884[local_8c8];
+          param_6[*param_7] = local_884[local_8c8];
           iVar17 = (tU32)local_884[local_8c8] - param_8;
           local_884[local_8c8] = 0xff;
           iVar10 = iVar17 >> 5;
@@ -15510,7 +15489,7 @@ undefined4 C2_NAKED C2_HOOK_FASTCALL FUN_004c3b60(float* param_1, float* param_2
           pfVar16 = afStack_694 + 1;
           pfVar13 = afStack_694;
           do {
-            pfVar13 = (float *)((int)pfVar13 + 4);
+            pfVar13++;
             if (local_884[iVar10] != 0xff) {
               local_884[local_8d4] = local_884[iVar10];
               *pfVar16 = *pfVar13;
@@ -15534,7 +15513,7 @@ undefined4 C2_NAKED C2_HOOK_FASTCALL FUN_004c3b60(float* param_1, float* param_2
       if (0 < local_8e4) {
         pfVar16 = afStack_374;
         do {
-          pfVar16 = (float *)((int)pfVar16 + 4);
+          pfVar16++;
           pbVar1 = local_884 + iVar10;
           iVar10 = iVar10 + 1;
           param_3[*pbVar1] = *pfVar16;
@@ -15574,7 +15553,7 @@ LAB_004c43d6:
         do {
           fVar6 = gFLOAT_0058a8b8;
           if (0 < param_4) {
-            pfVar13 = param_1 + (tU32)*(tU8 *)(iVar22 + param_6) * 100;
+            pfVar13 = param_1 + (tU32)param_6[iVar22] * 100;
             pfVar16 = param_3;
             iVar17 = param_4;
             do {
@@ -15586,7 +15565,7 @@ LAB_004c43d6:
               fVar6 = fVar5 * fVar3 + fVar6;
             } while (iVar17 != 0);
           }
-          uVar18 = (tU32)*(tU8 *)(iVar22 + param_6);
+          uVar18 = (tU32)param_6[iVar22];
           fVar5 = (fVar6 - param_2[uVar18]) / param_1[uVar18 * 0x65];
           iVar17 = local_8e0;
           fVar3 = local_8c4;
@@ -15640,6 +15619,7 @@ LAB_004c43d6:
           iVar10 = param_4;
           pfVar13 = param_1;
           do {
+            ptrdiff_t idx = pfVar16 - local_500;
             *pfVar16 = 0.0;
             fVar6 = *pfVar16;
             pfVar14 = pfVar13;
@@ -15654,11 +15634,9 @@ LAB_004c43d6:
               fVar6 = fVar5 * fVar3 + fVar6;
             } while (iVar17 != 0);
             *pfVar16 = fVar6;
-            if (((*(float *)(((int)param_3 - (int)local_500) + (int)pfVar16) != gFLOAT_0058a8b8) &&
-                (gDOUBLE_0058a8f8 <
-                 fabsf(*pfVar16 - *(float *)(((int)param_2 - (int)local_500) + (int)pfVar16)))) ||
-               (*pfVar16 - *(float *)(((int)param_2 - (int)local_500) + (int)pfVar16) <
-                gDOUBLE_0058a900)) {
+            if (((param_3[idx] != gFLOAT_0058a8b8) &&
+                (gDOUBLE_0058a8f8 < fabsf(*pfVar16 - param_2[idx]))) ||
+               (*pfVar16 - param_2[idx] < gDOUBLE_0058a900)) {
               bVar9 = 1;
             }
             pfVar13 = pfVar13 + 100;
@@ -15674,7 +15652,7 @@ LAB_004c43d6:
               pfVar16 = afStack_374;
               fVar6 = -afStack_694[iVar10 + 1];
               do {
-                pfVar16 = (float *)((int)pfVar16 + 4);
+                pfVar16++;
                 pbVar1 = local_884 + iVar17;
                 iVar17 = iVar17 + 1;
                 fVar6 = param_1[(tU32)*pbVar1 + (tU32)local_884[iVar10] * 100] * *pfVar16 + fVar6;
@@ -15686,14 +15664,13 @@ LAB_004c43d6:
           iVar10 = 1;
           local_820[0] = local_500[0] / *((float*)gPhysics_buffer1_ptr);
           if (1 < local_8e4) {
-            iVar17 = 0;
             pfVar16 = ((float*)gPhysics_buffer1_ptr);
             pfVar13 = ((float*)gPhysics_buffer1_ptr);
             do {
               pfVar13 = pfVar13 + 0x65;
               pfVar16 = pfVar16 + 100;
               fVar6 = gFLOAT_0058a8b8;
-              if (-4 < iVar17) {
+              if (0 < iVar10) {
                 pfVar14 = local_820;
                 pfVar15 = pfVar16;
                 iVar22 = iVar10;
@@ -15706,17 +15683,15 @@ LAB_004c43d6:
                   fVar6 = fVar5 * fVar3 + fVar6;
                 } while (iVar22 != 0);
               }
+              local_820[iVar10] = (local_500[iVar10] - fVar6) / *pfVar13;
               iVar10 = iVar10 + 1;
-              *(float *)((int)local_820 + iVar17 + 4) =
-                   (*(float *)((int)local_500 + iVar17 + 4) - fVar6) / *pfVar13;
-              iVar17 = iVar17 + 4;
             } while (iVar10 < local_8e4);
           }
           if (0 < local_8e4) {
-            iVar17 = (int)afStack_374 + (4U - (int)gPhysics_buffer2_ptr);
             pfVar16 = ((float*)gPhysics_buffer2_ptr);
             iVar10 = local_8e4;
             do {
+              ptrdiff_t idx = pfVar16 - (float*)gPhysics_buffer2_ptr;
               pfVar13 = local_820;
               pfVar14 = pfVar16;
               iVar22 = local_8e4;
@@ -15726,8 +15701,7 @@ LAB_004c43d6:
                 pfVar14 = pfVar14 + 100;
                 pfVar13 = pfVar13 + 1;
                 iVar22 = iVar22 + -1;
-                *(float *)(iVar17 + (int)pfVar16) =
-                     fVar6 * fVar5 + *(float *)(iVar17 + (int)pfVar16);
+                (afStack_374 + 1)[idx] = fVar6 * fVar5 + (afStack_374 + 1)[idx];
               } while (iVar22 != 0);
               pfVar16 = pfVar16 + 1;
               iVar10 = iVar10 + -1;
@@ -15736,10 +15710,10 @@ LAB_004c43d6:
         }
         return 0;
       }
-      uVar8 = *(tU8 *)(iVar10 + param_6);
+      uVar8 = param_6[iVar10];
       iVar10 = iVar10 + 1;
       if (iVar10 < iVar17) {
-        puVar25 = (tU8 *)(iVar10 + param_6);
+        puVar25 = param_6 + iVar10;
         do {
           iVar10 = iVar10 + 1;
           puVar25[-1] = *puVar25;
@@ -15748,18 +15722,18 @@ LAB_004c43d6:
       }
       iVar10 = *param_7;
       *param_7 = iVar10 + -1;
-      *(tU8 *)(param_6 + iVar10 + -1) = uVar8;
-      bVar7 = *(tU8 *)(*param_7 + param_6);
+      param_6[iVar10 - 1] = uVar8;
+      bVar7 = param_6[*param_7];
       local_884[local_8e4] = bVar7;
       iVar10 = (tU32)bVar7 - param_8;
       iVar17 = iVar10 >> 5;
       iVar22 = local_8e4 + 1;
       local_8b8[iVar17] = local_8b8[iVar17] | 1 << ((tU8)iVar10 & 0x1f);
       if (gDAT_006940b8 == 0) {
-        FUN_004c4f40(((float*)gPhysics_buffer1_ptr), (undefined4)(tU32)param_1, local_8e4, ((float*)gPhysics_buffer2_ptr), local_884);
+        FUN_004c4f40((float*)gPhysics_buffer1_ptr, param_1, local_8e4, (float*)gPhysics_buffer2_ptr, local_884);
       }
       else {
-            FUN_004c4850(((float*)gPhysics_buffer1_ptr), (int)(tU32)param_1, local_8e4, iVar22, ((float*)gPhysics_buffer2_ptr), (int)(uintptr_t)local_884);
+            FUN_004c4850((float*)gPhysics_buffer1_ptr, param_1, local_8e4, iVar22, (float*)gPhysics_buffer2_ptr, local_884);
       }
       afStack_694[iVar22] = param_2[local_884[local_8e4]];
       local_8e4 = iVar22;
@@ -15854,7 +15828,7 @@ LAB_004c3f3b:
         local_8c0 = iVar17;
       }
 LAB_004c3f48:
-      *(tU8 *)(*param_7 + param_6) = local_884[local_8c0];
+      param_6[*param_7] = local_884[local_8c0];
       iVar22 = (int)((tU32)local_884[local_8c0] - param_8) >> 5;
       iVar17 = *param_7;
       local_8b8[iVar22] =
@@ -15864,7 +15838,7 @@ LAB_004c3f48:
         local_884[iVar17] = local_884[iVar17 + 1];
       }
 LAB_004c4320:
-      FUN_004c5220((int)gPhysics_buffer1_ptr, (int)gPhysics_buffer2_ptr, (undefined4)(tU32)param_1, (undefined4*)(afStack_694 + 1), (int*)param_2, local_884, local_8d4, (int**)param_10, (int)param_11);
+      FUN_004c5220((float*)gPhysics_buffer1_ptr, (float*)gPhysics_buffer2_ptr, param_1, afStack_694 + 1, param_2, local_884, local_8d4, param_10, param_11);
       local_8e4 = local_8d4;
     }
     local_8d8 = local_8d8 + 1;
@@ -17057,7 +17031,7 @@ LAB_004c4320:
 }
 
 // FUNCTION: CARMA2_HW 0x004c5830
-undefined4 C2_NAKED C2_HOOK_FASTCALL FUN_004c5830(int param_1, int param_2, undefined4* param_3) {
+undefined4 C2_NAKED C2_HOOK_FASTCALL FUN_004c5830(br_scalar* param_1, int param_2, undefined4* param_3) {
 #ifndef CARPOCALYPSE2_MATCHING
     int i;
     int j;
@@ -17072,7 +17046,7 @@ undefined4 C2_NAKED C2_HOOK_FASTCALL FUN_004c5830(int param_1, int param_2, unde
     br_scalar tau;
     br_scalar tau2;
     br_scalar* row;
-    br_scalar* pMatrix = (br_scalar*)param_1;
+    br_scalar* pMatrix = param_1;
     br_scalar* pQ = (br_scalar*)param_3;
     int pDim = param_2;
 
@@ -19477,33 +19451,26 @@ void C2_NAKED C2_HOOK_FAKE_THISCALL FUN_004bc8e0(tPhysics_object* pObject, br_sc
     pObject->I.v[1] = pScale * pObject->I.v[1];
     pObject->I.v[2] = pScale * pObject->I.v[2];
     pObject->field_0x21c = pScale * pObject->field_0x21c;
-    if (pObject->field_0x1e4 != 0) {
-        iVar4 = *(int*)(pObject->field_0x1e4 + 4);
-        *(float*)(iVar4 + 8) = pScale * *(float*)(iVar4 + 8);
-        *(float*)(iVar4 + 0xc) = pScale * *(float*)(iVar4 + 0xc);
-        *(float*)(iVar4 + 0x10) = pScale * *(float*)(iVar4 + 0x10);
-        *(float*)(iVar4 + 0x21c) = pScale * *(float*)(iVar4 + 0x21c);
+    if (pObject->field_0x1e4 != NULL) {
+        tPhysics_object* partner = pObject->field_0x1e4->partner;
+        partner->I.v[0] = pScale * partner->I.v[0];
+        partner->I.v[1] = pScale * partner->I.v[1];
+        partner->I.v[2] = pScale * partner->I.v[2];
+        partner->field_0x21c = pScale * partner->field_0x21c;
         FUN_004b8cf0(pObject);
     }
     pCurrent = pObject;
-    while (pCurrent->field_0x218 == 0 && pCurrent->parent != NULL) {
+    while (pCurrent->field_0x218 == NULL && pCurrent->parent != NULL) {
         pCurrent = pCurrent->parent;
     }
-    piVar1 = (int*)(uintptr_t)pCurrent->field_0x218;
-    if (piVar1 != NULL) {
-        iVar4 = 0;
-        if (0 < *piVar1) {
-            iVar2 = 0;
-            piVar3 = local_a0;
-            do {
-                iVar4++;
-                *piVar3 = iVar2 + piVar1[1];
-                iVar2 += 0x60;
-                piVar3++;
-            } while (iVar4 < *piVar1);
+    if (pCurrent->field_0x218 != NULL) {
+        tPhysics_group_data* group = (tPhysics_group_data*)pCurrent->field_0x218;
+        tCollision_contact* rows[0x28];
+        for (iVar4 = 0; iVar4 < group->count; iVar4++) {
+            rows[iVar4] = &group->data[iVar4];
         }
-        FUN_004bf490((int*)(uintptr_t)piVar1[6], *piVar1, local_a0, *piVar1);
-        MatrixProcess((tU32)(uintptr_t)piVar1[6], (tU32)piVar1[5], (tU32)*piVar1);
+        FUN_004bf490(group->field_0x18, group->count, rows, group->count);
+        MatrixProcess(group->field_0x18, group->field_0x14, group->count);
     }
 #else
     __asm {
@@ -19680,16 +19647,17 @@ extern int C2_NAKED C2_HOOK_FASTCALL ClampObjectSpin(tPhysics_object* pObject) {
     pObject->omega.v[0] /= 2.0f * a;
     pObject->omega.v[1] /= 2.0f * a;
     pObject->omega.v[2] /= 2.0f * a;
-    holder = (void*)(uintptr_t)pObject->field_0x1e4;
-    if (holder != NULL) {
-        partner = *(tPhysics_object**)((tU8*)holder + 4);
+    if (pObject->field_0x1e4 != NULL) {
+        partner = pObject->field_0x1e4->partner;
         partner->omega.v[0] /= 2.0f * a;
         partner->omega.v[1] /= 2.0f * a;
         partner->omega.v[2] /= 2.0f * a;
     }
     ApplySpinDampingFactor(pObject, a * a);
-    if (*(int*)&pObject->field_0x191[7] != 0) {
-        ((void (C2_HOOK_FASTCALL *)(tPhysics_object*))*(int*)&pObject->field_0x191[7])(pObject);
+    /* the object's spin callback (offset 0x198, e.g. a hinged lamp post's FUN_00420310): read as the
+     * pointer field it is; the port read it through an int, which cut the address on x64 */
+    if (pObject->field_0x198 != NULL) {
+        ((void (C2_HOOK_FASTCALL *)(tPhysics_object*))pObject->field_0x198)(pObject);
     }
     return 1;
 #else
@@ -19881,6 +19849,22 @@ static void WakeObjectOwner(tPhysics_object* pObject, tWorld_callbacks* pCallbac
 }
 
 // FUNCTION: CARMA2_HW 0x004bddd0
+/* Put two touching bodies into the same collision GROUP.
+ *
+ * DoCollisions solves contacts group by group (SetUpQuickHingeData). A group is a ring of bodies
+ * linked through field183_0x1d8 (each body points to the next, the last back to the first), and
+ * field_0x1dc holds the group's number (0 = not in a group yet; gINT_006940a0 hands out numbers).
+ * Every body in the ring is solved together and integrated together after each solve.
+ * Jointed bodies are represented by their top parent (the loops at the start walk up the
+ * physics_joint1 chain). Cases:
+ *   - pObject2 == NULL: pObject1 alone gets a fresh number and a ring of one;
+ *   - neither in a group: both get a fresh number, ring of two;
+ *   - one in a group: the other joins it (spliced into its ring);
+ *   - both in different groups: pObject2's whole ring is renumbered and spliced into pObject1's.
+ * DRMatrix33Inverse(child, mark) here only propagates the group number to jointed children.
+ * Called from QuickHingeGen for every pair that produced contacts. That call was missing in the
+ * port: the partner of a car-vs-car contact got impulses but was never integrated with the group,
+ * its rotate_omega went stale, and each re-solve pumped more speed into it (cars launched). */
 void C2_NAKED C2_HOOK_FASTCALL FUN_004bddd0(tPhysics_object* pArg1, tPhysics_object* pArg2) {
 #ifndef CARPOCALYPSE2_MATCHING
     tPhysics_object* volatile pObject1 = pArg1;
@@ -20263,146 +20247,6 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004bddd0(tPhysics_object* pArg1, tPhysics_obj
 #endif
 }
 
-// APPROXIMATION: stands in for the object-vs-object contact generator at
-// 0x425ca0 (the retail AddObjectObjectForce dispatch over the sphere/edge/
-// corner helpers GetSphereSphereForceInfo / GetNonSphereNonSphereForceInfo /
-// ...). Oriented-box SAT over the two objects' bb1 bounds; emits at most one
-// contact on the minimum-overlap axis with the partner support point towards
-// pObject as the contact position. `normal`/`field_0x38` are the same world
-// direction (partner -> pObject) expressed in each object's transform space.
-static int C2_HOOK_FASTCALL GenerateObjectObjectContacts(tPhysics_object* pObject, tPhysics_object* pPartner, tCollision_contact* pContacts, int pCount) {
-    br_matrix34 inv1;
-    br_matrix34 inv2;
-    br_matrix34 to1;
-    br_vector3 row2[3];
-    br_vector3 e1;
-    br_vector3 center1;
-    br_vector3 center2;
-    br_vector3 delta;
-    br_vector3 normal;
-    br_vector3 axis;
-    br_vector3 world_normal;
-    br_vector3 dir2;
-    br_vector3 point1;
-    br_vector3 point2;
-    tCollision_contact* contact;
-    float ext1[3];
-    float ext2[3];
-    float distance;
-    float radius;
-    float overlap;
-    float best;
-    float len;
-    int i;
-    int j;
-    int a;
-    int b;
-
-    if (pCount > 0x24) {
-        return 0;
-    }
-    if (!BoundsOverlapTest__finteray(&pObject->field_0xf4, &pPartner->field_0xf4)) {
-        return 0;
-    }
-    for (i = 0; i < 3; i++) {
-        ext1[i] = (pObject->bb1.max.v[i] - pObject->bb1.min.v[i]) * 0.5f;
-        ext2[i] = (pPartner->bb1.max.v[i] - pPartner->bb1.min.v[i]) * 0.5f;
-        center1.v[i] = (pObject->bb1.max.v[i] + pObject->bb1.min.v[i]) * 0.5f;
-        center2.v[i] = (pPartner->bb1.max.v[i] + pPartner->bb1.min.v[i]) * 0.5f;
-        if (ext1[i] <= 0.f || ext2[i] <= 0.f) {
-            return 0;
-        }
-    }
-    BrMatrix34LPInverse(&inv1, &pObject->transform_matrix);
-    BrMatrix34LPInverse(&inv2, &pPartner->transform_matrix);
-    /* BRender is row-vector: local1 = local2 * M2 * inv(M1); basis images are
-       the matrix ROWS. */
-    BrMatrix34Mul(&to1, &pPartner->transform_matrix, &inv1);
-    BrMatrix34ApplyP(&delta, &center2, &to1);
-    BrVector3Sub(&delta, &delta, &center1);
-    for (i = 0; i < 3; i++) {
-        row2[i].v[0] = to1.m[i][0];
-        row2[i].v[1] = to1.m[i][1];
-        row2[i].v[2] = to1.m[i][2];
-    }
-    best = 1.e30f;
-    BrVector3SetFloat(&normal, 1.f, 0.f, 0.f);
-    for (i = 0; i < 15; i++) {
-        if (i < 3) {
-            BrVector3SetFloat(&axis, 0.f, 0.f, 0.f);
-            axis.v[i] = 1.f;
-        } else if (i < 6) {
-            BrVector3Copy(&axis, &row2[i - 3]);
-        } else {
-            a = (i - 6) / 3;
-            b = (i - 6) % 3;
-            BrVector3SetFloat(&e1, 0.f, 0.f, 0.f);
-            e1.v[a] = 1.f;
-            BrVector3Cross(&axis, &e1, &row2[b]);
-        }
-        len = axis.v[0] * axis.v[0] + axis.v[1] * axis.v[1] + axis.v[2] * axis.v[2];
-        if (len < 1.e-12f) {
-            continue;
-        }
-        len = 1.0f / sqrtf(len);
-        axis.v[0] *= len;
-        axis.v[1] *= len;
-        axis.v[2] *= len;
-        distance = axis.v[0] * delta.v[0] + axis.v[1] * delta.v[1] + axis.v[2] * delta.v[2];
-        if (distance < 0.f) {
-            distance = -distance;
-        }
-        radius = ext1[0] * fabsf(axis.v[0]) + ext1[1] * fabsf(axis.v[1]) + ext1[2] * fabsf(axis.v[2]);
-        for (j = 0; j < 3; j++) {
-            radius += ext2[j] * fabsf(axis.v[0] * row2[j].v[0] + axis.v[1] * row2[j].v[1] + axis.v[2] * row2[j].v[2]);
-        }
-        overlap = radius - distance;
-        if (overlap < 0.f) {
-            return 0;
-        }
-        if (overlap < best) {
-            best = overlap;
-            BrVector3Copy(&normal, &axis);
-        }
-    }
-    if (best == 1.e30f) {
-        return 0;
-    }
-    if (0.f < normal.v[0] * delta.v[0] + normal.v[1] * delta.v[1] + normal.v[2] * delta.v[2]) {
-        BrVector3Negate(&normal, &normal);
-    }
-    BrMatrix34ApplyV(&world_normal, &normal, &pObject->transform_matrix);
-    len = world_normal.v[0] * world_normal.v[0] + world_normal.v[1] * world_normal.v[1] + world_normal.v[2] * world_normal.v[2];
-    if (len < 1.e-12f) {
-        return 0;
-    }
-    len = 1.0f / sqrtf(len);
-    world_normal.v[0] *= len;
-    world_normal.v[1] *= len;
-    world_normal.v[2] *= len;
-    BrMatrix34ApplyV(&dir2, &world_normal, &inv2);
-    for (i = 0; i < 3; i++) {
-        point2.v[i] = center2.v[i] + (dir2.v[i] >= 0.f ? ext2[i] : -ext2[i]);
-    }
-    BrMatrix34ApplyP(&point1, &point2, &to1);
-    contact = &pContacts[pCount];
-    contact->impulse = 0.f;
-    contact->object1 = pObject;
-    contact->object2 = pPartner;
-    contact->field_0xc = NULL;
-    contact->field_0x10 = 0.f;
-    BrVector3Sub(&contact->r1, &point1, &pObject->cmpos);
-    BrVector3Sub(&contact->r2, &point2, &pPartner->cmpos);
-    BrVector3Copy(&contact->normal, &normal);
-    BrVector3Copy(&contact->field_0x38, &dir2);
-    BrVector3SetFloat(&contact->impulse1, 0.f, 0.f, 0.f);
-    BrVector3SetFloat(&contact->impulse2, 0.f, 0.f, 0.f);
-    contact->type = 0;
-    BrVector3Copy(&pObject->omega, &pObject->rotate_omega);
-    BrVector3Copy(&pPartner->omega, &pPartner->rotate_omega);
-    return 1;
-}
-
 // Contact-generation glue for one object: refreshes the faces in its box,
 // appends track-face contacts (0x4228b0), then walks the overlap list built by
 // QuickHingeCollect, appending object-object contacts (0x425ca0) and waking the
@@ -20428,13 +20272,7 @@ static int C2_NAKED C2_HOOK_FASTCALL QuickHingeGen(tPhysics_object* pObject, tPh
     GetFacesInBox(pObject, pCallbacks);
     gReduced_object_list = NULL;
     gINT_006940ac = 0;
-#if UINTPTR_MAX > 0xffffffffu
-    /* See TestForObjectInSensiblePlace: the Vita-port collector assumes the
-     * 32-bit tCollision_contact layout.  Use the portable path on 64-bit. */
-    added = CollectPlacementFaces(pObject, pContacts, pCount);
-#else
     added = FUN_004228b0(pObject, pContacts, pCount);
-#endif
     if (added != 0) {
         if (pObject->field_0xf0 == 2) {
             WakeObjectOwner(pObject, pCallbacks);
@@ -20445,7 +20283,7 @@ static int C2_NAKED C2_HOOK_FASTCALL QuickHingeGen(tPhysics_object* pObject, tPh
         if (partner == pObject) {
             continue;
         }
-        if (pObject->field_0x1dc != 0 && partner->field_0x1dc == pObject->field_0x1dc && (tU32)partner <= (tU32)pObject) {
+        if (pObject->field_0x1dc != 0 && partner->field_0x1dc == pObject->field_0x1dc && (uintptr_t)partner <= (uintptr_t)pObject) {
             continue;
         }
         if (pObject->parent == partner || partner->parent == pObject) {
@@ -20457,9 +20295,7 @@ static int C2_NAKED C2_HOOK_FASTCALL QuickHingeGen(tPhysics_object* pObject, tPh
             || (partner->flags & 4) != 0) {
             continue;
         }
-        /* APPROXIMATION: stands in for the 0x425ca0 object-vs-object contact
-         * generator (retail AddObjectObjectForce dispatch). */
-        added = GenerateObjectObjectContacts(pObject, partner, pContacts, pCount);
+        added = FUN_00425ca0(pObject, partner, pContacts, pCount);
         if (added != 0) {
             if (pObject->field_0xf0 == 2) {
                 WakeObjectOwner(pObject, pCallbacks);
@@ -20467,10 +20303,13 @@ static int C2_NAKED C2_HOOK_FASTCALL QuickHingeGen(tPhysics_object* pObject, tPh
             if (partner->field_0xf0 == 2) {
                 WakeObjectOwner(partner, pCallbacks);
             }
-            /* NOT_IMPLEMENTED: CARMA2_HW 0x004be0e0: if (partner->field_0xec != 0)
-             *   WakeAttachedObject(partner, pHead); */
-            /* NOT_IMPLEMENTED: CARMA2_HW 0x004bddd0:
-             *   RegisterCollisionPair(pObject, partner); */
+            if (partner->disable_move_rotate != 0) { /* byte at 0xec: a resting partner is woken first */
+                FUN_004be0e0(partner, pHead);
+            }
+            /* put both bodies in one group, so the group they are solved in also integrates both;
+             * without it the partner got impulses but kept a stale rotate_omega, and every re-solve
+             * pumped more speed into it (cars launched on contact) */
+            FUN_004bddd0(pObject, partner);
             pCount += added;
         }
     }
@@ -20852,217 +20691,9 @@ static int C2_NAKED C2_HOOK_FASTCALL QuickHingeGen(tPhysics_object* pObject, tPh
 
 static void ResetObjectAndChildren(tPhysics_object* pObject);
 
-// APPROXIMATION: stands in for the impulse array produced by the retail
-// 0x4bf490/0x4c3b60 joint+impulse solver pass that SetUpQuickHingeData phase 2
-// consumes (0x4bbdaf/0x4bbe08). Normal (approach-speed) impulse of one contact:
-// the closing speed along the world-space contact normal times the effective
-// mass (object mass for track contacts, reduced mass for pairs).
-static float ComputeContactImpulse(tCollision_contact* pContact) {
-    tPhysics_object* obj1;
-    tPhysics_object* obj2;
-    br_vector3 normal;
-    float vn;
-
-    obj1 = pContact->object1;
-    obj2 = pContact->object2;
-    BrMatrix34ApplyV(&normal, &pContact->normal, &obj1->transform_matrix);
-    vn = normal.v[0] * obj1->v.v[0] + normal.v[1] * obj1->v.v[1] + normal.v[2] * obj1->v.v[2];
-    if (obj2 != NULL) {
-        vn -= normal.v[0] * obj2->v.v[0] + normal.v[1] * obj2->v.v[1] + normal.v[2] * obj2->v.v[2];
-    }
-    if (!(vn < 0.f)) {
-        return 0.f;
-    }
-    if (obj2 != NULL && obj1->M != 0.f && obj2->M != 0.f) {
-        return -vn / (1.f / obj1->M + 1.f / obj2->M);
-    }
-    return -vn * obj1->M;
-}
-
-// APPROXIMATION: applies one normal contact impulse to the involved objects.
-// The retail impulse solver (0x4bf490/0x4c3b60) folds this into its velocity
-// solve; nothing else in the reconstruction applies the normal component
-// (RotateObjectFirstOrder is friction-only), which let cars sink through track
-// faces and opponents. World push along the contact normal plus the COM torque
-// from the lever arms, mirroring RotateObjectFirstOrder's frame conventions.
-static void C2_HOOK_FASTCALL ApplyContactNormalImpulse(tCollision_contact* pContact, float pImpulse) {
-    tPhysics_object* obj1;
-    tPhysics_object* obj2;
-    br_vector3 world_normal;
-    float inv_m;
-
-    obj1 = pContact->object1;
-    obj2 = pContact->object2;
-    BrMatrix34ApplyV(&world_normal, &pContact->normal, &obj1->transform_matrix);
-    if (obj1->M != 0.f) {
-        inv_m = pImpulse / obj1->M;
-        obj1->v.v[0] += world_normal.v[0] * inv_m;
-        obj1->v.v[1] += world_normal.v[1] * inv_m;
-        obj1->v.v[2] += world_normal.v[2] * inv_m;
-        obj1->velocity_car_space.v[0] += world_normal.v[0] * inv_m;
-        obj1->velocity_car_space.v[1] += world_normal.v[1] * inv_m;
-        obj1->velocity_car_space.v[2] += world_normal.v[2] * inv_m;
-        if ((obj1->flags & 0x800) == 0) {
-            obj1->omega.v[0] += pImpulse * (pContact->r1.v[1] * pContact->normal.v[2] - pContact->r1.v[2] * pContact->normal.v[1]) / obj1->I.v[0];
-            obj1->omega.v[1] += pImpulse * (pContact->r1.v[2] * pContact->normal.v[0] - pContact->r1.v[0] * pContact->normal.v[2]) / obj1->I.v[1];
-            obj1->omega.v[2] += pImpulse * (pContact->r1.v[0] * pContact->normal.v[1] - pContact->r1.v[1] * pContact->normal.v[0]) / obj1->I.v[2];
-        }
-    }
-    if (obj2 != NULL && obj2->M != 0.f) {
-        inv_m = pImpulse / obj2->M;
-        obj2->v.v[0] -= world_normal.v[0] * inv_m;
-        obj2->v.v[1] -= world_normal.v[1] * inv_m;
-        obj2->v.v[2] -= world_normal.v[2] * inv_m;
-        obj2->velocity_car_space.v[0] -= world_normal.v[0] * inv_m;
-        obj2->velocity_car_space.v[1] -= world_normal.v[1] * inv_m;
-        obj2->velocity_car_space.v[2] -= world_normal.v[2] * inv_m;
-        if ((obj2->flags & 0x800) == 0) {
-            obj2->omega.v[0] -= pImpulse * (pContact->r2.v[1] * pContact->field_0x38.v[2] - pContact->r2.v[2] * pContact->field_0x38.v[1]) / obj2->I.v[0];
-            obj2->omega.v[1] -= pImpulse * (pContact->r2.v[2] * pContact->field_0x38.v[0] - pContact->r2.v[0] * pContact->field_0x38.v[2]) / obj2->I.v[1];
-            obj2->omega.v[2] -= pImpulse * (pContact->r2.v[0] * pContact->field_0x38.v[1] - pContact->r2.v[1] * pContact->field_0x38.v[0]) / obj2->I.v[2];
-        }
-    }
-}
-
-// APPROXIMATION: sequential normal-impulse application over a contact range.
-// Stands in for the retail 0x4bf490/0x4c3b60 solver passes; called from
-// DoCollisions before the RotateObjectFirstOrder friction pass.
-static void C2_HOOK_FASTCALL ApplyContactImpulses(tCollision_contact* pContacts, int pCount) {
-    int i;
-
-    for (i = 0; i < pCount; i++) {
-        float impulse;
-
-        impulse = ComputeContactImpulse(&pContacts[i]);
-        if (impulse != 0.f) {
-            ApplyContactNormalImpulse(&pContacts[i], impulse);
-        }
-    }
-}
-
-#if UINTPTR_MAX > 0xffffffffu
-/* 64-bit portable contact collection.  The Vita-port SetUpQuickHingeData below
- * drives the 32-bit-only joint/impulse solver (FUN_004bf490/FUN_004c3b60 store
- * pointers as ints and use 0x60-byte record offsets), so keep the pre-port
- * approximation on 64-bit hosts.  The matching (32-bit) build still compiles
- * the ported body. */
-static int C2_HOOK_FASTCALL SetUpQuickHingeDataPortable(tPhysics_object** pObject_list, tPhysics_object* pObject, void* pBuffer1, void* pBuffer2, int pArg, tWorld_callbacks* pWorld_callbacks) {
-    tPhysics_object* head;
-    tPhysics_object* cur;
-    tPhysics_object* next;
-    tPhysics_object* child;
-    tPhysics_object* out;
-    int cnt;
-    int prev;
-    float dx;
-    float dy;
-    float dz;
-    float lv;
-    float ld;
-
-    (void)pBuffer2;
-    (void)pArg;
-    cnt = 0;
-    head = *pObject_list;
-    for (cur = pObject; ; cur = next) {
-        next = cur->field183_0x1d8;
-        prev = cnt;
-        AppendOverlappingObjects(cur, head, &out);
-        cnt = QuickHingeGen(cur, &out, (tCollision_contact*)pBuffer1, prev, pWorld_callbacks, head);
-        if (gNet_mode == eNet_mode_host && cur->field_0xf0 == 1 && cnt > prev) {
-            dx = cur->transform_matrix.m[3][0] - ((br_matrix34*)cur->field_0xbc)->m[3][0];
-            dy = cur->transform_matrix.m[3][1] - ((br_matrix34*)cur->field_0xbc)->m[3][1];
-            dz = cur->transform_matrix.m[3][2] - ((br_matrix34*)cur->field_0xbc)->m[3][2];
-            lv = sqrtf(cur->v.v[0] * cur->v.v[0] + cur->v.v[1] * cur->v.v[1] + cur->v.v[2] * cur->v.v[2]);
-            ld = sqrtf(dx * dx + dy * dy + dz * dz);
-            if (lv + 0.5 < ld * 25.0f) {
-                cur->flags |= 0x1000;
-                cur->field_0xf0 = 0;
-                for (cur = pObject; ; cur = cur->field183_0x1d8) {
-                    if (cur->disable_move_rotate == 0) {
-                        if (cur->field_0xf0 == 1) {
-                            BrMatrix34Copy(&cur->actor->t.t.mat, (br_matrix34*)cur->field_0xbc);
-                        } else {
-                            BrMatrix34LPNormalise(&cur->actor->t.t.mat, &cur->transform_matrix);
-                        }
-                    }
-                    for (child = cur->child; child != NULL; child = child->next) {
-                        ResetObjectAndChildren(child);
-                    }
-                    MoveJointedObject(cur, 0, 0.04f);
-                    MergeBoundsIntoParent(cur, NULL);
-                    if (cur->field183_0x1d8 == pObject) {
-                        return -1;
-                    }
-                }
-            }
-        }
-        if (next == pObject) {
-            break;
-        }
-    }
-    if (cnt > 0) {
-        tCollision_contact* contacts;
-        tCollision_contact* dest;
-        tPhysics_object* obj1;
-        float impulses[0x28];
-        int i;
-
-        contacts = (tCollision_contact*)pBuffer1;
-        for (i = 0; i < cnt; i++) {
-            impulses[i] = ComputeContactImpulse(&contacts[i]);
-        }
-        /* 0x4bbe08: contacts the solver left unimpulsed are marked type 9. */
-        for (i = 0; i < cnt; i++) {
-            if (impulses[i] == 0.f) {
-                contacts[i].type = 9;
-            }
-        }
-        gINT_00692dc8 = 0;
-        /* 0x4bbe34: car force callback (ecx = contacts, edx = impulses, push count). */
-        if (pWorld_callbacks->process_forces != NULL) {
-            pWorld_callbacks->process_forces(contacts, impulses, cnt);
-        }
-        /* 0x4bbe9a: impulse-carrying contacts are appended to gCollision_contacts. */
-        for (i = 0; i < cnt; i++) {
-            if (impulses[i] == 0.f) {
-                continue;
-            }
-            if (contacts[i].type == 9) {
-                continue;
-            }
-            if (contacts[i].type == 0xb) {
-                continue;
-            }
-            obj1 = contacts[i].object1;
-            if (contacts[i].object2 != NULL) {
-                if ((obj1->collision_flag & 2) != 0 && (contacts[i].object2->collision_flag & 2) != 0) {
-                    continue;
-                }
-            } else {
-                if ((obj1->collision_flag & 1) != 0) {
-                    continue;
-                }
-            }
-            if (gINT_00692ddc >= 0x32) {
-                continue;
-            }
-            dest = &gCollision_contacts[gINT_00692ddc];
-            memcpy(dest, &contacts[i], sizeof(tCollision_contact));
-            dest->impulse = impulses[i];
-            gINT_00692ddc++;
-        }
-    }
-    return 0;
-}
-#endif
-
 // FUNCTION: CARMA2_HW 0x004baec0
 int C2_NAKED C2_HOOK_FASTCALL SetUpQuickHingeData(tPhysics_object** pObject_list, tPhysics_object* pObject, void* pBuffer1, void* pBuffer2, int pArg, tWorld_callbacks* pWorld_callbacks) {
 #ifndef CARPOCALYPSE2_MATCHING
-#if UINTPTR_MAX > 0xffffffffu
-    return SetUpQuickHingeDataPortable(pObject_list, pObject, pBuffer1, pBuffer2, pArg, pWorld_callbacks);
-#else
     tCollision_contact* contacts;
     tPhysics_object* overlap_head;
     tPhysics_object* list_head;
@@ -21285,7 +20916,7 @@ int C2_NAKED C2_HOOK_FASTCALL SetUpQuickHingeData(tPhysics_object** pObject_list
     a_c = solve_a + joint_rows;
     b_c = solve_b + joint_rows;
     rows_c = rows + joint_rows;
-    FUN_004bf490((int*)gPhysics_buffer3_ptr, 100, (int*)rows, nrows);
+    FUN_004bf490((float*)gPhysics_buffer3_ptr, 100, rows, nrows);
 
     obj = pObject;
     do {
@@ -21415,8 +21046,8 @@ int C2_NAKED C2_HOOK_FASTCALL SetUpQuickHingeData(tPhysics_object** pObject_list
         }
     }
 
-    FUN_004b77b0((int*)solve_b, (int*)rows, joint_rows);
-    if (FUN_004c3b60((float*)gPhysics_buffer3_ptr, solve_b, solve_a, nrows, 100, (int)(uintptr_t)solve_flags, (int*)solve_other, joint_rows, contact_count, (undefined4)(uintptr_t)groups, group_count) != 0) {
+    FUN_004b77b0(solve_b, (tPhysics_joint_data**)rows, joint_rows);
+    if (FUN_004c3b60((float*)gPhysics_buffer3_ptr, solve_b, solve_a, nrows, 100, solve_flags, (int*)solve_other, joint_rows, contact_count, groups, group_count) != 0) {
         gINT_006940a4++;
     }
 
@@ -21485,8 +21116,8 @@ int C2_NAKED C2_HOOK_FASTCALL SetUpQuickHingeData(tPhysics_object** pObject_list
             obj = obj->field183_0x1d8;
         } while (obj != pObject);
         if (changed) {
-            FUN_004bf490((int*)gPhysics_buffer3_ptr, 100, (int*)rows, nrows);
-            FUN_004c3b60((float*)gPhysics_buffer3_ptr, solve_b, solve_a, nrows, 100, (int)(uintptr_t)solve_flags, (int*)solve_other, joint_rows, contact_count, (undefined4)(uintptr_t)groups, group_count);
+            FUN_004bf490((float*)gPhysics_buffer3_ptr, 100, rows, nrows);
+            FUN_004c3b60((float*)gPhysics_buffer3_ptr, solve_b, solve_a, nrows, 100, solve_flags, (int*)solve_other, joint_rows, contact_count, groups, group_count);
         }
     }
 
@@ -21512,7 +21143,7 @@ int C2_NAKED C2_HOOK_FASTCALL SetUpQuickHingeData(tPhysics_object** pObject_list
     }
     if (gINT_00692dc8 == 0) {
         if (pWorld_callbacks->process_joint_forces != NULL) {
-            pWorld_callbacks->process_joint_forces((undefined4)(uintptr_t)rows, (undefined4)(uintptr_t)solve_a, joint_rows);
+            pWorld_callbacks->process_joint_forces(rows, solve_a, joint_rows);
         }
         if (gINT_00692dc8 == 0) {
             for (i = 0; i < joint_rows; i++) {
@@ -21544,7 +21175,7 @@ int C2_NAKED C2_HOOK_FASTCALL SetUpQuickHingeData(tPhysics_object** pObject_list
         }
     }
     if (solve_result != 0 && gINT_00692dc8 == 0) {
-        FUN_004bc190((int*)rows, solve_a, joint_rows, (int)(uintptr_t)pWorld_callbacks);
+        FUN_004bc190(rows, solve_a, joint_rows, pWorld_callbacks);
     }
 
     ring_length = 0;
@@ -21586,7 +21217,7 @@ int C2_NAKED C2_HOOK_FASTCALL SetUpQuickHingeData(tPhysics_object** pObject_list
                     group_rows[k] = p;
                     p++;
                 }
-                FUN_004b77b0((int*)group_b, (int*)group_rows, group->count);
+                FUN_004b77b0(group_b, (tPhysics_joint_data**)group_rows, group->count);
                 RqBackSub(group->field_0x18, group->field_0x14, group_b, group_a, group->count);
                 for (k = 0; k < group->count; k++) {
                     FUN_004b7960((tPhysics_joint_data*)group_rows[k], group_a[k]);
@@ -21620,7 +21251,6 @@ int C2_NAKED C2_HOOK_FASTCALL SetUpQuickHingeData(tPhysics_object** pObject_list
         return -total;
     }
     return total;
-#endif
 #else
     __asm {
             sub esp, 0xac4
@@ -24028,6 +23658,32 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004c0430(float* pFactors, void* pContact_list,
 #pragma auto_inline(off)
 #pragma inline_depth(0)
 // FUNCTION: CARMA2_HW 0x004c0ac0
+/* Contact FRICTION for one solved contact (despite the name, which comes from the symbol list).
+ *
+ * When it runs: DoCollisions solves all contacts of a tick (SetUpQuickHingeData), keeps every
+ * contact that got a normal impulse in gCollision_contacts (with that impulse in ->impulse), and
+ * then calls this once per kept contact. So friction is applied after the normal (push-apart)
+ * impulses, once per contact per tick.
+ *
+ * The model (Coulomb friction, one impulse along the sliding direction):
+ *   1. Velocity of the contact point relative to the other side, in body 1's car space:
+ *        u = (omega x r) + velocity_car_space   (minus the same for body 2, if any)
+ *   2. Keep only the sliding part: tan = u - n (n . u), where n is the contact normal in car space.
+ *      speed = |tan|. Nothing to do when speed < 0.001.
+ *   3. Friction direction d = -tan / speed (against the slide).
+ *   4. Impulse needed to stop the slide: J = speed / K, where K is the effective inverse mass along
+ *      d at the contact point:  K = 1/M1 + d . ((I1^-1 (r1 x d)) x r1)  (+ the same for body 2).
+ *   5. Coulomb limit: J <= max = 0.35 * normal impulse * (1 + friction of each body)
+ *      (for a track face, the face's material friction scales the normal impulse first).
+ *   6. Apply: velocity change dv = d * J / M (in car space: added to velocity_car_space as is, and
+ *      to the world velocity v after rotating by the actor matrix); spin change = J * I^-1 (r x d).
+ *      Body 2 gets the opposite impulse (-J), expressed in its own car space.
+ *   7. CapOmega limits the resulting spin.
+ *
+ * Fixed 2026-11: the port had body 2 pushed in the SAME direction as body 1 (friction created
+ * energy: cars were launched off each other), used the impulse J as a velocity change (mass
+ * ignored), left the inertia out of K, mixed up the two bodies' frames, and had no "rolling" case.
+ * Verified against the original asm by tests/physics_tests.c friction_matches_original. */
 void C2_NAKED C2_HOOK_FASTCALL RotateObjectFirstOrder(void* pContact, tWorld_callbacks* pWorld_callbacks) {
 #ifndef CARPOCALYPSE2_MATCHING
     tCollision_contact* contact;
@@ -24060,197 +23716,197 @@ void C2_NAKED C2_HOOK_FASTCALL RotateObjectFirstOrder(void* pContact, tWorld_cal
     obj1 = contact->object1;
     obj2 = contact->object2;
     if (obj2 != NULL && contact->type != 0xe) {
+        /* body vs body (0x4c0ab0..0x4c11e8). Kept apart: dir1 in body 1's car space, dir2 the same
+         * direction in body 2's car space. The impulse J is opposite on the two bodies, and v gets
+         * J / M (a velocity change), velocity_car_space the car-space change. */
+        br_vector3 dir2;
+        br_vector3 c1;
+        br_vector3 c2;
+        br_vector3 dv1;
+        br_vector3 dv2;
+
         coefficient = contact->impulse;
         obj1->collision_flag |= 2;
         obj2->collision_flag |= 2;
+        /* 1. contact point velocities, each in its own car space; body 2's is then rotated into
+         *    body 1's car space so they can be subtracted */
         BrVector3Cross(&t1, &obj1->omega, &contact->r1);
         BrVector3Cross(&t2, &obj2->omega, &contact->r2);
         BrVector3Accumulate(&t1, &obj1->velocity_car_space);
         BrVector3Accumulate(&t2, &obj2->velocity_car_space);
-        BrMatrix34ApplyV(&tmp, &t2, (br_matrix34*)&obj2->actor->t.t.mat);
-        BrMatrix34TApplyV(&t2, &tmp, (br_matrix34*)&obj1->actor->t.t.mat);
-        rel.v[0] = t1.v[0] - t2.v[0];
-        rel.v[1] = t1.v[1] - t2.v[1];
-        rel.v[2] = t1.v[2] - t2.v[2];
+        BrMatrix34ApplyV(&tmp, &t2, &obj2->actor->t.t.mat);
+        BrMatrix34TApplyV(&t2, &tmp, &obj1->actor->t.t.mat);
+        BrVector3Sub(&rel, &t1, &t2);
+        /* 2. sliding part of the relative velocity (normal brought into the same frame) */
         BrMatrix34ApplyV(&tmp, &contact->normal, &obj1->transform_matrix);
-        BrMatrix34TApplyV(&nw, &tmp, (br_matrix34*)&obj1->actor->t.t.mat);
-        dot = nw.v[0] * rel.v[0] + nw.v[1] * rel.v[1] + nw.v[2] * rel.v[2];
+        BrMatrix34TApplyV(&nw, &tmp, &obj1->actor->t.t.mat);
+        dot = BrVector3Dot(&nw, &rel);
         tan.v[0] = rel.v[0] - nw.v[0] * dot;
         tan.v[1] = rel.v[1] - nw.v[1] * dot;
         tan.v[2] = rel.v[2] - nw.v[2] * dot;
-        speed = sqrtf(tan.v[0] * tan.v[0] + tan.v[1] * tan.v[1] + tan.v[2] * tan.v[2]);
-        max = coefficient * 0.35f;
+        speed = sqrtf(BrVector3Dot(&tan, &tan));
+        /* 5. Coulomb limit: 0.35 * normal impulse, raised by each body's friction */
+        max = coefficient * gFLOAT_0058a848;
         max = obj1->object_friction * max + max;
         max = obj2->object_friction * max + max;
-        if (speed < 0.001f) {
+        if (speed < gFLOAT_0058a84c) {
             CapOmega(obj1);
             CapOmega(obj2);
             return;
         }
-        inv = 1.0f / -speed;
-        dir.v[0] = tan.v[0] * inv;
-        dir.v[1] = tan.v[1] * inv;
-        dir.v[2] = tan.v[2] * inv;
-        BrMatrix34ApplyV(&tmp, &dir, (br_matrix34*)&obj1->actor->t.t.mat);
-        BrMatrix34TApplyV(&dir, &tmp, (br_matrix34*)&obj2->actor->t.t.mat);
+        /* 3. friction direction: against the slide. dir in body 1's car space, dir2 the same
+         *    world direction in body 2's car space */
+        inv = gFLOAT_0058a800 / -speed;
+        BrVector3Scale(&dir, &tan, inv);
+        BrMatrix34ApplyV(&tmp, &dir, &obj1->actor->t.t.mat);
+        BrMatrix34TApplyV(&dir2, &tmp, &obj2->actor->t.t.mat);
+        /* angular response per unit impulse: I^-1 (r x dir). Flag 0x800 = rotation locked. */
         if ((obj1->flags & 0x800) == 0) {
             ix = (contact->r1.v[1] * dir.v[2] - contact->r1.v[2] * dir.v[1]) / obj1->I.v[0];
             iy = (contact->r1.v[2] * dir.v[0] - contact->r1.v[0] * dir.v[2]) / obj1->I.v[1];
             iz = (contact->r1.v[0] * dir.v[1] - contact->r1.v[1] * dir.v[0]) / obj1->I.v[2];
         } else {
-            ix = 0.0f;
-            iy = 0.0f;
-            iz = 0.0f;
+            ix = iy = iz = 0.0f;
         }
         if ((obj2->flags & 0x800) == 0) {
-            jx = (contact->r2.v[1] * dir.v[2] - contact->r2.v[2] * dir.v[1]) / obj2->I.v[0];
-            jy = (contact->r2.v[2] * dir.v[0] - contact->r2.v[0] * dir.v[2]) / obj2->I.v[1];
-            jz = (contact->r2.v[0] * dir.v[1] - contact->r2.v[1] * dir.v[0]) / obj2->I.v[2];
+            jx = (contact->r2.v[1] * dir2.v[2] - contact->r2.v[2] * dir2.v[1]) / obj2->I.v[0];
+            jy = (contact->r2.v[2] * dir2.v[0] - contact->r2.v[0] * dir2.v[2]) / obj2->I.v[1];
+            jz = (contact->r2.v[0] * dir2.v[1] - contact->r2.v[1] * dir2.v[0]) / obj2->I.v[2];
         } else {
-            jx = 0.0f;
-            jy = 0.0f;
-            jz = 0.0f;
+            jx = jy = jz = 0.0f;
         }
-        m1inv = 1.0f / obj1->M;
-        m2inv = 1.0f / obj2->M;
-        denom = (contact->r1.v[1] * dir.v[2] - contact->r1.v[2] * dir.v[1]) * dir.v[0]
-              + (contact->r1.v[2] * dir.v[0] - contact->r1.v[0] * dir.v[2]) * dir.v[1]
-              + (contact->r1.v[0] * dir.v[1] - contact->r1.v[1] * dir.v[0]) * dir.v[2]
-              + m1inv + m2inv;
-        if (fabsf(denom) <= 0.0001f) {
+        m1inv = gFLOAT_0058a800 / obj1->M;
+        m2inv = gFLOAT_0058a800 / obj2->M;
+        /* effective mass along dir: 1/M1 + 1/M2 + dir1 . ((I1^-1 (r1 x dir1)) x r1) + same for body 2 */
+        c1.v[0] = iy * contact->r1.v[2] - iz * contact->r1.v[1];
+        c1.v[1] = iz * contact->r1.v[0] - ix * contact->r1.v[2];
+        c1.v[2] = ix * contact->r1.v[1] - iy * contact->r1.v[0];
+        c2.v[0] = jy * contact->r2.v[2] - jz * contact->r2.v[1];
+        c2.v[1] = jz * contact->r2.v[0] - jx * contact->r2.v[2];
+        c2.v[2] = jx * contact->r2.v[1] - jy * contact->r2.v[0];
+        denom = BrVector3Dot(&dir, &c1) + BrVector3Dot(&dir2, &c2) + m1inv + m2inv;
+        if (fabsf(denom) <= gFLOAT_0058a850) {
             CapOmega(obj1);
             CapOmega(obj2);
             return;
         }
+        /* 4./5. impulse that would stop the slide, clamped by Coulomb */
         J = speed / denom;
         if (J > max) {
             J = max;
         }
-        contact->impulse1.v[0] = dir.v[0] * J;
-        contact->impulse1.v[1] = dir.v[1] * J;
-        contact->impulse1.v[2] = dir.v[2] * J;
-        contact->impulse2.v[0] = dir.v[0] * -J;
-        contact->impulse2.v[1] = dir.v[1] * -J;
-        contact->impulse2.v[2] = dir.v[2] * -J;
+        /* 6. apply +J to body 1 and -J to body 2 (velocity change = impulse / mass) */
+        BrVector3Scale(&dv1, &dir, J / obj1->M);
+        BrVector3Scale(&dv2, &dir2, -(J / obj2->M));
+        BrVector3Scale(&contact->impulse1, &dv1, obj1->M);
+        BrVector3Scale(&contact->impulse2, &dv2, obj2->M);
         contact->type |= 0x100;
         obj1->omega.v[0] += J * ix;
         obj1->omega.v[1] += J * iy;
         obj1->omega.v[2] += J * iz;
-        obj2->omega.v[0] += J * jx;
-        obj2->omega.v[1] += J * jy;
-        obj2->omega.v[2] += J * jz;
-        BrMatrix34ApplyV(&tmp, &dir, (br_matrix34*)&obj1->actor->t.t.mat);
-        obj1->v.v[0] += tmp.v[0] * J;
-        obj1->v.v[1] += tmp.v[1] * J;
-        obj1->v.v[2] += tmp.v[2] * J;
-        obj1->velocity_car_space.v[0] += tmp.v[0] * J;
-        obj1->velocity_car_space.v[1] += tmp.v[1] * J;
-        obj1->velocity_car_space.v[2] += tmp.v[2] * J;
-        BrMatrix34ApplyV(&tmp, &dir, (br_matrix34*)&obj2->actor->t.t.mat);
-        obj2->v.v[0] += tmp.v[0] * J;
-        obj2->v.v[1] += tmp.v[1] * J;
-        obj2->v.v[2] += tmp.v[2] * J;
-        obj2->velocity_car_space.v[0] += tmp.v[0] * J;
-        obj2->velocity_car_space.v[1] += tmp.v[1] * J;
-        obj2->velocity_car_space.v[2] += tmp.v[2] * J;
+        obj2->omega.v[0] += -J * jx;
+        obj2->omega.v[1] += -J * jy;
+        obj2->omega.v[2] += -J * jz;
+        BrMatrix34ApplyV(&tmp, &dv1, &obj1->actor->t.t.mat);
+        BrVector3Accumulate(&obj1->v, &tmp);
+        BrVector3Accumulate(&obj1->velocity_car_space, &dv1);
+        BrMatrix34ApplyV(&tmp, &dv2, &obj2->actor->t.t.mat);
+        BrVector3Accumulate(&obj2->v, &tmp);
+        BrVector3Accumulate(&obj2->velocity_car_space, &dv2);
         CapOmega(obj1);
         CapOmega(obj2);
         return;
     }
     {
+        /* body vs track face (0x4c11e9..0x4c182d) */
         br_vector3 r1d;
-        br_vector3 s1;
-        br_vector3 stmp;
-        br_vector3 srel;
-        br_vector3 snw;
-        br_vector3 stan;
+        br_vector3 slide;
+        br_vector3 nrm;
         br_vector3 sdir;
+        br_vector3 si;
+        br_vector3 sc;
+        br_vector3 dv;
+        br_scalar wn;
         br_scalar sdot;
         br_scalar sspeed;
         br_scalar smax;
-        br_scalar sinv;
         br_scalar sJ;
         br_scalar sdenom;
-        br_scalar sm1inv;
-        br_scalar six;
-        br_scalar siy;
-        br_scalar siz;
-        br_scalar simp0;
 
-        simp0 = contact->impulse;
         obj1->collision_flag |= 1;
         if (contact->type == 1) {
-            r1d.v[0] = contact->r1.v[0] * -0.005f + contact->r1.v[0];
-            r1d.v[1] = contact->r1.v[1] * -0.005f + contact->r1.v[1];
-            r1d.v[2] = contact->r1.v[2] * -0.005f + contact->r1.v[2];
-            s1.v[0] = (obj1->omega.v[1] * r1d.v[2] - obj1->omega.v[2] * r1d.v[1]) + obj1->velocity_car_space.v[0];
-            s1.v[1] = (obj1->omega.v[2] * r1d.v[0] - obj1->omega.v[0] * r1d.v[2]) + obj1->velocity_car_space.v[1];
-            s1.v[2] = (obj1->omega.v[0] * r1d.v[1] - obj1->omega.v[1] * r1d.v[0]) + obj1->velocity_car_space.v[2];
+            /* a point contact is taken slightly inside the body */
+            r1d.v[0] = contact->r1.v[0] * gFLOAT_0058a854 + contact->r1.v[0];
+            r1d.v[1] = contact->r1.v[1] * gFLOAT_0058a854 + contact->r1.v[1];
+            r1d.v[2] = contact->r1.v[2] * gFLOAT_0058a854 + contact->r1.v[2];
         } else {
-            s1.v[0] = (obj1->omega.v[1] * contact->r1.v[2] - obj1->omega.v[2] * contact->r1.v[1]) + obj1->velocity_car_space.v[0];
-            s1.v[1] = (obj1->omega.v[2] * contact->r1.v[0] - obj1->omega.v[0] * contact->r1.v[2]) + obj1->velocity_car_space.v[1];
-            s1.v[2] = (obj1->omega.v[0] * contact->r1.v[1] - obj1->omega.v[1] * contact->r1.v[0]) + obj1->velocity_car_space.v[2];
+            r1d = contact->r1;
         }
-        BrMatrix34ApplyV(&stmp, &s1, &obj1->transform_matrix);
-        BrMatrix34TApplyV(&s1, &stmp, (br_matrix34*)&obj1->actor->t.t.mat);
-        BrMatrix34ApplyV(&stmp, &contact->normal, &obj1->transform_matrix);
-        BrMatrix34TApplyV(&snw, &stmp, (br_matrix34*)&obj1->actor->t.t.mat);
-        sdot = snw.v[0] * s1.v[0] + snw.v[1] * s1.v[1] + snw.v[2] * s1.v[2];
-        stan.v[0] = s1.v[0] - snw.v[0] * sdot;
-        stan.v[1] = s1.v[1] - snw.v[1] * sdot;
-        stan.v[2] = s1.v[2] - snw.v[2] * sdot;
-        sspeed = sqrtf(stan.v[0] * stan.v[0] + stan.v[1] * stan.v[1] + stan.v[2] * stan.v[2]);
+        /* sliding velocity of the contact point, in car space (not transformed) */
+        BrVector3Cross(&slide, &obj1->omega, &r1d);
+        BrVector3Accumulate(&slide, &obj1->velocity_car_space);
+        BrMatrix34ApplyV(&tmp, &contact->normal, &obj1->transform_matrix);
+        BrMatrix34TApplyV(&nrm, &tmp, &obj1->actor->t.t.mat);
+        /* keep only the tangential (sliding) part of the velocity */
+        sdot = BrVector3Dot(&nrm, &slide);
+        slide.v[0] -= nrm.v[0] * sdot;
+        slide.v[1] -= nrm.v[1] * sdot;
+        slide.v[2] -= nrm.v[2] * sdot;
         if (pWorld_callbacks != NULL && pWorld_callbacks->get_friction_from_face != NULL && contact->field_0xc != NULL) {
-            smax = pWorld_callbacks->get_friction_from_face(contact->field_0xc) * simp0;
+            smax = pWorld_callbacks->get_friction_from_face(contact->field_0xc) * contact->impulse;
         } else {
-            smax = simp0;
+            smax = contact->impulse;
         }
-        smax = smax * 0.35f;
+        sspeed = sqrtf(BrVector3Dot(&slide, &slide));
+        smax = smax * gFLOAT_0058a848;
         smax = obj1->world_friction * smax + smax;
-        if (sspeed < 0.001f) {
-            CapOmega(obj1);
+        if (sspeed < gFLOAT_0058a84c) {
             return;
         }
-        sinv = 1.0f / -sspeed;
-        sdir.v[0] = stan.v[0] * sinv;
-        sdir.v[1] = stan.v[1] * sinv;
-        sdir.v[2] = stan.v[2] * sinv;
+        BrVector3Scale(&sdir, &slide, gFLOAT_0058a800 / -sspeed);
         if ((obj1->flags & 0x800) == 0) {
-            six = (contact->r1.v[1] * sdir.v[2] - contact->r1.v[2] * sdir.v[1]) / obj1->I.v[0];
-            siy = (contact->r1.v[2] * sdir.v[0] - contact->r1.v[0] * sdir.v[2]) / obj1->I.v[1];
-            siz = (contact->r1.v[0] * sdir.v[1] - contact->r1.v[1] * sdir.v[0]) / obj1->I.v[2];
+            BrVector3Cross(&si, &contact->r1, &sdir);
+            si.v[0] /= obj1->I.v[0];
+            si.v[1] /= obj1->I.v[1];
+            si.v[2] /= obj1->I.v[2];
         } else {
-            six = 0.0f;
-            siy = 0.0f;
-            siz = 0.0f;
+            BrVector3Set(&si, 0.f, 0.f, 0.f);
         }
-        sm1inv = 1.0f / obj1->M;
-        sdenom = (contact->r1.v[1] * sdir.v[2] - contact->r1.v[2] * sdir.v[1]) * sdir.v[0]
-               + (contact->r1.v[2] * sdir.v[0] - contact->r1.v[0] * sdir.v[2]) * sdir.v[1]
-               + (contact->r1.v[0] * sdir.v[1] - contact->r1.v[1] * sdir.v[0]) * sdir.v[2]
-               + sm1inv;
-        if (fabsf(sdenom) <= 0.0001f) {
-            CapOmega(obj1);
+        /* rolling: little spin about the normal, friction would add to the spin, and the body
+         * barely moves. Drop the spin about the normal and brake the car-space velocity directly. */
+        wn = BrVector3Dot(&obj1->omega, &contact->normal);
+        if (fabsf(wn) < gFLOAT_0058a858 && BrVector3Dot(&obj1->omega, &si) < gFLOAT_0058a768
+                && BrVector3Dot(&obj1->v, &obj1->v) < gDOUBLE_0058a7a0) {
+            obj1->omega.v[0] -= contact->normal.v[0] * wn;
+            obj1->omega.v[1] -= contact->normal.v[1] * wn;
+            obj1->omega.v[2] -= contact->normal.v[2] * wn;
+            BrVector3SetFloat(&si, 0.f, 0.f, 0.f);
+            sspeed = sqrtf(BrVector3Dot(&obj1->velocity_car_space, &obj1->velocity_car_space));
+            if (sspeed < gFLOAT_0058a84c) {
+                return;
+            }
+            sdir.v[0] = obj1->velocity_car_space.v[0] / -sspeed;
+            sdir.v[1] = obj1->velocity_car_space.v[1] / -sspeed;
+            sdir.v[2] = obj1->velocity_car_space.v[2] / -sspeed;
+        }
+        BrVector3Cross(&sc, &si, &contact->r1);
+        sdenom = BrVector3Dot(&sdir, &sc) + gFLOAT_0058a800 / obj1->M;
+        if (fabsf(sdenom) <= gFLOAT_0058a850) {
             return;
         }
         sJ = sspeed / sdenom;
         if (sJ > smax) {
             sJ = smax;
         }
-        contact->impulse1.v[0] = obj1->M * sdir.v[0] * sJ * sm1inv;
-        contact->impulse1.v[1] = obj1->M * sdir.v[1] * sJ * sm1inv;
-        contact->impulse1.v[2] = obj1->M * sdir.v[2] * sJ * sm1inv;
+        BrVector3Scale(&dv, &sdir, sJ / obj1->M);
+        BrVector3Scale(&contact->impulse1, &dv, obj1->M);
         contact->type |= 0x100;
-        obj1->omega.v[0] += sJ * six;
-        obj1->omega.v[1] += sJ * siy;
-        obj1->omega.v[2] += sJ * siz;
-        BrMatrix34ApplyV(&stmp, &sdir, (br_matrix34*)&obj1->actor->t.t.mat);
-        obj1->v.v[0] += stmp.v[0] * sJ;
-        obj1->v.v[1] += stmp.v[1] * sJ;
-        obj1->v.v[2] += stmp.v[2] * sJ;
-        obj1->velocity_car_space.v[0] += stmp.v[0] * sJ;
-        obj1->velocity_car_space.v[1] += stmp.v[1] * sJ;
-        obj1->velocity_car_space.v[2] += stmp.v[2] * sJ;
+        obj1->omega.v[0] += sJ * si.v[0];
+        obj1->omega.v[1] += sJ * si.v[1];
+        obj1->omega.v[2] += sJ * si.v[2];
+        BrMatrix34ApplyV(&tmp, &dv, &obj1->actor->t.t.mat);
+        BrVector3Accumulate(&obj1->v, &tmp);
+        BrVector3Accumulate(&obj1->velocity_car_space, &dv);
         CapOmega(obj1);
     }
 
@@ -26307,6 +25963,7 @@ void C2_NAKED C2_HOOK_FASTCALL DoCollisions(tPhysics_object** pObject_list, tWor
     tail->next = NULL;
     *pObject_list = head;
 
+    CollisionDebug_Begin();
     do {
         gPrepared_objects = 0;
         for (obj = *pObject_list; obj != NULL; obj = obj->next) {
@@ -27257,22 +26914,22 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004b8350(tPhysics_object* pObject, tCollision_
             break;
 
         case eJoint_quick_hinge: {
-            tPhysics_joint_data* joint_data;
+            tPhysics_quick_hinge_data* joint_data;
 
-            joint_data = (tPhysics_joint_data*)GetPhysicsScratchPointer(0xd0);
-            IncreasePhysicsScratchPointer(0xd0);
-            pObject->field_0x1e4 = (int)(uintptr_t)joint_data;
-            other->field_0x1e4 = (int)(uintptr_t)((tU8*)joint_data + 0x68);
-            *(int*)(uintptr_t)pObject->field_0x1e4 = 0;
-            *(tPhysics_object**)(uintptr_t)(pObject->field_0x1e4 + 4) = other;
-            *(int*)(uintptr_t)other->field_0x1e4 = 0;
-            *(tPhysics_object**)(uintptr_t)(other->field_0x1e4 + 4) = pObject;
+            joint_data = (tPhysics_quick_hinge_data*)GetPhysicsScratchPointer(2 * sizeof(tPhysics_quick_hinge_data));
+            IncreasePhysicsScratchPointer(2 * sizeof(tPhysics_quick_hinge_data));
+            pObject->field_0x1e4 = &joint_data[0];
+            other->field_0x1e4 = &joint_data[1];
+            pObject->field_0x1e4->active = 0;
+            pObject->field_0x1e4->partner = other;
+            other->field_0x1e4->active = 0;
+            other->field_0x1e4->partner = pObject;
 
             BrMatrix34LPInverse((br_matrix34*)inverse, &pObject->transform_matrix);
-            BrMatrix34Mul((br_matrix34*)(uintptr_t)(pObject->field_0x1e4 + 0x38), &other->transform_matrix, (br_matrix34*)inverse);
-            BrMatrix34LPInverse((br_matrix34*)(uintptr_t)(other->field_0x1e4 + 0x38), (br_matrix34*)(uintptr_t)(pObject->field_0x1e4 + 0x38));
-            *(int*)(uintptr_t)pObject->field_0x1e4 = 1;
-            *(int*)(uintptr_t)other->field_0x1e4 = 1;
+            BrMatrix34Mul(&pObject->field_0x1e4->mat2, &other->transform_matrix, (br_matrix34*)inverse);
+            BrMatrix34LPInverse(&other->field_0x1e4->mat2, &pObject->field_0x1e4->mat2);
+            pObject->field_0x1e4->active = 1;
+            other->field_0x1e4->active = 1;
             FUN_004b8cf0(pObject);
 
             fVar1 = pObject->physics_joint1->parent_bone_axis.v[1] * other->omega.v[1]
@@ -28782,7 +28439,7 @@ int C2_NAKED C2_HOOK_FASTCALL SetObjectNetworkStuff(const tU8* pBuffer, tPhysics
         pObject->omega.v[0] += joint->hinge_axis.v[0] * relative_rate;
         pObject->omega.v[1] += joint->hinge_axis.v[1] * relative_rate;
         pObject->omega.v[2] += joint->hinge_axis.v[2] * relative_rate;
-        FUN_0049cb00(pObject, matrix, (int)parent_matrix);
+        FUN_0049cb00(pObject, matrix, parent_matrix);
         result = 0xC;
         break;
     case 2:
@@ -28800,7 +28457,7 @@ int C2_NAKED C2_HOOK_FASTCALL SetObjectNetworkStuff(const tU8* pBuffer, tPhysics
         quat.w = quat.w + quat.w - gFLOAT_0058a3f8;
         BrQuatNormalise(&quat, &quat);
         BrQuatToMatrix34(matrix, &quat);
-        FUN_0049cb00(pObject, matrix, (int)parent_matrix);
+        FUN_0049cb00(pObject, matrix, parent_matrix);
         result = 0x10;
         break;
     default:
@@ -29256,7 +28913,7 @@ int C2_NAKED C2_HOOK_FASTCALL SetObjectNetworkStuff(const tU8* pBuffer, tPhysics
 }
 
 // FUNCTION: CARMA2_HW 0x0049cb00
-void C2_NAKED C2_HOOK_FASTCALL FUN_0049cb00(tPhysics_object* pObject, br_matrix34* pMatrix, int pParent_matrix) {
+void C2_NAKED C2_HOOK_FASTCALL FUN_0049cb00(tPhysics_object* pObject, br_matrix34* pMatrix, br_matrix34* pParent_matrix) {
 #ifndef CARPOCALYPSE2_MATCHING
     float fVar1;
     float fVar2;
@@ -29293,9 +28950,9 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0049cb00(tPhysics_object* pObject, br_matrix3
     temp1.v[2] = fVar4 * fVar9 - fVar6 * fVar10;
     BrMatrix34ApplyV(&pObject->v, &temp1, matrix);
 
-    if (pParent_matrix != 0) {
+    if (pParent_matrix != NULL) {
         parent = pObject->parent;
-        parent_matrix = (br_matrix34*)pParent_matrix;
+        parent_matrix = pParent_matrix;
 
         fVar10 = joint->field_0x14.v[1] - parent->cmpos.v[1];
         fVar9 = joint->field_0x14.v[2] - parent->cmpos.v[2];
@@ -29630,17 +29287,13 @@ void C2_HOOK_FASTCALL FreePhysicsJoint(tPhysics_joint* pJoint) {
 
 // FUNCTION: CARMA2_HW 0x004b8cf0
 void C2_HOOK_FASTCALL FUN_004b8cf0(tPhysics_object* pObject) {
-    int uVar1;
-    int uVar2;
+    tPhysics_quick_hinge_data* qh1;
+    tPhysics_quick_hinge_data* qh2;
     int i;
-    int* piVar4;
-    char* puVar3;
-    int local_174[6];
-    float local_15c[15];
-    /* retail esp+0x120/0xc0/0x60: three consecutive 0x60-byte solver rows, walked below by
-     * stepping 0x60 bytes from the first. Separate locals only worked where the compiler happened
-     * to lay them out contiguously (MSVC x86); GCC/ARM did not and the solver read garbage objects
-     * (Vita 00.23 crash in SetUpForce via FUN_004bf490). */
+    tCollision_contact* row_ptrs[3];
+    float rhs[3];
+    float sol[3];
+    float mat_3x3[9];
     union {
         tCollision_contact contact;
         tPhysics_joint_data joint;
@@ -29649,46 +29302,37 @@ void C2_HOOK_FASTCALL FUN_004b8cf0(tPhysics_object* pObject) {
     tPhysics_object* pOther;
 
     pObject2 = pObject->field_0x230;
-    pOther = (tPhysics_object*)*(int*)(pObject->field_0x1e4 + 4);
+    pOther = pObject->field_0x1e4->partner;
     if (pOther != pObject2) {
         pObject2 = pObject;
         pObject = pOther;
     }
-    CreateJointForce(pObject, pObject2, &rows[0].contact, (br_vector3*)((char*)pObject->physics_joint1 + 0x38));
-    CreateJointTorque(pObject, pObject2, &rows[1].joint, (br_vector3*)((char*)pObject->physics_joint1 + 0x20));
-    CreateJointTorque(pObject, pObject2, &rows[2].joint, (br_vector3*)((char*)pObject->physics_joint1 + 0x2c));
-    piVar4 = local_174;
-    puVar3 = (char*)rows;
-    i = 3;
-    do {
-        *piVar4 = (int)puVar3;
-        puVar3 += 0x60;
-        piVar4++;
-        i--;
-    } while (i != 0);
-    uVar1 = pObject2->field_0x1e4;
-    uVar2 = pObject->field_0x1e4;
-    pObject->field_0x1e4 = 0;
-    pObject2->field_0x1e4 = 0;
-    FUN_004bf490((int*)&local_15c[3], 3, local_174, 3);
-    FUN_004be350((float*)(uintptr_t)(uVar2 + 8), &local_15c[3]);
-    FUN_004b77b0(&local_174[3], local_174, 3);
-    BrMatrix34ApplyV((br_vector3*)&local_15c[0], (br_vector3*)&local_174[3], (br_matrix34*)(uintptr_t)(uVar2 + 8));
-    i = 0;
-    do {
-        FUN_004b7960((tPhysics_joint_data*)*(int*)((char*)local_174 + i), *(float*)((char*)local_15c + i));
-        i += 4;
-    } while (i < 0xc);
-    pObject->field_0x1e4 = uVar2;
-    pObject2->field_0x1e4 = uVar1;
+    CreateJointForce(pObject, pObject2, (tPhysics_joint_force*)&rows[0].contact, &pObject->physics_joint1->hinge_axis);
+    CreateJointTorque(pObject, pObject2, (tPhysics_joint_force*)&rows[1].joint, &pObject->physics_joint1->hinge_axis2);
+    CreateJointTorque(pObject, pObject2, (tPhysics_joint_force*)&rows[2].joint, &pObject->physics_joint1->hinge_axis3);
+    for (i = 0; i < 3; i++) {
+        row_ptrs[i] = &rows[i].contact;
+    }
+    qh1 = pObject->field_0x1e4;
+    qh2 = pObject2->field_0x1e4;
+    pObject->field_0x1e4 = NULL;
+    pObject2->field_0x1e4 = NULL;
+    FUN_004bf490(mat_3x3, 3, row_ptrs, 3);
+    FUN_004be350((float*)&qh1->mat1, mat_3x3);
+    FUN_004b77b0(rhs, (tPhysics_joint_data**)row_ptrs, 3);
+    BrMatrix34ApplyV((br_vector3*)sol, (br_vector3*)rhs, &qh1->mat1);
+    for (i = 0; i < 3; i++) {
+        FUN_004b7960(&rows[i].joint, sol[i]);
+    }
+    pObject->field_0x1e4 = qh1;
+    pObject2->field_0x1e4 = qh2;
 }
 
 // FUNCTION: CARMA2_HW 0x004bf490
-void C2_NAKED C2_HOOK_FASTCALL FUN_004bf490(int* param_1, int param_2, int* param_3, int param_4) {
+void C2_NAKED C2_HOOK_FASTCALL FUN_004bf490(float* pDestination, int pStride, tCollision_contact** pRows, int pCount) {
 #ifndef CARPOCALYPSE2_MATCHING
   /* Keep each four-byte stack slot addressable for contiguous vector outputs. */
   union { int i[62]; float f[62]; } local_storage;
-#define local_e0 local_storage.i[6]
 #define local_dc local_storage.f[7]
 #define local_d8 local_storage.f[8]
 #define local_d4 local_storage.f[9]
@@ -29713,13 +29357,9 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004bf490(int* param_1, int param_2, int* para
 #define local_88 local_storage.f[28]
 #define local_84 local_storage.f[29]
 #define local_80 local_storage.f[30]
-#define local_7c local_storage.i[31]
 #define local_78 local_storage.i[32]
 #define local_74 local_storage.i[33]
 #define local_70 local_storage.i[34]
-#define local_6c local_storage.i[35]
-#define local_68 local_storage.i[36]
-#define local_64 local_storage.i[37]
 #define local_60 local_storage.f[38]
 #define local_5c local_storage.f[39]
 #define local_58 local_storage.f[40]
@@ -29744,411 +29384,404 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004bf490(int* param_1, int param_2, int* para
 #define local_c local_storage.f[59]
 #define local_8 local_storage.f[60]
 #define local_4 local_storage.f[61]
-  int iVar1;
+  tCollision_contact* row;
+  tCollision_contact* r;
+  tCollision_contact** ppRow;
   float fVar2;
-  int iVar3;
+  tPhysics_object* partner1;
+  tPhysics_object* partner2;
+  tPhysics_object* o1;
+  tPhysics_object* o2;
   float *pfVar4;
-  int *piVar5;
   float *pfVar6;
   int iVar7;
-  int iVar8;
-  int iVar9;
+  int inner_cnt;
 
   local_74 = 0;
-  local_78 = param_2;
-  local_64 = (int)(uintptr_t)param_1;
-  if (0 < param_4) {
+  local_78 = pStride;
+  if (0 < pCount) {
     do {
       iVar7 = local_74;
-      iVar1 = param_3[local_74];
-      iVar9 = *(int *)(iVar1 + 8);
-      iVar8 = *(int *)(iVar1 + 4);
-      if ((iVar9 != 0) && (*(int *)(iVar1 + 0x5c) == 0xe)) {
-        iVar9 = 0;
+      row = pRows[local_74];
+      o2 = row->object2;
+      o1 = row->object1;
+      if ((o2 != NULL) && (row->type == 0xe)) {
+        o2 = NULL;
       }
-      local_7c = iVar8;
-      if (*(int *)(iVar1 + 0x5c) == 0xb) {
-        iVar9 = *(int *)(iVar1 + 4);
-        iVar8 = *(int *)(iVar1 + 8);
-        iVar3 = (int)(uintptr_t)FUN_004be550(&local_c4, &local_48, &local_94, &local_30, (const br_vector3*)(iVar1 + 0x2c), (tPhysics_object*)iVar9);
-        if (iVar8 != 0) {
-          local_6c = (int)(uintptr_t)FUN_004be550(&local_a0, &local_18, &local_b8, &local_3c, (const br_vector3*)(iVar1 + 0x38), (tPhysics_object*)iVar8);
+      if (row->type == 0xb) {
+        o2 = row->object2;
+        partner1 = FUN_004be550((br_vector3*)&local_c4, (br_vector3*)&local_48, (br_vector3*)&local_94, (br_vector3*)&local_30, &row->normal, o1);
+        partner2 = NULL;
+        if (o2 != NULL) {
+          partner2 = FUN_004be550((br_vector3*)&local_a0, (br_vector3*)&local_18, (br_vector3*)&local_b8, (br_vector3*)&local_3c, &row->field_0x38, o2);
         }
         if (-1 < iVar7) {
-          pfVar6 = (float *)(local_64 + iVar7 * local_78 * 4);
-          pfVar4 = (float *)(local_64 + iVar7 * 4);
-          local_7c = iVar7 + 1;
-          piVar5 = param_3;
+          pfVar6 = pDestination + iVar7 * local_78;
+          pfVar4 = pDestination + iVar7;
+          inner_cnt = iVar7 + 1;
+          ppRow = pRows;
           do {
-            iVar1 = *piVar5;
-            if (*(int *)(iVar1 + 0x5c) == 0xb) {
-              if (*(int *)(iVar1 + 4) == iVar9) {
-                *pfVar4 = *(float *)(iVar1 + 0x2c) * local_c4 +
-                          *(float *)(iVar1 + 0x30) * local_c0 + *(float *)(iVar1 + 0x34) * local_bc;
+            r = *ppRow;
+            if (r->type == 0xb) {
+              if (r->object1 == o1) {
+                *pfVar4 = r->normal.v[0] * local_c4 +
+                          r->normal.v[1] * local_c0 + r->normal.v[2] * local_bc;
               }
-              else if (*(int *)(iVar1 + 8) == iVar9) {
-                *pfVar4 = -(*(float *)(iVar1 + 0x40) * local_bc +
-                           *(float *)(iVar1 + 0x38) * local_c4 + *(float *)(iVar1 + 0x3c) * local_c0
-                           );
+              else if (r->object2 == o1) {
+                *pfVar4 = -(r->field_0x38.v[2] * local_bc +
+                           r->field_0x38.v[0] * local_c4 + r->field_0x38.v[1] * local_c0);
               }
               else {
                 *pfVar4 = 0.0;
               }
-              if (iVar3 != 0) {
-                iVar1 = *piVar5;
-                if (*(int *)(iVar1 + 4) == iVar3) {
-                  fVar2 = *(float *)(iVar1 + 0x2c) * local_94 +
-                          *(float *)(iVar1 + 0x30) * local_90 + *(float *)(iVar1 + 0x34) * local_8c
+              if (partner1 != NULL) {
+                if (r->object1 == partner1) {
+                  fVar2 = r->normal.v[0] * local_94 +
+                          r->normal.v[1] * local_90 + r->normal.v[2] * local_8c
                           + *pfVar4;
                 }
                 else {
-                  if (*(int *)(iVar1 + 8) != iVar3) goto LAB_004bf646;
-                  fVar2 = *pfVar4 - (*(float *)(iVar1 + 0x40) * local_8c +
-                                    *(float *)(iVar1 + 0x38) * local_94 +
-                                    *(float *)(iVar1 + 0x3c) * local_90);
+                  if (r->object2 != partner1) goto LAB_004bf646;
+                  fVar2 = *pfVar4 - (r->field_0x38.v[2] * local_8c +
+                                    r->field_0x38.v[0] * local_94 +
+                                    r->field_0x38.v[1] * local_90);
                 }
                 *pfVar4 = fVar2;
               }
 LAB_004bf646:
-              if (iVar8 != 0) {
-                iVar1 = *piVar5;
-                if (*(int *)(iVar1 + 4) == iVar8) {
-                  fVar2 = *pfVar4 - (*(float *)(iVar1 + 0x2c) * local_a0 +
-                                    *(float *)(iVar1 + 0x30) * local_9c +
-                                    *(float *)(iVar1 + 0x34) * local_98);
+              if (o2 != NULL) {
+                if (r->object1 == o2) {
+                  fVar2 = *pfVar4 - (r->normal.v[0] * local_a0 +
+                                    r->normal.v[1] * local_9c +
+                                    r->normal.v[2] * local_98);
 LAB_004bf6a6:
                   *pfVar4 = fVar2;
                 }
-                else if (*(int *)(iVar1 + 8) == iVar8) {
-                  fVar2 = *(float *)(iVar1 + 0x40) * local_98 +
-                          *(float *)(iVar1 + 0x38) * local_a0 + *(float *)(iVar1 + 0x3c) * local_9c
+                else if (r->object2 == o2) {
+                  fVar2 = r->field_0x38.v[2] * local_98 +
+                          r->field_0x38.v[0] * local_a0 + r->field_0x38.v[1] * local_9c
                           + *pfVar4;
                   goto LAB_004bf6a6;
                 }
-                if (local_6c != 0) {
-                  iVar1 = *piVar5;
-                  if (*(int *)(iVar1 + 4) == local_6c) {
-                    *pfVar4 = *pfVar4 - (*(float *)(iVar1 + 0x2c) * local_b8 +
-                                        *(float *)(iVar1 + 0x30) * local_b4 +
-                                        *(float *)(iVar1 + 0x34) * local_b0);
+                if (partner2 != NULL) {
+                  if (r->object1 == partner2) {
+                    *pfVar4 = *pfVar4 - (r->normal.v[0] * local_b8 +
+                                        r->normal.v[1] * local_b4 +
+                                        r->normal.v[2] * local_b0);
                   }
-                  else if (*(int *)(iVar1 + 8) == local_6c) {
-                    *pfVar4 = *(float *)(iVar1 + 0x40) * local_b0 +
-                              *(float *)(iVar1 + 0x38) * local_b8 +
-                              *(float *)(iVar1 + 0x3c) * local_b4 + *pfVar4;
+                  else if (r->object2 == partner2) {
+                    *pfVar4 = r->field_0x38.v[2] * local_b0 +
+                              r->field_0x38.v[0] * local_b8 +
+                              r->field_0x38.v[1] * local_b4 + *pfVar4;
                   }
                 }
               }
             }
             else {
-              if (*(int *)(iVar1 + 4) == iVar9) {
-                *pfVar4 = *(float *)(iVar1 + 0x2c) *
-                          ((*(float *)(iVar1 + 0x1c) * local_c0 -
-                           *(float *)(iVar1 + 0x18) * local_bc) + local_48) +
-                          *(float *)(iVar1 + 0x34) *
-                          ((*(float *)(iVar1 + 0x18) * local_c4 -
-                           *(float *)(iVar1 + 0x14) * local_c0) + local_40) +
-                          *(float *)(iVar1 + 0x30) *
-                          ((*(float *)(iVar1 + 0x14) * local_bc -
-                           *(float *)(iVar1 + 0x1c) * local_c4) + local_44);
+              if (r->object1 == o1) {
+                *pfVar4 = r->normal.v[0] *
+                          ((r->r1.v[2] * local_c0 -
+                           r->r1.v[1] * local_bc) + local_48) +
+                          r->normal.v[2] *
+                          ((r->r1.v[1] * local_c4 -
+                           r->r1.v[0] * local_c0) + local_40) +
+                          r->normal.v[1] *
+                          ((r->r1.v[0] * local_bc -
+                           r->r1.v[2] * local_c4) + local_44);
               }
-              else if (*(int *)(iVar1 + 8) == iVar9) {
-                *pfVar4 = -(*(float *)(iVar1 + 0x40) *
-                            ((*(float *)(iVar1 + 0x24) * local_c4 -
-                             *(float *)(iVar1 + 0x20) * local_c0) + local_40) +
-                           *(float *)(iVar1 + 0x3c) *
-                           ((*(float *)(iVar1 + 0x20) * local_bc -
-                            *(float *)(iVar1 + 0x28) * local_c4) + local_44) +
-                           *(float *)(iVar1 + 0x38) *
-                           ((*(float *)(iVar1 + 0x28) * local_c0 -
-                            *(float *)(iVar1 + 0x24) * local_bc) + local_48));
+              else if (r->object2 == o1) {
+                *pfVar4 = -(r->field_0x38.v[2] *
+                            ((r->r2.v[1] * local_c4 -
+                             r->r2.v[0] * local_c0) + local_40) +
+                           r->field_0x38.v[1] *
+                           ((r->r2.v[0] * local_bc -
+                            r->r2.v[2] * local_c4) + local_44) +
+                           r->field_0x38.v[0] *
+                           ((r->r2.v[2] * local_c0 -
+                            r->r2.v[1] * local_bc) + local_48));
               }
               else {
                 *pfVar4 = 0.0;
               }
-              if (iVar3 != 0) {
-                iVar1 = *piVar5;
-                if (*(int *)(iVar1 + 4) == iVar3) {
-                  fVar2 = *(float *)(iVar1 + 0x2c) *
-                          ((*(float *)(iVar1 + 0x1c) * local_90 -
-                           *(float *)(iVar1 + 0x18) * local_8c) + local_30) +
-                          *(float *)(iVar1 + 0x34) *
-                          ((*(float *)(iVar1 + 0x18) * local_94 -
-                           *(float *)(iVar1 + 0x14) * local_90) + local_28) +
-                          *(float *)(iVar1 + 0x30) *
-                          ((*(float *)(iVar1 + 0x14) * local_8c -
-                           *(float *)(iVar1 + 0x1c) * local_94) + local_2c) + *pfVar4;
+              if (partner1 != NULL) {
+                if (r->object1 == partner1) {
+                  fVar2 = r->normal.v[0] *
+                          ((r->r1.v[2] * local_90 -
+                           r->r1.v[1] * local_8c) + local_30) +
+                          r->normal.v[2] *
+                          ((r->r1.v[1] * local_94 -
+                           r->r1.v[0] * local_90) + local_28) +
+                          r->normal.v[1] *
+                          ((r->r1.v[0] * local_8c -
+                           r->r1.v[2] * local_94) + local_2c) + *pfVar4;
                 }
                 else {
-                  if (*(int *)(iVar1 + 8) != iVar3) goto LAB_004bf981;
-                  fVar2 = *pfVar4 - (*(float *)(iVar1 + 0x40) *
-                                     ((*(float *)(iVar1 + 0x24) * local_94 -
-                                      *(float *)(iVar1 + 0x20) * local_90) + local_28) +
-                                    *(float *)(iVar1 + 0x3c) *
-                                    ((*(float *)(iVar1 + 0x20) * local_8c -
-                                     *(float *)(iVar1 + 0x28) * local_94) + local_2c) +
-                                    *(float *)(iVar1 + 0x38) *
-                                    ((*(float *)(iVar1 + 0x28) * local_90 -
-                                     *(float *)(iVar1 + 0x24) * local_8c) + local_30));
+                  if (r->object2 != partner1) goto LAB_004bf981;
+                  fVar2 = *pfVar4 - (r->field_0x38.v[2] *
+                                     ((r->r2.v[1] * local_94 -
+                                      r->r2.v[0] * local_90) + local_28) +
+                                    r->field_0x38.v[1] *
+                                    ((r->r2.v[0] * local_8c -
+                                     r->r2.v[2] * local_94) + local_2c) +
+                                    r->field_0x38.v[0] *
+                                    ((r->r2.v[2] * local_90 -
+                                     r->r2.v[1] * local_8c) + local_30));
                 }
                 *pfVar4 = fVar2;
               }
 LAB_004bf981:
-              if (iVar8 == 0) goto LAB_004bfbea;
-              iVar1 = *piVar5;
-              if (*(int *)(iVar1 + 4) == iVar8) {
-                fVar2 = *pfVar4 - (*(float *)(iVar1 + 0x2c) *
-                                   ((*(float *)(iVar1 + 0x1c) * local_9c -
-                                    *(float *)(iVar1 + 0x18) * local_98) + local_18) +
-                                  *(float *)(iVar1 + 0x34) *
-                                  ((*(float *)(iVar1 + 0x18) * local_a0 -
-                                   *(float *)(iVar1 + 0x14) * local_9c) + local_10) +
-                                  *(float *)(iVar1 + 0x30) *
-                                  ((*(float *)(iVar1 + 0x14) * local_98 -
-                                   *(float *)(iVar1 + 0x1c) * local_a0) + local_14));
+              if (o2 == NULL) goto LAB_004bfbea;
+              if (r->object1 == o2) {
+                fVar2 = *pfVar4 - (r->normal.v[0] *
+                                   ((r->r1.v[2] * local_9c -
+                                    r->r1.v[1] * local_98) + local_18) +
+                                  r->normal.v[2] *
+                                  ((r->r1.v[1] * local_a0 -
+                                   r->r1.v[0] * local_9c) + local_10) +
+                                  r->normal.v[1] *
+                                  ((r->r1.v[0] * local_98 -
+                                   r->r1.v[2] * local_a0) + local_14));
 LAB_004bfaae:
                 *pfVar4 = fVar2;
               }
-              else if (*(int *)(iVar1 + 8) == iVar8) {
-                fVar2 = *(float *)(iVar1 + 0x40) *
-                        ((*(float *)(iVar1 + 0x24) * local_a0 - *(float *)(iVar1 + 0x20) * local_9c)
+              else if (r->object2 == o2) {
+                fVar2 = r->field_0x38.v[2] *
+                        ((r->r2.v[1] * local_a0 - r->r2.v[0] * local_9c)
                         + local_10) +
-                        *(float *)(iVar1 + 0x3c) *
-                        ((*(float *)(iVar1 + 0x20) * local_98 - *(float *)(iVar1 + 0x28) * local_a0)
+                        r->field_0x38.v[1] *
+                        ((r->r2.v[0] * local_98 - r->r2.v[2] * local_a0)
                         + local_14) +
-                        *(float *)(iVar1 + 0x38) *
-                        ((*(float *)(iVar1 + 0x28) * local_9c - *(float *)(iVar1 + 0x24) * local_98)
+                        r->field_0x38.v[0] *
+                        ((r->r2.v[2] * local_9c - r->r2.v[1] * local_98)
                         + local_18) + *pfVar4;
                 goto LAB_004bfaae;
               }
-              if (local_6c != 0) {
-                iVar1 = *piVar5;
-                if (*(int *)(iVar1 + 4) == local_6c) {
-                  fVar2 = *pfVar4 - (*(float *)(iVar1 + 0x2c) *
-                                     ((*(float *)(iVar1 + 0x1c) * local_b4 -
-                                      *(float *)(iVar1 + 0x18) * local_b0) + local_3c) +
-                                    *(float *)(iVar1 + 0x34) *
-                                    ((*(float *)(iVar1 + 0x18) * local_b8 -
-                                     *(float *)(iVar1 + 0x14) * local_b4) + local_34) +
-                                    *(float *)(iVar1 + 0x30) *
-                                    ((*(float *)(iVar1 + 0x14) * local_b0 -
-                                     *(float *)(iVar1 + 0x1c) * local_b8) + local_38));
+              if (partner2 != NULL) {
+                if (r->object1 == partner2) {
+                  fVar2 = *pfVar4 - (r->normal.v[0] *
+                                     ((r->r1.v[2] * local_b4 -
+                                      r->r1.v[1] * local_b0) + local_3c) +
+                                    r->normal.v[2] *
+                                    ((r->r1.v[1] * local_b8 -
+                                     r->r1.v[0] * local_b4) + local_34) +
+                                    r->normal.v[1] *
+                                    ((r->r1.v[0] * local_b0 -
+                                     r->r1.v[2] * local_b8) + local_38));
                 }
                 else {
-                  if (*(int *)(iVar1 + 8) != local_6c) goto LAB_004bfbea;
-                  fVar2 = *(float *)(iVar1 + 0x40) *
-                          ((*(float *)(iVar1 + 0x24) * local_b8 -
-                           *(float *)(iVar1 + 0x20) * local_b4) + local_34) +
-                          *(float *)(iVar1 + 0x3c) *
-                          ((*(float *)(iVar1 + 0x20) * local_b0 -
-                           *(float *)(iVar1 + 0x28) * local_b8) + local_38) +
-                          *(float *)(iVar1 + 0x38) *
-                          ((*(float *)(iVar1 + 0x28) * local_b4 -
-                           *(float *)(iVar1 + 0x24) * local_b0) + local_3c) + *pfVar4;
+                  if (r->object2 != partner2) goto LAB_004bfbea;
+                  fVar2 = r->field_0x38.v[2] *
+                          ((r->r2.v[1] * local_b8 -
+                           r->r2.v[0] * local_b4) + local_34) +
+                          r->field_0x38.v[1] *
+                          ((r->r2.v[0] * local_b0 -
+                           r->r2.v[2] * local_b8) + local_38) +
+                          r->field_0x38.v[0] *
+                          ((r->r2.v[2] * local_b4 -
+                           r->r2.v[1] * local_b0) + local_3c) + *pfVar4;
                 }
                 *pfVar4 = fVar2;
               }
             }
 LAB_004bfbea:
-            piVar5 = piVar5 + 1;
+            ppRow++;
             *pfVar6 = *pfVar4;
             pfVar4 = pfVar4 + local_78;
             pfVar6 = pfVar6 + 1;
-            local_7c = local_7c + -1;
+            inner_cnt--;
             iVar7 = local_74;
-          } while (local_7c != 0);
+          } while (inner_cnt != 0);
         }
       }
       else {
-        SetUpForce(&local_d0, &local_60, (const float*)(iVar1 + 0x14), (const float*)(iVar1 + 0x2c), (tPhysics_object*)iVar8);
-        if (*(int *)(iVar8 + 0x1e4) == 0) {
-          local_e0 = 0;
+        SetUpForce(&local_d0, &local_60, row->r1.v, row->normal.v, o1);
+        if (o1->field_0x1e4 == NULL) {
+          partner1 = NULL;
         }
         else {
-          local_e0 = (int)(uintptr_t)FUN_004becf0(&local_d0, &local_60, &local_ac, &local_24, (tPhysics_object*)iVar8);
+          partner1 = FUN_004becf0((br_vector3*)&local_d0, (br_vector3*)&local_60, (br_vector3*)&local_ac, (br_vector3*)&local_24, o1);
         }
-        iVar8 = 0;
-        local_68 = 0;
-        if ((iVar9 != 0) &&
-           (SetUpForce(&local_dc, &local_54, (const float*)(iVar1 + 0x20), (const float*)(iVar1 + 0x38), (tPhysics_object*)iVar9), *(int *)(iVar9 + 0x1e4) != 0)) {
-          iVar8 = (int)(uintptr_t)FUN_004becf0(&local_dc, &local_54, &local_88, &local_c, (tPhysics_object*)iVar9);
-          local_68 = iVar8;
+        partner2 = NULL;
+        if (o2 != NULL) {
+          SetUpForce(&local_dc, &local_54, row->r2.v, row->field_0x38.v, o2);
+          if (o2->field_0x1e4 != NULL) {
+            partner2 = FUN_004becf0((br_vector3*)&local_dc, (br_vector3*)&local_54, (br_vector3*)&local_88, (br_vector3*)&local_c, o2);
+          }
         }
         if (-1 < iVar7) {
-          pfVar6 = (float *)(local_64 + local_74 * local_78 * 4);
-          pfVar4 = (float *)(local_64 + local_74 * 4);
+          pfVar6 = pDestination + local_74 * local_78;
+          pfVar4 = pDestination + local_74;
           local_70 = local_74 + 1;
-          piVar5 = param_3;
+          ppRow = pRows;
           do {
             *pfVar4 = 0.0;
-            iVar1 = *piVar5;
-            if (*(int *)(iVar1 + 0x5c) == 0xb) {
-              if (*(int *)(iVar1 + 4) == local_7c) {
-                fVar2 = *(float *)(iVar1 + 0x34) * local_c8 +
-                        *(float *)(iVar1 + 0x30) * local_cc + *(float *)(iVar1 + 0x2c) * local_d0;
+            r = *ppRow;
+            if (r->type == 0xb) {
+              if (r->object1 == o1) {
+                fVar2 = r->normal.v[2] * local_c8 +
+                        r->normal.v[1] * local_cc + r->normal.v[0] * local_d0;
 LAB_004bfd67:
                 *pfVar4 = fVar2;
               }
-              else if (*(int *)(iVar1 + 8) == local_7c) {
-                fVar2 = -(*(float *)(iVar1 + 0x3c) * local_cc +
-                         *(float *)(iVar1 + 0x38) * local_d0 + *(float *)(iVar1 + 0x40) * local_c8);
+              else if (r->object2 == o1) {
+                fVar2 = -(r->field_0x38.v[1] * local_cc +
+                         r->field_0x38.v[0] * local_d0 + r->field_0x38.v[2] * local_c8);
                 goto LAB_004bfd67;
               }
-              if (iVar9 != 0) {
-                if (*(int *)(iVar1 + 4) == iVar9) {
-                  fVar2 = *pfVar4 - (*(float *)(iVar1 + 0x34) * local_d4 +
-                                    *(float *)(iVar1 + 0x30) * local_d8 +
-                                    *(float *)(iVar1 + 0x2c) * local_dc);
+              if (o2 != NULL) {
+                if (r->object1 == o2) {
+                  fVar2 = *pfVar4 - (r->normal.v[2] * local_d4 +
+                                    r->normal.v[1] * local_d8 +
+                                    r->normal.v[0] * local_dc);
                 }
                 else {
-                  if (*(int *)(iVar1 + 8) != iVar9) goto LAB_004bfdc5;
-                  fVar2 = *(float *)(iVar1 + 0x3c) * local_d8 +
-                          *(float *)(iVar1 + 0x38) * local_dc + *(float *)(iVar1 + 0x40) * local_d4
+                  if (r->object2 != o2) goto LAB_004bfdc5;
+                  fVar2 = r->field_0x38.v[1] * local_d8 +
+                          r->field_0x38.v[0] * local_dc + r->field_0x38.v[2] * local_d4
                           + *pfVar4;
                 }
                 *pfVar4 = fVar2;
               }
 LAB_004bfdc5:
-              if (local_e0 != 0) {
-                if (*(int *)(iVar1 + 4) == local_e0) {
-                  fVar2 = *(float *)(iVar1 + 0x34) * local_a4 +
-                          *(float *)(iVar1 + 0x30) * local_a8 + *(float *)(iVar1 + 0x2c) * local_ac
+              if (partner1 != NULL) {
+                if (r->object1 == partner1) {
+                  fVar2 = r->normal.v[2] * local_a4 +
+                          r->normal.v[1] * local_a8 + r->normal.v[0] * local_ac
                           + *pfVar4;
                 }
                 else {
-                  if (*(int *)(iVar1 + 8) != local_e0) goto LAB_004bfe25;
-                  fVar2 = *pfVar4 - (*(float *)(iVar1 + 0x3c) * local_a8 +
-                                    *(float *)(iVar1 + 0x38) * local_ac +
-                                    *(float *)(iVar1 + 0x40) * local_a4);
+                  if (r->object2 != partner1) goto LAB_004bfe25;
+                  fVar2 = *pfVar4 - (r->field_0x38.v[1] * local_a8 +
+                                    r->field_0x38.v[0] * local_ac +
+                                    r->field_0x38.v[2] * local_a4);
                 }
                 *pfVar4 = fVar2;
               }
 LAB_004bfe25:
-              if (iVar8 != 0) {
-                if (*(int *)(iVar1 + 4) == iVar8) {
-                  *pfVar4 = *pfVar4 - (*(float *)(iVar1 + 0x34) * local_80 +
-                                      *(float *)(iVar1 + 0x30) * local_84 +
-                                      *(float *)(iVar1 + 0x2c) * local_88);
+              if (partner2 != NULL) {
+                if (r->object1 == partner2) {
+                  *pfVar4 = *pfVar4 - (r->normal.v[2] * local_80 +
+                                      r->normal.v[1] * local_84 +
+                                      r->normal.v[0] * local_88);
                 }
-                else if (*(int *)(iVar1 + 8) == iVar8) {
-                  *pfVar4 = *(float *)(iVar1 + 0x3c) * local_84 +
-                            *(float *)(iVar1 + 0x38) * local_88 +
-                            *(float *)(iVar1 + 0x40) * local_80 + *pfVar4;
+                else if (r->object2 == partner2) {
+                  *pfVar4 = r->field_0x38.v[1] * local_84 +
+                            r->field_0x38.v[0] * local_88 +
+                            r->field_0x38.v[2] * local_80 + *pfVar4;
                 }
               }
             }
             else {
-              if (*(int *)(iVar1 + 4) == local_7c) {
-                fVar2 = *(float *)(iVar1 + 0x30) *
-                        ((*(float *)(iVar1 + 0x14) * local_c8 - *(float *)(iVar1 + 0x1c) * local_d0)
+              if (r->object1 == o1) {
+                fVar2 = r->normal.v[1] *
+                        ((r->r1.v[0] * local_c8 - r->r1.v[2] * local_d0)
                         + local_5c) +
-                        *(float *)(iVar1 + 0x34) *
-                        ((*(float *)(iVar1 + 0x18) * local_d0 - *(float *)(iVar1 + 0x14) * local_cc)
+                        r->normal.v[2] *
+                        ((r->r1.v[1] * local_d0 - r->r1.v[0] * local_cc)
                         + local_58) +
-                        *(float *)(iVar1 + 0x2c) *
-                        ((*(float *)(iVar1 + 0x1c) * local_cc - *(float *)(iVar1 + 0x18) * local_c8)
+                        r->normal.v[0] *
+                        ((r->r1.v[2] * local_cc - r->r1.v[1] * local_c8)
                         + local_60);
 LAB_004bffd0:
                 *pfVar4 = fVar2;
               }
-              else if ((*(int *)(iVar1 + 8) == local_7c) && (*(int *)(iVar1 + 0x5c) != 0xe)) {
-                fVar2 = -(*(float *)(iVar1 + 0x38) *
-                          ((*(float *)(iVar1 + 0x28) * local_cc -
-                           *(float *)(iVar1 + 0x24) * local_c8) + local_60) +
-                         *(float *)(iVar1 + 0x3c) *
-                         ((*(float *)(iVar1 + 0x20) * local_c8 - *(float *)(iVar1 + 0x28) * local_d0
-                          ) + local_5c) +
-                         *(float *)(iVar1 + 0x40) *
-                         ((*(float *)(iVar1 + 0x24) * local_d0 - *(float *)(iVar1 + 0x20) * local_cc
-                          ) + local_58));
+              else if ((r->object2 == o1) && (r->type != 0xe)) {
+                fVar2 = -(r->field_0x38.v[0] *
+                          ((r->r2.v[2] * local_cc -
+                           r->r2.v[1] * local_c8) + local_60) +
+                         r->field_0x38.v[1] *
+                         ((r->r2.v[0] * local_c8 - r->r2.v[2] * local_d0)
+                          + local_5c) +
+                         r->field_0x38.v[2] *
+                         ((r->r2.v[1] * local_d0 - r->r2.v[0] * local_cc)
+                          + local_58));
                 goto LAB_004bffd0;
               }
-              if (iVar9 != 0) {
-                if (*(int *)(iVar1 + 4) == iVar9) {
-                  fVar2 = *pfVar4 - (*(float *)(iVar1 + 0x30) *
-                                     ((*(float *)(iVar1 + 0x14) * local_d4 -
-                                      *(float *)(iVar1 + 0x1c) * local_dc) + local_50) +
-                                    *(float *)(iVar1 + 0x34) *
-                                    ((*(float *)(iVar1 + 0x18) * local_dc -
-                                     *(float *)(iVar1 + 0x14) * local_d8) + local_4c) +
-                                    *(float *)(iVar1 + 0x2c) *
-                                    ((*(float *)(iVar1 + 0x1c) * local_d8 -
-                                     *(float *)(iVar1 + 0x18) * local_d4) + local_54));
+              if (o2 != NULL) {
+                if (r->object1 == o2) {
+                  fVar2 = *pfVar4 - (r->normal.v[1] *
+                                     ((r->r1.v[0] * local_d4 -
+                                      r->r1.v[2] * local_dc) + local_50) +
+                                    r->normal.v[2] *
+                                    ((r->r1.v[1] * local_dc -
+                                     r->r1.v[0] * local_d8) + local_4c) +
+                                    r->normal.v[0] *
+                                    ((r->r1.v[2] * local_d8 -
+                                     r->r1.v[1] * local_d4) + local_54));
                 }
                 else {
-                  if ((*(int *)(iVar1 + 8) != iVar9) || (*(int *)(iVar1 + 0x5c) == 0xe))
+                  if ((r->object2 != o2) || (r->type == 0xe))
                   goto LAB_004c0107;
-                  fVar2 = *(float *)(iVar1 + 0x38) *
-                          ((*(float *)(iVar1 + 0x28) * local_d8 -
-                           *(float *)(iVar1 + 0x24) * local_d4) + local_54) +
-                          *(float *)(iVar1 + 0x3c) *
-                          ((*(float *)(iVar1 + 0x20) * local_d4 -
-                           *(float *)(iVar1 + 0x28) * local_dc) + local_50) +
-                          *(float *)(iVar1 + 0x40) *
-                          ((*(float *)(iVar1 + 0x24) * local_dc -
-                           *(float *)(iVar1 + 0x20) * local_d8) + local_4c) + *pfVar4;
+                  fVar2 = r->field_0x38.v[0] *
+                          ((r->r2.v[2] * local_d8 -
+                           r->r2.v[1] * local_d4) + local_54) +
+                          r->field_0x38.v[1] *
+                          ((r->r2.v[0] * local_d4 -
+                           r->r2.v[2] * local_dc) + local_50) +
+                          r->field_0x38.v[2] *
+                          ((r->r2.v[1] * local_dc -
+                           r->r2.v[0] * local_d8) + local_4c) + *pfVar4;
                 }
                 *pfVar4 = fVar2;
               }
 LAB_004c0107:
-              if (local_e0 != 0) {
-                if (*(int *)(iVar1 + 4) == local_e0) {
-                  fVar2 = *(float *)(iVar1 + 0x30) *
-                          ((*(float *)(iVar1 + 0x14) * local_a4 -
-                           *(float *)(iVar1 + 0x1c) * local_ac) + local_20) +
-                          *(float *)(iVar1 + 0x34) *
-                          ((*(float *)(iVar1 + 0x18) * local_ac -
-                           *(float *)(iVar1 + 0x14) * local_a8) + local_1c) +
-                          *(float *)(iVar1 + 0x2c) *
-                          ((*(float *)(iVar1 + 0x1c) * local_a8 -
-                           *(float *)(iVar1 + 0x18) * local_a4) + local_24) + *pfVar4;
+              if (partner1 != NULL) {
+                if (r->object1 == partner1) {
+                  fVar2 = r->normal.v[1] *
+                          ((r->r1.v[0] * local_a4 -
+                           r->r1.v[2] * local_ac) + local_20) +
+                          r->normal.v[2] *
+                          ((r->r1.v[1] * local_ac -
+                           r->r1.v[0] * local_a8) + local_1c) +
+                          r->normal.v[0] *
+                          ((r->r1.v[2] * local_a8 -
+                           r->r1.v[1] * local_a4) + local_24) + *pfVar4;
                 }
                 else {
-                  if (*(int *)(iVar1 + 8) != local_e0) goto LAB_004c0234;
-                  fVar2 = *pfVar4 - (*(float *)(iVar1 + 0x38) *
-                                     ((*(float *)(iVar1 + 0x28) * local_a8 -
-                                      *(float *)(iVar1 + 0x24) * local_a4) + local_24) +
-                                    *(float *)(iVar1 + 0x3c) *
-                                    ((*(float *)(iVar1 + 0x20) * local_a4 -
-                                     *(float *)(iVar1 + 0x28) * local_ac) + local_20) +
-                                    *(float *)(iVar1 + 0x40) *
-                                    ((*(float *)(iVar1 + 0x24) * local_ac -
-                                     *(float *)(iVar1 + 0x20) * local_a8) + local_1c));
+                  if (r->object2 != partner1) goto LAB_004c0234;
+                  fVar2 = *pfVar4 - (r->field_0x38.v[0] *
+                                     ((r->r2.v[2] * local_a8 -
+                                      r->r2.v[1] * local_a4) + local_24) +
+                                    r->field_0x38.v[1] *
+                                    ((r->r2.v[0] * local_a4 -
+                                     r->r2.v[2] * local_ac) + local_20) +
+                                    r->field_0x38.v[2] *
+                                    ((r->r2.v[1] * local_ac -
+                                     r->r2.v[0] * local_a8) + local_1c));
                 }
                 *pfVar4 = fVar2;
               }
 LAB_004c0234:
-              iVar8 = local_68;
-              if (local_68 != 0) {
-                if (*(int *)(iVar1 + 4) == local_68) {
-                  fVar2 = *pfVar4 - (*(float *)(iVar1 + 0x30) *
-                                     ((*(float *)(iVar1 + 0x14) * local_80 -
-                                      *(float *)(iVar1 + 0x1c) * local_88) + local_8) +
-                                    *(float *)(iVar1 + 0x34) *
-                                    ((*(float *)(iVar1 + 0x18) * local_88 -
-                                     *(float *)(iVar1 + 0x14) * local_84) + local_4) +
-                                    *(float *)(iVar1 + 0x2c) *
-                                    ((*(float *)(iVar1 + 0x1c) * local_84 -
-                                     *(float *)(iVar1 + 0x18) * local_80) + local_c));
+              if (partner2 != NULL) {
+                if (r->object1 == partner2) {
+                  fVar2 = *pfVar4 - (r->normal.v[1] *
+                                     ((r->r1.v[0] * local_80 -
+                                      r->r1.v[2] * local_88) + local_8) +
+                                    r->normal.v[2] *
+                                    ((r->r1.v[1] * local_88 -
+                                     r->r1.v[0] * local_84) + local_4) +
+                                    r->normal.v[0] *
+                                    ((r->r1.v[2] * local_84 -
+                                     r->r1.v[1] * local_80) + local_c));
                 }
                 else {
-                  if (*(int *)(iVar1 + 8) != local_68) goto LAB_004c0388;
-                  fVar2 = *(float *)(iVar1 + 0x38) *
-                          ((*(float *)(iVar1 + 0x28) * local_84 -
-                           *(float *)(iVar1 + 0x24) * local_80) + local_c) +
-                          *(float *)(iVar1 + 0x3c) *
-                          ((*(float *)(iVar1 + 0x20) * local_80 -
-                           *(float *)(iVar1 + 0x28) * local_88) + local_8) +
-                          *(float *)(iVar1 + 0x40) *
-                          ((*(float *)(iVar1 + 0x24) * local_88 -
-                           *(float *)(iVar1 + 0x20) * local_84) + local_4) + *pfVar4;
+                  if (r->object2 != partner2) goto LAB_004c0388;
+                  fVar2 = r->field_0x38.v[0] *
+                          ((r->r2.v[2] * local_84 -
+                           r->r2.v[1] * local_80) + local_c) +
+                          r->field_0x38.v[1] *
+                          ((r->r2.v[0] * local_80 -
+                           r->r2.v[2] * local_88) + local_8) +
+                          r->field_0x38.v[2] *
+                          ((r->r2.v[1] * local_88 -
+                           r->r2.v[0] * local_84) + local_4) + *pfVar4;
                 }
                 *pfVar4 = fVar2;
               }
             }
 LAB_004c0388:
             *pfVar6 = *pfVar4;
-            piVar5 = piVar5 + 1;
+            ppRow++;
             pfVar6 = pfVar6 + 1;
             pfVar4 = pfVar4 + local_78;
             local_70 = local_70 + -1;
@@ -30157,7 +29790,7 @@ LAB_004c0388:
         }
       }
       local_74 = iVar7 + 1;
-    } while (local_74 < param_4);
+    } while (local_74 < pCount);
   }
   return;
 #else
@@ -31848,28 +31481,30 @@ int C2_HOOK_FASTCALL CopyPhysicsJointData(tPhysics_joint_data* pDestination, int
 }
 
 // FUNCTION: CARMA2_HW 0x004bc190
-void C2_NAKED C2_HOOK_FASTCALL FUN_004bc190(int* pObject_list, float* pVectors, int pCount, int pUnused) {
+void C2_NAKED C2_HOOK_FASTCALL FUN_004bc190(tCollision_contact** pObject_list, float* pVectors, int pCount, tWorld_callbacks* pUnused) {
 #ifndef CARPOCALYPSE2_MATCHING
-  int *piVar1;
+  tCollision_contact **piVar1;
   float *pfVar2;
   float *pfVar3;
   double fVar4;
   float fVar5;
-  int iVar6;
-  int iVar7;
-  int iVar8;
-  undefined4 *puVar9;
+  tPhysics_object* o1;
+  tPhysics_object* o2;
+  tPhysics_joint* j1;
+  tPhysics_joint* j2;
+  tPhysics_joint* j;
   float fVar10;
   float fVar11;
   float fVar12;
   float fVar13;
-  int iVar14;
+  tCollision_contact* row;
+  int step;
   float *pfVar15;
   float *pfVar16;
-  int *piVar17;
+  tCollision_contact **piVar17;
   float *pfVar18;
-  int *piVar19;
-  int *local_a0;
+  tCollision_contact **piVar19;
+  tCollision_contact **local_a0;
   float *local_9c;
   int local_98;
   int local_90;
@@ -31886,13 +31521,11 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004bc190(int* pObject_list, float* pVectors, 
   if (0 < pCount) {
     do {
       piVar1 = pObject_list + local_98;
-      iVar6 = *(int *)(pObject_list[local_98] + 4);
-      iVar14 = local_98;
-      if ((*(int *)(iVar6 + 0x224) != 0) && (local_98 < pCount)) {
+      o1 = pObject_list[local_98]->object1;
+      if ((o1->child != NULL) && (local_98 < pCount)) {
         pfVar2 = pVectors + local_98;
         pfVar3 = pVectors + 2 + local_98;
         piVar17 = pObject_list + 2 + local_98;
-        iVar14 = local_98 * 4 + 4;
         pfVar15 = pVectors + local_98 + 1;
         piVar19 = pObject_list + local_98 + 1;
         pfVar16 = pfVar15;
@@ -31900,45 +31533,44 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004bc190(int* pObject_list, float* pVectors, 
         local_a0 = piVar1;
         local_9c = pfVar3;
         do {
-          iVar14 = *local_a0;
-          if ((*(int *)(iVar14 + 8) == iVar6) &&
-             (*(float *)(iVar6 + 0x1c8) * *(float *)(iVar6 + 0x1c8) +
-              *(float *)(iVar6 + 0x1c4) * *(float *)(iVar6 + 0x1c4) +
-              *(float *)(iVar6 + 0x1c0) * *(float *)(iVar6 + 0x1c0) <
-              *(float *)(iVar6 + 0x7c) * *(float *)(iVar6 + 0x7c) +
-              *(float *)(iVar6 + 0x78) * *(float *)(iVar6 + 0x78) +
-              *(float *)(iVar6 + 0x74) * *(float *)(iVar6 + 0x74))) {
-            iVar7 = *(int *)(iVar14 + 4);
-            fVar10 = *(float *)(*(int *)(iVar6 + 0x188) + 8) -
-                     *(float *)(*(int *)(iVar7 + 0x188) + 0x14);
-            fVar11 = *(float *)(*(int *)(iVar6 + 0x188) + 0xc) -
-                     *(float *)(*(int *)(iVar7 + 0x188) + 0x18);
-            fVar12 = *(float *)(*(int *)(iVar6 + 0x188) + 0x10) -
-                     *(float *)(*(int *)(iVar7 + 0x188) + 0x1c);
+          row = *local_a0;
+          if ((row->object2 == o1) &&
+             (o1->rotate_omega.v[2] * o1->rotate_omega.v[2] +
+              o1->rotate_omega.v[1] * o1->rotate_omega.v[1] +
+              o1->rotate_omega.v[0] * o1->rotate_omega.v[0] <
+              o1->omega.v[2] * o1->omega.v[2] +
+              o1->omega.v[1] * o1->omega.v[1] +
+              o1->omega.v[0] * o1->omega.v[0])) {
+            o2 = row->object1;
+            j1 = o1->physics_joint1;
+            j2 = o2->physics_joint1;
+            fVar10 = j1->field_0x08.v[0] - j2->field_0x14.v[0];
+            fVar11 = j1->field_0x08.v[1] - j2->field_0x14.v[1];
+            fVar12 = j1->field_0x08.v[2] - j2->field_0x14.v[2];
             fVar4 = sqrt(fVar12 * fVar12 + fVar11 * fVar11 + fVar10 * fVar10);
             fVar10 = fVar10 / fVar4;
             fVar11 = fVar11 / fVar4;
             fVar12 = fVar12 / fVar4;
-            fVar4 = *(float *)(iVar6 + 4) * gDOUBLE_0058a7f0;
+            fVar4 = o1->M * gDOUBLE_0058a7f0;
             if (fVar4 <= *pfVar3 * fVar12 + *pfVar2 * fVar10 + *pfVar15 * fVar11) {
-              iVar7 = *piVar19;
-              iVar8 = *piVar17;
-              if (fVar4 <= (*(float *)(iVar8 + 0x40) * fVar12 +
-                           *(float *)(iVar8 + 0x38) * fVar10 + *(float *)(iVar8 + 0x3c) * fVar11) *
+              tCollision_contact* r1 = *piVar19;
+              tCollision_contact* r2 = *piVar17;
+              if (fVar4 <= (r2->normal.v[2] * fVar12 +
+                           r2->normal.v[0] * fVar10 + r2->normal.v[1] * fVar11) *
                            *local_9c +
                            *pfVar16 *
-                           (*(float *)(iVar7 + 0x40) * fVar12 +
-                           *(float *)(iVar7 + 0x38) * fVar10 + *(float *)(iVar7 + 0x3c) * fVar11) +
+                           (r1->normal.v[2] * fVar12 +
+                           r1->normal.v[0] * fVar10 + r1->normal.v[1] * fVar11) +
                            *pfVar18 *
-                           (*(float *)(iVar14 + 0x3c) * fVar11 +
-                           *(float *)(iVar14 + 0x38) * fVar10 + *(float *)(iVar14 + 0x40) * fVar12))
+                           (row->normal.v[1] * fVar11 +
+                           row->normal.v[0] * fVar10 + row->normal.v[2] * fVar12))
               {
-                local_20 = sqrt(*(float *)(iVar6 + 0x7c) * *(float *)(iVar6 + 0x7c) +
-                                 *(float *)(iVar6 + 0x78) * *(float *)(iVar6 + 0x78) +
-                                 *(float *)(iVar6 + 0x74) * *(float *)(iVar6 + 0x74));
-                local_3c.v[0] = *(float *)(iVar6 + 0x74) / local_20;
-                local_3c.v[1] = *(float *)(iVar6 + 0x78) / local_20;
-                local_3c.v[2] = *(float *)(iVar6 + 0x7c) / local_20;
+                local_20 = sqrt(o1->omega.v[2] * o1->omega.v[2] +
+                                 o1->omega.v[1] * o1->omega.v[1] +
+                                 o1->omega.v[0] * o1->omega.v[0]);
+                local_3c.v[0] = o1->omega.v[0] / local_20;
+                local_3c.v[1] = o1->omega.v[1] / local_20;
+                local_3c.v[2] = o1->omega.v[2] / local_20;
                 BrMatrix34Rotate(&local_matrix, (br_angle)(local_20 * gFLOAT_0058a7f8 * gDOUBLE_0058a770), &local_3c);
                 local_24.v[0] = fVar10;
                 local_24.v[1] = fVar11;
@@ -31963,20 +31595,20 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004bc190(int* pObject_list, float* pVectors, 
                     (fVar12 * fVar4 - fVar10 * local_48) * (fVar4 * local_60.v[2] - local_48 * local_60.v[0])
                     + (fVar11 * local_48 - fVar12 * fVar5) *
                       (local_48 * local_60.v[1] - fVar5 * local_60.v[2]) < gFLOAT_0058a768) {
-                  fVar10 = *(float *)(iVar6 + 0x78) * gFLOAT_0058a804;
-                  fVar4 = *(float *)(iVar6 + 0x7c) * gFLOAT_0058a804;
-                  *(float *)(iVar6 + 0x74) = *(float *)(iVar6 + 0x74) * gFLOAT_0058a804;
-                  *(float *)(iVar6 + 0x78) = fVar10;
-                  *(float *)(iVar6 + 0x7c) = fVar4;
-                  FUN_004bc8e0((tPhysics_object*)iVar6, 25.0f);
+                  fVar10 = o1->omega.v[1] * gFLOAT_0058a804;
+                  fVar4 = o1->omega.v[2] * gFLOAT_0058a804;
+                  o1->omega.v[0] = o1->omega.v[0] * gFLOAT_0058a804;
+                  o1->omega.v[1] = fVar10;
+                  o1->omega.v[2] = fVar4;
+                  FUN_004bc8e0(o1, 25.0f);
                 }
               }
             }
           }
-          iVar14 = *local_a0;
-          puVar9 = *(undefined4 **)(*(int *)(iVar14 + 4) + 0x188);
-          if (puVar9 != (undefined4 *)0x0) {
-            switch(*puVar9) {
+          row = *local_a0;
+          j = row->object1->physics_joint1;
+          if (j != NULL) {
+            switch(j->type) {
             case 1:
               pfVar18 = pfVar18 + 5;
               local_98 = local_98 + 5;
@@ -32017,78 +31649,79 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004bc190(int* pObject_list, float* pVectors, 
               ((void (C2_HOOK_FASTCALL *)(tPhysicsError, const char*))PhysicsError)(ePhysicsError_UnknownHingeType, "");
             }
           }
-          puVar9 = *(undefined4 **)(*(int *)(iVar14 + 4) + 0x18c);
-          if (puVar9 != (undefined4 *)0x0) {
-            switch(*puVar9) {
+          j = row->object1->physics_joint2;
+          if (j != NULL) {
+            switch(j->type) {
             case 1:
               local_98 = local_98 + 5;
-              iVar14 = 0x14;
+              step = 5;
               break;
             case 2:
               local_98 = local_98 + 4;
-              iVar14 = 0x10;
+              step = 4;
               break;
             case 3:
               local_98 = local_98 + 3;
-              iVar14 = 0xc;
+              step = 3;
               break;
             default:
               ((void (C2_HOOK_FASTCALL *)(tPhysicsError, const char*))PhysicsError)(ePhysicsError_UnknownHingeType, "");
               goto LAB_004bc7a6;
             case 5:
               local_98 = local_98 + 2;
-              iVar14 = 8;
+              step = 2;
             }
-            pfVar18 = (float *)((int)pfVar18 + iVar14);
-            local_9c = (float *)((int)local_9c + iVar14);
-            piVar19 = (int *)((int)piVar19 + iVar14);
-            pfVar16 = (float *)((int)pfVar16 + iVar14);
-            piVar17 = (int *)((int)piVar17 + iVar14);
-            local_a0 = (int *)((int)local_a0 + iVar14);
+            pfVar18 += step;
+            local_9c += step;
+            piVar19 += step;
+            pfVar16 += step;
+            piVar17 += step;
+            local_a0 += step;
           }
 LAB_004bc7a6:
-          iVar14 = local_90;
+          ;
         } while (local_98 < pCount);
       }
-      iVar6 = *piVar1;
-      puVar9 = *(undefined4 **)(*(int *)(iVar6 + 4) + 0x188);
-      if (puVar9 != (undefined4 *)0x0) {
-        switch(*puVar9) {
+      row = *piVar1;
+      j = row->object1->physics_joint1;
+      step = local_90;
+      if (j != NULL) {
+        switch(j->type) {
         case 1:
-          iVar14 = iVar14 + 5;
-          local_90 = iVar14;
+          step = step + 5;
+          local_90 = step;
           break;
         case 2:
-          iVar14 = iVar14 + 4;
-          local_90 = iVar14;
+          step = step + 4;
+          local_90 = step;
           break;
         case 3:
-          iVar14 = iVar14 + 3;
-          local_90 = iVar14;
+          step = step + 3;
+          local_90 = step;
           break;
         case 4:
-          iVar14 = iVar14 + 2;
-          local_90 = iVar14;
+          step = step + 2;
+          local_90 = step;
           break;
         default:
           ((void (C2_HOOK_FASTCALL *)(tPhysicsError, const char*))PhysicsError)(ePhysicsError_UnknownHingeType, "");
-          iVar14 = local_90;
+          step = local_90;
         }
       }
-      puVar9 = *(undefined4 **)(*(int *)(iVar6 + 4) + 0x18c);
-      local_98 = iVar14;
-      if (puVar9 != (undefined4 *)0x0) {
-        switch(*puVar9) {
+      j = row->object1->physics_joint2;
+      local_98 = step;
+      if (j != NULL) {
+        switch(j->type) {
         case 1:
-          local_98 = iVar14 + 5;
+          local_98 = step + 5;
           local_90 = local_98;
           break;
         case 2:
-          local_98 = iVar14 + 4;
+          local_98 = step + 4;
           local_90 = local_98;
           break;
         case 3:
-          local_98 = iVar14 + 3;
+          local_98 = step + 3;
           local_90 = local_98;
           break;
         default:
@@ -32096,7 +31729,7 @@ LAB_004bc7a6:
           local_98 = local_90;
           break;
         case 5:
-          local_98 = iVar14 + 2;
+          local_98 = step + 2;
           local_90 = local_98;
         }
       }
@@ -33022,20 +32655,19 @@ void C2_HOOK_FAKE_THISCALL InterpolateObjects(tPhysics_object* pObject, float pD
 int C2_HOOK_FASTCALL FUN_004c2d60(tPhysics_object* pObject, tWorld_callbacks* pCar_callbacks) {
     br_vector3 normal;
     tPhysics_object** next_link;
-    int next;
+    tPhysics_object* next_obj;
     int count;
 
     count = 0;
     next_link = &pObject->next;
-    next = (int)*next_link;
-    while (next != 0) {
-        next = TestForObjectInSensiblePlace(pObject, *next_link, &normal, pCar_callbacks);
-        if (next == 0) {
+    next_obj = *next_link;
+    while (next_obj != NULL) {
+        if (TestForObjectInSensiblePlace(pObject, next_obj, &normal, pCar_callbacks) == 0) {
             count += 1;
         }
         pObject = *next_link;
         next_link = &pObject->next;
-        next = (int)*next_link;
+        next_obj = *next_link;
     }
     return count;
 }
@@ -33238,15 +32870,13 @@ void C2_NAKED C2_HOOK_FASTCALL SetUpForce(float* pNormal, float* pScaledVector, 
 C2_NAKED tPhysics_object* C2_HOOK_FASTCALL FUN_004be550(br_vector3* pAngular_delta, br_vector3* pLinear_delta, br_vector3* pAngular_delta_other, br_vector3* pLinear_delta_other, const br_vector3* pImpulse, tPhysics_object* pObject) {
 #ifndef CARPOCALYPSE2_MATCHING
   float fVar1;
-  int iVar2;
+  tPhysics_object* partner;
+  tPhysics_joint* joint;
   float fVar3;
   float fVar4;
   float fVar5;
   float fVar6;
-  float *pfVar7;
   int iVar8;
-  int iVar9;
-  float *pfVar10;
   struct {
     float local_48[4];
     float local_38;
@@ -33271,160 +32901,123 @@ C2_NAKED tPhysics_object* C2_HOOK_FASTCALL FUN_004be550(br_vector3* pAngular_del
 #define local_10 local_storage.local_10
 #define local_4 local_storage.local_4
 
-    register float* param_2 = (float*)pLinear_delta;
-    register float* param_1 = (float*)pAngular_delta;
-    register float* param_3 = (float*)pAngular_delta_other;
-    float* param_4 = (float*)pLinear_delta_other;
-    float* param_5 = (float*)pImpulse;
-    int param_6 = (int)(uintptr_t)pObject;
-  if ((*(unsigned int *)(param_6 + 0x19c) & 0x800) == 0) {
-    *param_1 = *param_5 / *(float *)(param_6 + 8);
-    param_1[1] = param_5[1] / *(float *)(param_6 + 0xc);
-    param_1[2] = param_5[2] / *(float *)(param_6 + 0x10);
+  if ((pObject->flags & 0x800) == 0) {
+    pAngular_delta->v[0] = pImpulse->v[0] / pObject->I.v[0];
+    pAngular_delta->v[1] = pImpulse->v[1] / pObject->I.v[1];
+    pAngular_delta->v[2] = pImpulse->v[2] / pObject->I.v[2];
   }
   else {
-    *param_1 = 0.0;
-    param_1[1] = 0.0;
-    param_1[2] = 0.0;
+    pAngular_delta->v[0] = 0.0;
+    pAngular_delta->v[1] = 0.0;
+    pAngular_delta->v[2] = 0.0;
   }
-  if (*(int *)(param_6 + 0x1e4) == 0) {
-    BrVector3SetFloat((br_vector3*)param_2, 0.f, 0.f, 0.f);
-    return 0;
+  if (pObject->field_0x1e4 == NULL) {
+    BrVector3SetFloat(pLinear_delta, 0.f, 0.f, 0.f);
+    return NULL;
   }
-  iVar2 = *(int *)(*(int *)(param_6 + 0x1e4) + 4);
-  if (iVar2 == *(int *)(param_6 + 0x230)) {
-    iVar9 = *(int *)(param_6 + 0x188);
-    local_48[3] = *(float *)(iVar9 + 8) - *(float *)(param_6 + 0x14);
-    local_38 = *(float *)(iVar9 + 0xc) - *(float *)(param_6 + 0x18);
-    local_34 = *(float *)(iVar9 + 0x10) - *(float *)(param_6 + 0x1c);
-    local_24[3] = -((param_1[1] * local_34 - param_1[2] * local_38) * *(float *)(iVar9 + 0x38) +
-                   *(float *)(iVar9 + 0x3c) * (param_1[2] * local_48[3] - *param_1 * local_34) +
-                   *(float *)(iVar9 + 0x40) * (*param_1 * local_38 - param_1[1] * local_48[3]));
-    local_14 = -(*param_1 * *(float *)(iVar9 + 0x20) +
-                param_1[1] * *(float *)(iVar9 + 0x24) + param_1[2] * *(float *)(iVar9 + 0x28));
-    local_10 = -(*param_1 * *(float *)(iVar9 + 0x2c) +
-                param_1[1] * *(float *)(iVar9 + 0x30) + param_1[2] * *(float *)(iVar9 + 0x34));
-    BrMatrix34ApplyV((br_vector3*)&local_30, (br_vector3*)&local_24[3], (br_matrix34*)(*(int *)(param_6 + 0x1e4) + 8));
-    fVar1 = local_30 / *(float *)(param_6 + 4);
-    *param_2 = *(float *)(*(int *)(param_6 + 0x188) + 0x38) * fVar1;
-    param_2[1] = *(float *)(*(int *)(param_6 + 0x188) + 0x3c) * fVar1;
-    param_2[2] = *(float *)(*(int *)(param_6 + 0x188) + 0x40) * fVar1;
-    fVar1 = -(local_30 / *(float *)(iVar2 + 4));
-    *param_4 = *(float *)(*(int *)(param_6 + 0x188) + 0x44) * fVar1;
-    param_4[1] = *(float *)(*(int *)(param_6 + 0x188) + 0x48) * fVar1;
-    iVar8 = 3;
-    param_4[2] = *(float *)(*(int *)(param_6 + 0x188) + 0x4c) * fVar1;
-    iVar9 = *(int *)(param_6 + 0x188);
-    local_24[0] = *(float *)(iVar9 + 0x20) * local_2c + *(float *)(iVar9 + 0x2c) * local_28;
-    local_24[1] = *(float *)(iVar9 + 0x24) * local_2c + *(float *)(iVar9 + 0x30) * local_28;
-    local_24[2] = *(float *)(iVar9 + 0x28) * local_2c + *(float *)(iVar9 + 0x34) * local_28;
-    fVar1 = *(float *)(iVar9 + 0x38) * local_30;
-    fVar3 = *(float *)(iVar9 + 0x3c) * local_30;
-    fVar4 = *(float *)(iVar9 + 0x40) * local_30;
-    pfVar7 = (float *)(param_6 + 8);
+  partner = pObject->field_0x1e4->partner;
+  if (partner == pObject->field_0x230) {
+    joint = pObject->physics_joint1;
+    local_48[3] = joint->field_0x08.v[0] - pObject->cmpos.v[0];
+    local_38 = joint->field_0x08.v[1] - pObject->cmpos.v[1];
+    local_34 = joint->field_0x08.v[2] - pObject->cmpos.v[2];
+    local_24[3] = -((pAngular_delta->v[1] * local_34 - pAngular_delta->v[2] * local_38) * joint->hinge_axis.v[0] +
+                   joint->hinge_axis.v[1] * (pAngular_delta->v[2] * local_48[3] - pAngular_delta->v[0] * local_34) +
+                   joint->hinge_axis.v[2] * (pAngular_delta->v[0] * local_38 - pAngular_delta->v[1] * local_48[3]));
+    local_14 = -(pAngular_delta->v[0] * joint->hinge_axis2.v[0] +
+                pAngular_delta->v[1] * joint->hinge_axis2.v[1] + pAngular_delta->v[2] * joint->hinge_axis2.v[2]);
+    local_10 = -(pAngular_delta->v[0] * joint->hinge_axis3.v[0] +
+                pAngular_delta->v[1] * joint->hinge_axis3.v[1] + pAngular_delta->v[2] * joint->hinge_axis3.v[2]);
+    BrMatrix34ApplyV((br_vector3*)&local_30, (br_vector3*)&local_24[3], &pObject->field_0x1e4->mat1);
+    fVar1 = local_30 / pObject->M;
+    pLinear_delta->v[0] = joint->hinge_axis.v[0] * fVar1;
+    pLinear_delta->v[1] = joint->hinge_axis.v[1] * fVar1;
+    pLinear_delta->v[2] = joint->hinge_axis.v[2] * fVar1;
+    fVar1 = -(local_30 / partner->M);
+    pLinear_delta_other->v[0] = joint->parent_bone_axis.v[0] * fVar1;
+    pLinear_delta_other->v[1] = joint->parent_bone_axis.v[1] * fVar1;
+    pLinear_delta_other->v[2] = joint->parent_bone_axis.v[2] * fVar1;
+    local_24[0] = joint->hinge_axis2.v[0] * local_2c + joint->hinge_axis3.v[0] * local_28;
+    local_24[1] = joint->hinge_axis2.v[1] * local_2c + joint->hinge_axis3.v[1] * local_28;
+    local_24[2] = joint->hinge_axis2.v[2] * local_2c + joint->hinge_axis3.v[2] * local_28;
+    fVar1 = joint->hinge_axis.v[0] * local_30;
+    fVar3 = joint->hinge_axis.v[1] * local_30;
+    fVar4 = joint->hinge_axis.v[2] * local_30;
     local_4 = local_48[3] * fVar3 - local_38 * fVar1;
     local_48[1] = (local_34 * fVar1 - local_48[3] * fVar4) + local_24[1];
     local_48[2] = local_4 + local_24[2];
     local_48[0] = (local_38 * fVar4 - local_34 * fVar3) + local_24[0];
-    pfVar10 = param_1;
-    do {
-      fVar1 = *pfVar7;
-      pfVar7 = pfVar7 + 1;
-      iVar8 = iVar8 + -1;
-      *pfVar10 = *(float *)(((int)local_48 - (int)param_1) + (int)pfVar10) / fVar1 + *pfVar10;
-      pfVar10 = pfVar10 + 1;
-    } while (iVar8 != 0);
-    BrMatrix34ApplyV((br_vector3*)local_48, (br_vector3*)local_24, (br_matrix34*)(param_6 + 0x8c));
-    BrMatrix34TApplyV((br_vector3*)param_3, (br_vector3*)local_48, (br_matrix34*)(iVar2 + 0x8c));
-    iVar9 = *(int *)(param_6 + 0x188);
-    pfVar7 = (float *)(iVar2 + 8);
-    fVar1 = *(float *)(iVar9 + 0x44) * local_30;
-    fVar3 = *(float *)(iVar9 + 0x14) - *(float *)(iVar2 + 0x14);
-    fVar4 = *(float *)(iVar9 + 0x18) - *(float *)(iVar2 + 0x18);
-    fVar5 = *(float *)(iVar9 + 0x1c) - *(float *)(iVar2 + 0x1c);
-    fVar6 = *(float *)(iVar9 + 0x48) * local_30;
-    local_30 = *(float *)(iVar9 + 0x4c) * local_30;
-    *param_3 = (fVar4 * local_30 - fVar5 * fVar6) + *param_3;
-    iVar9 = 3;
-    param_3[1] = (fVar5 * fVar1 - fVar3 * local_30) + param_3[1];
-    param_3[2] = (fVar3 * fVar6 - fVar4 * fVar1) + param_3[2];
-    do {
-      fVar1 = *pfVar7;
-      pfVar7 = pfVar7 + 1;
-      iVar9 = iVar9 + -1;
-      *param_3 = -(*param_3 / fVar1);
-      param_3 = param_3 + 1;
-    } while (iVar9 != 0);
-    return (tPhysics_object*)(uintptr_t)iVar2;
+    for (iVar8 = 0; iVar8 < 3; iVar8++) {
+      pAngular_delta->v[iVar8] = local_48[iVar8] / pObject->I.v[iVar8] + pAngular_delta->v[iVar8];
+    }
+    BrMatrix34ApplyV((br_vector3*)local_48, (br_vector3*)local_24, &pObject->transform_matrix);
+    BrMatrix34TApplyV(pAngular_delta_other, (br_vector3*)local_48, &partner->transform_matrix);
+    fVar1 = joint->parent_bone_axis.v[0] * local_30;
+    fVar3 = joint->field_0x14.v[0] - partner->cmpos.v[0];
+    fVar4 = joint->field_0x14.v[1] - partner->cmpos.v[1];
+    fVar5 = joint->field_0x14.v[2] - partner->cmpos.v[2];
+    fVar6 = joint->parent_bone_axis.v[1] * local_30;
+    local_30 = joint->parent_bone_axis.v[2] * local_30;
+    pAngular_delta_other->v[0] = (fVar4 * local_30 - fVar5 * fVar6) + pAngular_delta_other->v[0];
+    pAngular_delta_other->v[1] = (fVar5 * fVar1 - fVar3 * local_30) + pAngular_delta_other->v[1];
+    pAngular_delta_other->v[2] = (fVar3 * fVar6 - fVar4 * fVar1) + pAngular_delta_other->v[2];
+    for (iVar8 = 0; iVar8 < 3; iVar8++) {
+      pAngular_delta_other->v[iVar8] = -(pAngular_delta_other->v[iVar8] / partner->I.v[iVar8]);
+    }
+    return partner;
   }
-  iVar9 = *(int *)(iVar2 + 0x188);
-  local_48[3] = *(float *)(iVar9 + 0x14) - *(float *)(param_6 + 0x14);
-  local_38 = *(float *)(iVar9 + 0x18) - *(float *)(param_6 + 0x18);
-  local_34 = *(float *)(iVar9 + 0x1c) - *(float *)(param_6 + 0x1c);
-  local_24[3] = (param_1[1] * local_34 - param_1[2] * local_38) * *(float *)(iVar9 + 0x44) +
-                *(float *)(iVar9 + 0x48) * (param_1[2] * local_48[3] - *param_1 * local_34) +
-                *(float *)(iVar9 + 0x4c) * (*param_1 * local_38 - param_1[1] * local_48[3]);
-  BrMatrix34ApplyV((br_vector3*)local_24, (br_vector3*)param_1, (br_matrix34*)(param_6 + 0x8c));
-  BrMatrix34TApplyV((br_vector3*)local_48, (br_vector3*)local_24, (br_matrix34*)(iVar2 + 0x8c));
-  iVar9 = *(int *)(iVar2 + 0x188);
-  local_14 = local_48[0] * *(float *)(iVar9 + 0x20) +
-             local_48[1] * *(float *)(iVar9 + 0x24) + local_48[2] * *(float *)(iVar9 + 0x28);
-  iVar9 = *(int *)(iVar2 + 0x188);
-  local_10 = local_48[0] * *(float *)(iVar9 + 0x2c) +
-             local_48[1] * *(float *)(iVar9 + 0x30) + local_48[2] * *(float *)(iVar9 + 0x34);
-  BrMatrix34ApplyV((br_vector3*)&local_30, (br_vector3*)&local_24[3], (br_matrix34*)(*(int *)(iVar2 + 0x1e4) + 8));
-  fVar1 = local_30 / *(float *)(iVar2 + 4);
-  *param_4 = *(float *)(*(int *)(iVar2 + 0x188) + 0x38) * fVar1;
-  param_4[1] = *(float *)(*(int *)(iVar2 + 0x188) + 0x3c) * fVar1;
-  param_4[2] = *(float *)(*(int *)(iVar2 + 0x188) + 0x40) * fVar1;
-  fVar1 = -(local_30 / *(float *)(param_6 + 4));
-  *param_2 = *(float *)(*(int *)(iVar2 + 0x188) + 0x44) * fVar1;
-  param_2[1] = *(float *)(*(int *)(iVar2 + 0x188) + 0x48) * fVar1;
-  param_2[2] = *(float *)(*(int *)(iVar2 + 0x188) + 0x4c) * fVar1;
-  *param_3 = *(float *)(*(int *)(iVar2 + 0x188) + 0x20) * local_2c;
-  param_3[1] = *(float *)(*(int *)(iVar2 + 0x188) + 0x24) * local_2c;
-  param_3[2] = *(float *)(*(int *)(iVar2 + 0x188) + 0x28) * local_2c;
-  *param_3 = *(float *)(*(int *)(iVar2 + 0x188) + 0x2c) * local_28 + *param_3;
-  param_3[1] = *(float *)(*(int *)(iVar2 + 0x188) + 0x30) * local_28 + param_3[1];
-  param_3[2] = *(float *)(*(int *)(iVar2 + 0x188) + 0x34) * local_28 + param_3[2];
-  BrMatrix34ApplyV((br_vector3*)local_48, (br_vector3*)param_3, (br_matrix34*)(iVar2 + 0x8c));
-  BrMatrix34TApplyV((br_vector3*)local_24, (br_vector3*)local_48, (br_matrix34*)(param_6 + 0x8c));
-  fVar1 = *(float *)(*(int *)(iVar2 + 0x188) + 0x44) * local_30;
-  pfVar10 = (float *)(param_6 + 8);
-  fVar3 = *(float *)(*(int *)(iVar2 + 0x188) + 0x48) * local_30;
-  fVar4 = *(float *)(*(int *)(iVar2 + 0x188) + 0x4c) * local_30;
+  joint = partner->physics_joint1;
+  local_48[3] = joint->field_0x14.v[0] - pObject->cmpos.v[0];
+  local_38 = joint->field_0x14.v[1] - pObject->cmpos.v[1];
+  local_34 = joint->field_0x14.v[2] - pObject->cmpos.v[2];
+  local_24[3] = (pAngular_delta->v[1] * local_34 - pAngular_delta->v[2] * local_38) * joint->parent_bone_axis.v[0] +
+                joint->parent_bone_axis.v[1] * (pAngular_delta->v[2] * local_48[3] - pAngular_delta->v[0] * local_34) +
+                joint->parent_bone_axis.v[2] * (pAngular_delta->v[0] * local_38 - pAngular_delta->v[1] * local_48[3]);
+  BrMatrix34ApplyV((br_vector3*)local_24, pAngular_delta, &pObject->transform_matrix);
+  BrMatrix34TApplyV((br_vector3*)local_48, (br_vector3*)local_24, &partner->transform_matrix);
+  local_14 = local_48[0] * joint->hinge_axis2.v[0] +
+             local_48[1] * joint->hinge_axis2.v[1] + local_48[2] * joint->hinge_axis2.v[2];
+  local_10 = local_48[0] * joint->hinge_axis3.v[0] +
+             local_48[1] * joint->hinge_axis3.v[1] + local_48[2] * joint->hinge_axis3.v[2];
+  BrMatrix34ApplyV((br_vector3*)&local_30, (br_vector3*)&local_24[3], &partner->field_0x1e4->mat1);
+  fVar1 = local_30 / partner->M;
+  pLinear_delta_other->v[0] = joint->hinge_axis.v[0] * fVar1;
+  pLinear_delta_other->v[1] = joint->hinge_axis.v[1] * fVar1;
+  pLinear_delta_other->v[2] = joint->hinge_axis.v[2] * fVar1;
+  fVar1 = -(local_30 / pObject->M);
+  pLinear_delta->v[0] = joint->parent_bone_axis.v[0] * fVar1;
+  pLinear_delta->v[1] = joint->parent_bone_axis.v[1] * fVar1;
+  pLinear_delta->v[2] = joint->parent_bone_axis.v[2] * fVar1;
+  pAngular_delta_other->v[0] = joint->hinge_axis2.v[0] * local_2c;
+  pAngular_delta_other->v[1] = joint->hinge_axis2.v[1] * local_2c;
+  pAngular_delta_other->v[2] = joint->hinge_axis2.v[2] * local_2c;
+  pAngular_delta_other->v[0] = joint->hinge_axis3.v[0] * local_28 + pAngular_delta_other->v[0];
+  pAngular_delta_other->v[1] = joint->hinge_axis3.v[1] * local_28 + pAngular_delta_other->v[1];
+  pAngular_delta_other->v[2] = joint->hinge_axis3.v[2] * local_28 + pAngular_delta_other->v[2];
+  BrMatrix34ApplyV((br_vector3*)local_48, pAngular_delta_other, &partner->transform_matrix);
+  BrMatrix34TApplyV((br_vector3*)local_24, (br_vector3*)local_48, &pObject->transform_matrix);
+  fVar1 = joint->parent_bone_axis.v[0] * local_30;
+  fVar3 = joint->parent_bone_axis.v[1] * local_30;
+  fVar4 = joint->parent_bone_axis.v[2] * local_30;
   local_24[0] = (local_38 * fVar4 - local_34 * fVar3) + local_24[0];
   local_24[1] = (local_34 * fVar1 - local_48[3] * fVar4) + local_24[1];
   local_24[2] = (local_48[3] * fVar3 - local_38 * fVar1) + local_24[2];
-  iVar9 = *(int *)(iVar2 + 0x188);
-  local_48[0] = *(float *)(iVar9 + 0x38) * local_30;
-  fVar1 = *(float *)(iVar9 + 8) - *(float *)(iVar2 + 0x14);
-  local_38 = *(float *)(iVar9 + 0xc) - *(float *)(iVar2 + 0x18);
-  local_34 = *(float *)(iVar9 + 0x10) - *(float *)(iVar2 + 0x1c);
-  local_48[1] = *(float *)(*(int *)(iVar2 + 0x188) + 0x3c) * local_30;
-  local_48[2] = *(float *)(*(int *)(iVar2 + 0x188) + 0x40) * local_30;
-  iVar9 = 3;
-  *param_3 = (local_38 * local_48[2] - local_34 * local_48[1]) + *param_3;
-  param_3[1] = (local_34 * local_48[0] - fVar1 * local_48[2]) + param_3[1];
-  param_3[2] = (fVar1 * local_48[1] - local_38 * local_48[0]) + param_3[2];
-  pfVar7 = param_1;
-  do {
-    fVar1 = *pfVar10;
-    pfVar10 = pfVar10 + 1;
-    iVar9 = iVar9 + -1;
-    *pfVar7 = *pfVar7 - *(float *)(((int)local_24 - (int)param_1) + (int)pfVar7) / fVar1;
-    pfVar7 = pfVar7 + 1;
-  } while (iVar9 != 0);
-  pfVar7 = (float *)(iVar2 + 8);
-  iVar9 = 3;
-  do {
-    fVar1 = *pfVar7;
-    pfVar7 = pfVar7 + 1;
-    iVar9 = iVar9 + -1;
-    *param_3 = *param_3 / fVar1;
-    param_3 = param_3 + 1;
-  } while (iVar9 != 0);
-  return (tPhysics_object*)(uintptr_t)iVar2;
+  local_48[0] = joint->hinge_axis.v[0] * local_30;
+  fVar1 = joint->field_0x08.v[0] - partner->cmpos.v[0];
+  local_38 = joint->field_0x08.v[1] - partner->cmpos.v[1];
+  local_34 = joint->field_0x08.v[2] - partner->cmpos.v[2];
+  local_48[1] = joint->hinge_axis.v[1] * local_30;
+  local_48[2] = joint->hinge_axis.v[2] * local_30;
+  pAngular_delta_other->v[0] = (local_38 * local_48[2] - local_34 * local_48[1]) + pAngular_delta_other->v[0];
+  pAngular_delta_other->v[1] = (local_34 * local_48[0] - fVar1 * local_48[2]) + pAngular_delta_other->v[1];
+  pAngular_delta_other->v[2] = (fVar1 * local_48[1] - local_38 * local_48[0]) + pAngular_delta_other->v[2];
+  for (iVar8 = 0; iVar8 < 3; iVar8++) {
+    pAngular_delta->v[iVar8] = pAngular_delta->v[iVar8] - local_24[iVar8] / pObject->I.v[iVar8];
+  }
+  for (iVar8 = 0; iVar8 < 3; iVar8++) {
+    pAngular_delta_other->v[iVar8] = pAngular_delta_other->v[iVar8] / partner->I.v[iVar8];
+  }
+  return partner;
 #else
     __asm {
             sub esp, 0x4c
@@ -34131,7 +33724,7 @@ C2_NAKED tPhysics_object* C2_HOOK_FASTCALL FUN_004becf0(br_vector3* pAngular_del
     float local_4;
     br_vector3 matrix_input;
     br_vector3 matrix_output;
-    pPartner = *(tPhysics_object**)(uintptr_t)(pObject->field_0x1e4 + 4);
+    pPartner = pObject->field_0x1e4->partner;
     joint = pObject->physics_joint1;
     partner_joint = pPartner->physics_joint1;
     if (pPartner == pObject->field_0x230) {
@@ -34154,7 +33747,7 @@ C2_NAKED tPhysics_object* C2_HOOK_FASTCALL FUN_004becf0(br_vector3* pAngular_del
         matrix_input.v[1] = local_14;
         matrix_input.v[2] = local_10;
         BrMatrix34ApplyV(&matrix_output, &matrix_input,
-            (br_matrix34*)(uintptr_t)(pObject->field_0x1e4 + 8));
+            &pObject->field_0x1e4->mat1);
         local_30[3] = matrix_output.v[0];
         local_20 = matrix_output.v[1];
         local_1c = matrix_output.v[2];
@@ -34219,7 +33812,7 @@ C2_NAKED tPhysics_object* C2_HOOK_FASTCALL FUN_004becf0(br_vector3* pAngular_del
     matrix_input.v[1] = local_14;
     matrix_input.v[2] = local_10;
     BrMatrix34ApplyV(&matrix_output, &matrix_input,
-        (br_matrix34*)(uintptr_t)(pPartner->field_0x1e4 + 8));
+        &pPartner->field_0x1e4->mat1);
     local_30[3] = matrix_output.v[0];
     local_20 = matrix_output.v[1];
     local_1c = matrix_output.v[2];
@@ -36272,9 +35865,8 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004be350(float* pDestination, const float* pS
 }
 
 // FUNCTION: CARMA2_HW 0x004b77b0
-void C2_NAKED C2_HOOK_FASTCALL FUN_004b77b0(int* pDestination, int* pJoint_data, int pCount) {
+void C2_NAKED C2_HOOK_FASTCALL FUN_004b77b0(float* pDestination, tPhysics_joint_data** pJoint_data, int pCount) {
 #ifndef CARPOCALYPSE2_MATCHING
-    int destination_offset;
     tPhysics_joint_data* joint_data;
     tPhysics_object* object1;
     tPhysics_object* object2;
@@ -36284,11 +35876,10 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004b77b0(int* pDestination, int* pJoint_data,
     if (pCount <= 0) {
         return;
     }
-    destination_offset = (int)pDestination - (int)pJoint_data;
+    destination = pDestination;
     do {
-        joint_data = (tPhysics_joint_data*)(uintptr_t)*pJoint_data;
+        joint_data = *pJoint_data;
         object1 = joint_data->object1;
-        destination = (br_scalar*)((char*)joint_data + destination_offset);
         if (joint_data->field_0x5c == eJoint_limit_11) {
             *destination = -(object1->omega.v[0] * joint_data->axis1.v[0]
                 + joint_data->axis1.v[2] * object1->omega.v[2]
@@ -36330,6 +35921,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004b77b0(int* pDestination, int* pJoint_data,
                     + *destination;
             }
         }
+        destination++;
         pJoint_data++;
         pCount--;
     } while (pCount != 0);
@@ -36532,10 +36124,10 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004b9650(tPhysics_object* pObject, tPhysics_ob
             result = 3;
             break;
         case eJoint_quick_hinge:
-            if (pParent_context->field_0x1e4 == 0) {
+            if (pParent_context->field_0x1e4 == NULL) {
                 result = 2;
-                pObject->field_0x1e4 = -1;
-                pParent_context->field_0x1e4 = -1;
+                pObject->field_0x1e4 = (tPhysics_quick_hinge_data*)(intptr_t)-1;
+                pParent_context->field_0x1e4 = (tPhysics_quick_hinge_data*)(intptr_t)-1;
                 break;
             }
             joint->type = eJoint_hinge;

@@ -1859,7 +1859,8 @@ void C2_HOOK_FASTCALL F11Key(void) {
 // Key: 'f12'
 // FUNCTION: CARMA2_HW 0x00441900
 void C2_HOOK_FASTCALL F12Key(void) {
-    /* Do nothing */
+    /* Physical F12 is polled in CollisionDebug_Draw. The keymap slot 0x19
+     * is not the F12 scancode, so this binding does not see that key. */
 }
 
 // Key: '0'
@@ -6256,8 +6257,44 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0045a670(void) {
 // FUNCTION: CARMA2_HW 0x0045acf0
 void C2_NAKED C2_HOOK_FASTCALL FUN_0045acf0(void) {
 #ifndef CARPOCALYPSE2_MATCHING
+    tHeadup_text* text;
+    int i;
 
-    NOT_IMPLEMENTED();
+    if (gINT_0068b8e4) {
+        gINT_0068b8e4 = 0;
+        if (gAcc_poly_actor != NULL && gRender_acc_poly_actor != 0) {
+            BrActorRemove(gAcc_poly_actor);
+            gRender_acc_poly_actor = 0;
+        }
+        return;
+    }
+    gINT_0068b8e4 = 2;
+    FUN_0044a8a0(gProgram_state.frame_rate_headup, 10, 350);
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gRace_head_ups); i++) {
+        FUN_0044a8a0(gRace_head_ups[i], 10, 120 + i * 10);
+        ChangeHeadupFont(gRace_head_ups[i], -2);
+    }
+    CreateAccentPolyActor(8.0f, 118.0f, 130.0f, 224.0f);
+    if (gHeadup_text_buffer_0079d880.count != 0) {
+        return;
+    }
+    if (gHeadup_text_buffer_0079d880.field_0x14 < 5) {
+        gHeadup_text_buffer_0079d880.field_0x14 = 10;
+    }
+    gHeadup_text_buffer_0079d880.texts = NULL;
+    gHeadup_text_buffer_0079d880.count = 0;
+    gHeadup_text_buffer_0079d880.pos_last_add = 0;
+    gHeadup_text_buffer_0079d880.text_last_add = NULL;
+    gHeadup_text_buffer_0079d880.field_0x4 = NULL;
+    gHeadup_text_buffer_0079d880.field_0x10 = 22;
+    for (i = 0; i < 10; i++) {
+        text = malloc(sizeof(tHeadup_text));
+        if (text != NULL) {
+            text->next = NULL;
+            sprintf(text->text, "WANKER  %02d", i);
+            FUN_0045a920(&gHeadup_text_buffer_0079d880, text, 0);
+        }
+    }
 #else
     __asm {
             mov eax, dword ptr [gINT_0068b8e4]

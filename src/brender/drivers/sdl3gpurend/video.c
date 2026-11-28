@@ -8,6 +8,7 @@
  * transitions, so this driver needs no explicit barriers.
  */
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "drv.h"
@@ -167,7 +168,7 @@ static int EnsureStagingCapacity(HVIDEO hVideo, size_t need) {
 
     if (hVideo->stagingTransfer[f] &&
         hVideo->stagingMapped[f] &&
-        hVideo->stagingOffset[f] + need <= hVideo->stagingSize) {
+        hVideo->stagingOffset[f] + need <= hVideo->stagingSize[f]) {
         return 1;
     }
 
@@ -180,7 +181,7 @@ static int EnsureStagingCapacity(HVIDEO hVideo, size_t need) {
         hVideo->stagingMapped[f] = NULL;
     }
 
-    size_t newSize = hVideo->stagingSize ? hVideo->stagingSize * 2 : SDL3GPUREND_DEFAULT_STAGING_CAPACITY;
+    size_t newSize = hVideo->stagingSize[f] ? hVideo->stagingSize[f] * 2 : SDL3GPUREND_DEFAULT_STAGING_CAPACITY;
     while (newSize < need) newSize *= 2;
 
     SDL_GPUTransferBufferCreateInfo tci = {0};
@@ -195,7 +196,7 @@ static int EnsureStagingCapacity(HVIDEO hVideo, size_t need) {
     if (hVideo->stagingTransfer[f])
         SDL3_ReleaseGPUTransferBuffer(hVideo->device, hVideo->stagingTransfer[f]);
     hVideo->stagingTransfer[f] = tb;
-    hVideo->stagingSize = newSize;
+    hVideo->stagingSize[f] = newSize;
     hVideo->stagingOffset[f] = 0;
     hVideo->stagingMapped[f] = SDL3_MapGPUTransferBuffer(hVideo->device, tb, false);
     if (!hVideo->stagingMapped[f]) {
@@ -213,56 +214,83 @@ static int EnsureStagingMapped(HVIDEO hVideo, uint32_t f) {
     return hVideo->stagingMapped[f] != NULL;
 }
 
-/*
- * Uploads host data into a GPU buffer through the current frame slot's staging
- * transfer buffer. Same staging/fence discipline as SDL3GPUREND_UploadBufferToImage.
- * Returns 0 on success, nonzero on failure.
- */
-int SDL3GPUREND_UploadBufferToBuffer(HVIDEO hVideo, SDL_GPUBuffer* buffer, const void* hostData, size_t size) {
-    if (!hostData || size == 0) return -1;
+/* One copy pass per frame. Submitting each copy made the CPU wait, and cycling the buffer leaked memory. */
+static SDL_GPUCommandBuffer* g_upload_cmd;
+static SDL_GPUCopyPass* g_upload_copy;
 
-    uint32_t f = hVideo->currentFrame;
+static void FlushStagingUploads(HVIDEO hVideo) {
+    uint32_t f;
 
-    if (hVideo->uploadFence[f]) {
+    if (g_upload_cmd == NULL)
+        return;
+    f = hVideo->currentFrame;
+    if (hVideo->stagingMapped[f]) {
+        SDL3_UnmapGPUTransferBuffer(hVideo->device, hVideo->stagingTransfer[f]);
+        hVideo->stagingMapped[f] = NULL;
+    }
+    SDL3_EndGPUCopyPass(g_upload_copy);
+    g_upload_copy = NULL;
+    if (hVideo->uploadFence[f] != NULL) {
         WaitFence(hVideo->device, hVideo->uploadFence[f]);
         hVideo->uploadFence[f] = NULL;
     }
-    if (!hVideo->stagingMapped[f]) {
-        if (!EnsureStagingMapped(hVideo, f))
-            return -1;
-        hVideo->stagingOffset[f] = 0;
-    }
-    if (hVideo->stagingOffset[f] + size > hVideo->stagingSize) {
+    hVideo->uploadFence[f] = SDL3_SubmitGPUCommandBufferAndAcquireFence(g_upload_cmd);
+    g_upload_cmd = NULL;
+    if (!hVideo->uploadFence[f])
+        BR_FATAL1("SDL3GPU: Failed to submit upload command buffer (%s).", SDL3_GetError());
+    hVideo->stagingOffset[f] = 0;
+}
+
+static int QueueStagingCopy(HVIDEO hVideo, const void* hostData, size_t size, SDL_GPUTexture* texture,
+    SDL_GPUBuffer* buffer, Uint32 width, Uint32 height, Uint32 dstX, Uint32 dstY) {
+    uint32_t f = hVideo->currentFrame;
+    size_t offset;
+
+    offset = (hVideo->stagingOffset[f] + 255u) & ~(size_t)255u;
+    if (hVideo->stagingTransfer[f] == NULL || offset + size > hVideo->stagingSize[f]) {
+        FlushStagingUploads(hVideo);
+        offset = 0;
         if (!EnsureStagingCapacity(hVideo, size))
             return -1;
     }
-    if (!hVideo->stagingMapped[f])
-        return -1;
-
-    memcpy((char*)hVideo->stagingMapped[f] + hVideo->stagingOffset[f], hostData, size);
-    SDL3_UnmapGPUTransferBuffer(hVideo->device, hVideo->stagingTransfer[f]);
-    hVideo->stagingMapped[f] = NULL;
-
-    SDL_GPUCommandBuffer* cmd = SDL3_AcquireGPUCommandBuffer(hVideo->device);
-    if (!cmd) {
-        BR_FATAL("SDL3GPU: Failed to acquire upload command buffer.");
-        return -1;
+    if (!hVideo->stagingMapped[f]) {
+        hVideo->stagingMapped[f] = SDL3_MapGPUTransferBuffer(hVideo->device, hVideo->stagingTransfer[f], false);
+        if (!hVideo->stagingMapped[f])
+            return -1;
     }
-
-    SDL_GPUCopyPass* copy = SDL3_BeginGPUCopyPass(cmd);
-    SDL_GPUTransferBufferLocation src = { hVideo->stagingTransfer[f], (Uint32)hVideo->stagingOffset[f] };
-    SDL_GPUBufferRegion dst = { buffer, 0, (Uint32)size };
-    SDL3_UploadToGPUBuffer(copy, &src, &dst, false);
-    SDL3_EndGPUCopyPass(copy);
-
-    SDL_GPUFence* fence = SDL3_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    if (!fence) {
-        BR_FATAL("SDL3GPU: Failed to submit upload command buffer.");
-        return -1;
+    memcpy((char*)hVideo->stagingMapped[f] + offset, hostData, size);
+    hVideo->stagingOffset[f] = offset + size;
+    if (g_upload_cmd == NULL) {
+        g_upload_cmd = SDL3_AcquireGPUCommandBuffer(hVideo->device);
+        if (!g_upload_cmd) {
+            BR_FATAL1("SDL3GPU: Failed to acquire upload command buffer (%s).", SDL3_GetError());
+            return -1;
+        }
+        g_upload_copy = SDL3_BeginGPUCopyPass(g_upload_cmd);
     }
-    hVideo->uploadFence[f] = fence;
-    hVideo->stagingOffset[f] += (Uint32)size;
+    if (texture != NULL) {
+        SDL_GPUTextureTransferInfo src = {0};
+        SDL_GPUTextureRegion dst = {0};
+        src.transfer_buffer = hVideo->stagingTransfer[f];
+        src.offset = (Uint32)offset;
+        dst.texture = texture;
+        dst.w = width;
+        dst.h = height;
+        dst.d = 1;
+        dst.x = dstX;
+        dst.y = dstY;
+        SDL3_UploadToGPUTexture(g_upload_copy, &src, &dst, false);
+    } else {
+        SDL_GPUTransferBufferLocation src = { hVideo->stagingTransfer[f], (Uint32)offset };
+        SDL_GPUBufferRegion dst = { buffer, 0, (Uint32)size };
+        SDL3_UploadToGPUBuffer(g_upload_copy, &src, &dst, false);
+    }
     return 0;
+}
+
+int SDL3GPUREND_UploadBufferToBuffer(HVIDEO hVideo, SDL_GPUBuffer* buffer, const void* hostData, size_t size) {
+    if (!hostData || size == 0) return -1;
+    return QueueStagingCopy(hVideo, hostData, size, NULL, buffer, 0, 0, 0, 0);
 }
 
 static int CreateRings(HVIDEO hVideo) {
@@ -324,7 +352,7 @@ static int CreateRings(HVIDEO hVideo) {
             BR_FATAL("SDL3GPU: Failed to map staging transfer buffer.");
             return 0;
         }
-        hVideo->stagingSize = SDL3GPUREND_DEFAULT_STAGING_CAPACITY;
+        hVideo->stagingSize[f] = SDL3GPUREND_DEFAULT_STAGING_CAPACITY;
     }
     return 1;
 }
@@ -407,7 +435,7 @@ SDL_GPUGraphicsPipeline* SDL3GPUREND_CreateGraphicsPipeline(HVIDEO hVideo,
     const SDL_GPUVertexAttribute* attrDescs, uint32_t attrCount,
     uint32_t width, uint32_t height, bool blendEnable,
     bool depthTestEnable, bool depthWriteEnable,
-    SDL_GPUCompareOp compareOp) {
+    SDL_GPUCompareOp compareOp, SDL_GPUCullMode cullMode, SDL_GPUFrontFace frontFace) {
 
     (void)width;
     (void)height;
@@ -423,8 +451,8 @@ SDL_GPUGraphicsPipeline* SDL3GPUREND_CreateGraphicsPipeline(HVIDEO hVideo,
     ci.vertex_input_state.vertex_attributes = attrDescs;
 
     ci.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
-    ci.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
-    ci.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+    ci.rasterizer_state.cull_mode = cullMode;
+    ci.rasterizer_state.front_face = frontFace;
     ci.rasterizer_state.enable_depth_clip = true;
     ci.rasterizer_state.enable_depth_bias = false;
     ci.rasterizer_state.depth_bias_constant_factor = 0.0f;
@@ -557,6 +585,11 @@ HVIDEO SDL3GPUREND_VideoOpen(HVIDEO hVideo, void* parent,
         BR_FATAL("SDL3GPU: Failed to claim window for GPU device.");
         return NULL;
     }
+    /* Vsync queues a late frame and the next one waits a whole refresh. Mailbox
+     * replaces that pending image, so a short stall does not double up. */
+    if (SDL3_WindowSupportsGPUPresentMode(hVideo->device, hVideo->window, SDL_GPU_PRESENTMODE_MAILBOX))
+        SDL3_SetGPUSwapchainParameters(hVideo->device, hVideo->window,
+            SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPU_PRESENTMODE_MAILBOX);
 
     hVideo->swapchainTextureFormat = SDL3_GetGPUSwapchainTextureFormat(hVideo->device, hVideo->window);
     hVideo->depthFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
@@ -611,57 +644,49 @@ HVIDEO SDL3GPUREND_VideoOpen(HVIDEO hVideo, void* parent,
         attrDescs[3].format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
         attrDescs[3].offset = offsetof(sdl3_vertex_f, c);
 
-        hVideo->brenderPipeline = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
-            hVideo->brenderVertShader, hVideo->brenderFragShader,
-            &bindingDesc, attrDescs, 4,
-            hVideo->windowWidth, hVideo->windowHeight, false, true, true,
-            SDL_GPU_COMPAREOP_LESS);
-        if (!hVideo->brenderPipeline)
-            goto cleanup_shaders;
-
-        hVideo->brenderPipelineNoDepth = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
-            hVideo->brenderVertShader, hVideo->brenderFragShader,
-            &bindingDesc, attrDescs, 4,
-            hVideo->windowWidth, hVideo->windowHeight, false, false, false,
-            SDL_GPU_COMPAREOP_LESS);
-        if (!hVideo->brenderPipelineNoDepth)
-            goto cleanup_shaders;
-
-        /* BRender's default depth function is BR_LESS_OR_EQUAL (see
-         * BRender's default renderer state); the GL driver has a matching
-         * pipeline pair, so SDL3GPU needs one too or the shared commonrend
-         * draw path has nothing to select. */
-        hVideo->brenderPipelineLE = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
-            hVideo->brenderVertShader, hVideo->brenderFragShader,
-            &bindingDesc, attrDescs, 4,
-            hVideo->windowWidth, hVideo->windowHeight, false, true, true,
-            SDL_GPU_COMPAREOP_LESS_OR_EQUAL);
-        if (!hVideo->brenderPipelineLE)
-            goto cleanup_shaders;
-
-        hVideo->brenderBlendPipeline = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
-            hVideo->brenderVertShader, hVideo->brenderFragShader,
-            &bindingDesc, attrDescs, 4,
-            hVideo->windowWidth, hVideo->windowHeight, true, true, false,
-            SDL_GPU_COMPAREOP_LESS);
-        if (!hVideo->brenderBlendPipeline)
-            goto cleanup_shaders;
-
-        hVideo->brenderBlendPipelineNoDepth = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
-            hVideo->brenderVertShader, hVideo->brenderFragShader,
-            &bindingDesc, attrDescs, 4,
-            hVideo->windowWidth, hVideo->windowHeight, true, false, false,
-            SDL_GPU_COMPAREOP_LESS);
-        if (!hVideo->brenderBlendPipelineNoDepth)
-            goto cleanup_shaders;
-
-        hVideo->brenderBlendPipelineLE = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
-            hVideo->brenderVertShader, hVideo->brenderFragShader,
-            &bindingDesc, attrDescs, 4,
-            hVideo->windowWidth, hVideo->windowHeight, true, true, false,
-            SDL_GPU_COMPAREOP_LESS_OR_EQUAL);
-        if (!hVideo->brenderBlendPipelineLE)
-            goto cleanup_shaders;
+        SDL_GPUCullMode cull_mode[3] = {
+            SDL_GPU_CULLMODE_NONE, SDL_GPU_CULLMODE_BACK, SDL_GPU_CULLMODE_BACK
+        };
+        SDL_GPUFrontFace front_face[3] = {
+            SDL_GPU_FRONTFACE_CLOCKWISE, SDL_GPU_FRONTFACE_CLOCKWISE, SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE
+        };
+        int ci;
+        for (ci = 0; ci < 3; ci++) {
+            hVideo->brenderPipe[ci] = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
+                hVideo->brenderVertShader, hVideo->brenderFragShader,
+                &bindingDesc, attrDescs, 4,
+                hVideo->windowWidth, hVideo->windowHeight, false, true, true,
+                SDL_GPU_COMPAREOP_LESS, cull_mode[ci], front_face[ci]);
+            hVideo->brenderPipeNoDepth[ci] = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
+                hVideo->brenderVertShader, hVideo->brenderFragShader,
+                &bindingDesc, attrDescs, 4,
+                hVideo->windowWidth, hVideo->windowHeight, false, false, false,
+                SDL_GPU_COMPAREOP_LESS, cull_mode[ci], front_face[ci]);
+            hVideo->brenderPipeLE[ci] = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
+                hVideo->brenderVertShader, hVideo->brenderFragShader,
+                &bindingDesc, attrDescs, 4,
+                hVideo->windowWidth, hVideo->windowHeight, false, true, true,
+                SDL_GPU_COMPAREOP_LESS_OR_EQUAL, cull_mode[ci], front_face[ci]);
+            hVideo->brenderBlendPipe[ci] = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
+                hVideo->brenderVertShader, hVideo->brenderFragShader,
+                &bindingDesc, attrDescs, 4,
+                hVideo->windowWidth, hVideo->windowHeight, true, true, false,
+                SDL_GPU_COMPAREOP_LESS, cull_mode[ci], front_face[ci]);
+            hVideo->brenderBlendPipeNoDepth[ci] = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
+                hVideo->brenderVertShader, hVideo->brenderFragShader,
+                &bindingDesc, attrDescs, 4,
+                hVideo->windowWidth, hVideo->windowHeight, true, false, false,
+                SDL_GPU_COMPAREOP_LESS, cull_mode[ci], front_face[ci]);
+            hVideo->brenderBlendPipeLE[ci] = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
+                hVideo->brenderVertShader, hVideo->brenderFragShader,
+                &bindingDesc, attrDescs, 4,
+                hVideo->windowWidth, hVideo->windowHeight, true, true, false,
+                SDL_GPU_COMPAREOP_LESS_OR_EQUAL, cull_mode[ci], front_face[ci]);
+            if (!hVideo->brenderPipe[ci] || !hVideo->brenderPipeNoDepth[ci] || !hVideo->brenderPipeLE[ci]
+                || !hVideo->brenderBlendPipe[ci] || !hVideo->brenderBlendPipeNoDepth[ci]
+                || !hVideo->brenderBlendPipeLE[ci])
+                goto cleanup_shaders;
+        }
     }
 
     /* Default shaders/pipeline alias the brender ones unless the caller
@@ -670,7 +695,7 @@ HVIDEO SDL3GPUREND_VideoOpen(HVIDEO hVideo, void* parent,
         hVideo->defaultVertShader = SDL3GPUREND_CreateShader(hVideo, &defaultShaders[SDL3GPUREND_STAGE_VERTEX], SDL_GPU_SHADERSTAGE_VERTEX, 2);
         hVideo->defaultFragShader = SDL3GPUREND_CreateShader(hVideo, &defaultShaders[SDL3GPUREND_STAGE_FRAGMENT], SDL_GPU_SHADERSTAGE_FRAGMENT, 2);
     }
-    hVideo->defaultPipeline = hVideo->brenderPipeline;
+    hVideo->defaultPipeline = hVideo->brenderPipe[0];
 
     {
         SDL_GPUVertexBufferDescription bindingDesc = {0};
@@ -693,7 +718,7 @@ HVIDEO SDL3GPUREND_VideoOpen(HVIDEO hVideo, void* parent,
             hVideo->overlayVertShader, hVideo->overlayFragShader,
             &bindingDesc, attrDescs, 2,
             hVideo->windowWidth, hVideo->windowHeight, true, false, false,
-            SDL_GPU_COMPAREOP_LESS);
+            SDL_GPU_COMPAREOP_LESS, SDL_GPU_CULLMODE_NONE, SDL_GPU_FRONTFACE_CLOCKWISE);
         if (!hVideo->overlayPipeline)
             goto cleanup_shaders;
     }
@@ -729,7 +754,7 @@ HVIDEO SDL3GPUREND_VideoOpen(HVIDEO hVideo, void* parent,
             hVideo->textVertShader, hVideo->textFragShader,
             &bindingDesc, attrDescs, 2,
             hVideo->windowWidth, hVideo->windowHeight, true, false, false,
-            SDL_GPU_COMPAREOP_LESS);
+            SDL_GPU_COMPAREOP_LESS, SDL_GPU_CULLMODE_NONE, SDL_GPU_FRONTFACE_CLOCKWISE);
         if (!hVideo->textPipeline)
             goto cleanup_shaders;
     }
@@ -780,6 +805,11 @@ void SDL3GPUREND_VideoClose(HVIDEO hVideo) {
      * is released before the device is destroyed. */
     SDL3_WaitForGPUIdle(hVideo->device);
 
+    SDL3GPUREND_ReleaseImmediateScrap(hVideo->device);
+    free(hVideo->transparent);
+    hVideo->transparent = NULL;
+    hVideo->transparentCount = 0;
+    hVideo->transparentCap = 0;
     ReleaseRings(hVideo);
 
     if (hVideo->defaultFragShader && hVideo->defaultFragShader != hVideo->brenderFragShader)
@@ -787,12 +817,17 @@ void SDL3GPUREND_VideoClose(HVIDEO hVideo) {
     if (hVideo->defaultVertShader && hVideo->defaultVertShader != hVideo->brenderVertShader)
         SDL3_ReleaseGPUShader(hVideo->device, hVideo->defaultVertShader);
     if (hVideo->overlayPipeline) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->overlayPipeline); hVideo->overlayPipeline = NULL; }
-    if (hVideo->brenderBlendPipelineLE) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->brenderBlendPipelineLE); hVideo->brenderBlendPipelineLE = NULL; }
-    if (hVideo->brenderBlendPipelineNoDepth) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->brenderBlendPipelineNoDepth); hVideo->brenderBlendPipelineNoDepth = NULL; }
-    if (hVideo->brenderBlendPipeline) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->brenderBlendPipeline); hVideo->brenderBlendPipeline = NULL; }
-    if (hVideo->brenderPipelineLE) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->brenderPipelineLE); hVideo->brenderPipelineLE = NULL; }
-    if (hVideo->brenderPipelineNoDepth) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->brenderPipelineNoDepth); hVideo->brenderPipelineNoDepth = NULL; }
-    if (hVideo->brenderPipeline) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->brenderPipeline); hVideo->brenderPipeline = NULL; }
+    {
+        int ci;
+        for (ci = 0; ci < 3; ci++) {
+            if (hVideo->brenderBlendPipeLE[ci]) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->brenderBlendPipeLE[ci]); hVideo->brenderBlendPipeLE[ci] = NULL; }
+            if (hVideo->brenderBlendPipeNoDepth[ci]) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->brenderBlendPipeNoDepth[ci]); hVideo->brenderBlendPipeNoDepth[ci] = NULL; }
+            if (hVideo->brenderBlendPipe[ci]) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->brenderBlendPipe[ci]); hVideo->brenderBlendPipe[ci] = NULL; }
+            if (hVideo->brenderPipeLE[ci]) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->brenderPipeLE[ci]); hVideo->brenderPipeLE[ci] = NULL; }
+            if (hVideo->brenderPipeNoDepth[ci]) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->brenderPipeNoDepth[ci]); hVideo->brenderPipeNoDepth[ci] = NULL; }
+            if (hVideo->brenderPipe[ci]) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->brenderPipe[ci]); hVideo->brenderPipe[ci] = NULL; }
+        }
+    }
     hVideo->defaultPipeline = NULL;
     if (hVideo->textPipeline) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->textPipeline); hVideo->textPipeline = NULL; }
     if (hVideo->textFragShader) { SDL3_ReleaseGPUShader(hVideo->device, hVideo->textFragShader); hVideo->textFragShader = NULL; }
@@ -844,18 +879,114 @@ void SDL3GPUREND_VideoResize(HVIDEO hVideo) {
     }
 }
 
+/* One deferred blended draw (SDL3GPUREND_QueueTransparent). */
+typedef struct sdl3_transparent_draw {
+    SDL_GPUGraphicsPipeline* pipeline;
+    SDL_GPUBuffer* vbo;
+    size_t vboOffset;
+    SDL_GPUBuffer* ibo;
+    size_t iboOffset;
+    SDL_GPUTexture* texture;
+    SDL_GPUSampler* sampler;
+    uint32_t indexCount;
+    uint32_t firstIndex;
+    float view_z;
+    int seq; /* queue order: keeps equal depths in game order */
+    shader_data_model model;
+} sdl3_transparent_draw;
+
+bool SDL3GPUREND_QueueTransparent(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
+    SDL_GPUBuffer* vbo, size_t vboOffset, SDL_GPUBuffer* ibo, size_t iboOffset,
+    SDL_GPUTexture* texture, SDL_GPUSampler* sampler, uint32_t indexCount, uint32_t firstIndex,
+    const shader_data_model* model, float view_z) {
+    sdl3_transparent_draw* d;
+    if (hVideo->transparentCount == hVideo->transparentCap) {
+        int cap = hVideo->transparentCap ? hVideo->transparentCap * 2 : 64;
+        sdl3_transparent_draw* grown = realloc(hVideo->transparent, (size_t)cap * sizeof(*grown));
+        if (grown == NULL)
+            return false;
+        hVideo->transparent = grown;
+        hVideo->transparentCap = cap;
+    }
+    d = &hVideo->transparent[hVideo->transparentCount];
+    d->pipeline = pipeline;
+    d->vbo = vbo;
+    d->vboOffset = vboOffset;
+    d->ibo = ibo;
+    d->iboOffset = iboOffset;
+    d->texture = texture;
+    d->sampler = sampler;
+    d->indexCount = indexCount;
+    d->firstIndex = firstIndex;
+    d->view_z = view_z;
+    d->seq = hVideo->transparentCount;
+    d->model = *model;
+    hVideo->transparentCount++;
+    return true;
+}
+
+/* Farthest (most negative view z) first; ties keep queue order. */
+static int CompareTransparent(const void* a, const void* b) {
+    const sdl3_transparent_draw* x = a;
+    const sdl3_transparent_draw* y = b;
+    if (x->view_z != y->view_z)
+        return x->view_z < y->view_z ? -1 : 1;
+    return x->seq - y->seq;
+}
+
+void SDL3GPUREND_FlushTransparent(HVIDEO hVideo) {
+    int i;
+    int n = hVideo->transparentCount;
+    if (n == 0)
+        return;
+    /* Empty first, so nothing below can draw the queue twice. */
+    hVideo->transparentCount = 0;
+    if (!hVideo->currentPass || !hVideo->commandBuffer)
+        return;
+    qsort(hVideo->transparent, (size_t)n, sizeof(hVideo->transparent[0]), CompareTransparent);
+    for (i = 0; i < n; i++) {
+        const sdl3_transparent_draw* d = &hVideo->transparent[i];
+        if (d->pipeline != hVideo->lastPipeline) {
+            SDL3_BindGPUGraphicsPipeline(hVideo->currentPass, d->pipeline);
+            hVideo->lastPipeline = d->pipeline;
+        }
+        if (d->vbo != hVideo->lastVbo || d->vboOffset != hVideo->lastVboOffset ||
+            d->ibo != hVideo->lastIbo || d->iboOffset != hVideo->lastIboOffset) {
+            SDL_GPUBufferBinding vb = { d->vbo, (Uint32)d->vboOffset };
+            SDL_GPUBufferBinding ib = { d->ibo, (Uint32)d->iboOffset };
+            SDL3_BindGPUVertexBuffers(hVideo->currentPass, 0, &vb, 1);
+            SDL3_BindGPUIndexBuffer(hVideo->currentPass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+            hVideo->lastVbo = d->vbo;
+            hVideo->lastVboOffset = d->vboOffset;
+            hVideo->lastIbo = d->ibo;
+            hVideo->lastIboOffset = d->iboOffset;
+        }
+        if (d->texture != NULL && (d->texture != hVideo->lastTexture || d->sampler != hVideo->lastSampler)) {
+            SDL_GPUTextureSamplerBinding tsb = { d->texture, d->sampler };
+            SDL3_BindGPUFragmentSamplers(hVideo->currentPass, SDL3GPUREND_FRAGMENT_SAMPLER_SLOT, &tsb, 1);
+            hVideo->lastTexture = d->texture;
+            hVideo->lastSampler = d->sampler;
+        }
+        SDL3GPUREND_PushModel(hVideo, &d->model, sizeof(d->model));
+        SDL3_DrawGPUIndexedPrimitives(hVideo->currentPass, d->indexCount, 1, d->firstIndex, 0, 0);
+    }
+}
+
 void SDL3GPUREND_UpdateScene(HVIDEO hVideo, void* data, size_t size) {
     if (size > sizeof(hVideo->sceneData)) size = sizeof(hVideo->sceneData);
     if (data) memcpy(&hVideo->sceneData, data, size);
 }
 
 void SDL3GPUREND_SceneBegin(HVIDEO hVideo) {
+    /* Draws queued by the previous scene still need its uniforms, which are
+     * only replaced by the push below (UpdateScene just copies on the CPU). */
+    SDL3GPUREND_FlushTransparent(hVideo);
     SDL3GPUREND_EnsureRecording(hVideo);
     if (!hVideo->commandBuffer) return;
     SDL3_PushGPUVertexUniformData(hVideo->commandBuffer, SDL3GPUREND_SCENE_UNIFORM_SLOT,
-        &hVideo->sceneData, (Uint32)sizeof(hVideo->sceneData));
+        &hVideo->sceneData, (Uint32)SHADER_SCENE_UNIFORM_BYTES);
     SDL3_PushGPUFragmentUniformData(hVideo->commandBuffer, SDL3GPUREND_SCENE_UNIFORM_SLOT,
-        &hVideo->sceneData, (Uint32)sizeof(hVideo->sceneData));
+        &hVideo->sceneData, (Uint32)SHADER_SCENE_UNIFORM_BYTES);
 }
 
 void SDL3GPUREND_PushModel(HVIDEO hVideo, const void* data, size_t size) {
@@ -871,6 +1002,8 @@ void SDL3GPUREND_PushModel(HVIDEO hVideo, const void* data, size_t size) {
 
 void SDL3GPUREND_EnsureRecording(HVIDEO hVideo) {
     if (hVideo->isRecording) return;
+
+    FlushStagingUploads(hVideo);
 
     uint32_t f = hVideo->currentFrame;
 
@@ -957,6 +1090,8 @@ void SDL3GPUREND_BeginRenderPass(HVIDEO hVideo) {
 
 void SDL3GPUREND_EndRenderPass(HVIDEO hVideo) {
     if (!hVideo->renderPassActive || !hVideo->currentPass) return;
+    /* Also covers ClearDepthAttachment: queued draws test against this depth. */
+    SDL3GPUREND_FlushTransparent(hVideo);
     SDL3_EndGPURenderPass(hVideo->currentPass);
     hVideo->currentPass = NULL;
     hVideo->renderPassActive = 0;
@@ -1004,6 +1139,8 @@ int SDL3GPUREND_Present(HVIDEO hVideo) {
 
     if (hVideo->renderPassActive)
         SDL3GPUREND_EndRenderPass(hVideo);
+
+    FlushStagingUploads(hVideo);
 
     if (!hVideo->commandBuffer || !hVideo->isRecording) {
         hVideo->currentFrame = (f + 1) % MAX_FRAMES_IN_FLIGHT;
@@ -1176,6 +1313,44 @@ void SDL3GPUREND_OverlayDraw(HVIDEO hVideo) {
     hVideo->overlayDirty = 0;
 }
 
+static br_uint_8 g_exp5[32];
+static br_uint_8 g_exp6[64];
+
+static void EnsureColourExpand(void) {
+    int i;
+
+    if (g_exp5[31] != 0)
+        return;
+    for (i = 0; i < 32; i++)
+        g_exp5[i] = (br_uint_8)((i * 255) / 31);
+    for (i = 0; i < 64; i++)
+        g_exp6[i] = (br_uint_8)((i * 255) / 63);
+}
+
+typedef struct BgSolid {
+    int valid;
+    int x, y, w, h;
+    br_uint_32 px;
+} BgSolid;
+
+static BgSolid g_bg_solid[SDL3GPUREND_BG_POOL];
+
+static int RectIsSolid16(const br_uint_16* src, int row_w, int x, int y, int w, int h, br_uint_16* colour) {
+    br_uint_16 c = src[y * row_w + x];
+    int row;
+    int col;
+
+    for (row = 0; row < h; row++) {
+        const br_uint_16* line = src + (y + row) * row_w + x;
+        for (col = 0; col < w; col++) {
+            if (line[col] != c)
+                return 0;
+        }
+    }
+    *colour = c;
+    return 1;
+}
+
 void SDL3GPUREND_DrawSceneBackground(HVIDEO hVideo, int gx, int gy, int gw, int gh) {
     if (!hVideo->renderPassActive || !hVideo->currentPass) return;
     if (!hVideo->lockedPixels || gw <= 0 || gh <= 0) return;
@@ -1208,30 +1383,86 @@ void SDL3GPUREND_DrawSceneBackground(HVIDEO hVideo, int gx, int gy, int gw, int 
     /* Snapshot the scene rect's CPU pre-scene content as BGRA8888 (the magenta
      * sentinel becomes transparent so the blended quad does not tint it). This
      * runs at sceneBegin, before the 3D draws; the sceneEnd purge later wipes
-     * the rect from lockedPixels so the composite will not re-draw it on top. */
+     * the rect from lockedPixels so the composite will not re-draw it on top.
+     * The race sky is one flat colour. Rebuilding and uploading that picture
+     * every frame is what the small hitches were. */
+    if (bpp == 2) {
+        int row_w = hVideo->pm_row_bytes / 2;
+        const br_uint_16* src = (const br_uint_16*)hVideo->lockedPixels;
+        br_uint_16 solid;
+        if (RectIsSolid16(src, row_w, gx, gy, gw, gh, &solid)) {
+            int shift565 = hVideo->pm_type == BR_PMT_RGB_565;
+            int rShift = shift565 ? 11 : 10;
+            int gMask = shift565 ? 0x3F : 0x1F;
+            const br_uint_8* gexp = shift565 ? g_exp6 : g_exp5;
+            br_uint_32 px;
+            BgSolid* cached;
+            EnsureColourExpand();
+            if (solid == BR_COLOUR_565(31, 0, 31))
+                px = 0;
+            else
+                px = g_exp5[solid & 0x1F]
+                    | (gexp[(solid >> 5) & gMask] << 8)
+                    | (g_exp5[(solid >> rShift) & 0x1F] << 16)
+                    | (0xFF << 24);
+            cached = &g_bg_solid[slot];
+            if (px == 0) {
+                cached->valid = 0;
+                return;
+            }
+            if (cached->valid && cached->px == px && cached->x == gx && cached->y == gy &&
+                cached->w == gw && cached->h == gh) {
+                /* Texture already holds this colour. Fall through to the quad. */
+            } else {
+                br_uint_32* bgra = BrScratchAllocate((size_t)gw * gh * 4);
+                size_t i;
+                size_t n;
+                if (!bgra)
+                    return;
+                n = (size_t)gw * gh;
+                for (i = 0; i < n; i++)
+                    bgra[i] = px;
+                if (SDL3GPUREND_UploadBufferToImage(hVideo, tex, (uint32_t)gw, (uint32_t)gh,
+                        (uint32_t)gx, (uint32_t)gy, bgra, n * 4) != 0) {
+                    BrScratchFree(bgra);
+                    return;
+                }
+                BrScratchFree(bgra);
+                cached->valid = 1;
+                cached->px = px;
+                cached->x = gx;
+                cached->y = gy;
+                cached->w = gw;
+                cached->h = gh;
+            }
+            goto draw_bg_quad;
+        }
+    }
+
+    {
     br_uint_32* bgra = BrScratchAllocate((size_t)gw * gh * 4);
     if (!bgra)
         return;
+    g_bg_solid[slot].valid = 0;
 
     if (bpp == 2) {
-        int rShift = (hVideo->pm_type == BR_PMT_RGB_565) ? 11 : 10;
-        int gShift = (hVideo->pm_type == BR_PMT_RGB_565) ? 5 : 5;
-        int gMask = (hVideo->pm_type == BR_PMT_RGB_565) ? 0x3F : 0x1F;
-        int gDiv = (hVideo->pm_type == BR_PMT_RGB_565) ? 63 : 31;
+        int shift565 = hVideo->pm_type == BR_PMT_RGB_565;
+        int rShift = shift565 ? 11 : 10;
+        int gShift = 5;
+        int gMask = shift565 ? 0x3F : 0x1F;
         int row_w = hVideo->pm_row_bytes / 2;
+        const br_uint_8* gexp = shift565 ? g_exp6 : g_exp5;
         const br_uint_16* src = (const br_uint_16*)hVideo->lockedPixels;
+        EnsureColourExpand();
         for (int y = 0; y < gh; y++) {
             for (int x = 0; x < gw; x++) {
                 br_uint_16 p = src[(gy + y) * row_w + (gx + x)];
                 if (p == BR_COLOUR_565(31, 0, 31)) {
                     bgra[y * gw + x] = 0;
                 } else {
-                    int r5 = (p >> rShift) & 0x1F;
-                    int g = (p >> gShift) & gMask;
-                    int b5 = p & 0x1F;
-                    bgra[y * gw + x] = (b5 * 255 / 31)
-                        | ((g * 255 / gDiv) << 8)
-                        | ((r5 * 255 / 31) << 16)
+                    bgra[y * gw + x] = g_exp5[p & 0x1F]
+                        | (gexp[(p >> gShift) & gMask] << 8)
+                        | (g_exp5[(p >> rShift) & 0x1F] << 16)
                         | (0xFF << 24);
                 }
             }
@@ -1251,7 +1482,9 @@ void SDL3GPUREND_DrawSceneBackground(HVIDEO hVideo, int gx, int gy, int gw, int 
         return;
     }
     BrScratchFree(bgra);
+    }
 
+draw_bg_quad:
     /* The quad fills the whole scene viewport with NDC +-1: the viewport set
      * in sceneBegin already confines it to the scene rect's on-screen area
      * (and the scissor clips to it), so this matches the full-screen overlay
@@ -1321,60 +1554,7 @@ int SDL3GPUREND_UploadBufferToImage(HVIDEO hVideo, SDL_GPUTexture* texture,
     const void* hostData, size_t hostDataSize) {
 
     if (!hostData || hostDataSize == 0) return -1;
-
-    uint32_t f = hVideo->currentFrame;
-
-    /* The slot is never reused while a copy it fed is still pending. */
-    if (hVideo->uploadFence[f]) {
-        WaitFence(hVideo->device, hVideo->uploadFence[f]);
-        hVideo->uploadFence[f] = NULL;
-    }
-
-    if (!hVideo->stagingMapped[f]) {
-        if (!EnsureStagingMapped(hVideo, f))
-            return -1;
-        hVideo->stagingOffset[f] = 0;
-    }
-
-    if (hVideo->stagingOffset[f] + hostDataSize > hVideo->stagingSize) {
-        if (!EnsureStagingCapacity(hVideo, hostDataSize))
-            return -1;
-    }
-    if (!hVideo->stagingMapped[f])
-        return -1;
-
-    memcpy((char*)hVideo->stagingMapped[f] + hVideo->stagingOffset[f], hostData, hostDataSize);
-    SDL3_UnmapGPUTransferBuffer(hVideo->device, hVideo->stagingTransfer[f]);
-    hVideo->stagingMapped[f] = NULL;
-
-    SDL_GPUCommandBuffer* cmd = SDL3_AcquireGPUCommandBuffer(hVideo->device);
-    if (!cmd) {
-        BR_FATAL("SDL3GPU: Failed to acquire upload command buffer.");
-        return -1;
-    }
-
-    SDL_GPUCopyPass* copy = SDL3_BeginGPUCopyPass(cmd);
-    SDL_GPUTextureTransferInfo src = {0};
-    src.transfer_buffer = hVideo->stagingTransfer[f];
-    src.offset = (Uint32)hVideo->stagingOffset[f];
-    SDL_GPUTextureRegion dst = {0};
-    dst.texture = texture;
-    dst.w = width;
-    dst.h = height;
-    dst.d = 1;
-    dst.x = dstX;
-    dst.y = dstY;
-    SDL3_UploadToGPUTexture(copy, &src, &dst, false);
-    SDL3_EndGPUCopyPass(copy);
-
-    SDL_GPUFence* fence = SDL3_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    if (!fence) {
-        BR_FATAL("SDL3GPU: Failed to submit upload command buffer.");
-        return -1;
-    }
-    hVideo->uploadFence[f] = fence;
-    hVideo->stagingOffset[f] += (Uint32)hostDataSize;
-    return 0;
+    return QueueStagingCopy(hVideo, hostData, hostDataSize, texture, NULL, width, height, dstX, dstY);
 }
 
 void SDL3GPUREND_DeferFreeImage(HVIDEO hVideo, SDL_GPUTexture* texture, SDL_GPUSampler* sampler) {
@@ -1383,7 +1563,8 @@ void SDL3GPUREND_DeferFreeImage(HVIDEO hVideo, SDL_GPUTexture* texture, SDL_GPUS
 }
 
 void SDL3GPUREND_DeferFreeBuffer(HVIDEO hVideo, SDL_GPUBuffer* buffer) {
-    if (buffer) SDL3_ReleaseGPUBuffer(hVideo->device, buffer);
+    if (buffer)
+        SDL3_ReleaseGPUBuffer(hVideo->device, buffer);
 }
 
 void SDL3GPUREND_GetDeviceInfo(SDL3GPUREND_DeviceInfo* info) {

@@ -188,6 +188,10 @@ if(NOT CARPOCALYPSE2_MATCHING)
     endif()
 endif()
 
+if(NOT CARPOCALYPSE2_MATCHING)
+    enable_testing()
+endif()
+
 add_subdirectory(src/brender)
 add_subdirectory(src/carma2)
 

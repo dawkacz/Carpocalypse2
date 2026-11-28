@@ -79,8 +79,16 @@ static br_boolean pixelTypeHasAlpha(br_uint_8 type) {
     return type == BR_PMT_RGBA_4444 || type == BR_PMT_RGBA_8888 || type == BR_PMT_ARGB_4444;
 }
 
-/* (Re)creates the GPU texture + sampler for `rgba` and uploads it. */
+/* (Re)creates the GPU texture + sampler for `rgba` and uploads it.
+ * Same-size updates keep the texture: releasing it every frame makes SDL's
+ * Vulkan allocator take a new 16MB block instead of refilling the hole. */
 static br_error uploadRGBA(struct br_buffer_stored* self, HVIDEO hVideo, const void* rgba, int w, int h) {
+    if (self->image && self->sampler && self->width == w && self->height == h) {
+        if (SDL3GPUREND_UploadBufferToImage(hVideo, self->image, w, h, 0, 0, rgba, (size_t)w * h * 4) != 0)
+            return BRE_FAIL;
+        return BRE_OK;
+    }
+
     if (self->image) {
         SDL3GPUREND_DeferFreeImage(hVideo, self->image, self->sampler);
         self->image = NULL;

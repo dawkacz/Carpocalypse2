@@ -11147,7 +11147,11 @@ void C2_HOOK_FASTCALL MakeEmBleed(tPedestrian* pPed, tU32 pTime) {
                     BrVector3Copy(&bone_look, (br_vector3*)bone_matrix->m[0]);
                     DoSpurt(bone_matrix, &pPed->character->personality->bones[i].field_0x20, &bone_look, &object->v);
                 }
-                other_bone_index = pPed->character->personality->form->bones[0].indices[i];
+                /* the bone this one hangs from (was bones[0].indices[i], which read past indices[4]) */
+                other_bone_index = pPed->character->personality->form->bones[i].indices[0];
+                if (other_bone_index < 0) {
+                    continue;
+                }
                 if (pPed->character->field_0xc & gPow2_array[other_bone_index]) {
                     bone_v = &pPed->character->personality->form[0].boned_physicing[pPed->character->field_0x6].collision_infos[other_bone_index]->v;
                     if (pPed->field_0x0c->field_0x23[i] == 0) {
@@ -34992,21 +34996,19 @@ void C2_HOOK_CDECL SetCharacterPhysicsLevelAR(tPed_character_instance* pCharacte
 C2_NAKED tPhysics_object* C2_HOOK_FASTCALL MakeCharacterPhysicsForBone(tPed_character_instance* pCharacter, int pBone_index, undefined4 pArg3, undefined4 pArg4) {
 #ifndef CARPOCALYPSE2_MATCHING
     tPed_form* form;
-    int iVar1;
-    int iVar2;
+    tPhysics_object* object;
+    br_actor* actor;
 
+    /* The physics object of one bone of a pedestrian that is being blown apart: the form's object for this
+     * bone in the current physics set, set up around the bone's actor and its model's box.
+     * The port did this with pointers held in ints and 4/8-byte strides (decompiler output): right on
+     * x86, garbage pointers on x64, where a dismembered pedestrian then corrupted memory (a vanished car,
+     * a crash in a HUD blit). Same arithmetic, with the real types. */
     form = pCharacter->personality->form;
-    iVar1 = (int)form->boned_physicing + (tS8)pCharacter->field_0x6 * 8;
-    pBone_index *= 4;
-    iVar2 = *(int*)((int)form->actor_sets + 4 + (tS8)pCharacter->field_0x4 * 8);
-    iVar2 = *(int*)(iVar2 + pBone_index);
-    iVar2 = MakeCharacterPhysics(pCharacter,
-        (tPhysics_object*)*(int*)(pBone_index + *(int*)(iVar1 + 4)),
-        (br_actor*)iVar2,
-        (void*)(*(int*)(iVar2 + 0x18) + 0x34),
-        NULL, 3, pArg3, pArg4, 0, NULL, NULL);
-    if (iVar2 != 0) {
-        return (tPhysics_object*)*(int*)(pBone_index + *(int*)(iVar1 + 4));
+    object = form->boned_physicing[(tS8)pCharacter->field_0x6].collision_infos[pBone_index];
+    actor = form->actor_sets[(tS8)pCharacter->field_0x4].actors[pBone_index];
+    if (MakeCharacterPhysics(pCharacter, object, actor, &actor->model->bounds, NULL, 3, pArg3, (int)pArg4, 0, NULL, NULL) != 0) {
+        return object;
     }
     return NULL;
 #else

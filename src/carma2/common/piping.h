@@ -212,7 +212,6 @@ void C2_HOOK_FASTCALL FUN_004c71e0(uintptr_t pOwner, void* pData, undefined4 pAr
 void C2_HOOK_FASTCALL AddSoundToPipingSession(tS3_outlet* pOutlet, int pSound, tS3_volume pL_volume, tS3_volume pR_volume, int pPitch, const br_vector3* pPosition);
 
 void C2_HOOK_FASTCALL AddFlapToPipingSession(br_actor* pActor, br_angle pAngle);
-void C2_HOOK_FASTCALL WorkerFlap(br_actor* pActor, tS16 pDelta);
 
 // AddModelMashToPipingSession
 

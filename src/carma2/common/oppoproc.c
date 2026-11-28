@@ -2311,15 +2311,15 @@ int C2_NAKED C2_HOOK_FAKE_THISCALL FUN_004b2640(int* pDial_index, undefined4 pAr
     int previous_selection;
     int left_edge;
     int* pFrame;
-    tU8* pGraf_data;
+    tMouse_area* pGraf_data; /* gUNK_006918cc->mouse_areas; named fields keep x64 offsets right */
 
     CARPOCALYPSE2_THISCALL_UNUSED(pArg2);
     CARPOCALYPSE2_THISCALL_UNUSED(pArg3);
     dial_index = *pDial_index + -2;
     selection = gDial_flic_options[dial_index].count - 1;
     if (selection >= 0) {
-        pGraf_data = *(tU8**)((tU8*)gUNK_006918cc + 0x120);
-        left_edge = *(int*)(pGraf_data + gReal_graf_data_index * 4 + 0x60) + pX_offset + 3;
+        pGraf_data = ((tInterface_spec*)gUNK_006918cc)->mouse_areas; /* x86 +0x120 */
+        left_edge = pGraf_data[2].left[gReal_graf_data_index] + pX_offset + 3;
         pFrame = &gDial_flic_options[dial_index].flic_frames[selection];
         while (left_edge < *pFrame) {
             selection--;
@@ -2433,23 +2433,23 @@ int C2_NAKED C2_HOOK_FAKE_THISCALL FUN_004b2640(int* pDial_index, undefined4 pAr
 
 // FUNCTION: CARMA2_HW 0x004b2800
 void C2_HOOK_FASTCALL FUN_004b2800(int pIndex) {
-    tU8* pGraf_data;
+    tMouse_area* pGraf_data; /* gUNK_006918cc->mouse_areas; named fields keep x64 offsets right */
 
     if (gUNK_00691788 != pIndex) {
         if (gUNK_00691788 - 2 >= 0) {
-            pGraf_data = *(tU8**)((tU8*)gUNK_006918cc + 0x120);
+            pGraf_data = ((tInterface_spec*)gUNK_006918cc)->mouse_areas; /* x86 +0x120 */
             DrawRectangleOutline(gBack_screen,
-                *(int*)(pGraf_data + gReal_graf_data_index * 4 + 0x60) - 6,
+                pGraf_data[2].left[gReal_graf_data_index] - 6,
                 gDial_flic_options[gUNK_00691788 - 2].y - 3,
-                *(int*)(pGraf_data + gReal_graf_data_index * 4 + 0x70) + 3,
+                pGraf_data[2].right[gReal_graf_data_index] + 3,
                 gUNK_00768f68 + 2 + gDial_flic_options[gUNK_00691788 - 2].y, 0);
         }
         if (pIndex - 2 >= 0) {
-            pGraf_data = *(tU8**)((tU8*)gUNK_006918cc + 0x120);
+            pGraf_data = ((tInterface_spec*)gUNK_006918cc)->mouse_areas; /* x86 +0x120 */
             DrawRectangleOutline(gBack_screen,
-                *(int*)(pGraf_data + gReal_graf_data_index * 4 + 0x60) - 6,
+                pGraf_data[2].left[gReal_graf_data_index] - 6,
                 gDial_flic_options[pIndex - 2].y - 3,
-                *(int*)(pGraf_data + gReal_graf_data_index * 4 + 0x70) + 3,
+                pGraf_data[2].right[gReal_graf_data_index] + 3,
                 gUNK_00768f68 + 2 + gDial_flic_options[pIndex - 2].y, 0x2d);
         }
         gUNK_00691788 = pIndex;

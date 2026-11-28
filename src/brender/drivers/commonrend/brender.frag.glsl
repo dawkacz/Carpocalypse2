@@ -12,7 +12,7 @@ precision lowp usampler2D;
 #extension GL_ARB_explicit_attrib_location:require
 ##endif
 
-#define MAX_LIGHTS                   48 /* Must match up with BRender */
+#define MAX_LIGHTS                   40 /* SHADER_MAX_LIGHTS: same block layout as the vertex shader */
 #define MAX_CLIP_PLANES              6
 
 #define ENABLE_GAMMA_CORRECTION      0
@@ -41,9 +41,7 @@ layout(std140) uniform br_scene_state
 {
     vec4 eye_view; /* Eye position in view-space */
 
-    /* Field order matters: SDL3 GPU clips each uniform slot at 4096 bytes, so
-     * everything read below lives at the front. The 4608-byte lights array
-     * sits at the tail (this shader never references it). */
+    /* Same prefix as the vertex shader. This stage does not read the lights. */
     vec4 clip_planes[MAX_CLIP_PLANES];
     uint num_clip_planes;
 

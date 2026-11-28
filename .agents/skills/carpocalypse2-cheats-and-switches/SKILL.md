@@ -1,0 +1,93 @@
+---
+name: carpocalypse2-cheats-and-switches
+description: >-
+  Carmageddon II / Carpocalypse2 in-race edit mode, cheat hashes, and port
+  debug switches. Use whenever the user mentions debug mode, cheats, edit
+  mode, flying, lapmylovepump, developer keys, F4 F5 F6 F8 F10 F11, command-line
+  flags, or environment variables for this game, or wants those codes to
+  actually work. Also use when touching gKev_keys, CheckKevKeys, KevKeyService,
+  F4Key, SetFlag, or gI_am_cheating.
+---
+
+# Carpocalypse2 Cheats, Edit Mode and Switches
+
+This is about the game's own cheat codes, edit mode, launch flags and environment variables. For debugging the port itself, see `carpocalypse2-runtime-debugging` (crashes, hangs), `carpocalypse2-gameplay-diagnostics` (wrong behaviour) and `carpocalypse2-port-verification` (C vs original asm).
+
+The retail game has a developer edit mode. The SDL port still has the code, and typing the codes does nothing until two bugs below are fixed. Launch flags and environment variables already work. Lead with that split when someone asks whether they can use a debug mode.
+
+## How a typed code is accepted
+
+During a race, `ServiceGameInRace` in `src/carma2/common/main.c` calls `CheckKevKeys`. That reads `KevKeyService` in `src/carma2/common/input.c`.
+
+The player must wait a full second with no keys, type the code with less than a second between keypresses, then wait another second. The game hashes physical keys, so capitals and the on-screen keyboard do not matter. Type the code as one word, with no spaces. `lap my love pump` is the phrase; the keys are `lapmylovepump`.
+
+`CheckKevKeys` (`src/carma2/common/controls.c`) accepts a row of `gKev_keys` only when both hashes match. Hash a candidate with [hash_cheat.py](./scripts/hash_cheat.py). The full table, including the real second hash for every row, is in [cheat-table.md](./references/cheat-table.md).
+
+## Edit mode
+
+`lapmylovepump` is the single-player edit mode. It is the second `gKev_keys` row: first hash `0x398da28c`, real second hash `0x44339dd4`, action `SetFlag`, argument `0x564e78b9`. `SetFlag` stores that argument in `gI_am_cheating` and immediately calls `F4Key`, which is what prints `Edit mode: Cheat`. Typing it again clears the flag and prints `Cheating Off`.
+
+`F4` cycles the only two live modes, Cheat then Options. The other names in `gEdit_mode_names` (Accessories, Pedestrians, Crush Test, and the rest) are Carmageddon 1 leftovers. `gEdit_funcs` has two slots.
+
+Cheat mode keys, once the flag is set and `DoEditModeKey` runs:
+
+| Keys | Effect |
+| --- | --- |
+| F5 | Instant repair. Ctrl+F5 maxes armour, power, and offense |
+| F6 | Cycle invulnerability |
+| F7 | Next or previous pedestrian camera |
+| F8 | Freeze or thaw the timer. Shift+F8 toggles shadows |
+| F10 | Add a lap. Shift+F10 adds a checkpoint |
+| F11 | Add 5000 credits. Shift+F11 removes 5000 |
+| 0–9 | Grant a powerup. Shift, Ctrl, and Alt select a higher index |
+
+`iwishicouldflyrightuptothesky` is flight, not edit mode. It is `SetFlag2`: real pair `0x7dc510f3` / `0x65c61537`. The HUD says `We have lift off!!`. Ctrl+keypad 1 toggles it off (`Back down to Earth`). Single player only.
+
+`smartbastard` (`0x309e4f55` / `0xecc7daaf`) finishes the race. `ezpzkballxxewazon` is the steel-ball cheat; that spelling is a recovered string that hashes to the retail pair, not a confirmed original phrase. It still triggers because the game compares hashes.
+
+The first table row, argument `0xa11ee75d`, is edit mode that also works in a net game. Its recovered string is `sblqhpsyngswyrzzynbdcpppjnwvzyedtvj` (pair `0xa11ee75d` / `0xf805eddd`). Same caveat: recovered spelling, real hash.
+
+On the main menu, `CheckForCheatingGits` (called from `interface-main.c`) is a different path and its pair is already correct: `0x616fb8e4` / `0x7c6100a8`, recovered string `mwucuzysfuyhtqwxepvu`. It sets `gProgram_state.game_completed` and plays a sound. Leave that function alone when fixing the race table.
+
+## Why the SDL port ignores the codes
+
+Both of these have to be fixed before `lapmylovepump` behaves like retail. The SDL build does not define `CARPOCALYPSE2_MATCHING`, so the C versions run.
+
+1. **Second hash is a copy of the first.** Every `gKev_keys` row stores the same dword in `code` and `code2`. `lapmylovepump` produces `398da28c:44339dd4`, and the table looks for `398da28c:398da28c`. Same bug on flight, finish-race, and every powerup row. When fixing, keep `code`, the function pointer, and `num`. Replace only `code2` from [cheat-table.md](./references/cheat-table.md). Confirm the row's first hash still matches before writing. Do not invent strings; hash them.
+
+2. **`F4Key`'s C condition is inverted.** The matching assembly opens the editor when `gI_am_cheating == 0xa11ee75d`, or when it is `0x564e78b9` and `gNet_mode == eNet_mode_none`. The C says the opposite of the net-mode half, so after `lapmylovepump` sets `0x564e78b9`, F4 clears the mode instead of showing `Edit mode: Cheat`. `DoEditModeKey` already has the assembly condition. Make the C branch match it:
+
+```c
+if (gI_am_cheating == 0xa11ee75d || (gI_am_cheating == 0x564e78b9 && gNet_mode == eNet_mode_none)) {
+```
+
+Fixing only the table lets Options-mode number keys run, and leaves the player stuck out of Cheat mode because F4 never cycles. Fixing only F4 still does nothing, because the typed code never matches.
+
+## Switches that work today
+
+`src/carma2/platform/sdl3/main.c` accepts these and exits on anything else. The Win32 `WinMain` also accepts `-D3D` and `-SCALEMOUSE` and ignores unknown arguments.
+
+| Argument | Effect |
+| --- | --- |
+| `-NOCUTSCENE`, `-NOCUTSCENES` | Skip cutscenes |
+| `-ZOMBIE`, `-BLOOD`, `-ALIEN` | Alternate pedestrian folders |
+| `-AFE` | Alternate spark colors |
+
+| Variable | Effect |
+| --- | --- |
+| `CARMA2_TEST_TRACK` | Load one track, draw a frame, quit |
+| `CARMA2_TRACK` | Track for that harness; default `NEWCITY2.TWT` |
+| `C2_RENDERER` | `sdl3gpu` (default), `gl` / `opengl`, or `software` |
+| `C2_TEST_FPS` | Cap frame rate |
+| `C2_GL_SCALE` | OpenGL render scale |
+| `C2_GL_NOLIGHT=1` | Disable dynamic lighting |
+| `C2_NO_FOG=1` | Disable fog |
+| `C2_GL_SKIPUNTEX=1` | Skip untextured draws |
+| `C2_OBJLOG` | Log smash and crush objects |
+| `CARPOCALYPSE2_FOPEN_DEBUG` | Log file opens |
+| `CARPOCALYPSE2_NO_DIALOG` | Skip the fatal-error message box |
+| `C2_RACE` | Race file to load instead of the menu's choice, e.g. `Newsumo.TXT` |
+| `C2_TRACE` | Categories for `c2_trace.h` lines, only while they are compiled in (see `carpocalypse2-gameplay-diagnostics`) |
+| `C2_PHYS_TRACE=1` | `c2_physics_tests.exe` only: print every body every tick |
+
+`g_wireframe_mode` is read by the OpenGL renderer and nothing sets it. SDL GPU validation (`BRT_SDL3GPU_DEBUG_MODE`) is hardcoded off. Austerity mode is real, and `PDDoWeLeadAnAustereExistance` always returns 0, so it never turns on. There is no command-line debug or cheat flag.

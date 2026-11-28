@@ -342,8 +342,34 @@ extern char gMatchString_00595ea0[];
 // FUNCTION: CARMA2_HW 0x00456af0
 void C2_NAKED C2_HOOK_FASTCALL DoEnvSound(tSpecial_volume* pVolume, br_vector3* pP, tSpecial_volume_soundfx_type pType, tSpecial_volume_soundfx_data* pSound_data, float pSound_dist, br_vector3 *pSound_dir) {
 #ifndef CARPOCALYPSE2_MATCHING
+    br_vector3 pos;
+    int volume;
 
-    NOT_IMPLEMENTED();
+    if (!gAmbient_sound || pType == kSoundFx_None) {
+        return;
+    }
+    if (pType == kSoundFx_Saturated) {
+        if (pSound_dist == 0.f) {
+            BrVector3Copy(&pos, pP);
+        } else {
+            float len;
+
+            len = BrVector3Length(pSound_dir);
+            if (len > gFLOAT_00589f14) {
+                BrVector3Scale(&pos, pSound_dir, -pSound_dist / len);
+                BrVector3Accumulate(&pos, pP);
+            } else {
+                BrVector3Set(&pos, pP->v[0] - pSound_dist, pP->v[1], pP->v[2]);
+            }
+        }
+    } else {
+        pos.v[0] = pP->v[0] + SRandomPosNeg(10.f);
+        pos.v[1] = pP->v[1] + SRandomPosNeg(10.f);
+        pos.v[2] = pP->v[2] + SRandomPosNeg(10.f);
+    }
+    volume = (int)((10.f - pSound_dist) * 255.f * 0.1f);
+    /* soundfx is the first member, so a volume's soundfx blob and a generator info share this prefix */
+    DoAnEnvironmentalSound(pVolume, (tEnvironment_sound_generator_info*)pSound_data, volume, &pos);
 #else
     __asm {
             mov eax, dword ptr [gAmbient_sound]
@@ -486,8 +512,80 @@ void C2_NAKED C2_HOOK_FASTCALL DoEnvSound(tSpecial_volume* pVolume, br_vector3* 
 // FUNCTION: CARMA2_HW 0x00456c60
 void C2_NAKED C2_HOOK_FASTCALL DoAnEnvironmentalSound(void* pSrc_object, tEnvironment_sound_generator_info* pEnv_info, int pVolume, br_vector3* pPos) {
 #ifndef CARPOCALYPSE2_MATCHING
+    tSpecial_volume_soundfx_data* fx;
+    tU32 now;
+    int play;
 
-    NOT_IMPLEMENTED();
+    fx = &pEnv_info->soundfx;
+    now = GetTotalTime();
+    play = 0;
+    switch (fx->periodicity) {
+    case kSoundFxPeriodicity_Continuous: {
+        int i;
+        int free_slot;
+        tEnvironment_sound_source* slot;
+
+        free_slot = -1;
+        slot = NULL;
+        for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gEnvironment_sound_sources); i++) {
+            if (gEnvironment_sound_sources[i].field_0x10 == 1 && gEnvironment_sound_sources[i].field_0x14 == pSrc_object) {
+                slot = &gEnvironment_sound_sources[i];
+                break;
+            }
+            if (gEnvironment_sound_sources[i].field_0x10 == 0) {
+                free_slot = i;
+            }
+        }
+        if (slot == NULL && free_slot >= 0) {
+            slot = &gEnvironment_sound_sources[free_slot];
+            slot->field_0x10 = 1;
+            slot->field_0x14 = pSrc_object;
+        }
+        if (slot != NULL) {
+            int pitch;
+            int sound_id;
+
+            BrVector3Copy(&slot->position, pPos);
+            slot->field_0x18 = 1;
+            pitch = IRandomPosNeg(fx->max_deviation) + 0x10000;
+            sound_id = (tU16)fx->sound_alternatives[IRandomBetween(0, fx->count_sound_alternatives - 1)];
+            S3UpdateSoundSource(gCar_outlet, sound_id, slot->source, -1.f, -1, -1, pVolume, pitch, -1);
+        }
+        gINT_0079e140 = 1;
+        break;
+    }
+    case kSoundFxPeriodicity_Periodic:
+        if (now >= (tU32)fx->field_0xc) {
+            tU32 next;
+            tU32 period;
+
+            next = fx->field_0xc;
+            period = (tU32)fx->period;
+            play = 1;
+            if (now - next > period) {
+                fx->field_0xc = now + period;
+            } else {
+                fx->field_0xc = next + period;
+            }
+        }
+        break;
+    case kSoundFxPeriodicity_Random:
+        if (now >= (tU32)fx->field_0xc) {
+            play = 1;
+            fx->field_0xc = now + IRandomBetween(fx->random.min_gap, fx->random.max_gap);
+        }
+        break;
+    default:
+        break;
+    }
+    if (play) {
+        int pitch;
+        int sound_id;
+
+        pitch = IRandomPosNeg(fx->max_deviation) + 0x10000;
+        sound_id = (tU16)fx->sound_alternatives[IRandomBetween(0, fx->count_sound_alternatives - 1)];
+        DRS3StartSound3D(gCar_outlet, sound_id, pPos, &gZero_v__car, 1, pVolume, pitch, 0x10000);
+    }
 #else
     __asm {
             push ebx
