@@ -1,5 +1,7 @@
-"""Disassemble a function of the original CARMA2_HW.EXE (repo root, never committed) with names from
-reccmp-report (functions) and the // GLOBAL markers (data). For stubs with no __asm block.
+"""Disassemble a function of the original CARMA2_HW.EXE (repo root, never committed).
+
+Prefer carpocalypse2-capstone-lift/scripts/capstone_disasm.py: it also reports register
+arguments, the ret pop, calls and jump tables. This script is the raw listing only.
 Needs: pip install capstone pefile. usage: python disasm_original.py 0xADDR
 Call-target names come from reccmp-report and can be wrong: check the address in the source."""
 import json

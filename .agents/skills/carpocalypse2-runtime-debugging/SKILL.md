@@ -61,7 +61,7 @@ Useful flags:
 - `--args "carpocalypse2.exe -NOCUTSCENE"`: full command line (`argv[0]` included).
 - `--cwd <dir>`: working directory (defaults to the exe's folder).
 
-For the 64-bit build use [crashdbg64.py](./scripts/crashdbg64.py) with `build64\carpocalypse2.exe --map build64\carpocalypse2.map`. A crash only on 64-bit is usually a pointer stored in a 4-byte field (`undefined4`, `int`, `tU32`), often where the game passes one struct as another (non-cars as cars), or decompiler-style code that walks structs through `int` addresses with 4-byte-pointer strides. [x64_truncations.py](./scripts/x64_truncations.py) `file.c ...` lists every such spot the x64 compiler sees; the debugger may not reproduce these (its debug heap changes memory), so this static check is often faster.
+For the 64-bit build use [crashdbg64.py](./scripts/crashdbg64.py) with `build64\carpocalypse2.exe --map build64\carpocalypse2.map`. A crash only on 64-bit is usually a pointer stored in a 4-byte field (`undefined4`, `int`, `tU32`), often where the game passes one struct as another (non-cars as cars), or decompiler-style code that walks structs through `int` addresses with 4-byte-pointer strides. [x64_truncations.py](./scripts/x64_truncations.py) `file.c ...` lists every such spot the x64 compiler sees; the debugger may not reproduce these (its debug heap changes memory), so this static check is often faster. The list of offsets already converted and the ones still raw is `carpocalypse2-port-verification/references/x64-remaining.md`.
 
 First-chance access violations inside graphics or driver DLLs are usually handled and harmless. Only the unhandled one (first chance=0) is the crash.
 

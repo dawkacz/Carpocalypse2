@@ -32,14 +32,9 @@ Use these scripts when porting functions from `#else __asm { ... }` blocks (`CAR
 ## Functions with no `__asm` block (port-written stubs)
 
 reccmp marks some functions `"stub": true` with a low score (e.g. `DoPullActorFromWorld` 0x41ff20 was
-0.16): the C is a stand-in and there is no original code in the source. Disassemble them from the original
-exe (`CARMA2_HW.EXE` in the repo root, untracked, never commit it) with
-[disasm_original.py](./scripts/disasm_original.py) (`pip install capstone pefile`):
-```powershell
-python .agents/skills/carpocalypse2-port-verification/scripts/disasm_original.py 0x41ff20
-```
-Function and global names come from `reccmp-report` and `// GLOBAL` markers; a call target's name can be
-wrong (0x5334a0 is labelled `BrMatrix34Multiply` but is `BrMatrix34ApplyP`), so look the address up in the source.
+0.16): the C is a stand-in and there is no original code in the source. Disassemble the original exe and
+lift it to C with `carpocalypse2-capstone-lift` (`capstone_disasm.py`). A call target's name can be wrong
+(0x5334a0 is labelled `BrMatrix34Multiply` but is `BrMatrix34ApplyP`), so look the address up in the source.
 
 ## Checking Struct Sizes and Offsets
 
@@ -53,6 +48,7 @@ wrong (0x5334a0 is labelled `BrMatrix34Multiply` but is `BrMatrix34ApplyP`), so 
   ```powershell
   python .agents/skills/carpocalypse2-port-verification/scripts/offsets.py "tPhysics_object.transform_matrix" "tCar_spec.car_crush_spec" --x64
   ```
+- What is already ported to named fields, and the raw x86 offsets still left in C, is [references/x64-remaining.md](references/x64-remaining.md). Read it before "fixing" a 64-bit-only crash by adding a second code path.
 - Nested fields (`a.b.c`) are supported. Array element indexing (`[i]`) is not constant in MSVC `offsetof`, so take the array's offset and add `i * element_size` manually.
 
 ## Porting checklist

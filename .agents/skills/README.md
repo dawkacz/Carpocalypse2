@@ -7,11 +7,14 @@ Pick by what you are looking at:
 | The game crashed, froze or closed; a fault offset, `Function+offset` or `.map` lookup; live memory | [carpocalypse2-runtime-debugging](carpocalypse2-runtime-debugging/SKILL.md) |
 | The game runs but plays wrong: physics, collisions, powerups, AI, "does nothing", "always on" | [carpocalypse2-gameplay-diagnostics](carpocalypse2-gameplay-diagnostics/SKILL.md) |
 | Porting a function from its `__asm` block, checking a port against the original, struct offsets, port bug patterns | [carpocalypse2-port-verification](carpocalypse2-port-verification/SKILL.md) |
+| A function with no `__asm` block: disassemble `CARMA2_HW.EXE` with Capstone and lift it to C | [carpocalypse2-capstone-lift](carpocalypse2-capstone-lift/SKILL.md) |
+| The 64-bit build crashes or disagrees with the 32-bit one | [x64-remaining.md](carpocalypse2-port-verification/references/x64-remaining.md) |
 | The game's own cheat codes, edit mode, launch flags, environment variables | [carpocalypse2-cheats-and-switches](carpocalypse2-cheats-and-switches/SKILL.md) |
 
 They hand off to each other. A gameplay symptom is narrowed down with gameplay-diagnostics, the
 function that differs from the original is pinned with port-verification, and a crash on the way
-goes through runtime-debugging.
+goes through runtime-debugging. A stub that has no `__asm` block is disassembled with capstone-lift,
+then checked the same way as any other port.
 
 ## Shared tools
 
@@ -33,6 +36,7 @@ goes through runtime-debugging.
 | `src/carma2/tests/car_tests.c` | — | car damage units, suspension, bounds, and APO unit tests (`c2_car_tests.exe`) |
 | `src/carma2/tests/gameplay_tests.c` | — | smashing, shrapnel, and crush helper unit tests (`c2_gameplay_tests.exe`) |
 | `asm_extract.py` | port-verification | original asm of functions into a compilable harness (closure, bridges, jump tables) |
+| `capstone_disasm.py` | capstone-lift | one function of `CARMA2_HW.EXE` as asm, with calls, stack args and jump tables named (`pip install capstone pefile`) |
 | `offsets.py` | port-verification | struct field offsets / sizes as MSVC lays them out (32 or 64-bit) |
 | `scalar_triples.py` | port-verification | finds separate scalar locals used as one vector (a recurring port bug) |
 | `hash_cheat.py` | cheats-and-switches | hash a candidate cheat code |
