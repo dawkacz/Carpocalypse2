@@ -1641,7 +1641,7 @@ tOpponent_Status C2_NAKED C2_HOOK_FASTCALL GetOpponentStatus(tCar_spec* pCar) {
         }
     }
 
-    if (*(int*)((char*)pCar + 0x1d4) != 0) {
+    if (pCar->knackered != 0) { /* x86 pCar+0x1d4; +0x268 on x64 */
         return eOpponent_status_Wasted;
     }
     if (gCountdown != 0) {
@@ -1650,7 +1650,7 @@ tOpponent_Status C2_NAKED C2_HOOK_FASTCALL GetOpponentStatus(tCar_spec* pCar) {
     if (gTime_stamp_for_this_munging < opponent->stun_time_ends) {
         return eOpponent_status_Stunned;
     }
-    if (*(int*)((char*)opponent + 0xbc) != 0 && opponent->current_objective != eOOT_get_near_player) {
+    if (opponent->follow_path_data.struggle_time != 0 && opponent->current_objective /* x86 +0xbc */ != eOOT_get_near_player) {
         return eOpponent_status_Confused;
     }
     switch (opponent->current_objective) {

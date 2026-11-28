@@ -8,6 +8,7 @@
 #include "globvars.h"
 #include "globvrkm.h"
 #include "globvrpb.h"
+#include "grafdata.h"
 #include "graphics.h"
 #include "input.h"
 #include "loading.h"
@@ -89,6 +90,27 @@ int gReplay_timeline_x2[2] = {306, 612};
 // GLOBAL: CARMA2_HW 0x0065fbf0
 int gReplay_timeline_y[2] = {184, 446};
 
+// GLOBAL: CARMA2_HW 0x0065fbf8
+/* Key code a click on each on-screen replay button stands for (same order as gReplay_control_buttons):
+ * step back, rewind, play backwards, pause, play, fast forward, step forward, camera, movie record. */
+static const int gReplay_control_button_keys[9] = { 0x58, 0x55, 0x3b, 0x6a, 0x3a, 0x57, 0x5a, 0x4c, 0x4b };
+
+// GLOBAL: CARMA2_HW 0x0065fc20
+/* Screen rectangles of the replay buttons ([gReal_graf_data_index]: 320x200 and 640x480 layouts); a click hits
+ * a button when left <= x < right and top <= y < bottom. Values copied from CARMA2_HW.EXE. */
+static const tReplayControlButtonBounds gReplay_control_buttons[2][9] = {
+    {
+        { 268, 156, 278, 174 }, { 279, 150, 289, 160 }, { 279, 170, 289, 180 },
+        { 281, 160, 298, 170 }, { 290, 170, 300, 180 }, { 290, 150, 300, 160 },
+        { 301, 156, 311, 174 }, { 239, 168, 251, 180 }, { 254, 168, 266, 180 },
+    },
+    {
+        { 519, 395, 543, 419 }, { 542, 372, 566, 396 }, { 545, 418, 569, 442 },
+        { 555, 395, 579, 419 }, { 566, 418, 590, 442 }, { 569, 372, 593, 396 },
+        { 595, 395, 619, 419 }, { 447, 415, 471, 439 }, { 481, 417, 505, 441 },
+    },
+};
+
 // GLOBAL: CARMA2_HW 0x006a2388
 tReplay_headup_graphics gReplay_headup_graphics;
 
@@ -105,7 +127,8 @@ tU32 gUnk_006a23c8;
 tU32 gTime_of_last_zappy_headups;
 
 // GLOBAL: CARMA2_HW 0x006a2388
-br_pixelmap* gReplay_pixelmaps[11];
+/* gReplay_pixelmaps is the same storage as gReplay_headup_graphics (see replay.h): a separate array left the
+ * heads-up pixelmaps NULL, and opening the action replay crashed in DRPixelmapBlit. */
 
 // GLOBAL: CARMA2_HW 0x0065fbb0
 const char* gReplay_pixie_names[11] = {
@@ -1053,11 +1076,20 @@ void C2_NAKED C2_HOOK_FASTCALL PollActionReplayControls(tU32 *pFrame_period, tU3
         gMouse_in_use = 0;
     } else if ((fresh_press || old_key_down == 0x55 || old_key_down == 0x57 || old_key_down == 0x4c)
             && EitherMouseButtonDown()) {
+        const tReplayControlButtonBounds* button;
+        int b;
+
         GetMousePosition(&x_coord, &y_coord);
-        /* shortcut: the on-screen replay button table (0x0065fc20, 2x9 rects, and its keys at
-         * 0x0065fbf8) is not recovered, so every click counts as a click on the scene. Recover the
-         * table from CARMA2_HW.EXE to make the replay buttons clickable/touchable. */
-        if (!mouse_was_down) {
+        /* A click on a replay button acts as its key (held while the button is held); anywhere else picks
+         * the manual camera's target, once per press. */
+        for (b = 0; b < 9; b++) {
+            button = &gReplay_control_buttons[gReal_graf_data_index][b];
+            if (x_coord >= button->left && y_coord >= button->top && x_coord < button->right && y_coord < button->bottom) {
+                gKey_down = gReplay_control_button_keys[b];
+                break;
+            }
+        }
+        if (b == 9 && !mouse_was_down) {
             PickActionReplayManualCameraTarget(x_coord, y_coord, 0.f);
         }
         mouse_was_down = 1;

@@ -321,7 +321,7 @@ typedef struct {
 } tPipe_funk_enable;
 
 typedef struct {
-    undefined4 field_0x0;
+    struct tDrone_path_node_section* field_0x0;    /* the drone's current path section (pointer-sized on x64) */
     tU16 field_0x4;
     tU16 field_0x6;
 } tPipe_single_drone_straight_pos;
@@ -411,16 +411,17 @@ typedef struct {
 } tPipe_chunk_non_car;
 
 typedef struct {
-    int skid_num;
+    uintptr_t skid_num;   /* owner */
     br_matrix34 matrix;
     br_material* material;
 } tPipe_chunk_skid_adjust;
 
+/* Relink chunk (owner, then the actor, its old parent and its new parent: FUN_004c86b0 / FUN_004c75b0). */
 typedef struct {
-    undefined4 field_0x0;
+    uintptr_t field_0x0;    /* owner: the actor */
     br_actor* actor;
-    undefined4 field_0x8;
-    br_actor* field_0xc;
+    br_actor* field_0x8;    /* parent before the relink (undo) */
+    br_actor* field_0xc;    /* parent after the relink, NULL = removed */
 } tPipe_chunk_relink;
 
 typedef struct {
@@ -448,6 +449,14 @@ typedef struct {
     tU32 time;
     tU32 field_0xc;
 } tPipe_chunk_repulse_ray;
+
+/* Repulse ray chunk as read back: owner (ray index), then tPipe_chunk_repulse_ray without field_0xc. */
+typedef struct {
+    uintptr_t field_0x0;    /* owner: ray index */
+    br_vector3* origin;
+    br_vector3* victim;
+    tU32 time;
+} tPipe_chunk_repulse_ray_replay;
 
 typedef struct {
     tS8 wobble_x;
@@ -485,57 +494,57 @@ typedef struct {
 } tPipe_chunk_end_shit_mine;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     br_vector3 field_0x4;
 } tPipe_chunk_shit_mine;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     int field_0x4;
 } tPipe_chunk_powerup;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     int field_0x4;
     tU32 field_0x8;
 } tPipe_chunk_groove_on_off;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     tU16 field_0x4;
 } tPipe_chunk_funk_enable;
 
+/* Ped position chunk as read back: owner (the ped), then tPipe_single_ped_pos. */
 typedef struct {
-    int field_0x0;
-    int field_0x4;
-    int field_0x8;
-    int field_0xc;
-    br_vector3 field_0x10;
+    uintptr_t field_0x0;    /* owner: tPedestrian* */
+    br_vector3 field_0x4;   /* position before (undo) */
+    br_vector3 field_0x10;  /* position after */
 } tPipe_chunk_ped_pos;
 
+/* Burning ped / napalm bolt chunk as read back: owner (bolt index), then tPipe_burning_ped. */
 typedef struct {
-    int field_0x0;
-    int field_0x4;
-    br_vector3 field_0x8;
+    uintptr_t field_0x0;    /* owner: bolt index */
+    tPedestrian* field_0x4;
+    br_vector3 field_0x8[7];
 } tPipe_chunk_napalm_bolt;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     br_vector3 field_0x4;
 } tPipe_chunk_ped_dir;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     br_matrix34 field_0x4;
 } tPipe_chunk_ped_physics;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     tU32 field_0x4;
 } tPipe_chunk_frame_bound;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     tU16 field_0x4;
     tU16 field_0x6;
     tU16 field_0x8;
@@ -543,9 +552,9 @@ typedef struct {
 } tPipe_chunk_drone_corner_pos;
 
 typedef struct {
-    int field_0x0;
-    int field_0x4;
-    tS16 field_0x8;
+    uintptr_t field_0x0;    /* owner: the flapping actor */
+    br_actor* field_0x4;    /* the actor again, as written by AddFlapToPipingSession / PipeSingleFlap */
+    tS16 field_0x8;         /* angle */
 } tPipe_chunk_flap;
 
 /* Owner, then the model, then its compressed vertices (as written by AddModelMashToPipingSession).
@@ -557,41 +566,45 @@ typedef struct {
 } tPipe_chunk_model_mash;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     br_vector3 field_0x4;
 } tPipe_chunk_explosion;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
 } tPipe_chunk_non_car_creation;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
 } tPipe_chunk_smash_decal;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     br_matrix34 field_0x4;
 } tPipe_chunk_phil_object;
 
+/* Non-car chunk as read back: owner (non-car id), then tPipe_chunk_non_car (actor, matrix). */
 typedef struct {
-    int field_0x0;
-    int field_0x4;
-    br_vector3 field_0x8;
+    uintptr_t field_0x0;    /* owner: non-car id */
+    br_actor* field_0x4;
+    br_matrix34 field_0x8;
 } tPipe_chunk_non_car_replay;
 
+/* Smoke column chunk as read back: owner ((colour << 14) + index), then tPipe_chunk_smoke_column. The core
+ * holds pointers, so it is 0x10 bytes on x86 and 0x20 on x64. */
 typedef struct {
-    tU32 field_0x0;
-    tU8 pad[0x10];
-    tU16 field_0x14;
+    uintptr_t field_0x0;    /* owner */
+    tSmoke_column_core core;
+    tU16 field_0x14;        /* vertex */
 } tPipe_chunk_smoke_column_replay;
 
+/* Smash texture change chunk as read back: owner (the material), then tPipe_smash_texture_change. */
 typedef struct {
-    int field_0x0;
-    int field_0x4;
-    int field_0x8;
-    int field_0xc;
-    int field_0x10;
+    uintptr_t field_0x0;        /* owner: br_material* */
+    tCar_spec* field_0x4;
+    undefined4 field_0x8;
+    br_pixelmap* field_0xc;     /* colour map before the change */
+    br_pixelmap* field_0x10;    /* colour map after the change */
 } tPipe_chunk_smash_texture_change_replay;
 
 /* Every chunk starts with the owner ARAddDataToSession writes, a uintptr_t: 4 bytes on x86 (the original
@@ -604,7 +617,7 @@ typedef struct {
 } tPipe_chunk_remove_faces_replay;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     tU8 field_0x4;
     int field_0x8;
     br_vector3 field_0xc;
@@ -612,12 +625,12 @@ typedef struct {
 } tPipe_chunk_extended_splash;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     tS8 field_0x4[12];
 } tPipe_chunk_damage;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     tS16 field_0x4;
     tS8 field_0x6;
     tS8 field_0x7;
@@ -626,7 +639,7 @@ typedef struct {
 } tPipe_chunk_graphpical_wheel_stuff;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     tS32 field_0x4;
     float field_0x8;
     float field_0xc;
@@ -636,38 +649,40 @@ typedef struct {
 } tPipe_chunk_sound;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     tS16 field_0x4;
     tU8 field_0x6;
     tS8 field_0x7;
 } tPipe_chunk_ped_dismember;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     int field_0x4;
     int field_0x8;
 } tPipe_chunk_ped_fp_change;
 
+/* Ped model change chunk as read back: owner (the ped), then tPipe_single_ped_model_change. */
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;    /* owner: tPedestrian* */
     tS16 field_0x4;
     tS16 field_0x6;
     tS16 field_0x8;
     tS16 field_0xa;
-    int field_0xc;
+    br_model* field_0xc;
 } tPipe_chunk_ped_model_change;
 
 typedef struct {
-    int field_0x0;
-    int field_0x4;
+    uintptr_t field_0x0;   /* owner: drone id */
+    struct tDrone_path_node_section* field_0x4;
     tU16 field_0x8;
     tU16 field_0xa;
 } tPipe_chunk_drone_straight_pos;
 
+/* Smash model change chunk: owner (the actor), then the old and the new model (PipeSingleSmashModelChange). */
 typedef struct {
-    int field_0x0;
-    int field_0x4;
-    int field_0x8;
+    uintptr_t field_0x0;    /* owner: br_actor* */
+    br_model* field_0x4;    /* old model */
+    br_model* field_0x8;    /* new model, NULL = smash model turned off */
 } tPipe_chunk_smash_model_change;
 
 typedef struct {
@@ -681,54 +696,55 @@ typedef struct {
 } tPipe_chunk_crush;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     tU8 field_0x4[0x10];
 } tPipe_chunk_spark_replay;
 
+/* Shrapnel chunk as read back: owner (index, bit 15 = age and material follow), then tPipe_chunk_shrapnel. */
 typedef struct {
-    int field_0x0;
-    tU8 field_0x4[0xc];
-    tU16 field_0x10;
-    int field_0x14;
+    uintptr_t field_0x0;    /* owner */
+    tU8 field_0x4[0xc];     /* pos */
+    tU16 field_0x10;        /* age */
+    br_material* field_0x14;
 } tPipe_chunk_shrapnel_replay;
 
 typedef struct {
-    tU32 field_0x0;
+    uintptr_t field_0x0;   /* owner */
     br_vector3 field_0x4;
     tU8 field_0x10[4];
     tU32 field_0x14;
 } tPipe_chunk_split_weld;
 
+/* Shrapnel shower chunk (PipeSingleShrapnelShower writes it, Apply/UndoShrapnelShower read it). Names keep
+ * the x86 offsets; the actor and shrapnel spec pointers move on x64. */
 typedef struct {
-    tU32 field_0x0;
+    uintptr_t field_0x0;    /* owner */
     tU32 field_0x4;
     br_vector3 field_0x8;
     br_vector3 field_0x14;
     br_vector3 field_0x20;
     br_vector3 field_0x2c;
     br_vector3 field_0x38;
-    tU32 field_0x44;
-    tU32 field_0x48;
+    tU32 field_0x44;        /* seed */
+    tU32 field_0x48;        /* time */
     tU32 field_0x4c;
-    tU32 field_0x50;
-    br_vector3 field_0x54;
-    tU8 field_0x60[0x24];
-    tU32 field_0x84;
-    br_vector3 field_0x88;
-    tU8 field_0x94[0xc];
-    tU32 field_0xa0;
+    br_actor* field_0x50;
+    br_matrix34 field_0x54;
+    int* field_0x84;        /* shrapnel spec, NULL = no shower */
+    br_bounds3 field_0x88;
+    tU32 field_0xa0;        /* distance (float bits) */
     br_matrix34 field_0xa4;
 } tPipe_chunk_shrapnel_shower;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     tU16 field_0x4;
     tU16 field_0x6;
     int field_0x8;
 } tPipe_chunk_prox_ray_replay;
 
 typedef struct {
-    int groove_index;
+    uintptr_t groove_index;   /* owner */
     int path_interrupt;
     int object_interrupt;
     float path_resumption;
@@ -736,21 +752,22 @@ typedef struct {
     br_matrix34 matrix;
 } tPipe_chunk_groove_stop;
 
+/* Oil spill chunk (PipeSingleOilSpill / FUN_004c71e0 write it, ApplyOilSpill reads it). Names keep the
+ * x86 offsets; the car and pixelmap pointers move on x64. */
 typedef struct {
-    int field_0x0;
-    br_vector3 field_0x4;
-    tU8 field_0x10[0x24];
-    int field_0x34;
-    int field_0x38;
-    int field_0x3c;
-    tU8 field_0x40[4];
-    int field_0x44;
-    br_vector3 field_0x48;
-    int field_0x54;
+    uintptr_t field_0x0;        /* owner: oil spill index */
+    br_matrix34 field_0x4;
+    float field_0x34;           /* full size */
+    float field_0x38;           /* grow rate (the writers store the full size here too) */
+    tU32 field_0x3c;            /* spill time */
+    tU32 field_0x40;            /* stop time */
+    tCar_spec* field_0x44;
+    br_vector3 field_0x48;      /* original position */
+    br_pixelmap* field_0x54;
 } tPipe_chunk_oil_spill;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     int field_0x4;
     int field_0x8;
     int field_0xc;
@@ -761,7 +778,7 @@ typedef struct {
 } tPipe_chunk_gib_shower;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     tS16 field_0x4;
     tS16 field_0x6;
     tU8 field_0x8;
@@ -778,7 +795,7 @@ typedef struct {
 } tPipe_chunk_ped_move;
 
 typedef struct {
-    int field_0x0;
+    uintptr_t field_0x0;   /* owner */
     tU8 field_0x4[8];
     br_vector3 field_0xc;
     br_vector3 field_0x18;
@@ -888,9 +905,10 @@ typedef struct {
     float v[4];
 } tPipe_chunk_splash;
 
+/* Identity (26) and actor translation (39) chunks: owner, then the actor (and the translation delta). */
 typedef struct {
-    undefined4 field_0x0;
-    uintptr_t field_0x4;
+    uintptr_t field_0x0;    /* owner */
+    uintptr_t field_0x4;    /* br_actor* */
     br_vector3 delta;
 } tPipe_chunk_actor_trans;
 
@@ -923,12 +941,12 @@ typedef struct {
 } tPipe_chunk_remove_faces;
 
 typedef struct {
-    undefined4 field_0x0;
+    uintptr_t field_0x0;   /* owner */
     tU32 length;
 } tPipe_chunk_end_my_bend;
 
 typedef struct {
-    undefined4 field_0x0;
+    uintptr_t field_0x0;   /* owner */
     undefined4 field_0x4;
     undefined4 field_0x8;
 } tPipe_chunk_vanish;
@@ -3824,10 +3842,13 @@ typedef struct {
     float field_0x60;
     float field_0x64;
     float field_0x68;
-    undefined4 field_0x6c;
-    undefined4 field_0x70;
-    undefined4 field_0x74;
-    undefined4 field_0x78;
+    undefined4 field_0x6c;  /* count of field_0x70 */
+    tU16* field_0x70;       /* a cut-out cell's 4 vertex indices (FUN_004f39a0) */
+    undefined4 field_0x74;  /* count of field_0x78 */
+    tU16* field_0x78;       /* a cut-out cell's 2 triangles, 3 indices each */
+    undefined field_0x7c[8];
+    br_face* smash_face_a;  /* 0x84 (spec + 0x98): the faces already marked by SmashSpecRecordEdgeFace */
+    br_face* smash_face_b;  /* 0x88 (spec + 0x9c) */
 } tSmashable_item_spec_texture_change;
 
 typedef struct {
@@ -3854,8 +3875,8 @@ typedef struct tSmashable_item_spec {
         tU16 field_0x14; /* FIXME */
     } mode_data;
     tSmashReplace replace;
-    undefined4 field_0x2d4;
-    undefined4 field_0x2d8;
+    br_actor* field_0x2d4;                      /* a cut-out piece's own actor (FUN_004f18d0) */
+    struct tSmashable_item_spec* field_0x2d8;   /* next piece cloned from this spec */
     undefined field_0x2dc;
     undefined field_0x2dd[3];
 } tSmashable_item_spec;
@@ -4435,10 +4456,12 @@ typedef struct tCar_crush_spec {
     br_scalar saved_collision_mass;
     br_vector3 saved_collision_inertia;
     br_vector3 saved_collision_cmpos;
-    undefined field_0x4f4[0x524 - 0x4f4];
+    br_bounds3 saved_collision_bb1;         /* 0x4f4: collision_info->bb1 before the car was split */
+    br_bounds3 saved_collision_bb2;         /* 0x50c: collision_info->bb2 */
     br_vector3 saved_collision_field_0x54;
-    undefined field_0x530[0x548 - 0x530];
-    br_vector3 field_0x548;
+    br_vector3 saved_collision_v;           /* 0x530: collision_info->v (world velocity) */
+    br_vector3 saved_collision_omega;       /* 0x53c: collision_info->omega */
+    br_vector3 field_0x548;                 /* the split plane (normal), field_0x554 its distance */
     float field_0x554;
     br_vector3 driver_position;
     tCollision_shape_wireframe* field_0x564[4];
@@ -5760,7 +5783,7 @@ typedef struct tDrone_spec {
     int field_0xf4;
     tPhysics_object collision_info;
     tFunk_grooves* funk_grooves;
-    undefined4 field_0x5d4;
+    tCar_spec* field_0x5d4; /* car that knocked the drone down (blame); pointer-sized for x64 */
 } tDrone_spec;
 
 typedef struct {

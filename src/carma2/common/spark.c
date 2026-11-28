@@ -6087,7 +6087,7 @@ void C2_NAKED C2_HOOK_FASTCALL DoSmokeColumn(int i, tU32 pTime, br_vector3* pRet
     }
     if (column->core.field_0x0 == 1 && gProgram_state.cockpit_on && column->core.car != NULL
             && column->core.car->driver == eDriver_local_human
-            && *(float*)((char*)column->core.car + 0x484) > pRet_car_pos->v[2]) {
+            && column->core.car->driver_z_offset > pRet_car_pos->v[2]) { /* x86 car+0x484 */
         BrMatrix34ApplyP(pRet_car_pos, &column->core.car_actor->model->prepared->groups->vertices[column->vertex_index].p,
             &column->core.car_actor->t.t.mat);
     } else {

@@ -17,7 +17,10 @@
  * Functions covered (C2_NAKED, so reccmp's score only covers their asm, not the C):
  *   MungeDetachLists, DoDetaching, DamageCarInDirection, CrushCar (collision shapes),
  *   CrushCarActorCbfn with FUN_00432b80 (mesh dent), FUN_004321d0 (flap buckle) and DistSq + helpers,
- *   FUN_004ee290 (smash queueing: which window/panel level a hit reaches).
+ *   FUN_004ee290 (smash queueing: which window/panel level a hit reaches),
+ *   FUN_0042e2e0 (splitting a car along a plane, with SplitPolyhedronByPlane run as asm too) and
+ *   FUN_004f39a0 (cutting a smashed cell out of a track quad, with FUN_004f36c0 shared) and
+ *   FUN_004f4c70 (the neighbouring face holding a point, FUN_004f0d50 shared).
  * Shared callees (bridged from the asm to the C): SetBitForDetachment, FUN_004ee250, DoDamage,
  * CrushShape* helpers, TooFarToCrush. Those are plain C with reccmp 1.0, or tested here directly.
  */
@@ -69,6 +72,11 @@ int CALL_ASM_FUN_00435550(tCar_spec* pCar, br_actor* pActor, br_angle pAngle_x, 
 extern void C2_HOOK_FASTCALL FUN_00434f60(br_vector3* pVec, void* pArg2);
 extern void C2_HOOK_FASTCALL FUN_00435110(tCar_crush_shape_info* shape_info, tCrush_bend_context* context);
 extern void C2_HOOK_FASTCALL FUN_00435550(tCar_spec* pCar, br_actor* pActor, br_angle pAngle_x, br_angle pAngle_y, br_angle pAngle_z, const br_vector3* pArg6, float pArg7, float* pArg8);
+int CALL_ASM_FUN_0042e2e0(tCar_spec* pCar, float* pPlane, int pFlag);
+int CALL_ASM_FUN_004f39a0(tU8* pContext, tU8* pShape_context, float* pVertex_data, tU8* pClip_flags, const tU8** pCorners, br_material* pMaterial, tU16* pQuad_indices, tS16* pOutput_indices);
+extern const double gDOUBLE_00589a60;
+int CALL_ASM_FUN_004f4c70(void* pThis, void* pArg2, undefined4* pOut, int pFlag);
+extern int C2_HOOK_FAKE_THISCALL FUN_004f4c70(void* pThis, void* pArg2, undefined4* pOut, int pFlag);
 int ASM_RelocateJumpTables(void);
 
 /* "NaN" message of CrushCar's PDEnterDebugger (a raw address in the original) */
@@ -76,6 +84,8 @@ char gTest_nan_text[] = "NaN";
 /* the too-many-vertices PDFatalError texts (matching-only data in the game) */
 char gMatchFloat_0058fb50[] = "Oh my goodness, there's a lot of vertices on that model.";
 char gMatchFloat_0058fb8c[] = "Well stone the crows, there's a lot of vertices on that model.";
+/* SplitPolyhedronByPlane's "can't split that shape" PDFatalError text (matching-only data in the game) */
+char gMatchFloat_0058fb14[] = "Oooh no. I can't split that sort of shape, Mrs Jabberwok.";
 
 extern br_scalar C2_HOOK_FASTCALL SRandomBetween(br_scalar pA, br_scalar pB);
 
@@ -1921,6 +1931,753 @@ static void test_queue_crush_matches_original(void) {
 }
 
 /* ========================================================================================== */
+/* FUN_004f39a0: cutting a smashed cell out of a two-triangle track quad                       */
+/* ========================================================================================== */
+
+typedef struct {
+    tSmash_uv_map map;
+    br_actor actor;
+    br_model model;
+    br_vertex vertices[24];
+    br_face faces[20];
+    const tU8* corner[4];      /* the quad's corners (vertices of the model) */
+    br_vertex cell[4];         /* the cell's corners */
+    tU8 clip[4];
+    tU16 quad_indices[6];
+    tS16 output[4];
+    tU32 vertex_capacity;      /* what BrResSize says the model's arrays hold */
+    tU32 face_capacity;
+    int result;
+    br_matrix34 smash_corners; /* gMatrix34_006b78a0 */
+    br_vector3 smash_normal;   /* gVector3_006a4688 */
+    int smash_flag;            /* gINT_006a3334 */
+} tQuad_world;
+static const tMember gQuad_members[] = {
+    MEMBER(tQuad_world, map), MEMBER(tQuad_world, model), MEMBER(tQuad_world, vertices),
+    MEMBER(tQuad_world, faces), MEMBER(tQuad_world, quad_indices), MEMBER(tQuad_world, output),
+    MEMBER(tQuad_world, result), MEMBER(tQuad_world, smash_corners), MEMBER(tQuad_world, smash_normal),
+    MEMBER(tQuad_world, smash_flag), { NULL }
+};
+extern int gINT_006a3334;
+static tQuad_world* g_quad;
+
+/* BrResSize of the model's vertex / face array (they are not BRender resources here) */
+static br_uint_32 Rec_BrResSize(void* pResource) {
+    if (g_quad != NULL && pResource == g_quad->model.vertices) {
+        return g_quad->vertex_capacity * sizeof(br_vertex);
+    }
+    return g_quad != NULL ? g_quad->face_capacity * sizeof(br_face) : 0;
+}
+
+static void BuildQuad(void* p) {
+    tQuad_world* w = p;
+    static const int axes[6][3] = { { 0, 1, 2 }, { 0, 2, 1 }, { 1, 0, 2 }, { 1, 2, 0 }, { 2, 0, 1 }, { 2, 1, 0 } };
+    float u0, u1, v0, v1;
+    int order[4];
+    int i, k;
+
+    memset(w, 0, sizeof(*w));
+    w->actor.model = &w->model;
+    w->model.vertices = w->vertices;
+    w->model.faces = w->faces;
+    w->model.nvertices = (br_uint_16)IRand(4, 12);
+    w->model.nfaces = (br_uint_16)IRand(2, 8);
+    w->vertex_capacity = w->model.nvertices + IRand(0, 10);
+    w->face_capacity = w->model.nfaces + IRand(0, 10);
+    if (w->face_capacity > 20) {
+        w->face_capacity = 20;
+    }
+    for (i = 0; i < 24; i++) {
+        RandVec(&w->vertices[i].p, -1.f, 1.f);
+        w->vertices[i].map.v[0] = FRand(0.f, 1.f);
+        w->vertices[i].map.v[1] = FRand(0.f, 1.f);
+        w->vertices[i].index = (br_uint_8)Next();
+        w->vertices[i].red = (br_uint_8)Next();
+        RandVec((br_vector3*)&w->vertices[i].n, -1.f, 1.f);
+    }
+    for (i = 0; i < 20; i++) {
+        for (k = 0; k < 3; k++) {
+            w->faces[i].vertices[k] = (br_uint_16)IRand(0, 23);
+        }
+        w->faces[i].smoothing = (br_uint_16)Next();
+        w->faces[i].material = (br_material*)(uintptr_t)(0x5000 + 0x10 * IRand(0, 7));
+        w->faces[i].index = (br_uint_8)Next();
+        w->faces[i].flags = (br_uint_8)Next();
+        RandVec((br_vector3*)&w->faces[i].n, -1.f, 1.f);
+        w->faces[i].d = FRand(-1.f, 1.f);
+    }
+
+    /* the quad: 4 distinct vertices around a uv rectangle (sometimes two in one quadrant: rejected) */
+    for (i = 0; i < 4; i++) {
+        order[i] = i;
+    }
+    for (i = 3; i > 0; i--) {
+        int t;
+        k = IRand(0, i);
+        t = order[i];
+        order[i] = order[k];
+        order[k] = t;
+    }
+    u0 = FRand(0.f, .4f);
+    u1 = FRand(.6f, 1.f);
+    v0 = FRand(0.f, .4f);
+    v1 = FRand(.6f, 1.f);
+    for (i = 0; i < 4; i++) {
+        br_vertex* corner = &w->vertices[order[i] * (w->model.nvertices / 4)];
+        int quadrant = Chance(4) ? IRand(0, 3) : i;
+
+        corner->map.v[0] = ((quadrant & 1) ? u1 : u0) + FRand(-.05f, .05f);
+        corner->map.v[1] = ((quadrant & 2) ? v1 : v0) + FRand(-.05f, .05f);
+        w->corner[i] = (const tU8*)corner;
+    }
+    /* the cell: inside the quad */
+    for (i = 0; i < 4; i++) {
+        RandVec(&w->cell[i].p, -1.f, 1.f);
+        w->cell[i].map.v[0] = (i & 1) ? FRand(.5f, u1) : FRand(u0, .5f);
+        w->cell[i].map.v[1] = (i & 2) ? FRand(.5f, v1) : FRand(v0, .5f);
+        RandVec((br_vector3*)&w->cell[i].n, -1.f, 1.f);
+        w->cell[i].red = (br_uint_8)Next();
+    }
+    for (i = 0; i < 4; i++) {
+        w->clip[i] = (tU8)(Chance(50) ? IRand(1, 3) : 0);
+    }
+    if (Chance(10)) {
+        memset(w->clip, 1, sizeof(w->clip));
+    }
+
+    /* the uv -> position mapping FUN_004f36c0 uses for the new edge vertices */
+    k = IRand(0, 5);
+    for (i = 0; i < 3; i++) {
+        w->map.axis[i] = axes[k][i];
+    }
+    for (i = 0; i < 4; i++) {
+        w->map.plane[i] = FRand(-1.f, 1.f);
+    }
+    for (i = 0; i < 2; i++) {
+        tSmash_uv_triangle* tri = &w->map.tri[i];
+
+        RandVec((br_vector3*)tri->p0, -1.f, 1.f);
+        tri->uv0[0] = FRand(0.f, 1.f);
+        tri->uv0[1] = FRand(0.f, 1.f);
+        tri->uv_apex[0] = FRand(0.f, 1.f);
+        tri->uv_apex[1] = FRand(0.f, 1.f);
+        do {
+            for (k = 0; k < 4; k++) {
+                tri->m[k] = FRand(-2.f, 2.f);
+            }
+        } while (fabsf(tri->m[3] * tri->m[0] - tri->m[2] * tri->m[1]) < .3f);
+        tri->face = &w->faces[IRand(0, w->model.nfaces - 1)];
+    }
+    BrMatrix34Identity(&w->smash_corners);
+}
+
+static void RunQuad(void* p, int pAsm) {
+    tQuad_world* w = p;
+
+    g_quad = w;
+    gMatrix34_006b78a0 = w->smash_corners;
+    gVector3_006a4688 = w->smash_normal;
+    gINT_006a3334 = w->smash_flag;
+    if (pAsm) {
+        w->result = CALL_ASM_FUN_004f39a0((tU8*)&w->map, (tU8*)&w->actor, (float*)w->cell, w->clip, w->corner,
+            (br_material*)(uintptr_t)0x7000, w->quad_indices, w->output);
+    } else {
+        w->result = FUN_004f39a0((tU8*)&w->map, (tU8*)&w->actor, (float*)w->cell, w->clip, w->corner,
+            (br_material*)(uintptr_t)0x7000, w->quad_indices, w->output);
+    }
+    g_quad = NULL;
+    w->smash_corners = gMatrix34_006b78a0;
+    w->smash_normal = gVector3_006a4688;
+    w->smash_flag = gINT_006a3334;
+}
+
+/* Invariant: the faces, vertices and indices written for a smashed cell match the original. */
+static void test_smash_quad_matches_original(void) {
+    static tQuad_world w, snap, res;
+    tRedirect r;
+
+    Redirect(&r, (void*)BrResSize, (void*)Rec_BrResSize);
+    RunTest(&w, &snap, &res, sizeof(w), gQuad_members, BuildQuad, RunQuad);
+    Restore(&r);
+}
+
+/* ========================================================================================== */
+/* FUN_0042e2e0: splitting a car in two along a plane                                          */
+/* (and SplitPolyhedronByPlane, which the asm calls as asm)                                    */
+/* ========================================================================================== */
+
+enum {
+    eSplit_enum = 1, eSplit_cut_model, eSplit_info, eSplit_model_remove, eSplit_model_free, eSplit_powerups,
+    eSplit_4f5a60, eSplit_pipe_actor, eSplit_send_detach, eSplit_update, eSplit_remove_chain,
+    eSplit_detach_state, eSplit_add_object, eSplit_queue, eSplit_knacker, eSplit_damage, eSplit_pipe_plane,
+    eSplit_fill_shape
+};
+#define SPLIT_CALLS 96
+#define SPLIT_CHILDREN 10
+#define SPLIT_KIDS 3
+
+typedef struct {
+    tCar_spec car;
+    tCar_crush_spec crush;
+    tPhysics_object car_object;
+    tPhysics_object new_object;
+    tPhysics_object kids[SPLIT_KIDS];       /* jointed bits hanging off the car */
+    br_vector3 kid_joints[SPLIT_KIDS][12];  /* tPhysics_joint (it ends in a flexible array) */
+    tCrush_info kid_infos[SPLIT_KIDS];
+    br_actor kid_actors[SPLIT_KIDS];
+    tCrush_info info;                       /* what FUN_0042f170 hands out */
+    br_actor master, model_root, split_actor, piece_actor, car_object_actor, non_track;
+    br_actor children[SPLIT_CHILDREN];      /* car_model_actor's sub-actors */
+    tUser_crush_data users[SPLIT_CHILDREN];
+    tUser_crush_data car_user;
+    br_model models[SPLIT_CHILDREN + 2];
+    br_model out_models[6];                 /* FUN_0042f5d0's outputs, handed out in order */
+    int next_out_model;
+    tCar_crush_shape_info shape_infos[4];
+    tCollision_shape_polyhedron polys[12];  /* 4 sources, 4 positive halves, new_object's 4 */
+    br_vector3 poly_points[12][16];
+    tPolyhedron_edge_indexes poly_edges[4][24];
+    tCollision_shape_wireframe wires[6];    /* 4 the crush spec keeps, 2 leading new_object's chain */
+    br_vector3 wire_points[6];
+    tCar_crush_detach_data detach[3];
+    float plane[4];
+    int flag;
+    int info_null;
+    float min_y;                            /* GetCarOverallBoundsMinY */
+    int net_mode;
+    int count_detach_list;                  /* gCount_crush_detach_list */
+    int num_non_cars;                       /* gNum_active_non_cars / gActive_non_car_list */
+    tNon_car_spec* non_cars[99];
+    tCall calls[SPLIT_CALLS];
+    int call_count;
+} tSplit_world;
+static const tMember gSplit_members[] = {
+    MEMBER(tSplit_world, car), MEMBER(tSplit_world, crush.saved_collision_bb1),
+    MEMBER(tSplit_world, crush.field_0x498), MEMBER(tSplit_world, crush), MEMBER(tSplit_world, car_object),
+    MEMBER(tSplit_world, new_object), MEMBER(tSplit_world, kids), MEMBER(tSplit_world, info),
+    MEMBER(tSplit_world, split_actor), MEMBER(tSplit_world, piece_actor), MEMBER(tSplit_world, non_track),
+    MEMBER(tSplit_world, model_root), MEMBER(tSplit_world, children), MEMBER(tSplit_world, polys),
+    MEMBER(tSplit_world, poly_points), MEMBER(tSplit_world, wires), MEMBER(tSplit_world, count_detach_list),
+    MEMBER(tSplit_world, num_non_cars), MEMBER(tSplit_world, non_cars), MEMBER(tSplit_world, calls),
+    MEMBER(tSplit_world, call_count), { NULL }
+};
+static tSplit_world* g_split;
+
+/* The split's log is longer than the other tests': it gets its own call array and limit. */
+static tCall* SplitLog(int pFn, const void* pA, const void* pB) {
+    static tCall overflow;
+    tCall* c;
+
+    if (g_split == NULL || g_split->call_count >= SPLIT_CALLS) {
+        return &overflow;
+    }
+    c = &g_split->calls[g_split->call_count++];
+    memset(c, 0, sizeof(*c));
+    c->fn = pFn;
+    c->a[0] = (tU32)(uintptr_t)pA;
+    c->a[1] = (tU32)(uintptr_t)pB;
+    return c;
+}
+static intptr_t Rec_DRActorEnumRecurse(br_actor* pActor, br_actor_enum_cbfn* pCallback, void* pArg) {
+    SplitLog(eSplit_enum, pActor, pArg);
+    return 0;
+}
+static void Rec_FUN_0042f5d0(br_model* pSource, br_model** pOut1, br_model** pOut2, float* pPlane, int pArg5) {
+    tCall* c = SplitLog(eSplit_cut_model, pSource, pOut1);
+    /* the lower detail levels' second half goes to a scratch local: its address is the stack's */
+    c->a[2] = (tU8*)pOut2 >= (tU8*)g_split && (tU8*)pOut2 < (tU8*)(g_split + 1) ? (tU32)(uintptr_t)pOut2 : 1;
+    LogVector(&c->a[3], (br_vector3*)pPlane);
+    c->a[6] = Bits(pPlane[3]);
+    c->a[7] = (tU32)pArg5;
+    *pOut1 = &g_split->out_models[g_split->next_out_model++ % 6];
+    *pOut2 = &g_split->out_models[g_split->next_out_model++ % 6];
+}
+static tCrush_info* Rec_FUN_0042f170(tCrush_info_buffer* pBuffer, br_actor* pActor, tCar_spec* pCar) {
+    tCall* c = SplitLog(eSplit_info, pBuffer, pActor);
+    c->a[2] = (tU32)(uintptr_t)pCar;
+    return g_split->info_null ? NULL : &g_split->info;
+}
+static br_model* Rec_BrModelRemove(br_model* pModel) {
+    SplitLog(eSplit_model_remove, pModel, NULL);
+    return pModel;
+}
+static void Rec_BrModelFree(br_model* pModel) {
+    SplitLog(eSplit_model_free, pModel, NULL);
+}
+static void Rec_CloseDownPowerUpsForCar(tCar_spec* pCar) {
+    SplitLog(eSplit_powerups, pCar, NULL);
+}
+static void Rec_FUN_004f5a60(tCar_spec* pCar) {
+    SplitLog(eSplit_4f5a60, pCar, NULL);
+}
+static void Rec_FUN_004c86b0(uintptr_t pArg1, br_actor* pActor) {
+    SplitLog(eSplit_pipe_actor, (void*)(uintptr_t)pArg1, pActor);
+}
+static void Rec_PHILSendDetachBit(int pFlags, void* pBit) {
+    SplitLog(eSplit_send_detach, (void*)(uintptr_t)pFlags, pBit);
+}
+static void Rec_UpdateCollisionObject(tPhysics_object* pObject) {
+    SplitLog(eSplit_update, pObject, NULL);
+}
+static float Rec_GetCarOverallBoundsMinY(tCar_spec* pCar) {
+    SplitLog(eSplit_update, pCar, NULL);
+    return g_split->min_y;
+}
+static void Rec_PHILRemoveFromParentChain(tPhysics_object* pObject) {
+    SplitLog(eSplit_remove_chain, pObject, NULL);
+}
+static void Rec_PHILDetachObjectState(tPhysics_object* pObject) {
+    SplitLog(eSplit_detach_state, pObject, NULL);
+}
+static void Rec_PhysicsAddObject(tPhysics_object* pParent, tPhysics_object* pChild) {
+    SplitLog(eSplit_add_object, pParent, pChild);
+}
+static int Rec_PHILQueueDetachBit(tPhysics_object* pObject, void* pA, const br_vector3* pB, const br_vector3* pC) {
+    tCall* c = SplitLog(eSplit_queue, pObject, pA);
+    c->a[2] = (tU32)(uintptr_t)pB;
+    c->a[3] = (tU32)(uintptr_t)pC;
+    return 0;
+}
+static void Rec_KnackerThisCar(tCar_spec* pCar) {
+    SplitLog(eSplit_knacker, pCar, NULL);
+}
+static void Rec_ApplyRandomDamageToCar(tCar_spec* pCar, int pMin, int pMax) {
+    tCall* c = SplitLog(eSplit_damage, pCar, NULL);
+    c->a[1] = (tU32)pMin;
+    c->a[2] = (tU32)pMax;
+}
+static void Rec_FUN_004c86f0(int pOwner, void* pData, tU32 pArg3) {
+    tCall* c = SplitLog(eSplit_pipe_plane, (void*)(uintptr_t)pOwner, NULL);
+    LogVector(&c->a[1], (br_vector3*)pData);
+    c->a[4] = Bits(((float*)pData)[3]);
+    c->a[5] = pArg3;
+}
+static void Rec_FillInShape(tPhysics_shape* pShape) {
+    tCall* c = SplitLog(eSplit_fill_shape, pShape, NULL);
+    c->a[1] = (tU32)pShape->polyhedron.polyhedron.count_points;
+}
+
+extern void C2_HOOK_FASTCALL CloseDownPowerUpsForCar(tCar_spec* pCar);
+extern void C2_HOOK_FASTCALL KnackerThisCar(tCar_spec* pCar);
+extern intptr_t C2_HOOK_FASTCALL DRActorEnumRecurse(br_actor* pActor, br_actor_enum_cbfn* callback, void* arg);
+extern void C2_HOOK_FASTCALL FUN_004c86b0(uintptr_t pArg1, br_actor* pActor);
+extern void C2_HOOK_FASTCALL FUN_004c86f0(int pOwner, void* pData, tU32 pArg3);
+extern float C2_HOOK_FASTCALL GetCarOverallBoundsMinY(tCar_spec* pCar);
+extern void C2_HOOK_FASTCALL FillInShape(tPhysics_shape* pShape);
+extern br_actor* gNon_track_actor;
+extern tNon_car_spec* gActive_non_car_list[99];
+extern int gNum_active_non_cars;
+extern int gMin_split_damage;
+extern int gMax_split_damage;
+
+static tRedirect gSplit_redirects[19];
+static void RedirectSplit(void) {
+    void* table[19][2] = {
+        { (void*)DRActorEnumRecurse, (void*)Rec_DRActorEnumRecurse },
+        { (void*)FUN_0042f5d0, (void*)Rec_FUN_0042f5d0 },
+        { (void*)FUN_0042f170, (void*)Rec_FUN_0042f170 },
+        { (void*)BrModelRemove, (void*)Rec_BrModelRemove },
+        { (void*)BrModelFree, (void*)Rec_BrModelFree },
+        { (void*)CloseDownPowerUpsForCar, (void*)Rec_CloseDownPowerUpsForCar },
+        { (void*)FUN_004f5a60, (void*)Rec_FUN_004f5a60 },
+        { (void*)FUN_004c86b0, (void*)Rec_FUN_004c86b0 },
+        { (void*)PHILSendDetachBit, (void*)Rec_PHILSendDetachBit },
+        { (void*)UpdateCollisionObject, (void*)Rec_UpdateCollisionObject },
+        { (void*)GetCarOverallBoundsMinY, (void*)Rec_GetCarOverallBoundsMinY },
+        { (void*)PHILRemoveFromParentChain, (void*)Rec_PHILRemoveFromParentChain },
+        { (void*)PHILDetachObjectState, (void*)Rec_PHILDetachObjectState },
+        { (void*)PhysicsAddObject, (void*)Rec_PhysicsAddObject },
+        { (void*)PHILQueueDetachBit, (void*)Rec_PHILQueueDetachBit },
+        { (void*)KnackerThisCar, (void*)Rec_KnackerThisCar },
+        { (void*)ApplyRandomDamageToCar, (void*)Rec_ApplyRandomDamageToCar },
+        { (void*)FUN_004c86f0, (void*)Rec_FUN_004c86f0 },
+        { (void*)FillInShape, (void*)Rec_FillInShape },
+    };
+    int i;
+    for (i = 0; i < 19; i++) {
+        Redirect(&gSplit_redirects[i], table[i][0], table[i][1]);
+    }
+}
+static void RestoreSplit(void) {
+    int i;
+    for (i = 18; i >= 0; i--) {
+        Restore(&gSplit_redirects[i]);
+    }
+}
+
+/* a box around the origin, each side between pLo..pLo*.3 and pHi*.3..pHi */
+static void RandBox(br_bounds3* pB, float pLo, float pHi) {
+    int k;
+    for (k = 0; k < 3; k++) {
+        pB->min.v[k] = FRand(pLo, pLo * .3f);
+        pB->max.v[k] = FRand(pHi * .3f, pHi);
+    }
+}
+
+static void BuildSplit(void* p) {
+    tSplit_world* w = p;
+    tCar_spec* car = &w->car;
+    tCar_crush_spec* crush = &w->crush;
+    br_vector3 normal;
+    br_vector3 on_plane;
+    int axis;
+    int i, k;
+
+    memset(w, 0, sizeof(*w));
+    car->collision_info = &w->car_object;
+    car->car_crush_spec = crush;
+    car->car_master_actor = &w->master;
+    car->car_model_actor = &w->model_root;
+    car->car_ID = (short)IRand(0, 30);
+    car->invulnerable_no_crushage = Chance(5);
+    car->knackered = Chance(30);
+    car->field_0x4c8 = Chance(4) ? 2.f : (float)gDOUBLE_00589a60;
+    car->driver = Chance(50) ? eDriver_oppo : eDriver_local_human;
+    car->count_detail_levels = IRand(1, 2);
+    car->ride_height = FRand(.1f, .3f);
+    car->revs = FRand(1000.f, 5000.f);
+    car->number_of_wheels_on_ground = IRand(0, 4);
+    car->use_shell_model = 1;
+    RandRigid(&w->master.t.t.mat);
+    RandRigid(&w->model_root.t.t.mat);
+    w->model_root.user = &w->car_user;
+    w->car_user.models[0] = &w->models[SPLIT_CHILDREN];
+    w->car_user.models[1] = Chance(70) ? &w->models[SPLIT_CHILDREN + 1] : NULL;
+
+    /* sub-actors: crushable bits (with a model box), grooved bits, wheels and pivots, bare actors */
+    for (i = 0; i < SPLIT_CHILDREN; i++) {
+        br_actor* a = &w->children[i];
+        int kind = IRand(0, 4);
+
+        RandRigid(&a->t.t.mat);
+        if (kind <= 2) {
+            a->user = &w->users[i];
+            w->users[i].models[0] = Chance(85) ? &w->models[i] : NULL;
+            w->users[i].groove = kind == 2 ? (tGroovidelic_spec*)(uintptr_t)0x4000 : NULL;
+            RandBox(&w->models[i].bounds, -1.f, 1.f);
+            for (k = 0; k < 3; k++) {
+                w->models[i].bounds.min.v[k] += a->t.t.mat.m[3][k];
+                w->models[i].bounds.max.v[k] += a->t.t.mat.m[3][k];
+            }
+        } else if (kind == 3) {
+            if (Chance(50)) {
+                car->wheel_actors[IRand(0, 5)] = a;
+            } else {
+                car->pivot_actors[IRand(0, 5)] = a;
+            }
+        }
+        BrActorAdd(&w->model_root, a);
+    }
+    for (i = 0; i < 6; i++) {
+        if (car->wheel_actors[i] == NULL && Chance(50)) {
+            car->wheel_actors[i] = &w->master; /* not a sub-actor */
+        }
+    }
+
+    /* the car's physics */
+    w->car_object.actor = &w->car_object_actor;
+    RandRigid(&w->car_object_actor.t.t.mat);
+    RandBox(&w->car_object.bb1, -2.f, 2.f);
+    RandBox(&w->car_object.bb2, -2.5f, 2.5f);
+    w->car_object.M = FRand(500.f, 2000.f) * car->field_0x4c8;
+    /* big enough to stay positive once the split takes off the parallel-axis shift (M * offset^2,
+     * offsets < 4): near zero, x87 vs SSE rounding of that difference is all that shows */
+    RandVec(&w->car_object.I, 20.f, 40.f);
+    BrVector3Scale(&w->car_object.I, &w->car_object.I, w->car_object.M);
+    for (k = 0; k < 3; k++) {
+        float lo = w->car_object.bb1.min.v[k];
+        float hi = w->car_object.bb1.max.v[k];
+        w->car_object.cmpos.v[k] = FRand(lo + .3f * (hi - lo), hi - .3f * (hi - lo));
+    }
+    RandVec(&w->car_object.field_0x54, -1.f, 1.f);
+    RandVec(&w->car_object.v, -20.f, 20.f);
+    RandVec(&w->car_object.omega, -3.f, 3.f);
+    RandRigid(&w->car_object.transform_matrix);
+    RandUnit(&w->car_object.water_normal);
+    w->car_object.water_d = FRand(-1.f, 1.f);
+    w->car_object.water_depth_factor = FRand(0.f, 1.f);
+    w->car_object.last_special_volume = (tSpecial_volume*)(uintptr_t)0x4100;
+    w->car_object.auto_special_volume = (tSpecial_volume*)(uintptr_t)0x4200;
+    for (i = 0; i < SPLIT_KIDS; i++) {
+        tPhysics_object* kid = &w->kids[i];
+
+        kid->actor = &w->kid_actors[i];
+        w->kid_actors[i].type_data = &w->kid_infos[i];
+        w->kid_infos[i].car_ID = (tS16)(10000 + i);
+        kid->physics_joint1 = (tPhysics_joint*)w->kid_joints[i];
+        RandVec(&kid->physics_joint1->field_0x14, -2.f, 2.f);
+        kid->next = i + 1 < SPLIT_KIDS && Chance(80) ? &w->kids[i + 1] : NULL;
+        if (kid->next == NULL) {
+            break;
+        }
+    }
+    w->car_object.child = Chance(80) ? &w->kids[0] : NULL;
+
+    /* the cut-off part's physics object: maybe wire frames first, then its 4 polyhedra */
+    w->info.collision_object = &w->new_object;
+    w->info.car_ID = (tS16)IRand(10000, 20000);
+    w->new_object.actor = &w->split_actor;
+    RandRigid(&w->split_actor.t.t.mat);
+    for (i = 0; i < 4; i++) {
+        w->polys[8 + i].common.type = kCollisionShapeType_Polyhedron;
+        w->polys[8 + i].polyhedron.points = w->poly_points[8 + i];
+        w->polys[8 + i].polyhedron.count_points = 7;
+        w->polys[8 + i].polyhedron.count_edges = 9;
+        w->polys[8 + i].polyhedron.count_planes = 5;
+        w->polys[8 + i].common.next = i < 3 ? (tPhysics_shape*)&w->polys[9 + i] : NULL;
+    }
+    w->new_object.shape = (tPhysics_shape*)&w->polys[8];
+    for (i = IRand(0, 2); i > 0; i--) {
+        tCollision_shape_wireframe* lead = &w->wires[3 + i];
+        lead->common.type = kCollisionShapeType_Wireframe;
+        lead->common.next = w->new_object.shape;
+        w->new_object.shape = (tPhysics_shape*)lead;
+    }
+
+    /* the crush spec */
+    crush->actor = &w->split_actor;
+    crush->model_actor = &w->piece_actor;
+    crush->field_0x4c4[0] = &w->out_models[5];
+    crush->field_0x4c4[1] = &w->out_models[4];
+    crush->field_0x494 = IRand(5, 8);
+    crush->count_shapes = IRand(0, 4);
+    crush->field_0x4 = w->shape_infos;
+    w->net_mode = Chance(30) ? eNet_mode_host : eNet_mode_none;
+    crush->field_0x270 = IRand(0, 3);
+    for (i = 0; i < crush->field_0x270; i++) {
+        crush->field_0x274[i].field_0x8 = (tPhysics_object*)(uintptr_t)(0x4300 + i);
+        crush->field_0x274[i].field_0xc = &w->detach[i];
+        w->detach[i].field_0x28 = IRand(0, 3);
+    }
+    for (i = 0; i < 4; i++) {
+        crush->field_0x564[i] = &w->wires[i];
+        w->wires[i].common.type = kCollisionShapeType_Wireframe;
+        w->wires[i].wireframe.points = &w->wire_points[i];
+        RandVec(&w->wire_points[i], -2.f, 2.f);
+    }
+
+    /* the plane: crossing the box's centre line inside the box, facing mostly one axis */
+    do {
+        RandUnit(&normal);
+        axis = fabsf(normal.v[0]) > .7071f ? 0 : fabsf(normal.v[1]) > .7071f ? 1 : 2;
+    } while (fabsf(normal.v[axis]) < .5f);
+    for (k = 0; k < 3; k++) {
+        float lo = w->car_object.bb1.min.v[k];
+        float hi = w->car_object.bb1.max.v[k];
+        on_plane.v[k] = k == axis ? FRand(lo + .2f * (hi - lo), hi - .2f * (hi - lo)) : (lo + hi) * .5f;
+    }
+    for (k = 0; k < 3; k++) {
+        w->plane[k] = normal.v[k];
+    }
+    w->plane[3] = BrVector3Dot(&normal, &on_plane);
+
+    /* uncrushed collision shapes: a source polyhedron and its positive half each */
+    for (i = 0; i < 4; i++) {
+        tCollision_shape_polyhedron* source = &w->polys[i];
+        tCollision_shape_polyhedron* positive = &w->polys[4 + i];
+
+        w->shape_infos[i].field_0x0 = source;
+        w->shape_infos[i].field_0x4 = positive;
+        w->shape_infos[i].field_0x8 = Chance(25);
+        source->common.type = kCollisionShapeType_Polyhedron;
+        source->polyhedron.points = w->poly_points[i];
+        source->polyhedron.count_points = IRand(4, 16);
+        source->polyhedron.edges = w->poly_edges[i];
+        source->polyhedron.count_edges = IRand(3, 24);
+        for (k = 0; k < source->polyhedron.count_points; k++) {
+            RandVec(&w->poly_points[i][k], -2.f, 2.f);
+        }
+        for (k = 0; k < source->polyhedron.count_edges; k++) {
+            w->poly_edges[i][k].index1 = (tU8)IRand(0, source->polyhedron.count_points - 1);
+            w->poly_edges[i][k].index2 = (tU8)IRand(0, source->polyhedron.count_points - 1);
+        }
+        positive->common.type = kCollisionShapeType_Polyhedron;
+        positive->polyhedron.points = w->poly_points[4 + i];
+        positive->common.next = (tPhysics_shape*)(uintptr_t)0x4400; /* re-chained by the split */
+    }
+
+    w->flag = Chance(50);
+    w->info_null = Chance(8);
+    w->min_y = FRand(-1.f, 0.f);
+    w->count_detach_list = IRand(0, 5);
+    w->num_non_cars = Chance(10) ? 99 : IRand(0, 10);
+    for (i = 0; i < w->num_non_cars && i < 99; i++) {
+        w->non_cars[i] = (tNon_car_spec*)(uintptr_t)(0x4500 + i);
+    }
+}
+
+static void RunSplit(void* p, int pAsm) {
+    tSplit_world* w = p;
+
+    g_split = w;
+    g_calls = NULL; /* FullyDetachBit (RedirectAll's recorder) is not logged here */
+    gNon_track_actor = &w->non_track;
+    gNet_mode = (tNet_mode)w->net_mode;
+    gCount_crush_detach_list = w->count_detach_list;
+    gNum_active_non_cars = w->num_non_cars;
+    memcpy(gActive_non_car_list, w->non_cars, sizeof(w->non_cars));
+    gSplit_car_driver = eDriver_split_car;
+    gMin_split_damage = 20;
+    gMax_split_damage = 60;
+    if (pAsm) {
+        CALL_ASM_FUN_0042e2e0(&w->car, w->plane, w->flag);
+    } else {
+        FUN_0042e2e0(&w->car, w->plane, w->flag);
+    }
+    g_split = NULL;
+    gNon_track_actor = NULL;
+    gNet_mode = eNet_mode_none;
+    w->count_detach_list = gCount_crush_detach_list;
+    w->num_non_cars = gNum_active_non_cars;
+    memcpy(w->non_cars, gActive_non_car_list, sizeof(w->non_cars));
+}
+
+/* Invariant: splitting a car moves the same actors, models, shapes and jointed bits to the cut-off
+ * part, and divides mass, inertia and velocity exactly like the original. */
+static void test_split_car_matches_original(void) {
+    static tSplit_world w, snap, res;
+
+    RedirectSplit();
+    RunTest(&w, &snap, &res, sizeof(w), gSplit_members, BuildSplit, RunSplit);
+    RestoreSplit();
+}
+
+/* ========================================================================================== */
+/* FUN_004f4c70: the neighbouring face of a model (or prepared group) holding a point          */
+/* ========================================================================================== */
+
+typedef struct {
+    tFace_ref in;
+    tFace_ref out;
+    br_vector3 point;
+    int flag;
+    int result;
+    br_actor actor;
+    br_model model;
+    br_vertex vertices[8];
+    br_face faces[10];
+    v11model prepared;
+    v11group groups[2];
+    v11face group_faces[2][10];
+    fmt_vertex group_vertices[2][8];
+} tFace_world;
+static const tMember gFace_members[] = {
+    MEMBER(tFace_world, in), MEMBER(tFace_world, out), MEMBER(tFace_world, result), { NULL }
+};
+
+/* the plane through a, b, c (left random 1 time in 5, or when degenerate) */
+static void FacePlane(float* pNormal, float* pD, const br_vector3* pA, const br_vector3* pB, const br_vector3* pC) {
+    br_vector3 e1, e2, n;
+    float l;
+
+    BrVector3Sub(&e1, pB, pA);
+    BrVector3Sub(&e2, pC, pA);
+    BrVector3Cross(&n, &e1, &e2);
+    l = sqrtf(BrVector3Dot(&n, &n));
+    if (l < .01f || Chance(20)) {
+        return;
+    }
+    BrVector3InvScale(&n, &n, l);
+    pNormal[0] = n.v[0];
+    pNormal[1] = n.v[1];
+    pNormal[2] = n.v[2];
+    *pD = BrVector3Dot(&n, pA);
+}
+
+static void BuildFace(void* p) {
+    tFace_world* w = p;
+    const br_vector3* hit[3];
+    int g, i, k;
+
+    memset(w, 0, sizeof(*w));
+    /* the out face_ref starts as garbage: all of it is written */
+    for (i = 0; i < (int)(sizeof(w->out) / 4); i++) {
+        ((tU32*)&w->out)[i] = Next();
+    }
+    w->actor.model = &w->model;
+    w->model.vertices = w->vertices;
+    w->model.faces = w->faces;
+    w->model.nfaces = (br_uint_16)IRand(0, 10);
+    w->model.prepared = &w->prepared;
+    w->prepared.groups = w->groups;
+    for (i = 0; i < 8; i++) {
+        RandVec(&w->vertices[i].p, -1.f, 1.f);
+    }
+    for (i = 0; i < 10; i++) {
+        for (k = 0; k < 3; k++) {
+            w->faces[i].vertices[k] = (br_uint_16)IRand(0, 7);
+        }
+        RandUnit((br_vector3*)&w->faces[i].n);
+        w->faces[i].d = FRand(-1.f, 1.f);
+        w->faces[i].material = (br_material*)(uintptr_t)(0x5000 + 0x10 * i);
+        FacePlane(w->faces[i].n.v, &w->faces[i].d, &w->vertices[w->faces[i].vertices[0]].p,
+            &w->vertices[w->faces[i].vertices[1]].p, &w->vertices[w->faces[i].vertices[2]].p);
+    }
+    for (g = 0; g < 2; g++) {
+        w->groups[g].faces = w->group_faces[g];
+        w->groups[g].vertices = w->group_vertices[g];
+        w->groups[g].nfaces = (br_uint_16)IRand(0, 10);
+        for (i = 0; i < 8; i++) {
+            RandVec(&w->group_vertices[g][i].p, -1.f, 1.f);
+        }
+        for (i = 0; i < 10; i++) {
+            for (k = 0; k < 3; k++) {
+                w->group_faces[g][i].vertices[k] = (br_uint_16)IRand(0, 7);
+            }
+            RandUnit((br_vector3*)&w->group_faces[g][i].eqn);
+            w->group_faces[g][i].eqn.v[3] = FRand(-1.f, 1.f);
+            FacePlane(w->group_faces[g][i].eqn.v, &w->group_faces[g][i].eqn.v[3],
+                &w->group_vertices[g][w->group_faces[g][i].vertices[0]].p,
+                &w->group_vertices[g][w->group_faces[g][i].vertices[1]].p,
+                &w->group_vertices[g][w->group_faces[g][i].vertices[2]].p);
+        }
+    }
+
+    w->in.material = (br_material*)(uintptr_t)0x6000;
+    for (k = 0; k < 3; k++) {
+        RandVec(&w->in.v[k], -1.f, 1.f);
+        w->in.map[k] = (br_vector2*)(uintptr_t)(0x6100 + k);
+    }
+    RandUnit(&w->in.normal);
+    w->in.flags = IRand(0, 3);
+    w->in.d = FRand(-1.f, 1.f);
+    w->in.a = &w->actor;
+    w->in.g = (tS16)(Chance(50) ? -1 : IRand(0, 1));
+    w->in.f = (tS16)IRand(0, 9);
+    w->flag = Chance(50);
+
+    /* the point: mostly the centre of some triangle (so a face is found), else anywhere */
+    g = w->in.g;
+    i = Chance(50) ? w->in.f : IRand(0, 9); /* often the face we start from: skipped unless flag */
+    for (k = 0; k < 3; k++) {
+        hit[k] = g < 0 ? &w->vertices[w->faces[i].vertices[k]].p : &w->group_vertices[g][w->group_faces[g][i].vertices[k]].p;
+    }
+    if (Chance(80)) {
+        for (k = 0; k < 3; k++) {
+            w->point.v[k] = (hit[0]->v[k] + hit[1]->v[k] + hit[2]->v[k]) / 3.f;
+        }
+    } else {
+        RandVec(&w->point, -1.f, 1.f);
+    }
+}
+
+static void RunFace(void* p, int pAsm) {
+    tFace_world* w = p;
+
+    if (pAsm) {
+        w->result = CALL_ASM_FUN_004f4c70(&w->in, &w->point, (undefined4*)&w->out, w->flag);
+    } else {
+        w->result = FUN_004f4c70(&w->in, &w->point, (undefined4*)&w->out, w->flag);
+    }
+}
+
+/* Invariant: the face found next to a smashed one, and the face_ref filled in for it, match the original. */
+static void test_find_face_matches_original(void) {
+    static tFace_world w, snap, res;
+    RunTest(&w, &snap, &res, sizeof(w), gFace_members, BuildFace, RunFace);
+}
+
+/* ========================================================================================== */
 
 static const struct {
     const char* name;
@@ -1944,6 +2701,9 @@ static const struct {
     { "bend_point_matches_original", test_bend_point_matches_original },
     { "bend_shape_matches_original", test_bend_shape_matches_original },
     { "bend_setup_matches_original", test_bend_setup_matches_original },
+    { "split_car_matches_original", test_split_car_matches_original },
+    { "smash_quad_matches_original", test_smash_quad_matches_original },
+    { "find_face_matches_original", test_find_face_matches_original },
 };
 
 int main(int argc, char** argv) {

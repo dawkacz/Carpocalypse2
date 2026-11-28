@@ -46,7 +46,9 @@ void C2_HOOK_FASTCALL GenerateRandomRotationMatrix34(br_matrix34* pMatrix);
 
 void C2_HOOK_FASTCALL WorkerShrapnelShower(uintptr_t pOwner, int* pShrapnel_spec, tU32 pSeed, br_vector3* pArg4, br_vector3* pArg5, br_vector3* pArg6, br_actor* pArg7, int pTime, undefined4 pArg9, br_matrix34* pTransform, void* pFragment_owner, br_vector3* pPosition, float pDistance, br_vector3* pArg14, undefined4 pArg15);
 
-void C2_HOOK_FAKE_THISCALL FUN_004f0380(tU32 pCurrent_time, int pArg2, int* pArg3, tU32 pArg4, undefined4 pArg5, undefined4 pArg6, undefined4 pArg7, undefined4 pArg8, tU32 pStart_time, tU32 pOwner, undefined4 pArg11, undefined4 pArg12, undefined* pArg13, float pArg14, undefined4 pArg15);
+/* Replays a shrapnel shower backwards (UndoShrapnelShower); pArg5..8 / 11 / 12 / 15 are pointers passed
+ * pointer-sized so x64 keeps them whole. */
+void C2_HOOK_FAKE_THISCALL FUN_004f0380(tU32 pCurrent_time, int pArg2, int* pArg3, tU32 pArg4, uintptr_t pArg5, uintptr_t pArg6, uintptr_t pArg7, uintptr_t pArg8, tU32 pStart_time, tU32 pOwner, uintptr_t pArg11, uintptr_t pArg12, undefined* pArg13, float pArg14, uintptr_t pArg15);
 
 void C2_HOOK_FASTCALL InitSmashing(void);
 

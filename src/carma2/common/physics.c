@@ -1613,7 +1613,11 @@ done:
 
 // FUNCTION: CARMA2_HW 0x004c80f0
 void C2_HOOK_FASTCALL PHILSendDetachBit(int pFlags, void* pBit) {
-    ARDoSingleVariedSession(0xe, pFlags, 2, 4, 0, (uintptr_t)pBit, 0x30, 4, (uintptr_t)((tU8*)pBit + 0x2c));
+    /* Non-car chunk: the actor pointer and its matrix (x86 4,0 / 0x30,4 / actor + 0x2c). Laid out by the reader
+     * struct so the pointer keeps all 8 bytes and the matrix moves to +8 on x64. */
+    ARDoSingleVariedSession(ePipe_chunk_non_car, (uintptr_t)pFlags, 2,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_non_car_replay, field_0x4), (uintptr_t)pBit,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_non_car_replay, field_0x8), (uintptr_t)&((br_actor*)pBit)->t.t.mat);
 }
 
 

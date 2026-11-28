@@ -71,7 +71,8 @@ extern int C2_HOOK_FASTCALL ARSomeReplayLeft(void);
 
 
 
-void C2_HOOK_FASTCALL FUN_004c86b0(tU32 pArg1, br_actor* pActor);
+/* Pipes a relink of pActor from its current parent to pArg1 (the new parent actor, 0 = removed). */
+void C2_HOOK_FASTCALL FUN_004c86b0(uintptr_t pArg1, br_actor* pActor);
 
 extern void C2_HOOK_FASTCALL FUN_004c86f0(int pOwner, void* pData, tU32 pArg3);
 
@@ -202,7 +203,8 @@ void C2_HOOK_FASTCALL AddFlameToPipingSession(int pIndex, int pFrame, br_scalar 
 
 // AddExtendedSplashToPipingSession
 
-void C2_HOOK_FASTCALL FUN_004c71e0(uintptr_t pOwner, void* pData, undefined4 pArg3, undefined4 pArg4, undefined4 pArg5, undefined4 pArg6, undefined4 pArg7, void* pArg8, undefined4 pArg9);
+/* Adds an oil spill chunk (see tPipe_chunk_oil_spill); pArg7 is the car, pArg9 the pixelmap. */
+void C2_HOOK_FASTCALL FUN_004c71e0(uintptr_t pOwner, void* pData, undefined4 pArg3, undefined4 pArg4, undefined4 pArg5, undefined4 pArg6, tCar_spec* pArg7, void* pArg8, br_pixelmap* pArg9);
 
 // AddCarToPipingSession
 
@@ -564,6 +566,21 @@ void C2_HOOK_FASTCALL ARPowerupLose(tPowerup* pPowerup, tCar_spec* pCar);
 
 #include "carpocalypse2_types.h"
 
+#include <stddef.h>
+
+/* Replay subchunk layout: ARAddDataToSession writes a uintptr_t owner, then the chunk data. The owner is
+ * 4 bytes on x86 (the original +4 data offsets) and 8 on x64, so readers find the data here, never at +4. */
+#define PIPE_CHUNK_DATA(pChunk) ((tU8*)(pChunk) + sizeof(uintptr_t))
+
+/* Size/offset pair for ARDoSingleVariedSession / ARAddVariedDataToSession, taken from a tPipe_chunk_* reader
+ * struct (owner first, then the data): the offset is relative to the data, as the writers expect. Writing
+ * with the reader's own layout keeps writer and reader in step on x64, where pointer fields grow to 8 bytes. */
+#define SIZE_OFFSET_PIPE_CHUNK(T, M) ((int)sizeof(((T*)NULL)->M)), ((int)(offsetof(T, M) - sizeof(uintptr_t)))
+
+/* Data length (gReplay_callbacks[].length) of a chunk whose reader struct is T: everything after the owner.
+ * Equal to the original constant on x86 (checked in c2_element_tests), larger on x64 when T holds pointers. */
+#define PIPE_CHUNK_LENGTH(T) ((tU32)(sizeof(T) - sizeof(uintptr_t)))
+
 extern undefined4* gCrush_space;
 
 extern tU8* gPipe_play_ptr;
@@ -696,7 +713,7 @@ int C2_HOOK_FASTCALL ARReplayForwards(void);
 int C2_HOOK_FASTCALL ARReplayPlaying(void);
 
 // FUNCTION: CARMA2_HW 0x004c6c90
-int C2_HOOK_FASTCALL GetPipeCarStateAtTime(tS32 pOffset, tS32* pMode, br_scalar* pTowards, undefined4* pData, tS32* pTime);
+int C2_HOOK_FASTCALL GetPipeCarStateAtTime(tS32 pOffset, tS32* pMode, br_scalar* pTowards, uintptr_t* pData, tS32* pTime);
 
 int C2_HOOK_FASTCALL GetPipeCarStateAtTimeCB(tPipe_chunk* pChunk, int pChunk_count, tU32 pTime);
 
@@ -758,7 +775,7 @@ void C2_HOOK_FASTCALL PipeSingleFunkEnable(int pIndex, tU16 pFlags);
 
 void C2_HOOK_FASTCALL PipeSingleSpecial(tSpecial_type pType);
 
-void C2_HOOK_FASTCALL PipeSingleDroneStraightPos(tDrone_spec* pDrone, undefined4 pParam1, tU16 pParam2, tU16 pParam3);
+void C2_HOOK_FASTCALL PipeSingleDroneStraightPos(tDrone_spec* pDrone, tDrone_path_node_section* pParam1, tU16 pParam2, tU16 pParam3);
 
 void C2_HOOK_FASTCALL PipeSingleOppoRenderage(tOpponent_spec *pOpponent_spec, int pEnable);
 

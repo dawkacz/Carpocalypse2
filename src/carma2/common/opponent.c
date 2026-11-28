@@ -5683,149 +5683,49 @@ const br_scalar gFLOAT_0058931c = -0.1f;
 const br_scalar gFLOAT_00589320 = 0.1f;
 
 // FUNCTION: CARMA2_HW 0x00401aa0
-void C2_NAKED C2_HOOK_FASTCALL BuildDronePathNodeMesh(br_model* pModel, int pVert_index, int pFace_index, const br_vector3* pPosition, tU32 pMaterial1, tU32 pMaterial2, tU32 pMaterial3) {
+/* Builds the 8-vertex / 12-face edit cube for one drone path node at pPosition (world space).
+ * pVert_index / pFace_index: first vertex / face slot in pModel. pMaterial1..3 colour the three
+ * face pairs. Rewritten with br_vertex / br_face indexing: the old body used x86 strides (br_face is
+ * 0x30 on x64) and stored the materials as tU32, truncating them on x64. */
+void C2_NAKED C2_HOOK_FASTCALL BuildDronePathNodeMesh(br_model* pModel, int pVert_index, int pFace_index, const br_vector3* pPosition, br_material* pMaterial1, br_material* pMaterial2, br_material* pMaterial3) {
 #ifndef CARPOCALYPSE2_MATCHING
-    tU32 uVar2;
-    tU32 uVar3;
-    float fVar5;
-    int iVar1;
-    int iVar6;
-    int iVar7;
-    int iVar8;
-    int iVar9;
-    int iVar10;
-    int vertex1;
-    int vertex2;
-    int vertex3;
-    int vertex4;
-    int vertex5;
-    int vertex6;
-    int vertex7;
-    tS16 sVar4;
-    float* pfVar11;
-    br_face* faces;
+    /* Per-vertex corner: bit 0 -> x, bit 1 -> y, bit 2 -> z use gFLOAT_00589320 instead of gFLOAT_0058931c. */
+    static const tU8 corner_bits[8] = { 0, 2, 3, 1, 4, 6, 7, 5 };
+    static const tU8 face_vertices[6][3] = { { 3, 2, 1 }, { 0, 3, 1 }, { 1, 5, 4 }, { 1, 4, 0 }, { 0, 4, 3 }, { 3, 4, 7 } };
+    br_material* face_materials[6];
+    br_vertex* vertex;
+    br_face* face;
+    float y;
+    int i;
+    int axis;
 
-    uVar2 = *(tU32*)&pPosition->v[0];
-    uVar3 = *(tU32*)&pPosition->v[2];
-    fVar5 = pPosition->v[1] - gFLOAT_00589318;
-    vertex1 = pVert_index + 1;
-    vertex2 = pVert_index + 2;
-    vertex3 = pVert_index + 3;
-    vertex4 = pVert_index + 4;
-    vertex5 = pVert_index + 5;
-    vertex6 = pVert_index + 6;
-    vertex7 = pVert_index + 7;
-    iVar6 = pVert_index * 0x28;
-    *(tU32*)((tU8*)pModel->vertices + iVar6) = uVar2;
-    *(float*)((tU8*)pModel->vertices + iVar6 + 4) = fVar5;
-    *(tU32*)((tU8*)pModel->vertices + iVar6 + 8) = uVar3;
-    pfVar11 = (float*)((tU8*)pModel->vertices + iVar6);
-    *pfVar11 = *pfVar11 - gFLOAT_0058931c;
-    *(float*)((tU8*)pModel->vertices + iVar6 + 4) = *(float*)((tU8*)pModel->vertices + iVar6 + 4) - gFLOAT_0058931c;
-    *(float*)((tU8*)pModel->vertices + iVar6 + 8) = *(float*)((tU8*)pModel->vertices + iVar6 + 8) - gFLOAT_0058931c;
-    iVar6 = pVert_index + 1;
-    iVar7 = iVar6 * 0x28;
-    *(tU32*)((tU8*)pModel->vertices + iVar7) = uVar2;
-    *(float*)((tU8*)pModel->vertices + iVar7 + 4) = fVar5;
-    *(tU32*)((tU8*)pModel->vertices + iVar7 + 8) = uVar3;
-    pfVar11 = (float*)((tU8*)pModel->vertices + iVar7);
-    *pfVar11 = *pfVar11 - gFLOAT_0058931c;
-    *(float*)((tU8*)pModel->vertices + iVar7 + 4) = *(float*)((tU8*)pModel->vertices + iVar7 + 4) - gFLOAT_00589320;
-    *(float*)((tU8*)pModel->vertices + iVar7 + 8) = *(float*)((tU8*)pModel->vertices + iVar7 + 8) - gFLOAT_0058931c;
-    iVar7 = pVert_index + 2;
-    iVar8 = iVar7 * 0x28;
-    *(tU32*)((tU8*)pModel->vertices + iVar8) = uVar2;
-    *(float*)((tU8*)pModel->vertices + iVar8 + 4) = fVar5;
-    *(tU32*)((tU8*)pModel->vertices + iVar8 + 8) = uVar3;
-    pfVar11 = (float*)((tU8*)pModel->vertices + iVar8);
-    *pfVar11 = *pfVar11 - gFLOAT_00589320;
-    *(float*)((tU8*)pModel->vertices + iVar8 + 4) = *(float*)((tU8*)pModel->vertices + iVar8 + 4) - gFLOAT_00589320;
-    *(float*)((tU8*)pModel->vertices + iVar8 + 8) = *(float*)((tU8*)pModel->vertices + iVar8 + 8) - gFLOAT_0058931c;
-    iVar8 = (pVert_index + 3) * 0x28;
-    *(tU32*)((tU8*)pModel->vertices + iVar8) = uVar2;
-    *(float*)((tU8*)pModel->vertices + iVar8 + 4) = fVar5;
-    *(tU32*)((tU8*)pModel->vertices + iVar8 + 8) = uVar3;
-    pfVar11 = (float*)((tU8*)pModel->vertices + iVar8);
-    *pfVar11 = *pfVar11 - gFLOAT_00589320;
-    *(float*)((tU8*)pModel->vertices + iVar8 + 4) = *(float*)((tU8*)pModel->vertices + iVar8 + 4) - gFLOAT_0058931c;
-    *(float*)((tU8*)pModel->vertices + iVar8 + 8) = *(float*)((tU8*)pModel->vertices + iVar8 + 8) - gFLOAT_0058931c;
-    iVar8 = (pVert_index + 4) * 0x28;
-    *(tU32*)((tU8*)pModel->vertices + iVar8) = uVar2;
-    *(float*)((tU8*)pModel->vertices + iVar8 + 4) = fVar5;
-    *(tU32*)((tU8*)pModel->vertices + iVar8 + 8) = uVar3;
-    pfVar11 = (float*)((tU8*)pModel->vertices + iVar8);
-    *pfVar11 = *pfVar11 - gFLOAT_0058931c;
-    *(float*)((tU8*)pModel->vertices + iVar8 + 4) = *(float*)((tU8*)pModel->vertices + iVar8 + 4) - gFLOAT_0058931c;
-    *(float*)((tU8*)pModel->vertices + iVar8 + 8) = *(float*)((tU8*)pModel->vertices + iVar8 + 8) - gFLOAT_00589320;
-    iVar9 = pVert_index + 5;
-    iVar9 = iVar9 * 0x28;
-    *(tU32*)((tU8*)pModel->vertices + iVar9) = uVar2;
-    *(float*)((tU8*)pModel->vertices + iVar9 + 4) = fVar5;
-    *(tU32*)((tU8*)pModel->vertices + iVar9 + 8) = uVar3;
-    pfVar11 = (float*)((tU8*)pModel->vertices + iVar9);
-    *pfVar11 = *pfVar11 - gFLOAT_0058931c;
-    *(float*)((tU8*)pModel->vertices + iVar9 + 4) = *(float*)((tU8*)pModel->vertices + iVar9 + 4) - gFLOAT_00589320;
-    *(float*)((tU8*)pModel->vertices + iVar9 + 8) = *(float*)((tU8*)pModel->vertices + iVar9 + 8) - gFLOAT_00589320;
-    iVar1 = pVert_index + 6;
-    iVar9 = iVar1 * 0x28;
-    *(tU32*)((tU8*)pModel->vertices + iVar9) = uVar2;
-    *(float*)((tU8*)pModel->vertices + iVar9 + 4) = fVar5;
-    *(tU32*)((tU8*)pModel->vertices + iVar9 + 8) = uVar3;
-    pfVar11 = (float*)((tU8*)pModel->vertices + iVar9);
-    *pfVar11 = *pfVar11 - gFLOAT_00589320;
-    *(float*)((tU8*)pModel->vertices + iVar9 + 4) = *(float*)((tU8*)pModel->vertices + iVar9 + 4) - gFLOAT_00589320;
-    *(float*)((tU8*)pModel->vertices + iVar9 + 8) = *(float*)((tU8*)pModel->vertices + iVar9 + 8) - gFLOAT_00589320;
-    iVar9 = pVert_index + 7;
-    iVar10 = iVar9 * 0x28;
-    *(tU32*)((tU8*)pModel->vertices + iVar10) = uVar2;
-    *(float*)((tU8*)pModel->vertices + iVar10 + 4) = fVar5;
-    *(tU32*)((tU8*)pModel->vertices + iVar10 + 8) = uVar3;
-    pfVar11 = (float*)((tU8*)pModel->vertices + iVar10);
-    *pfVar11 = *pfVar11 - gFLOAT_00589320;
-    *(float*)((tU8*)pModel->vertices + iVar10 + 4) = *(float*)((tU8*)pModel->vertices + iVar10 + 4) - gFLOAT_0058931c;
-    *(float*)((tU8*)pModel->vertices + iVar10 + 8) = *(float*)((tU8*)pModel->vertices + iVar10 + 8) - gFLOAT_00589320;
-    sVar4 = (tS16)pVert_index;
-    iVar10 = pFace_index * 0x28;
-    *(tS16*)((tU8*)pModel->faces + iVar10) = sVar4 + 3;
-    *(tS16*)((tU8*)pModel->faces + iVar10 + 2) = sVar4 + 2;
-    *(tS16*)((tU8*)pModel->faces + iVar10 + 4) = sVar4 + 1;
-    *(tU16*)((tU8*)pModel->faces + iVar10 + 6) = 0xffff;
-    *(tU32*)((tU8*)pModel->faces + iVar10 + 8) = pMaterial1;
-    iVar10 = (pFace_index + 1) * 0x28;
-    *(tS16*)((tU8*)pModel->faces + iVar10) = sVar4;
-    *(tS16*)((tU8*)pModel->faces + iVar10 + 2) = sVar4 + 3;
-    *(tS16*)((tU8*)pModel->faces + iVar10 + 4) = sVar4 + 1;
-    *(tU16*)((tU8*)pModel->faces + iVar10 + 6) = 0xffff;
-    *(tU32*)((tU8*)pModel->faces + iVar10 + 8) = pMaterial1;
-    iVar10 = (pFace_index + 2) * 0x28;
-    *(tS16*)((tU8*)pModel->faces + iVar10) = sVar4 + 1;
-    *(tS16*)((tU8*)pModel->faces + iVar10 + 2) = sVar4 + 5;
-    *(tS16*)((tU8*)pModel->faces + iVar10 + 4) = sVar4 + 4;
-    *(tU16*)((tU8*)pModel->faces + iVar10 + 6) = 0xffff;
-    *(tU32*)((tU8*)pModel->faces + iVar10 + 8) = pMaterial2;
-    iVar10 = (pFace_index + 3) * 0x28;
-    *(tS16*)((tU8*)pModel->faces + iVar10) = sVar4 + 1;
-    *(tS16*)((tU8*)pModel->faces + iVar10 + 2) = sVar4 + 4;
-    *(tS16*)((tU8*)pModel->faces + iVar10 + 4) = sVar4;
-    *(tU16*)((tU8*)pModel->faces + iVar10 + 6) = 0xffff;
-    *(tU32*)((tU8*)pModel->faces + iVar10 + 8) = pMaterial2;
-    iVar10 = (pFace_index + 4) * 0x28;
-    *(tS16*)((tU8*)pModel->faces + iVar10) = sVar4;
-    *(tS16*)((tU8*)pModel->faces + iVar10 + 2) = sVar4 + 4;
-    *(tS16*)((tU8*)pModel->faces + iVar10 + 4) = sVar4 + 3;
-    *(tU16*)((tU8*)pModel->faces + iVar10 + 6) = 0xffff;
-    *(tU32*)((tU8*)pModel->faces + iVar10 + 8) = pMaterial3;
-    iVar10 = (pFace_index + 5) * 0x28;
-    *(tS16*)((tU8*)pModel->faces + iVar10) = sVar4 + 3;
-    *(tS16*)((tU8*)pModel->faces + iVar10 + 2) = sVar4 + 4;
-    *(tS16*)((tU8*)pModel->faces + iVar10 + 4) = sVar4 + 7;
-    *(tU16*)((tU8*)pModel->faces + iVar10 + 6) = 0xffff;
-    *(tU32*)((tU8*)pModel->faces + iVar10 + 8) = pMaterial3;    MakeFaceAndTextureIt((int)pModel, pFace_index + 6, vertex4, vertex5, vertex7, pMaterial1);
-    MakeFaceAndTextureIt((int)pModel, pFace_index + 7, vertex5, vertex6, vertex7, pMaterial1);
-    MakeFaceAndTextureIt((int)pModel, pFace_index + 8, vertex2, vertex7, vertex6, pMaterial2);
-    MakeFaceAndTextureIt((int)pModel, pFace_index + 9, vertex2, vertex3, vertex7, pMaterial2);
-    MakeFaceAndTextureIt((int)pModel, pFace_index + 10, vertex1, vertex2, vertex6, pMaterial3);
-    MakeFaceAndTextureIt((int)pModel, pFace_index + 11, vertex1, vertex6, vertex5, pMaterial3);
+    face_materials[0] = face_materials[1] = pMaterial1;
+    face_materials[2] = face_materials[3] = pMaterial2;
+    face_materials[4] = face_materials[5] = pMaterial3;
+    y = pPosition->v[1] - gFLOAT_00589318;
+    for (i = 0; i < 8; i++) {
+        vertex = &pModel->vertices[pVert_index + i];
+        vertex->p.v[0] = pPosition->v[0];
+        vertex->p.v[1] = y;
+        vertex->p.v[2] = pPosition->v[2];
+        for (axis = 0; axis < 3; axis++) {
+            vertex->p.v[axis] = vertex->p.v[axis] - ((corner_bits[i] >> axis) & 1 ? gFLOAT_00589320 : gFLOAT_0058931c);
+        }
+    }
+    for (i = 0; i < 6; i++) {
+        face = &pModel->faces[pFace_index + i];
+        face->vertices[0] = (br_uint_16)(pVert_index + face_vertices[i][0]);
+        face->vertices[1] = (br_uint_16)(pVert_index + face_vertices[i][1]);
+        face->vertices[2] = (br_uint_16)(pVert_index + face_vertices[i][2]);
+        face->smoothing = 0xffff;
+        face->material = face_materials[i];
+    }
+    MakeFaceAndTextureIt(pModel, pFace_index + 6, pVert_index + 4, pVert_index + 5, pVert_index + 7, pMaterial1);
+    MakeFaceAndTextureIt(pModel, pFace_index + 7, pVert_index + 5, pVert_index + 6, pVert_index + 7, pMaterial1);
+    MakeFaceAndTextureIt(pModel, pFace_index + 8, pVert_index + 2, pVert_index + 7, pVert_index + 6, pMaterial2);
+    MakeFaceAndTextureIt(pModel, pFace_index + 9, pVert_index + 2, pVert_index + 3, pVert_index + 7, pMaterial2);
+    MakeFaceAndTextureIt(pModel, pFace_index + 10, pVert_index + 1, pVert_index + 2, pVert_index + 6, pMaterial3);
+    MakeFaceAndTextureIt(pModel, pFace_index + 11, pVert_index + 1, pVert_index + 6, pVert_index + 5, pMaterial3);
 #else
     __asm {
             sub esp, 0x20

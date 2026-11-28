@@ -14,7 +14,9 @@ typedef struct tReplayControlButtonBounds {
 extern int gAR_camera_type;
 extern int gCar_to_car_collisions;
 extern tU32 gTime_of_last_zappy_headups;
-extern br_pixelmap* gReplay_pixelmaps[11];
+/* The 11 replay heads-up pixelmaps, as an array: the original keeps them at 0x006a2388, which is also
+ * gReplay_headup_graphics (11 consecutive br_pixelmap* fields), so the port aliases the two. */
+#define gReplay_pixelmaps ((br_pixelmap**)&gReplay_headup_graphics)
 extern int gReplay_progress_bar_left[2];
 extern int gReplay_progress_bar_right[2];
 extern int gReplay_progress_bar_y[2];

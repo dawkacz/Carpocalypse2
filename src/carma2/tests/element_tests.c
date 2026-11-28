@@ -2,6 +2,8 @@
 #include "opponent.h"
 #include "smashing.h"
 #include "sound.h"
+#include "piping.h"
+#include "globvars.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -157,11 +159,178 @@ static void test_env_sound_off(void) {
     gAmbient_sound = 0;
 }
 
+/* ---- Action-replay pipe chunk layout (x64 port) ----
+ * Writers lay a chunk out as a uintptr_t owner followed by its data; readers cast the chunk to a tPipe_chunk_*
+ * struct. These tests drive the real writers into a scratch session and read the result back through the
+ * reader structs, with pointer values that do not fit in 32 bits on x64. */
+
+extern int gPed_676914;
+extern tU8* gMr_chunky;
+extern tU32 gLocal_buffer_size;
+extern const tReplay_callback gReplay_callbacks[70];
+extern void C2_HOOK_FASTCALL FUN_004c75b0(uintptr_t pArg1, br_actor* pActor);
+extern void C2_HOOK_FASTCALL FUN_004c7500(uintptr_t pOwner, void* pData, br_material* pArg3);
+extern void C2_HOOK_FASTCALL AddBurningPedToSession(int pIndex, tPedestrian* pPed, br_vector3* pPositions);
+extern int C2_HOOK_FASTCALL CalcShrapnelLength(tPipe_chunk* pChunk);
+
+static tU8 g_pipe_space[0x4000];
+
+/* A pointer value that loses its top half if anything on the way keeps it in 32 bits. */
+static void* FakePointer(uintptr_t pTag) {
+#if UINTPTR_MAX > 0xffffffffu
+    return (void*)(uintptr_t)(0x0000123400000000ull | pTag);
+#else
+    return (void*)(uintptr_t)(0x10000000u | pTag);
+#endif
+}
+
+/* Empties the scratch session; returns where the next subchunk (owner first) will be written. */
+static tU8* BeginPipeSession(int pType) {
+    memset(g_pipe_space, 0xcd, sizeof(g_pipe_space));
+    gPipe_buffer_start = g_pipe_space;
+    gPipe_callbacks = gReplay_callbacks;
+    gPed_676914 = 0;
+    gProgram_state.racing = 1;
+    gLocal_buffer = g_pipe_space;
+    ((tPipe_chunk*)gLocal_buffer)->type = pType;
+    ((tPipe_chunk*)gLocal_buffer)->count = 0;
+    gLocal_buffer_size = sizeof(tPipe_chunk);
+    gMr_chunky = gLocal_buffer + sizeof(tPipe_chunk);
+    return gMr_chunky;
+}
+
+/* Invariant: one subchunk was added, exactly as long as LengthOfChunk says (the replay walks by that length). */
+static void ExpectOneChunk(const char* pName, tU8* pChunk, int pType) {
+    char name[96];
+
+    sprintf(name, "%s count", pName);
+    expect_int(name, (int)((tPipe_chunk*)gLocal_buffer)->count, 1);
+    sprintf(name, "%s length", pName);
+    expect_int(name, (int)(gMr_chunky - pChunk), LengthOfChunk(pChunk, pType));
+}
+
+static void expect_ptr(const char* pName, const void* pGot, const void* pWant) {
+    if (pGot != pWant) {
+        printf("FAIL %s: got %p, want %p\n", pName, pGot, pWant);
+        g_failed = 1;
+    }
+}
+
+/* Invariant: on x86 every chunk length is the original table constant (CARMA2_HW 0x0065d0c8); the
+ * pointer-holding chunks only grow on x64. */
+static void test_replay_chunk_lengths(void) {
+    static const tU32 x86_lengths[70] = {
+        0x4, 0x14, 0x14, 0x0, 0x0, 0x44, 0x6, 0xc, 0x2, 0x0, 0x18, 0x0, 0x2, 0x40, 0x34, 0xa, 0x54, 0x14,
+        0x14, 0x0, 0x10, 0x8, 0x34, 0x8, 0x0, 0xc, 0x4, 0x14, 0x18, 0x6, 0xd0, 0x78, 0x4, 0x8, 0x0, 0x4,
+        0x10, 0xc, 0x0, 0x10, 0x50, 0xc, 0x64, 0x30, 0x4, 0x8, 0x18, 0x18, 0x30, 0x34, 0x2c, 0x8, 0x0, 0x0,
+        0x2, 0x8, 0x2, 0x26c, 0xc, 0x2c, 0x2, 0x1e, 0x8, 0x4, 0x58, 0x4, 0x30, 0x30, 0x2, 0x2,
+    };
+    int i;
+    char name[32];
+
+    for (i = 0; i < 70; i++) {
+        sprintf(name, "replay length %d", i);
+        if (sizeof(void*) == 4) {
+            expect_int(name, (int)gReplay_callbacks[i].length, (int)x86_lengths[i]);
+        } else if (gReplay_callbacks[i].length < x86_lengths[i]) {
+            expect_int(name, (int)gReplay_callbacks[i].length, (int)x86_lengths[i]);
+        }
+    }
+    /* The ped incident chunk keeps two pointers after its first word (GetPipeCarStateAtTime). */
+    expect_int("ped incident fits", gReplay_callbacks[1].length >= sizeof(tPipe_ped_incident), 1);
+    expect_int("explosion fits", gReplay_callbacks[31].length == sizeof(tExplosion), 1);
+}
+
+/* Invariant: each writer's stored pointers read back whole through the reader struct. */
+static void test_replay_chunk_round_trip(void) {
+    br_actor actor;
+    br_matrix34 mat;
+    br_vector3 pos;
+    br_vector3 positions[7];
+    tU8* chunk;
+    int i;
+
+    memset(&actor, 0, sizeof(actor));
+    actor.parent = FakePointer(0x10);
+    BrMatrix34Identity(&mat);
+    mat.m[3][0] = 1.5f;
+    actor.t.t.mat = mat;
+    BrVector3Set(&pos, 1.f, 2.f, 3.f);
+
+    chunk = BeginPipeSession(0x19);
+    FUN_004c75b0((uintptr_t)FakePointer(0x20), &actor);
+    ExpectOneChunk("relink", chunk, 0x19);
+    expect_ptr("relink actor", ((tPipe_chunk_relink*)chunk)->actor, &actor);
+    expect_ptr("relink old parent", ((tPipe_chunk_relink*)chunk)->field_0x8, FakePointer(0x10));
+    expect_ptr("relink new parent", ((tPipe_chunk_relink*)chunk)->field_0xc, FakePointer(0x20));
+
+    chunk = BeginPipeSession(ePipe_chunk_flap_bits);
+    AddFlapToPipingSession(FakePointer(0x30), 1234);
+    ExpectOneChunk("flap", chunk, ePipe_chunk_flap_bits);
+    expect_ptr("flap actor", ((tPipe_chunk_flap*)chunk)->field_0x4, FakePointer(0x30));
+    expect_int("flap angle", ((tPipe_chunk_flap*)chunk)->field_0x8, 1234);
+
+    chunk = BeginPipeSession(ePipe_chunk_unk_22);
+    FUN_004c7500(7, &mat, FakePointer(0x40));
+    ExpectOneChunk("skid", chunk, ePipe_chunk_unk_22);
+    expect_int("skid num", (int)((tPipe_chunk_skid_adjust*)chunk)->skid_num, 7);
+    expect_near("skid matrix", ((tPipe_chunk_skid_adjust*)chunk)->matrix.m[3][0], 1.5f);
+    expect_ptr("skid material", ((tPipe_chunk_skid_adjust*)chunk)->material, FakePointer(0x40));
+
+    chunk = BeginPipeSession(ePipe_chunk_shrapnel);
+    AddShrapnelToPipingSession(0x8003, &pos, 77, FakePointer(0x50));
+    ExpectOneChunk("shrapnel", chunk, ePipe_chunk_shrapnel);
+    expect_ptr("shrapnel material", ((tPipe_chunk_shrapnel_replay*)chunk)->field_0x14, FakePointer(0x50));
+    expect_int("shrapnel age", ((tPipe_chunk_shrapnel_replay*)chunk)->field_0x10, 77);
+    chunk = BeginPipeSession(ePipe_chunk_shrapnel);
+    AddShrapnelToPipingSession(3, &pos, 0, NULL);
+    ExpectOneChunk("shrapnel short", chunk, ePipe_chunk_shrapnel);
+    expect_near("shrapnel pos", ((br_vector3*)((tPipe_chunk_shrapnel_replay*)chunk)->field_0x4)->v[2], 3.f);
+
+    chunk = BeginPipeSession(ePipe_chunk_repulse_ray);
+    AddRepulseRayToPipingSession(2, FakePointer(0x60), FakePointer(0x70), 999);
+    ExpectOneChunk("repulse", chunk, ePipe_chunk_repulse_ray);
+    expect_ptr("repulse origin", ((tPipe_chunk_repulse_ray_replay*)chunk)->origin, FakePointer(0x60));
+    expect_ptr("repulse victim", ((tPipe_chunk_repulse_ray_replay*)chunk)->victim, FakePointer(0x70));
+    expect_int("repulse time", (int)((tPipe_chunk_repulse_ray_replay*)chunk)->time, 999);
+
+    chunk = BeginPipeSession(ePipe_chunk_non_car);
+    AddNonCarActorToPipingSession(5, &actor);
+    ExpectOneChunk("non car", chunk, ePipe_chunk_non_car);
+    expect_ptr("non car actor", ((tPipe_chunk_non_car_replay*)chunk)->field_0x4, &actor);
+    expect_near("non car matrix", ((tPipe_chunk_non_car_replay*)chunk)->field_0x8.m[3][0], 1.5f);
+
+    for (i = 0; i < 7; i++) {
+        BrVector3Set(&positions[i], (float)i, 0.f, 0.f);
+    }
+    chunk = BeginPipeSession(ePipe_chunk_burning_ped);
+    AddBurningPedToSession(1, FakePointer(0x80), positions);
+    ExpectOneChunk("napalm", chunk, ePipe_chunk_burning_ped);
+    expect_ptr("napalm ped", ((tPipe_chunk_napalm_bolt*)chunk)->field_0x4, FakePointer(0x80));
+    expect_near("napalm last position", ((tPipe_chunk_napalm_bolt*)chunk)->field_0x8[6].v[0], 6.f);
+
+    chunk = BeginPipeSession(0x10);
+    FUN_004c71e0(4, &mat, 0x40000000u /* 2.0f */, 0, 11, 22, FakePointer(0x90), &pos, FakePointer(0xa0));
+    ExpectOneChunk("oil", chunk, 0x10);
+    expect_near("oil full size", ((tPipe_chunk_oil_spill*)chunk)->field_0x34, 2.f);
+    expect_int("oil spill time", (int)((tPipe_chunk_oil_spill*)chunk)->field_0x3c, 11);
+    expect_near("oil pos", ((tPipe_chunk_oil_spill*)chunk)->field_0x48.v[1], 2.f);
+    expect_ptr("oil car", ((tPipe_chunk_oil_spill*)chunk)->field_0x44, FakePointer(0x90));
+    expect_ptr("oil pixelmap", ((tPipe_chunk_oil_spill*)chunk)->field_0x54, FakePointer(0xa0));
+
+    gPipe_buffer_start = NULL;
+    gLocal_buffer = NULL;
+    gMr_chunky = NULL;
+    gProgram_state.racing = 0;
+}
+
 int main(void) {
     test_collectible_index();
     test_skid();
     test_pursue_start();
     test_env_sound_off();
+    test_replay_chunk_lengths();
+    test_replay_chunk_round_trip();
     if (g_failed) {
         printf("element tests failed\n");
         return 1;

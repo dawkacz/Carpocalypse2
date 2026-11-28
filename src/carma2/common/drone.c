@@ -192,7 +192,7 @@ extern br_model* C2_HOOK_CDECL BrModelAdd();
 extern br_model* C2_HOOK_CDECL BrModelAllocate();
 extern void C2_HOOK_CDECL BrModelUpdate();
 extern void C2_HOOK_CDECL BrVector3SetFloat();
-extern void C2_HOOK_FASTCALL BuildDronePathNodeMesh(br_model* pModel, int pVert_index, int pFace_index, const br_vector3* pPosition, tU32 pMaterial1, tU32 pMaterial2, tU32 pMaterial3);
+extern void C2_HOOK_FASTCALL BuildDronePathNodeMesh(br_model* pModel, int pVert_index, int pFace_index, const br_vector3* pPosition, br_material* pMaterial1, br_material* pMaterial2, br_material* pMaterial3);
 extern void C2_HOOK_FASTCALL CalcRenderBoundsCentre(void);
 extern tU16 C2_HOOK_FASTCALL DRScalarToU16(float pValue, float pMin, float pMax);
 extern FILE* C2_HOOK_FASTCALL DRfopen(const char* pFilename, const char* pMode);
@@ -215,7 +215,7 @@ extern int C2_HOOK_CDECL PHILSetObjectProperty();
 extern void C2_HOOK_FASTCALL PathCat(char* pDestn_str, const char* pStr_1, const char* pStr_2);
 extern void C2_HOOK_FASTCALL PipeDroneMatrix(tDrone_spec* pDrone);
 extern void C2_HOOK_FASTCALL PipeSingleDroneRender(tDrone_spec* pDrone_spec, int pRender);
-extern void C2_HOOK_FASTCALL PipeSingleDroneStraightPos(tDrone_spec* pDrone, undefined4 pParam1, tU16 pParam2, tU16 pParam3);
+extern void C2_HOOK_FASTCALL PipeSingleDroneStraightPos(tDrone_spec* pDrone, tDrone_path_node_section* pParam1, tU16 pParam2, tU16 pParam3);
 extern void C2_HOOK_FASTCALL PointActorAlongThisBloodyVector(br_actor* pThe_actor, br_vector3* pThe_vector);
 extern void C2_HOOK_FASTCALL PreprocessDronePaths(void);
 extern void C2_HOOK_FASTCALL PutOpponentsInNeutral(void);
@@ -594,7 +594,7 @@ void C2_NAKED C2_HOOK_FASTCALL InitDroneSpec(tDrone_spec* pDrone_spec, int pNode
     pDrone_spec->field_0xdc = 0;
     pDrone_spec->field_0xf4 = -1;
     pDrone_spec->current_state = 0;
-    pDrone_spec->field_0x5d4 = 0;
+    pDrone_spec->field_0x5d4 = NULL;
     pDrone_spec->form = &gDrone_forms[gDrone_path_nodes[pNode].type];
     pDrone_spec->field_0xe4 = 1.0f;
     pDrone_spec->field_0x48 = 1.0f;
@@ -3177,14 +3177,14 @@ int C2_NAKED C2_HOOK_FASTCALL InitialiseEditModelsEtc(void) {
     int iVar4;
     int iVar7;
     int iVar8;
-    int iVar5;
+    tU8* iVar5; /* node array base; was int, truncating the pointer on x64 */
     int local_c;
     int local_8;
     int local_4;
     tU8 bVar3;
-    tU32 uVar9;
-    tU32 uVar10;
-    tU32 uVar11;
+    br_material* uVar9; /* were tU32: truncated the materials on x64 */
+    br_material* uVar10;
+    br_material* uVar11;
     br_material* material1;
     br_material* material2;
     tDrone_path_node* node;
@@ -3251,18 +3251,18 @@ int C2_NAKED C2_HOOK_FASTCALL InitialiseEditModelsEtc(void) {
         node = gDrone_path_nodes;
         do {
             if (iVar7 != gSelected_edit_drone_path) {
-                uVar9 = (tU32)gMat_dk_grn;
-                uVar10 = (tU32)gMat_md_grn;
-                uVar11 = (tU32)gMat_lt_grn;
+                uVar9 = gMat_dk_grn;
+                uVar10 = gMat_md_grn;
+                uVar11 = gMat_lt_grn;
                 if ((node->field_0x12e & 1) != 0) {
-                    uVar9 = (tU32)gMat_dk_yel;
-                    uVar10 = (tU32)gMat_md_yel;
-                    uVar11 = (tU32)gMat_lt_yel;
+                    uVar9 = gMat_dk_yel;
+                    uVar10 = gMat_md_yel;
+                    uVar11 = gMat_lt_yel;
                 }
             } else {
-                uVar9 = (tU32)gMat_dk_turq;
-                uVar10 = (tU32)gMat_lt_turq;
-                uVar11 = (tU32)gMat_lt_turq;
+                uVar9 = gMat_dk_turq;
+                uVar10 = gMat_lt_turq;
+                uVar11 = gMat_lt_turq;
             }
             BuildDronePathNodeMesh(gStatic_drone_path_model, iVar8, iVar4, &node->position, uVar9, uVar10, uVar11);
             iVar4 += 0xc;
@@ -3275,7 +3275,7 @@ int C2_NAKED C2_HOOK_FASTCALL InitialiseEditModelsEtc(void) {
     local_4 = 0;
     if (0 < gCount_drone_path_nodes) {
         local_8 = 0;
-        iVar5 = (int)gDrone_path_nodes;
+        iVar5 = (tU8*)gDrone_path_nodes;
         do {
             local_c = 0;
             node = (tDrone_path_node*)(iVar5 + local_8);
@@ -3302,7 +3302,7 @@ int C2_NAKED C2_HOOK_FASTCALL InitialiseEditModelsEtc(void) {
                     MakeAISimpleEditSectionHere(gStatic_drone_path_model, iVar8, iVar4, node, other_position, material1, material2);
                     iVar8 += 4;
                     iVar4 += 2;
-                    iVar5 = (int)gDrone_path_nodes;
+                    iVar5 = (tU8*)gDrone_path_nodes;
                 }
                 local_c++;
                 psVar6 += 0x12;
@@ -4037,7 +4037,7 @@ void C2_HOOK_FASTCALL SemiInitDroneSpec(tDrone_spec* pDrone) {
     pDrone->field_0x48 = 1.0;
     ResetDroneModel(pDrone);
     pDrone->field_0x45 = gDrone_form_within_rendering_distance_functions[pDrone->form->type](&pDrone->actor->t.t.translate.t);
-    pDrone->field_0x5d4 = 0;
+    pDrone->field_0x5d4 = NULL;
     PipeDroneMatrix(pDrone);
 }
 
@@ -6674,7 +6674,7 @@ void C2_HOOK_FASTCALL PossiblyPipeDroneMovement(tDrone_spec* pDrone) {
     switch (pDrone->field_0xdc) {
     case 1:
         PipeSingleDroneStraightPos(pDrone,
-            (undefined4)(uintptr_t)pDrone->field_0x10,
+            pDrone->field_0x10,
             DRScalarToU16(pDrone->field_0x48, -500.f, 500.f),
             DRScalarToU16(pDrone->field_0x4c, 0.f, 255.f));
         break;
@@ -6822,7 +6822,7 @@ void C2_HOOK_FASTCALL DroneStateFuncPhysicsActive(tDrone_spec* pDrone, tDroneSta
     PHILRemoveObject(&pDrone->collision_info);
     pDrone->collision_info.field_0x1a0 = 0x100000;
     PHILSetObjectProperty(&pDrone->collision_info, 3, 1);
-    pDrone->field_0x5d4 = 0;
+    pDrone->field_0x5d4 = NULL;
     NewDroneState(pDrone, 1);
 }
 
@@ -7472,9 +7472,10 @@ int C2_HOOK_FASTCALL MyDroneHathCollideth(tPhysics_object* pObject, tPhysics_obj
     if ((pOther != NULL && pOther->owner != NULL && pOther->flags_0x238 == 1)
             || (pOther->flags_0x238 == 0x20
                 && (gMutant_tail_state == 2 || GetTotalTime() - gINT_00705b70 < 0x1d4c))) {
-        ((tDrone_spec*)pObject->owner)->field_0x5d4 = (undefined4)pOther->owner;
+        ((tDrone_spec*)pObject->owner)->field_0x5d4 = (tCar_spec*)pOther->owner;
     } else if (pOther != NULL && pOther->flags_0x238 == 0x40) {
-        ((tDrone_spec*)pObject->owner)->field_0x5d4 = ((tDrone_spec*)pOther->owner)->time_last_munge;
+        /* flags 0x40: the owner is a tShit_mine; x86 +0x30 is its laying car (field_0x30), not tDrone_spec::time_last_munge */
+        ((tDrone_spec*)pObject->owner)->field_0x5d4 = ((tShit_mine*)pOther->owner)->field_0x30;
     }
     NewDroneState((tDrone_spec*)pObject->owner, 3);
     return 0;
@@ -7488,7 +7489,7 @@ int C2_HOOK_FASTCALL MyDroneHathHalteth(tPhysics_object* pObject) {
     DoNotDprintf("MyDroneHathHalteth(): PHIL called a bloody callback. Rejoice!");
     pDrone->collision_info.field_0x1a0 = 0x100000;
     PHILSetObjectProperty(&pDrone->collision_info, 3, 1);
-    pDrone->field_0x5d4 = 0;
+    pDrone->field_0x5d4 = NULL;
     NewDroneState((tDrone_spec*)pObject->owner, 4);
     return 1;
 }

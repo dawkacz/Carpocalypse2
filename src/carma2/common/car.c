@@ -262,7 +262,8 @@ int gCamera_incident_mode;
 int gCamera_incident_direction;
 
 // GLOBAL: CARMA2_HW 0x006792a0
-tU32 gIncident_car_data[4];
+/* Mode 0/1: actor / car pointers; mode 2: packed position floats. uintptr_t so pointers survive x64 (tU32 on x86). */
+uintptr_t gIncident_car_data[4];
 
 // GLOBAL: CARMA2_HW 0x006792b0
 br_scalar gIncident_towards;
@@ -838,7 +839,7 @@ extern void C2_HOOK_FASTCALL ForEveryCarMaterial(tCar_spec* pCar_spec, tMaterial
 extern void C2_HOOK_FASTCALL GenerateContinuousSmoke(tCar_spec* pCar, int pWheel, tU32 pTime);
 extern int C2_HOOK_FASTCALL GetOilSpillCount(void);
 extern void C2_HOOK_FASTCALL GetOilSpillDetails(int pIndex, br_actor** pActor, br_scalar* pSize);
-extern int C2_HOOK_FASTCALL GetPipeCarStateAtTime(tS32 pOffset, tS32* pMode, br_scalar* pTowards, undefined4* pData, tS32* pTime);
+extern int C2_HOOK_FASTCALL GetPipeCarStateAtTime(tS32 pOffset, tS32* pMode, br_scalar* pTowards, uintptr_t* pData, tS32* pTime);
 extern int C2_HOOK_FASTCALL GetRuntimeVariable(int pAddress);
 extern void C2_HOOK_FASTCALL MungeSpecialVolume(tPhysics_object* pObject);
 extern void C2_HOOK_FASTCALL PipeSingleGraphicalWheelStuff(tCar_spec* pCar);
@@ -5176,7 +5177,7 @@ int C2_NAKED C2_HOOK_FASTCALL IncidentCam(tCar_spec* c, tU32 pTime) {
     br_scalar d;
     br_scalar ts;
     tU32 time_returned;
-    tU32 scan_data[4];
+    uintptr_t scan_data[4];
     tS32 mode2;
     br_scalar towards2;
     tS32 time2;
@@ -5274,7 +5275,7 @@ int C2_NAKED C2_HOOK_FASTCALL IncidentCam(tCar_spec* c, tU32 pTime) {
                 removed = 1;
             }
             BrVector3Copy(&cam1, &ped_actor->t.t.translate.t);
-            gIncident_car_data[1] = (tU32)c->car_master_actor;
+            gIncident_car_data[1] = (uintptr_t)c->car_master_actor;
             if (c->car_master_actor != NULL) {
                 BrVector3Copy(&camP, &c->pos);
             } else if (c->car_master_actor->model != NULL) {
@@ -10507,9 +10508,12 @@ pair_path:
         continue;
 
 smash_path:
+        /* the hitting body's velocity at the contact: omega x (cm + r1) + its own velocity. The port took y and
+         * z from `point` (the clamped point on the face) instead of the contact offset (0x41c4xx asm uses
+         * [esp+0x78..0x80], the contact offset, for all three rows). */
         velocity.v[0] = object->omega.v[1] * contact_offset.v[2] - object->omega.v[2] * contact_offset.v[1];
-        velocity.v[1] = object->omega.v[2] * point.v[0] - object->omega.v[0] * point.v[2];
-        velocity.v[2] = object->omega.v[0] * point.v[1] - object->omega.v[1] * point.v[0];
+        velocity.v[1] = object->omega.v[2] * contact_offset.v[0] - object->omega.v[0] * contact_offset.v[2];
+        velocity.v[2] = object->omega.v[0] * contact_offset.v[1] - object->omega.v[1] * contact_offset.v[0];
         BrVector3Add(&velocity, &velocity, &object->velocity_car_space);
         BrMatrix34ApplyV(&world_velocity, &velocity, &object->transform_matrix);
         BrMatrix34ApplyV(&world_normal, &scaled_normal, &object->transform_matrix);

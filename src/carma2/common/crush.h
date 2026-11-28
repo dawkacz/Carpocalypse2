@@ -7,6 +7,23 @@
 
 #include "carpocalypse2_types.h"
 
+/* Per-triangle uv -> position mapping, as read by FUN_004f3740 / FUN_004f36c0 (size 0x30). */
+typedef struct {
+    float p0[3];            /* 0x00 position of the first vertex */
+    float uv0[2];           /* 0x0c uv of the first vertex */
+    float uv_apex[2];       /* 0x14 uv of the third vertex */
+    float m[4];             /* 0x1c position->uv matrix (2x2) */
+    br_face* face;          /* 0x2c */
+} tSmash_uv_triangle;
+
+/* Mapping info of a quad made of two triangles sharing the longest edge (size 0x84). */
+typedef struct {
+    int axis[3];                    /* 0x00 projection axes (a, b) and the dropped axis (c) */
+    float plane[4];                 /* 0x0c face normal and plane distance */
+    float uv_delta1[2];             /* 0x1c */
+    tSmash_uv_triangle tri[2];      /* 0x24 */
+} tSmash_uv_map;
+
 typedef struct tCar_crush_context {
     tCar_spec* car;
     tCar_crush* crush;
@@ -384,7 +401,7 @@ float C2_HOOK_FASTCALL FUN_004f18d0(tPhysics_object* pObject, void* pArg2_root, 
 br_actor* C2_HOOK_FASTCALL FUN_004f3820(const void* pArg1, const br_vertex* pVertices, br_material* pMaterial, br_uint_16* pFace_indices, br_uint_16* pVertex_indices);
 void C2_HOOK_FASTCALL FUN_004f36c0(const int* pIndices, const float* pPoint, float* pResult);
 
-int C2_HOOK_FASTCALL FUN_004f39a0(tU8* pContext, tU8* pShape_context, float* pVertex_data, tU8* pClip_flags, tU32* pCorner_vertex_addresses, tU32 pSurface_token, tU16* pQuad_indices, tS16* pOutput_indices);
+int C2_HOOK_FASTCALL FUN_004f39a0(tU8* pContext, tU8* pShape_context, float* pVertex_data, tU8* pClip_flags, const tU8** pCorners, br_material* pMaterial, tU16* pQuad_indices, tS16* pOutput_indices);
 
 void C2_HOOK_FASTCALL UpdateCrushPainList(void);
 void C2_HOOK_FASTCALL ReceivedCrushReattachBit(tNet_message_chunk_crush_reattach_bit* pContents);

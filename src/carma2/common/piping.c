@@ -1149,6 +1149,12 @@ void C2_NAKED C2_HOOK_CDECL ARDoSingleVariedSession(int pType, uintptr_t pOwner,
                 } else if (size == 4) {
                     tU32 i = (tU32)pv;
                     memcpy(buffer + sizeof(uintptr_t) + offset, &i, sizeof(i));
+#if UINTPTR_MAX > 0xffffffffu
+                } else if (size == sizeof(uintptr_t)) {
+                    /* x64 only: an 8-byte SIZE_OFFSET_PIPING member is a pointer value (no pipe struct has an
+                     * 8-byte by-address member), so store it instead of copying 8 bytes from its target. */
+                    memcpy(buffer + sizeof(uintptr_t) + offset, &pv, sizeof(pv));
+#endif
                 } else if (pv != 0) {
                     memcpy(buffer + sizeof(uintptr_t) + offset, (void*)pv, size);
                 }
@@ -1366,6 +1372,12 @@ void C2_HOOK_CDECL ARAddVariedDataToSession(int pType, uintptr_t pOwner, int pCo
                 case 4:
                     *(tU32*)&buffer[sizeof(uintptr_t) + offset] = (tU32)(uintptr_t)data;
                     break;
+#if UINTPTR_MAX > 0xffffffffu
+                case sizeof(uintptr_t):
+                    /* x64 only: 8-byte SIZE_OFFSET_PIPING members are pointer values (see ARDoSingleVariedSession). */
+                    memcpy(&buffer[sizeof(uintptr_t) + offset], &data, sizeof(data));
+                    break;
+#endif
                 default:
                     if (data != NULL) {
                         memcpy(&buffer[sizeof(uintptr_t) + offset], data, size);
@@ -1415,9 +1427,10 @@ void C2_HOOK_FASTCALL InitLastDamageArrayEtc(void) {
 
 // FUNCTION: CARMA2_HW 0x004c8600
 void C2_HOOK_FASTCALL PipeSingleSkidAdjustment(int pSkid_num, br_matrix34* pMatrix, br_material* pMaterial) {
+    /* Skid chunk: matrix, then the material pointer (x86 0x30,0 / 4,0x30), laid out by the reader struct. */
     ARDoSingleVariedSession(0x16, pSkid_num, 2,
-        0x30, 0, pMatrix,
-        4, 0x30, pMaterial);
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_skid_adjust, matrix), pMatrix,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_skid_adjust, material), pMaterial);
 }
 
 void C2_HOOK_FASTCALL AddNonCarToPipingSession(tPhysics_object* pObject, br_actor* pActor) {
@@ -1843,7 +1856,7 @@ static tU8* gPipe_car_state_chunk;
 static int C2_HOOK_FASTCALL CheckPipeCarState(tPipe_chunk* pChunk, int pChunk_count, tU32 pTime);
 
 // FUNCTION: CARMA2_HW 0x004c6c90
-int C2_HOOK_FASTCALL GetPipeCarStateAtTime(tS32 pOffset, tS32* pMode, br_scalar* pTowards, undefined4* pData, tS32* pTime) {
+int C2_HOOK_FASTCALL GetPipeCarStateAtTime(tS32 pOffset, tS32* pMode, br_scalar* pTowards, uintptr_t* pData, tS32* pTime) {
     tU8* temp_ptr;
 
     temp_ptr = ARGetPipePlayPtr();
@@ -1856,24 +1869,30 @@ int C2_HOOK_FASTCALL GetPipeCarStateAtTime(tS32 pOffset, tS32* pMode, br_scalar*
     ARScanBuffer(&temp_ptr, ePipe_chunk_ped_incident, GetTotalTime(), CheckPipeCarState, NULL);
     if (gTrigger_time != 0) {
         *pTime = gTrigger_time - GetTotalTime();
+        /* The subchunk starts with the uintptr_t owner (the mode), so the data follows at sizeof(uintptr_t):
+         * the x86 +4 / +8 / +0xc offsets below are data + 0 / 4 / 8. */
+        tU8* data = gPipe_car_state_chunk + sizeof(uintptr_t);
+
         *pMode = *(tS32*)gPipe_car_state_chunk;
-        *pTowards = *(br_scalar*)(gPipe_car_state_chunk + 4);
+        *pTowards = *(br_scalar*)(data + 0);
         switch (*pMode) {
         case 0:
             {
-                tPedestrian* ped = *(tPedestrian**)(gPipe_car_state_chunk + 8);
+                /* tPipe_ped_incident (x86 ped +8 / actor +0xc in the subchunk; both move on x64). */
+                tPipe_ped_incident* incident = (tPipe_ped_incident*)data;
+                tPedestrian* ped = incident->ped;
                 br_actor* actor = GetCharacterActorPtr(ped->character);
 
-                pData[0] = (undefined4)(uintptr_t)actor;
+                pData[0] = (uintptr_t)actor;
                 if (actor == NULL) {
                     gTrigger_time = 0;
                 }
-                pData[1] = *(undefined4*)(gPipe_car_state_chunk + 0xc);
+                pData[1] = (uintptr_t)incident->actor;
             }
             break;
         case 1:
             {
-                tU32 car_id = *(tU16*)(gPipe_car_state_chunk + 8);
+                tU32 car_id = *(tU16*)(data + 4);
                 tCar_spec* car;
 
                 if ((car_id & 0xffffff00) == 0) {
@@ -1881,16 +1900,17 @@ int C2_HOOK_FASTCALL GetPipeCarStateAtTime(tS32 pOffset, tS32* pMode, br_scalar*
                 } else {
                     car = GetCarSpec(car_id >> 8, car_id & 0xff);
                 }
-                pData[0] = (undefined4)(uintptr_t)car;
-                pData[1] = *(undefined4*)(gPipe_car_state_chunk + 0xc);
-                pData[2] = *(undefined4*)(gPipe_car_state_chunk + 0x10);
-                pData[3] = *(undefined4*)(gPipe_car_state_chunk + 0x14);
+                pData[0] = (uintptr_t)car;
+                pData[1] = *(tU32*)(data + 8);
+                pData[2] = *(tU32*)(data + 0xc);
+                pData[3] = *(tU32*)(data + 0x10);
             }
             break;
         case 2:
-            pData[0] = *(undefined4*)(gPipe_car_state_chunk + 8);
-            pData[1] = *(undefined4*)(gPipe_car_state_chunk + 0xc);
-            pData[2] = *(undefined4*)(gPipe_car_state_chunk + 0x10);
+            /* Position floats: packed as tU32s so IncidentCam can read pData as a br_vector3 on x64 too. */
+            ((tU32*)pData)[0] = *(tU32*)(data + 4);
+            ((tU32*)pData)[1] = *(tU32*)(data + 8);
+            ((tU32*)pData)[2] = *(tU32*)(data + 0xc);
             break;
         default:
             break;
@@ -1955,7 +1975,8 @@ int C2_NAKED C2_HOOK_FASTCALL CheckCar(tPipe_chunk* pChunk_ptr, int pChunk_count
     }
     for (i = 0; i < pChunk_count; i++) {
         subject_index = *(tU32*)((tU8*)temp_ptr);
-        transformation = (br_matrix34*)((tU8*)temp_ptr + sizeof(tU32));
+        /* The matrix follows the owner, which is pointer-sized (sizeof(tU32) only on x86). */
+        transformation = (br_matrix34*)PIPE_CHUNK_DATA(temp_ptr);
         if ((subject_index & 0xffffff00) == 0) {
             car = &gProgram_state.current_car;
         } else {
@@ -2156,9 +2177,9 @@ int C2_NAKED C2_HOOK_FASTCALL ARScanBuffer(tU8** pPtr, tPipe_chunk_type pType, t
             total = 0;
             for (i = 0; i < chunk->count; i++) {
                 if (gPipe_callbacks[chunk->type].calc_length) {
-                    len = gPipe_callbacks[chunk->type].calc_length((tPipe_chunk*)&chunk->data[total]) + gPipe_callbacks[chunk->type].length + 4;
+                    len = gPipe_callbacks[chunk->type].calc_length((tPipe_chunk*)&chunk->data[total]) + gPipe_callbacks[chunk->type].length + sizeof(void*);
                 } else {
-                    len = gPipe_callbacks[chunk->type].length + 4;
+                    len = gPipe_callbacks[chunk->type].length + sizeof(void*);
                 }
                 total += len;
             }
@@ -2189,9 +2210,9 @@ int C2_NAKED C2_HOOK_FASTCALL ARScanBuffer(tU8** pPtr, tPipe_chunk_type pType, t
         total = 0;
         for (i = 0; i < chunk->count; i++) {
             if (gPipe_callbacks[chunk->type].calc_length) {
-                len = gPipe_callbacks[chunk->type].calc_length((tPipe_chunk*)&chunk->data[total]) + gPipe_callbacks[chunk->type].length + 4;
+                len = gPipe_callbacks[chunk->type].calc_length((tPipe_chunk*)&chunk->data[total]) + gPipe_callbacks[chunk->type].length + sizeof(void*);
             } else {
-                len = gPipe_callbacks[chunk->type].length + 4;
+                len = gPipe_callbacks[chunk->type].length + sizeof(void*);
             }
             total += len;
         }
@@ -2202,7 +2223,8 @@ int C2_NAKED C2_HOOK_FASTCALL ARScanBuffer(tU8** pPtr, tPipe_chunk_type pType, t
         gPipe_buffer_end_marker = cur + total - 2;
 
         if (chunk->type == 0) {
-            pDefault_time = *(tU32*)(cur + 0xc);
+            /* Frame-finish time after the session header and the owner (x86 + 0xc). */
+            pDefault_time = *(tU32*)PIPE_CHUNK_DATA(cur + sizeof(tPipe_chunk));
         } else if (chunk->type == pType) {
             int result;
             if ((result = pCallback((tPipe_chunk*)&chunk->data[0], chunk->count, pDefault_time))) {
@@ -2550,15 +2572,17 @@ void C2_NAKED C2_HOOK_FASTCALL PipeSingleOilSpill(int pIndex, br_matrix34* pMat,
 #ifndef CARPOCALYPSE2_MATCHING
 
     gUNK_0069410c_u32 = *(tU32*)&pFull_size;
+    /* Oil spill chunk laid out by tPipe_chunk_oil_spill: the car and pixelmap pointers (x86 0x40 / 0x50)
+     * keep 8 bytes on x64. */
     ARDoSingleVariedSession(0x10, pIndex, 8,
-        0x30, 0, pMat,
-        4, 0x30, gUNK_0069410c_u32,
-        4, 0x34, gUNK_0069410c_u32,
-        4, 0x38, pSpill_time,
-        4, 0x3c, pStop_time,
-        4, 0x40, pCar,
-        0xc, 0x44, pOriginal_pos,
-        4, 0x50, pPixelmap);
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x4), pMat,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x34), gUNK_0069410c_u32,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x38), gUNK_0069410c_u32,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x3c), pSpill_time,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x40), pStop_time,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x44), pCar,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x48), pOriginal_pos,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x54), pPixelmap);
 #else
     __asm {
             mov eax, dword ptr [esp + 4]
@@ -2915,7 +2939,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0043c240(tCar_spec* pCar_spec, float* pPlane)
     br_model* model;
     br_material* material;
     int i;
-    int model_offset;
+    intptr_t model_offset; /* byte distance between the two model arrays: pointer-sized so x64 does not truncate */
     int group;
 
     plane[0] = pPlane[0];
@@ -2933,10 +2957,10 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0043c240(tCar_spec* pCar_spec, float* pPlane)
     i = 1;
     car_model_ptr = car_models;
     if (i < pCar_spec->count_detail_levels) {
-        model_offset = (int)crush_models - (int)car_models;
+        model_offset = (intptr_t)crush_models - (intptr_t)car_models;
         do {
             if (car_model_ptr[1] != NULL) {
-                FUN_0042f5d0(car_model_ptr[1], (br_model**)((int)car_model_ptr + 4 + model_offset), &temporary_model, plane, 1);
+                FUN_0042f5d0(car_model_ptr[1], (br_model**)((intptr_t)car_model_ptr + sizeof(br_model*) + model_offset), &temporary_model, plane, 1);
             }
             i++;
             car_model_ptr++;
@@ -2944,12 +2968,12 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0043c240(tCar_spec* pCar_spec, float* pPlane)
     }
     i = 0;
     if (i < pCar_spec->count_detail_levels) {
-        model_offset = (int)car_models - (int)crush_models;
+        model_offset = (intptr_t)car_models - (intptr_t)crush_models;
         crush_model_ptr = crush_models;
         do {
             temporary_model = *crush_model_ptr;
-            *crush_model_ptr = *(br_model**)((int)crush_model_ptr + model_offset);
-            *(br_model**)((int)crush_model_ptr + model_offset) = temporary_model;
+            *crush_model_ptr = *(br_model**)((intptr_t)crush_model_ptr + model_offset);
+            *(br_model**)((intptr_t)crush_model_ptr + model_offset) = temporary_model;
             i++;
             crush_model_ptr++;
         } while (i < pCar_spec->count_detail_levels);
@@ -3291,7 +3315,7 @@ void C2_HOOK_FASTCALL PipeSingleSpecial(tSpecial_type pType) {
 }
 
 // FUNCTION: CARMA2_HW 0x004c8f30
-void C2_HOOK_FASTCALL PipeSingleDroneStraightPos(tDrone_spec* pDrone, undefined4 pParam1, tU16 pParam2, tU16 pParam3) {
+void C2_HOOK_FASTCALL PipeSingleDroneStraightPos(tDrone_spec* pDrone, tDrone_path_node_section* pParam1, tU16 pParam2, tU16 pParam3) {
     // FIXME: is this a bug, or is pParam2 intentionally ignored?
     ARDoSingleVariedSession(ePipe_chunk_single_drone_straight_pos, pDrone->id, 3,
         SIZE_OFFSET_PIPING(tPipe_single_drone_straight_pos, field_0x0), pParam1,
@@ -3483,7 +3507,8 @@ void C2_HOOK_FASTCALL AddSparkToPipingSession(int pSpark_index, const br_vector3
 void C2_HOOK_FASTCALL SaveReducedPos(tReduced_pos* p, br_vector3* v) {
     br_vector3 tv;
 
-    BrVector3Sub(&tv, v, (br_vector3*)((tU8*)gProgram_state.current_car.car_master_actor + 0x50));
+    /* actor + 0x50 on x86: the translation row of the car's matrix. */
+    BrVector3Sub(&tv, v, (br_vector3*)gProgram_state.current_car.car_master_actor->t.t.mat.m[3]);
     p->v[0] = (tS16)(tv.v[0] * 800.f);
     p->v[1] = (tS16)(tv.v[1] * 800.f);
     p->v[2] = (tS16)(tv.v[2] * 800.f);
@@ -3527,21 +3552,23 @@ void C2_HOOK_FASTCALL AddProxRayToPipingSession(int pRay_index, tCar_spec* pCar,
 
 // FUNCTION: CARMA2_HW 0x004c8870
 void C2_HOOK_FASTCALL PipeSingleShrapnelShower(uintptr_t pId, undefined4 pArg2, undefined4 pArg3, undefined4 pArg4, br_vector3* pArg5, br_vector3* pArg6, float pArg7, br_vector3* pArg8, br_vector3* pArg9, undefined4 pArg10, br_bounds3* pArg11, undefined4 pArg12, br_matrix34* pArg13, br_vector3* pArg14, void* pArg15) {
+    /* Laid out by tPipe_chunk_shrapnel_shower (x86 data offsets = field name - 4): pArg12 (actor) and pArg10
+     * (shrapnel spec) are pointers and keep 8 bytes on x64. */
     ARDoSingleVariedSession(0x1e, pId, 14,
-        4, 0x40, pArg3,
-        4, 0, pArg4,
-        0xc, 4, pArg5,
-        0xc, 0x10, pArg6,
-        4, 0x9c, (int)pArg7,
-        0xc, 0x1c, pArg8,
-        0xc, 0x28, pArg9,
-        4, 0x44, pArg2,
-        0x30, 0x50, pArg13,
-        4, 0x4c, pArg12,
-        4, 0x80, pArg10,
-        0x18, 0x84, pArg11,
-        0xc, 0x34, pArg14,
-        0x30, 0xa0, pArg15);
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_shrapnel_shower, field_0x44), pArg3,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_shrapnel_shower, field_0x4), pArg4,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_shrapnel_shower, field_0x8), pArg5,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_shrapnel_shower, field_0x14), pArg6,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_shrapnel_shower, field_0xa0), (int)pArg7,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_shrapnel_shower, field_0x20), pArg8,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_shrapnel_shower, field_0x2c), pArg9,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_shrapnel_shower, field_0x48), pArg2,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_shrapnel_shower, field_0x54), pArg13,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_shrapnel_shower, field_0x50), pArg12,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_shrapnel_shower, field_0x84), pArg10,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_shrapnel_shower, field_0x88), pArg11,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_shrapnel_shower, field_0x38), pArg14,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_shrapnel_shower, field_0xa4), pArg15);
 }
 
 // FUNCTION: CARMA2_HW 0x004c8ce0
@@ -3776,9 +3803,10 @@ void C2_NAKED C2_HOOK_FASTCALL ScanAndPlaySoundsToBe(tPipe_chunk* pSession, tU32
 
                     callback = (tReplay_callback*)gPipe_callbacks + pSession->type;
                     if (callback->calc_length != NULL) {
-                        iVar6 = callback->calc_length((tPipe_chunk*)((tU8*)pSession + sizeof(tPipe_chunk) + iVar3)) + 4 + callback->length;
+                        iVar6 = callback->calc_length((tPipe_chunk*)((tU8*)pSession + sizeof(tPipe_chunk) + iVar3)) + sizeof(void*) + callback->length;
                     } else {
-                        iVar6 = callback->length + 4;
+                        /* + the owner, pointer-sized (4 on x86) like LengthOfChunk. */
+                        iVar6 = callback->length + sizeof(void*);
                     }
                     iVar3 += iVar6;
                     uVar5++;
@@ -3790,15 +3818,17 @@ void C2_NAKED C2_HOOK_FASTCALL ScanAndPlaySoundsToBe(tPipe_chunk* pSession, tU32
             }
             gPipe_buffer_end_marker = (tU8*)pSession + iVar3 - 2;
             if (pSession->type == 0) {
-                local_time = ((tU32*)pSession)[3];
+                /* Frame-finish time: after the session header and the first chunk's owner (x86 + 0xc). */
+                local_time = *(tU32*)PIPE_CHUNK_DATA((tU8*)pSession + sizeof(tPipe_chunk));
             } else if (pSession->type == 2) {
                 iVar4 = pSession->count;
                 chunk = (tPipe_chunk*)((tU8*)pSession + sizeof(tPipe_chunk));
                 if (iVar4 > 0) {
                     do {
                         iVar3 = FUN_00564e5e(*(int*)chunk);
-                        if (*(int*)((tU8*)chunk + 4) > 1) {
-                            iVar3 = (int)((double)iVar3 / ((double)*(int*)((tU8*)chunk + 4) * gDouble_00589340));
+                        /* Pitch: the first data word after the owner (x86 chunk + 4). */
+                        if (*(int*)PIPE_CHUNK_DATA(chunk) > 1) {
+                            iVar3 = (int)((double)iVar3 / ((double)*(int*)PIPE_CHUNK_DATA(chunk) * gDouble_00589340));
                         }
                         piVar7 = chunk;
                         iVar3 += local_time;
@@ -3807,9 +3837,9 @@ void C2_NAKED C2_HOOK_FASTCALL ScanAndPlaySoundsToBe(tPipe_chunk* pSession, tU32
                                 tU32 size;
 
                                 if (gPipe_callbacks[2].calc_length == NULL) {
-                                    size = gPipe_callbacks[2].length + 4;
+                                    size = gPipe_callbacks[2].length + sizeof(void*);
                                 } else {
-                                    size = gPipe_callbacks[2].calc_length(chunk) + 4 + gPipe_callbacks[2].length;
+                                    size = gPipe_callbacks[2].calc_length(chunk) + sizeof(void*) + gPipe_callbacks[2].length;
                                 }
                                 piVar7 = (tPipe_chunk*)((tU8*)chunk + size);
                                 if ((tU8*)piVar7 == gPipe_buffer_end_marker || (intptr_t)piVar7 > (intptr_t)gPipe_buffer_end_marker) {
@@ -4242,18 +4272,19 @@ void C2_HOOK_FASTCALL AddExtendedSplashToPipingSession(tPhysics_object* pCollisi
 }
 
 // FUNCTION: CARMA2_HW 0x004c71e0
-void C2_NAKED C2_HOOK_FASTCALL FUN_004c71e0(uintptr_t pOwner, void* pData, undefined4 pArg3, undefined4 pArg4, undefined4 pArg5, undefined4 pArg6, undefined4 pArg7, void* pArg8, undefined4 pArg9) {
+void C2_NAKED C2_HOOK_FASTCALL FUN_004c71e0(uintptr_t pOwner, void* pData, undefined4 pArg3, undefined4 pArg4, undefined4 pArg5, undefined4 pArg6, tCar_spec* pArg7, void* pArg8, br_pixelmap* pArg9) {
 #ifndef CARPOCALYPSE2_MATCHING
     gUNK_0069410c_u32 = pArg3;
+    /* Same oil spill layout as PipeSingleOilSpill (pArg7 = car, pArg9 = pixelmap). */
     ARAddVariedDataToSession(0x10, pOwner, 8,
-        0x30, 0, pData,
-        4, 0x30, gUNK_0069410c_u32,
-        4, 0x34, gUNK_0069410c_u32,
-        4, 0x38, pArg5,
-        4, 0x3c, pArg6,
-        4, 0x40, pArg7,
-        0xc, 0x44, pArg8,
-        4, 0x50, pArg9);
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x4), pData,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x34), gUNK_0069410c_u32,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x38), gUNK_0069410c_u32,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x3c), pArg5,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x40), pArg6,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x44), pArg7,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x48), pArg8,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x54), pArg9);
 #else
     __asm {
             mov eax, dword ptr [esp + 4]
@@ -4390,9 +4421,10 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c71e0(uintptr_t pOwner, void* pData, undef
 
 // FUNCTION: CARMA2_HW 0x004c7520
 void C2_HOOK_FASTCALL AddFlapToPipingSession(br_actor* pActor, br_angle pAngle) {
+    /* Flap chunk: the actor pointer, then the angle (x86 4,0 / 2,4), laid out by the reader struct. */
     ARAddVariedDataToSession(ePipe_chunk_flap_bits, (uintptr_t)pActor, 2,
-        4, 0, (uintptr_t)pActor,
-        2, 4, pAngle);
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_flap, field_0x4), (uintptr_t)pActor,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_flap, field_0x8), pAngle);
 }
 
 // AddModelMashToPipingSession
@@ -4446,16 +4478,19 @@ void C2_HOOK_FASTCALL PipeSingleSound(tS3_outlet* pOutlet, int pSound, tS3_volum
 
 // FUNCTION: CARMA2_HW 0x004c8620
 void C2_HOOK_FASTCALL PipeSingleFlap(br_actor* pActor, br_angle pAngle) {
+    /* Same flap chunk layout as AddFlapToPipingSession. */
     ARDoSingleVariedSession(ePipe_chunk_flap_bits, (uintptr_t)pActor, 2,
-        4, 0, (uintptr_t)pActor,
-        2, 4, (uintptr_t)pAngle);
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_flap, field_0x4), (uintptr_t)pActor,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_flap, field_0x8), (uintptr_t)pAngle);
 }
 
 // PipeSingleRelink
 
 // FUNCTION: CARMA2_HW 0x004c86d0
 void C2_HOOK_FASTCALL PipeSingleIdentity(br_actor* pActor) {
-    ARDoSingleVariedSession(26, (uintptr_t)pActor, 1, 4, 0, (uintptr_t)pActor);
+    /* Identity chunk: just the actor pointer (x86 4,0), pointer-sized on x64. */
+    ARDoSingleVariedSession(26, (uintptr_t)pActor, 1,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_actor_trans, field_0x4), (uintptr_t)pActor);
 }
 
 // PipeSingleSplitWeld
@@ -4472,9 +4507,11 @@ void C2_HOOK_FASTCALL PipeSingleSmashModelChange(br_actor* pActor, br_model* pOl
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPipe_chunk_smash_model_change, field_0x4, 0x4);
     C2_HOOK_STATIC_ASSERT_STRUCT_MEMBER_SIZE(tPipe_chunk_smash_model_change, field_0x4, 0x4);
 
+    /* The struct is the reader's (owner first), so the data offsets come from SIZE_OFFSET_PIPE_CHUNK: 0 / 4 on
+     * x86 as before, 0 / 8 on x64 with both model pointers kept whole. */
     ARDoSingleVariedSession(ePipe_chunk_smash_model_change, (uintptr_t)pActor, 2,
-        SIZE_OFFSET_PIPING(tPipe_chunk_smash_model_change, field_0x0), pOld_model,
-        SIZE_OFFSET_PIPING(tPipe_chunk_smash_model_change, field_0x4), pNew_model);
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_smash_model_change, field_0x4), pOld_model,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_smash_model_change, field_0x8), pNew_model);
 }
 
 // PipeSingleSmashRemoveFaces
@@ -4969,7 +5006,7 @@ replay_outer:
                     }
                     iVar6 = piVar9->type;
                 }
-                gLast_replay_frame_time = *(tU32*)((tU8*)piVar9 + 0xc);
+                gLast_replay_frame_time = *(tU32*)PIPE_CHUNK_DATA((tU8*)piVar9 + sizeof(tPipe_chunk)); /* x86 + 0xc */
             }
         } else if (local_34 != (tPipe_chunk*)gPipe_buffer_oldest || local_34 == (tPipe_chunk*)gPipe_record_ptr) {
             piVar9 = local_34;
@@ -4991,7 +5028,7 @@ replay_outer:
                     break;
                 }
             }
-            gLast_replay_frame_time = *(tU32*)((tU8*)piVar9 + 0xc);
+            gLast_replay_frame_time = *(tU32*)PIPE_CHUNK_DATA((tU8*)piVar9 + sizeof(tPipe_chunk)); /* x86 + 0xc */
         }
 
 replay_reset_callbacks:
@@ -5070,7 +5107,8 @@ replay_reset_callbacks:
                             current_chunk = (tPipe_chunk*)((tU8*)local_34 + sizeof(tPipe_chunk));
                             callback = &gPipe_callbacks[local_34->type];
                             do {
-                                iVar3 = (int)gPipe_buffer_end_marker;
+                                /* FUN_00403800 moves the end marker; keep the whole pointer (an int truncates it on x64). */
+                                tU8* saved_end_marker = gPipe_buffer_end_marker;
                                 iVar2 = callback->flags;
                                 if (iVar2 < 2 || iVar2 == 5) {
                                     undo_target = NULL;
@@ -5078,7 +5116,7 @@ replay_reset_callbacks:
                                     undo_target = FUN_00403800(local_34, local_34->type, ((tPipe_chunk_data*)current_chunk)->count);
                                     callback = &gPipe_callbacks[local_34->type];
                                 }
-                                gPipe_buffer_end_marker = (tU8*)iVar3;
+                                gPipe_buffer_end_marker = saved_end_marker;
                                 switch (callback->flags) {
                                 case 1:
                                     if (callback->reset != NULL) {
@@ -5734,11 +5772,12 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c8650(br_model* pModel, br_vector3* pMash)
 void C2_HOOK_FASTCALL AddGraphicalWheelStuffToPipingSession(tCar_spec* pCar) {
 
     ARAddVariedDataToSession(ePipe_chunk_single_graphpical_wheel_stuff, (uintptr_t)(tU16)pCar->car_ID, 5,
-        2, 0, (int)(*(float*)((tU8*)pCar + 0x4a0) * 546.1166666666667),
-        1, 2, (int)(*(float*)((tU8*)pCar + 0x4a8) * 127.0f * 6.666666666666667),
-        1, 3, (int)(*(float*)((tU8*)pCar + 0x4ac) * 127.0f * 6.666666666666667),
-        1, 4, (int)(*(float*)((tU8*)pCar + 0x4b0) * 127.0f * 6.666666666666667),
-        1, 5, (int)(*(float*)((tU8*)pCar + 0x4b4) * 127.0f * 6.666666666666667));
+        /* tCar_spec +0x4a0 / +0x4a8..0x4b4 on x86: named so the fields are found on x64 too. */
+        2, 0, (int)(pCar->steering_angle * 546.1166666666667),
+        1, 2, (int)(pCar->lf_sus_position * 127.0f * 6.666666666666667),
+        1, 3, (int)(pCar->rf_sus_position * 127.0f * 6.666666666666667),
+        1, 4, (int)(pCar->lr_sus_position * 127.0f * 6.666666666666667),
+        1, 5, (int)(pCar->rr_sus_position * 127.0f * 6.666666666666667));
 }
 #pragma auto_inline(on)
 
@@ -5760,20 +5799,22 @@ void C2_HOOK_FASTCALL AddSoundToPipingSession(tS3_outlet* pOutlet, int pSound, t
 
 #pragma auto_inline(off)
 // FUNCTION: CARMA2_HW 0x004c7500
-void C2_HOOK_FASTCALL FUN_004c7500(uintptr_t pOwner, void* pData, tU32 pArg3) {
+void C2_HOOK_FASTCALL FUN_004c7500(uintptr_t pOwner, void* pData, br_material* pArg3) {
+    /* Same skid chunk layout as PipeSingleSkidAdjustment (pArg3 is the material pointer). */
     ARAddVariedDataToSession(ePipe_chunk_unk_22, pOwner, 2,
-        0x30, 0, (uintptr_t)pData,
-        4, 0x30, pArg3);
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_skid_adjust, matrix), (uintptr_t)pData,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_skid_adjust, material), pArg3);
 }
 #pragma auto_inline(on)
 
 #pragma auto_inline(off)
 // FUNCTION: CARMA2_HW 0x004c75b0
-void C2_HOOK_FASTCALL FUN_004c75b0(tU32 pArg1, br_actor* pActor) {
+void C2_HOOK_FASTCALL FUN_004c75b0(uintptr_t pArg1, br_actor* pActor) {
+    /* Relink chunk: actor, old parent, new parent (pArg1), all pointer-sized on x64. */
     ARAddVariedDataToSession(0x19, (uintptr_t)pActor, 3,
-        4, 0, pActor,
-        4, 4, pActor->parent,
-        4, 8, pArg1);
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_relink, actor), pActor,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_relink, field_0x8), pActor->parent,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_relink, field_0xc), pArg1);
 }
 #pragma auto_inline(on)
 
@@ -5904,11 +5945,12 @@ void C2_HOOK_FASTCALL PipeSingleProxRay(int pRay_index, tCar_spec* pCar, tU16 pP
 
 #pragma auto_inline(off)
 // FUNCTION: CARMA2_HW 0x004c86b0
-void C2_HOOK_FASTCALL FUN_004c86b0(tU32 pArg1, br_actor* pActor) {
+void C2_HOOK_FASTCALL FUN_004c86b0(uintptr_t pArg1, br_actor* pActor) {
+    /* Relink chunk: actor, old parent, new parent (pArg1), all pointer-sized on x64. */
     ARDoSingleVariedSession(0x19, (uintptr_t)pActor, 3,
-        4, 0, pActor,
-        4, 4, pActor->parent,
-        4, 8, pArg1);
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_relink, actor), pActor,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_relink, field_0x8), pActor->parent,
+        SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_relink, field_0xc), pArg1);
 }
 #pragma auto_inline(on)
 
@@ -6406,7 +6448,7 @@ C2_NAKED tPipe_chunk_data* C2_HOOK_FASTCALL FUN_00403800(tPipe_chunk* pSession, 
                     tU8* next_chunk_ptr;
 
                     next_chunk_ptr = chunk_ptr + LengthOfChunk(chunk_ptr, pType);
-                    if (next_chunk_ptr == end_marker || (int)end_marker < (int)next_chunk_ptr) {
+                    if (next_chunk_ptr == end_marker || (intptr_t)end_marker < (intptr_t)next_chunk_ptr) {
                         next_chunk_ptr = chunk_ptr;
                     }
                     chunk_ptr = next_chunk_ptr;

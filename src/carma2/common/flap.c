@@ -173,7 +173,7 @@ extern void C2_HOOK_FASTCALL FUN_00435110(tCar_crush_shape_info* pShape, tCrush_
 extern void C2_HOOK_FASTCALL FUN_00435310(tCar_spec* pCar, void* pTransform_context);
 extern void C2_HOOK_FASTCALL FUN_00435550(tCar_spec* pCar, br_actor* pActor, br_angle pAngle_x, br_angle pAngle_y, br_angle pAngle_z, const br_vector3* pArg6, float pArg7, float* pArg8);
 extern void C2_HOOK_FASTCALL FUN_00437480(tPhysics_joint* pJoint, tCar_crush_detach_data* pDetach_data, tCar_crush_flap_data* pFlap_data, br_model* pModel, tPhysics_object* pObject, br_vector3* pPoint);
-extern void C2_HOOK_FASTCALL FUN_004c86b0(tU32 pArg1, br_actor* pActor);
+extern void C2_HOOK_FASTCALL FUN_004c86b0(uintptr_t pArg1, br_actor* pActor);
 extern void C2_HOOK_FASTCALL FUN_004f5a60(tCar_spec* pCar);
 extern void C2_HOOK_FASTCALL GetBoundsFromPointList(const br_vector3* pVertices, int pCount_vertices, br_bounds3* pBounds);
 extern int C2_HOOK_FASTCALL IRandomBetween(int pA, int pB);
@@ -328,7 +328,7 @@ C2_NAKED tPhysics_object* C2_HOOK_FASTCALL DetachBit(tCar_spec* pCar, br_actor* 
     }
 
     PipeSingleIdentity(pActor);
-    FUN_004c86b0((tU32)gNon_track_actor, pActor);
+    FUN_004c86b0((uintptr_t)gNon_track_actor, pActor);
     BrActorRelink_library(gNon_track_actor, pActor);
     BrMatrix34Copy(&collision_info->transform_matrix, &pActor->t.t.mat);
     PHILSendDetachBit((tU16)car->car_ID, pActor);
@@ -1403,7 +1403,7 @@ C2_NAKED tPhysics_object* C2_HOOK_FASTCALL SemiDetachBit(tCar_spec* pCar, br_act
 	bit->field_0x10 = PDGetTotalTime();
 	car_crush->field_0x270++;
 	PipeSingleIdentity(actor);
-	FUN_004c86b0((tU32)gNon_track_actor, actor);
+	FUN_004c86b0((uintptr_t)gNon_track_actor, actor);
 	BrActorRelink_library(gNon_track_actor, actor);
 	BrMatrix34Copy(&collision_info->transform_matrix, &actor->t.t.mat);
 	PHILSendDetachBit(crush_info->car_ID, actor);
@@ -8196,108 +8196,82 @@ void C2_NAKED C2_HOOK_FASTCALL ComputeSplitEdgeIntersections(br_vector3* pPositi
 #endif
 }
 
+/* Splits convex polyhedron pSource by pPlane (normal + distance) into pPositive_output (points above the
+ * plane) and pNegative_output (on or below it), both holding at most 16 points: each output gets its
+ * side's points, then the crossing point of every edge the plane cuts. An output left with fewer than 4
+ * points is emptied, the other gets its edges and planes rebuilt (FillInShape). The outputs' point
+ * arrays must be allocated. */
 // FUNCTION: CARMA2_HW 0x004303c0
-void C2_NAKED C2_HOOK_FASTCALL SplitPolyhedronByPlane(int* pSource, int pPositive_output, int pNegative_output, float* pPlane) {
+void C2_NAKED C2_HOOK_FASTCALL SplitPolyhedronByPlane(tCollision_shape_polyhedron* pSource, tCollision_shape_polyhedron* pPositive_output, tCollision_shape_polyhedron* pNegative_output, float* pPlane) {
 #ifndef CARPOCALYPSE2_MATCHING
-    float afStack_80[16];
-    int aiStack_40[16];
-    int iVar1;
-    undefined4 uVar2;
-    tU32 uVar3;
-    tU32 uVar4;
-    int iVar5;
-    tU32 uVar6;
-    undefined4* puVar7;
-    undefined4* puVar8;
-    undefined4* puVar9;
-    float fVar10;
-    float fVar11;
-    int local_90;
-    int local_8c;
-    int local_88;
+    float distances[16];
+    int sides[16]; /* 1: above the plane, 2: on or below */
+    br_vector3* positive;
+    br_vector3* negative;
+    int count_positive;
+    int count_negative;
+    int i;
 
-    if (*pSource != 1) {
+    if (pSource->common.type != kCollisionShapeType_Polyhedron) {
         PDFatalError("Oooh no. I can't split that sort of shape, Mrs Jabberwok.");
     }
 
-    puVar9 = *(undefined4**)(pPositive_output + 0x44);
-    iVar5 = 0;
-    puVar7 = *(undefined4**)(pNegative_output + 0x44);
-    local_88 = 0;
-    local_8c = 0;
-    local_90 = 0;
-    while (iVar5 < 0xc0 && local_90 < pSource[0xe]) {
-        iVar1 = pSource[0x11];
-        uVar2 = *(undefined4*)(iVar1 + iVar5);
-        fVar11 = (*(float*)(iVar1 + 4 + iVar5) * pPlane[1]
-                + *(float*)(iVar1 + 8 + iVar5) * pPlane[2]
-                + *(float*)(iVar1 + iVar5) * *pPlane) - pPlane[3];
-        afStack_80[local_90] = fVar11;
-        if (fVar11 <= gCrushZero) {
-            *puVar7 = uVar2;
-            puVar8 = puVar7 + 3;
-            puVar7[1] = *(undefined4*)(iVar5 + 4 + pSource[0x11]);
-            puVar7[2] = *(undefined4*)(iVar5 + 8 + pSource[0x11]);
-            local_8c = local_8c + 1;
-            aiStack_40[local_90] = 2;
+    positive = pPositive_output->polyhedron.points;
+    negative = pNegative_output->polyhedron.points;
+    count_positive = 0;
+    count_negative = 0;
+    for (i = 0; i < 16 && i < pSource->polyhedron.count_points; i++) {
+        const br_vector3* point = &pSource->polyhedron.points[i];
+        float distance;
+
+        distance = (point->v[1] * pPlane[1] + point->v[2] * pPlane[2] + point->v[0] * pPlane[0]) - pPlane[3];
+        distances[i] = distance;
+        if (distance <= gCrushZero) {
+            *negative++ = *point;
+            count_negative++;
+            sides[i] = 2;
         } else {
-            *puVar9 = uVar2;
-            puVar9[1] = *(undefined4*)(iVar5 + 4 + pSource[0x11]);
-            puVar9[2] = *(undefined4*)(iVar5 + 8 + pSource[0x11]);
-            local_88 = local_88 + 1;
-            aiStack_40[local_90] = 1;
-            puVar8 = puVar7;
-            puVar9 = puVar9 + 3;
+            *positive++ = *point;
+            count_positive++;
+            sides[i] = 1;
         }
-        local_90 = local_90 + 1;
-        iVar5 = iVar5 + 0xc;
-        puVar7 = puVar8;
     }
 
-    local_90 = 0;
-    if (0 < pSource[0xf]) {
-        do {
-            if ((0xf < local_88) || (0xf < local_8c)) {
-                break;
-            }
-            uVar4 = (tU32)*(tU8*)(pSource[0x12] + local_90 * 2);
-            uVar6 = (tU32)*(tU8*)(pSource[0x12] + local_90 * 2 + 1);
-            if (aiStack_40[uVar4] != aiStack_40[uVar6]) {
-                if (aiStack_40[uVar4] == 1) {
-                    fVar11 = afStack_80[uVar6];
-                    fVar10 = afStack_80[uVar4];
-                    uVar3 = uVar4;
-                    uVar4 = uVar6;
-                } else {
-                    fVar11 = afStack_80[uVar4];
-                    fVar10 = afStack_80[uVar6];
-                    uVar3 = uVar6;
-                }
-                ComputeSplitEdgeIntersections((br_vector3*)(*(float**)(pPositive_output + 0x44) + local_88 * 3),
-                        (br_vector3*)(*(float**)(pNegative_output + 0x44) + local_8c * 3),
-                        (br_vector3*)((float*)pSource[0x11] + uVar3 * 3),
-                        (br_vector3*)((float*)pSource[0x11] + uVar4 * 3),
-                        fVar10, fVar11);
-                local_88 = local_88 + 1;
-                local_8c = local_8c + 1;
-            }
-            local_90 = local_90 + 1;
-        } while (local_90 < pSource[0xf]);
+    for (i = 0; i < pSource->polyhedron.count_edges; i++) {
+        tU32 a;
+        tU32 b;
+
+        if (count_positive > 15 || count_negative > 15) {
+            break;
+        }
+        a = pSource->polyhedron.edges[i].index1;
+        b = pSource->polyhedron.edges[i].index2;
+        if (sides[a] != sides[b]) {
+            tU32 above = sides[a] == 1 ? a : b;
+            tU32 below = sides[a] == 1 ? b : a;
+
+            ComputeSplitEdgeIntersections(&pPositive_output->polyhedron.points[count_positive],
+                &pNegative_output->polyhedron.points[count_negative],
+                &pSource->polyhedron.points[above], &pSource->polyhedron.points[below],
+                distances[above], distances[below]);
+            count_positive++;
+            count_negative++;
+        }
     }
 
-    *(int*)(pPositive_output + 0x38) = local_88;
-    *(int*)(pNegative_output + 0x38) = local_8c;
-    if (local_88 < 4) {
-        *(int*)(pPositive_output + 0x38) = 0;
-        *(int*)(pPositive_output + 0x3c) = 0;
-        *(int*)(pPositive_output + 0x40) = 0;
+    pPositive_output->polyhedron.count_points = count_positive;
+    pNegative_output->polyhedron.count_points = count_negative;
+    if (count_positive < 4) {
+        pPositive_output->polyhedron.count_points = 0;
+        pPositive_output->polyhedron.count_edges = 0;
+        pPositive_output->polyhedron.count_planes = 0;
     } else {
         FillInShape((tPhysics_shape*)pPositive_output);
     }
-    if (local_8c < 4) {
-        *(int*)(pNegative_output + 0x38) = 0;
-        *(int*)(pNegative_output + 0x3c) = 0;
-        *(int*)(pNegative_output + 0x40) = 0;
+    if (count_negative < 4) {
+        pNegative_output->polyhedron.count_points = 0;
+        pNegative_output->polyhedron.count_edges = 0;
+        pNegative_output->polyhedron.count_planes = 0;
         return;
     }
     FillInShape((tPhysics_shape*)pNegative_output);

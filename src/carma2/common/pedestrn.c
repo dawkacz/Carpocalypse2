@@ -14243,7 +14243,7 @@ undefined4 C2_NAKED C2_HOOK_FASTCALL CBPassiveCollision(tPed_character_instance*
     if (hit_points_positive) {
         if (pCollision_info != NULL && pCollision_info->owner != NULL
                 && pCollision_info->flags_0x238 == 1
-                && *(int*)((char*)pCollision_info->owner + 0xc) == 8) {
+                && ((tCar_spec*)pCollision_info->owner)->driver == 8) { /* x86 owner+0xc; driver is +0x10 on x64 */
             PipeSinglePedIncident(ped, pCollision_info->actor);
         } else if (pCollision_info != NULL && pCollision_info->flags_0x238 == 0x20
                 && (gMutant_tail_state == 2
@@ -14538,7 +14538,7 @@ void C2_HOOK_FASTCALL PedProcessContact(tPedestrian* pPed, tPhysics_object* pCol
     if (pCollision_info->flags_0x238 == 0x40) {
         pCar = ((tShit_mine*)pCollision_info->owner)->field_0x30;
     } else if (pCollision_info->flags_0x238 == 0x10) {
-        pCar = (tCar_spec*)((tDrone_spec*)pCollision_info->owner)->field_0x5d4;
+        pCar = ((tDrone_spec*)pCollision_info->owner)->field_0x5d4;
     } else {
         pCar = (tCar_spec*)pCollision_info->owner;
     }
@@ -23318,7 +23318,8 @@ typedef struct {
     br_vector3 v1;
 } tPed_physics_shape_bone;
 
-#define MAKECHARACTERPHYSICSSETUP_BONE (*(tPed_physics_shape_bone**)((tU8*)obj->shape + 0x40))
+/* x86 shape+0x40 = wireframe.wireframe.points (holds the bone segment). Named so x64 (+0x48) is right. */
+#define MAKECHARACTERPHYSICSSETUP_BONE (*(tPed_physics_shape_bone**)&obj->shape->wireframe.wireframe.points)
 
 // FUNCTION: CARMA2_HW 0x004087b0
 void C2_NAKED C2_HOOK_FASTCALL MakeCharacterPhysicsSetup(tPhysics_object* obj, br_bounds3* frame, int bone_pos_null, br_vector3* bone_vec, br_vector3* bone_ptr) {
@@ -23402,11 +23403,13 @@ void C2_NAKED C2_HOOK_FASTCALL MakeCharacterPhysicsSetup(tPhysics_object* obj, b
         }
         break;
     case kCollisionShapeType_Sphere:
-        ((br_scalar*)((tU8*)obj->shape + 0x38))[0] = (1.0f / 6.0f) * (d[0] + d[1] + d[2]);
-        ((br_scalar*)((tU8*)obj->shape + 0x38))[4] = ((br_scalar*)((tU8*)obj->shape + 0x38))[0] * ((br_scalar*)((tU8*)obj->shape + 0x38))[0];
-        ((br_scalar*)((tU8*)obj->shape + 0x38))[1] = frame->min.v[0] - (-0.5f * d[0]);
-        ((br_scalar*)((tU8*)obj->shape + 0x38))[2] = frame->min.v[1] - (-0.5f * d[2]);
-        ((br_scalar*)((tU8*)obj->shape + 0x38))[3] = frame->min.v[2] - (-0.5f * d[1]);
+        /* x86 shape+0x38 = sphere.sphere {radius, center, radius_squared}. On x64 +0x38 is common.next,
+         * so the raw offset overwrote the shape-chain pointer with floats (ped explosion corruption). */
+        obj->shape->sphere.sphere.radius = (1.0f / 6.0f) * (d[0] + d[1] + d[2]);
+        obj->shape->sphere.sphere.radius_squared = obj->shape->sphere.sphere.radius * obj->shape->sphere.sphere.radius;
+        obj->shape->sphere.sphere.center.v[0] = frame->min.v[0] - (-0.5f * d[0]);
+        obj->shape->sphere.sphere.center.v[1] = frame->min.v[1] - (-0.5f * d[2]);
+        obj->shape->sphere.sphere.center.v[2] = frame->min.v[2] - (-0.5f * d[1]);
         break;
     }
 
@@ -23926,16 +23929,16 @@ int C2_NAKED C2_HOOK_FASTCALL MakeCharacterCollideworthy2(tPed_character_instanc
                             cinfos[i]->physics_joint1 = NULL;
                         }
                         {
-                            char* bone_data = (char*)form->bones + 0x28;
-                            for (j = 0; j < form->count_bones; j++, bone_data += 0x34) {
-                                if (*bone_data == i) {
+                            /* Was (char*)bones + 0x28 stepped by 0x34: x86 indices[0] / sizeof(tPed_form_bone), which is 0x40 on x64. */
+                            for (j = 0; j < form->count_bones; j++) {
+                                if (form->bones[j].indices[0] == i) {
                                     bone_ptr = &personality->bones[j].field_0x2c;
                                     break;
                                 }
                             }
                         }
                         actor = form->actor_sets[(tS8)pCharacter->field_0x4].actors[i];
-                        frame = (actor->model != NULL) ? ((tU8*)actor->model + 0x34) : NULL;
+                        frame = (actor->model != NULL) ? (void*)&actor->model->bounds : NULL; /* x86 model+0x34 */
                         bone_vec = (form->bones[i].indices[0] >= 0) ? &personality->bones[i].field_0x20 : NULL;
                         MakeCharacterPhysics(pCharacter, cobj, actor, frame, NULL, (i > 1) ? 2 : 1, pArg3, flag, i, bone_vec, bone_ptr);
                         flag = 0;
@@ -23994,7 +23997,7 @@ int C2_NAKED C2_HOOK_FASTCALL MakeCharacterCollideworthy2(tPed_character_instanc
                 if ((pCharacter->field_0xc & gPow2_array[i]) != 0 && (pCharacter->field_0x10 & gPow2_array[i]) == 0) {
                     cobj = form->boned_physicing[(tS8)pCharacter->field_0x6].collision_infos[i];
                     actor = form->actor_sets[(tS8)pCharacter->field_0x4].actors[i];
-                    frame = (actor->model != NULL) ? ((tU8*)actor->model + 0x34) : NULL;
+                    frame = (actor->model != NULL) ? (void*)&actor->model->bounds : NULL; /* x86 model+0x34 */
                     if (MakeCharacterPhysics(pCharacter, cobj, actor, frame, NULL, 3, pArg3, 1, 0, NULL, NULL) != 0) {
                         cobj->v.v[0] = 0;
                         cobj->v.v[1] = 0;
@@ -35136,7 +35139,7 @@ int C2_HOOK_FASTCALL MakeCharacterBonePhysicworthy(tPed_character_instance* pCha
         boned_physicing = &form->boned_physicing[(tS8)pCharacter->field_0x6];
         actor_set = &form->actor_sets[(tS8)pCharacter->field_0x4];
         actor = actor_set->actors[pBone_index];
-        if (MakeCharacterPhysics(pCharacter, boned_physicing->collision_infos[pBone_index], actor, (tU8*)actor->model + 0x34, NULL, 3, 1, 1, 0, NULL, NULL) != 0) {
+        if (MakeCharacterPhysics(pCharacter, boned_physicing->collision_infos[pBone_index], actor, &actor->model->bounds /* x86 model+0x34 */, NULL, 3, 1, 1, 0, NULL, NULL) != 0) {
             obj = boned_physicing->collision_infos[pBone_index];
         } else {
             obj = NULL;

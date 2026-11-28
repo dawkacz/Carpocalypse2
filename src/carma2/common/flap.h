@@ -18,7 +18,7 @@ int C2_HOOK_FASTCALL FullyDetachSnappedBits(struct tCollision_contact* pContacts
 int C2_HOOK_FASTCALL FUN_00430d80(float* pAngle, undefined4 pArg2, float pStep, float pStart, float pTarget);
 void C2_HOOK_FASTCALL FUN_0042f5d0(br_model* pSource_model, br_model** pModel_out1, br_model** pModel_out2, float* pPlane, int pArg5);
 
-void C2_HOOK_FASTCALL SplitPolyhedronByPlane(int* pSource, int pPositive_output, int pNegative_output, float* pPlane);
+void C2_HOOK_FASTCALL SplitPolyhedronByPlane(tCollision_shape_polyhedron* pSource, tCollision_shape_polyhedron* pPositive_output, tCollision_shape_polyhedron* pNegative_output, float* pPlane);
 
 tPhysics_object* C2_HOOK_FASTCALL DetachBit(tCar_spec* pCar, br_actor* pActor, br_bounds3* pBounds);
 

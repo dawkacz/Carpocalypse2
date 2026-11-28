@@ -229,7 +229,7 @@ void C2_HOOK_FASTCALL WorkerDroneCornerPos(int pDrone_index, tU16 pSpeed, tU16 p
 }
 
 // FUNCTION: CARMA2_HW 0x004f6060
-void C2_HOOK_FASTCALL WorkerSmashTextureChange(br_material* pMaterial, tCar_spec* pCar, int field_0xc, br_pixelmap* pColour_map) {
+void C2_HOOK_FASTCALL WorkerSmashTextureChange(br_material* pMaterial, tCar_spec* pCar, br_pixelmap* pOther_colour_map, br_pixelmap* pColour_map) {
     if (pCar != NULL && pCar->field_0x1960 != NULL) {
         pMaterial->user = pColour_map;
     } else {
@@ -242,7 +242,8 @@ void C2_HOOK_FASTCALL WorkerSmashTextureChange(br_material* pMaterial, tCar_spec
 }
 
 // FUNCTION: CARMA2_HW 0x004ca900
-void C2_NAKED C2_HOOK_FASTCALL WorkerPedDismember(int field_0x0, int field_0x4, int field_0x7) {
+/* field_0x0 is the chunk owner, the tPedestrian* (pointer-sized). */
+void C2_NAKED C2_HOOK_FASTCALL WorkerPedDismember(uintptr_t field_0x0, int field_0x4, int field_0x7) {
 #ifndef CARPOCALYPSE2_MATCHING
     tPedestrian* ped;
     tPed_character_instance* character;
@@ -346,13 +347,14 @@ void C2_HOOK_FASTCALL WorkerPedModelChange(tPedestrian* pPed, int pBone, int pMo
 }
 
 // FUNCTION: CARMA2_HW 0x004ca8a0
-void C2_HOOK_FASTCALL WorkerPedModelChangeUndo(int field_0x0, int field_0x4, int field_0xc, int field_0xa) {
-    tPedestrian* ped = (tPedestrian*)field_0x0;
+/* pPed is the chunk owner and pModel the stored model pointer; both were ints, which truncated them on x64. */
+void C2_HOOK_FASTCALL WorkerPedModelChangeUndo(tPedestrian* pPed, int field_0x4, br_model* pModel, int field_0xa) {
+    tPedestrian* ped = pPed;
 
     if (field_0x4 < 0) {
         SetCharacterAllBonesModel(ped->character, -1, field_0xa);
     } else {
-        FUN_0040b500(ped->character, field_0x4, (br_model*)field_0xc, field_0xa);
+        FUN_0040b500(ped->character, field_0x4, pModel, field_0xa);
     }
 }
 
@@ -698,7 +700,8 @@ void C2_HOOK_FASTCALL WorkerPedMoveUndo(tPedestrian* pPed, int pMove_id, float f
 }
 
 // FUNCTION: CARMA2_HW 0x004ca680
-void C2_NAKED C2_HOOK_FASTCALL WorkerPedStatus(int field_0x0, tU8 field_0x4, tU8 field_0x5, tU8 field_0x6, tU8 field_0x7, tU8 field_0x9, tU8 field_0xb, br_vector3* p0xc, br_vector3* p0x18, br_vector3* p0x24) {
+/* field_0x0 is the chunk owner, the tPedestrian* (pointer-sized). */
+void C2_NAKED C2_HOOK_FASTCALL WorkerPedStatus(uintptr_t field_0x0, tU8 field_0x4, tU8 field_0x5, tU8 field_0x6, tU8 field_0x7, tU8 field_0x9, tU8 field_0xb, br_vector3* p0xc, br_vector3* p0x18, br_vector3* p0x24) {
 #ifndef CARPOCALYPSE2_MATCHING
     tPedestrian* ped = (tPedestrian*)field_0x0;
 
@@ -764,7 +767,8 @@ void C2_NAKED C2_HOOK_FASTCALL WorkerPedStatus(int field_0x0, tU8 field_0x4, tU8
 }
 
 // FUNCTION: CARMA2_HW 0x004ca6e0
-void C2_NAKED C2_HOOK_FASTCALL WorkerPedStatusUndo(int field_0x0, tU8 field_0x4, tU8 field_0x5, tU8 field_0x6, tU8 field_0x7, tU8 field_0x8, tU8 field_0xa, br_vector3* p0xc, br_vector3* p0x18, br_vector3* p0x24) {
+/* field_0x0 is the chunk owner, the tPedestrian* (pointer-sized). */
+void C2_NAKED C2_HOOK_FASTCALL WorkerPedStatusUndo(uintptr_t field_0x0, tU8 field_0x4, tU8 field_0x5, tU8 field_0x6, tU8 field_0x7, tU8 field_0x8, tU8 field_0xa, br_vector3* p0xc, br_vector3* p0x18, br_vector3* p0x24) {
 #ifndef CARPOCALYPSE2_MATCHING
     tPedestrian* ped;
 

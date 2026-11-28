@@ -36,18 +36,18 @@ extern void C2_HOOK_FASTCALL WorkerPedPos(tPedestrian* pPed, br_vector3* pVec);
 extern void C2_HOOK_FASTCALL WorkerPedPhysics(int field_0x0, br_matrix34* pMatrix);
 extern void C2_HOOK_FASTCALL WorkerDroneCornerPos(int field_0x0, tU16 field_0x4, tU16 field_0x6, tU16 field_0x8, tU16* pField_0xa);
 extern void C2_HOOK_FASTCALL WorkerSmashTextureChange(br_material* pMaterial, tCar_spec* pCar, br_pixelmap* pOld_texture, br_pixelmap* pNew_texture);
-extern void C2_HOOK_FASTCALL WorkerPedDismember(int field_0x0, int field_0x4, int field_0x7);
+extern void C2_HOOK_FASTCALL WorkerPedDismember(uintptr_t field_0x0, int field_0x4, int field_0x7);
 extern void C2_HOOK_FASTCALL WorkerPedDismemberUndo(tPedestrian* pPed, int pBone, int pField_0x6);
-extern void C2_HOOK_FASTCALL WorkerPedModelChange(int field_0x0, int field_0x4, int field_0x6, int field_0x8);
-extern void C2_HOOK_FASTCALL WorkerPedModelChangeUndo(int field_0x0, int field_0x4, int field_0xc, int field_0xa);
-extern void C2_HOOK_FASTCALL WorkerDroneStraightPos(int field_0x0, int field_0x4, tU16 field_0x8, tU16 field_0xa);
-extern void C2_HOOK_FASTCALL WorkerRepulseRay(int field_0x0, int field_0x4, int field_0x8, int field_0xc);
+extern void C2_HOOK_FASTCALL WorkerPedModelChange(tPedestrian* pPed, int pBone, int pModel, int pSet);
+extern void C2_HOOK_FASTCALL WorkerPedModelChangeUndo(tPedestrian* pPed, int field_0x4, br_model* pModel, int field_0xa);
+extern void C2_HOOK_FASTCALL WorkerDroneStraightPos(int pDrone_index, tDrone_path_node_section* pSection, tU16 pSpeed, tU16 pProgress);
+extern void C2_HOOK_FASTCALL WorkerRepulseRay(int pIndex, br_vector3* pOrigin, br_vector3* pVictim, tU32 pTime);
 extern void C2_HOOK_FASTCALL WorkerCrush(br_model* field_0x4, void* pField_0x8, void* pField_0xe);
-extern void C2_HOOK_FASTCALL WorkerShrapnel(int field_0x0, void* pField_0x4, tU16 field_0x10, int field_0x14);
+extern void C2_HOOK_FASTCALL WorkerShrapnel(int pShrapnel_num, br_vector3* pPos, tU16 pAge, br_material* pMaterial);
 extern void C2_HOOK_FASTCALL WorkerPedMove(tPedestrian* pPed, int pMove_id, int pSpeed_bits, int pField_0x8, int pField_0x14, int pFrame, br_vector3* pField_0x24, int pAction, br_vector3* pField_0x38);
 extern void C2_HOOK_FASTCALL WorkerPedMoveUndo(tPedestrian* pPed, int field_0x6, float field_0x10, int zero, int zero2, int field_0xa, br_vector3* pField_0x18, int field_0x30, br_vector3* pField_0x38);
-extern void C2_HOOK_FASTCALL WorkerPedStatus(int field_0x0, tU8 field_0x4, tU8 field_0x5, tU8 field_0x6, tU8 field_0x7, tU8 field_0x9, tU8 field_0xb, br_vector3* p0xc, br_vector3* p0x18, br_vector3* p0x24);
-extern void C2_HOOK_FASTCALL WorkerPedStatusUndo(int field_0x0, tU8 field_0x4, tU8 field_0x5, tU8 field_0x6, tU8 field_0x7, tU8 field_0x8, tU8 field_0xa, br_vector3* p0xc, br_vector3* p0x18, br_vector3* p0x24);
+extern void C2_HOOK_FASTCALL WorkerPedStatus(uintptr_t field_0x0, tU8 field_0x4, tU8 field_0x5, tU8 field_0x6, tU8 field_0x7, tU8 field_0x9, tU8 field_0xb, br_vector3* p0xc, br_vector3* p0x18, br_vector3* p0x24);
+extern void C2_HOOK_FASTCALL WorkerPedStatusUndo(uintptr_t field_0x0, tU8 field_0x4, tU8 field_0x5, tU8 field_0x6, tU8 field_0x7, tU8 field_0x8, tU8 field_0xa, br_vector3* p0xc, br_vector3* p0x18, br_vector3* p0x24);
 extern tCar_spec* C2_HOOK_FASTCALL GetCarSpec(tVehicle_type pCategory, int pIndex);
 // FUN_004ca650 ignores its (fake-this)call edx argument and the original callers do not set it.
 typedef void (C2_HOOK_FASTCALL *tPedFPChangeNoEdx)(tPedestrian* pPed, float pSpeed);
@@ -65,7 +65,7 @@ extern void C2_HOOK_FASTCALL AdjustSmokeColumn(int pIndex, const tSmoke_column_c
 extern void C2_HOOK_FASTCALL AddFacesToModel(br_model* pModel, int pFace_count, const tU16* pFace_data, br_material* pMaterial);
 extern void C2_HOOK_FASTCALL RecordReplaySplash(void* pObject, int pType, tU32 pWater_density, const tU32* pNormal, const tU32* pBounds);
 extern void C2_HOOK_FASTCALL FUN_0043be50(br_model* pModel, const tCompressed_vector3* pVectors, const tU16* pDeltas);
-extern void C2_HOOK_FAKE_THISCALL AdjustOilSpill(int pIndex, const br_matrix34* pMatrix, float pFull_size, float pGrow_rate, tU32 pSpill_time, tU32 pUnused, tCar_spec* pCar, const br_vector3* pPos, tU32 pUnused2);
+extern void C2_HOOK_FAKE_THISCALL AdjustOilSpill(int pIndex, const br_matrix34* pMatrix, float pFull_size, float pGrow_rate, tU32 pSpill_time, tU32 pUnused, tCar_spec* pCar, const br_vector3* pPos, br_pixelmap* pPixelmap);
 extern void C2_HOOK_FASTCALL FUN_004ccae0(tU32 pFragment_owner, tU32 pTime, tU32 pSeed, float pForce, int pStarting_size, br_vector3* pInitial_position, br_vector3* pInitial_velocity, br_vector3* pDirection);
 extern void C2_HOOK_FASTCALL FUN_004ccc40(int pCurrent_time, tU32 pOwner, int pSpurt_time, tU32 pSeed, float pForce, int pStarting_size, br_vector3* pInitial_position, br_vector3* pInitial_velocity, br_vector3* pDirection);
 extern void C2_HOOK_FASTCALL ARUndoSplitWeld(tCar_spec* pCar_spec);
@@ -84,6 +84,9 @@ extern tShrapnel gShrapnel[30];
 extern tSmoke_column gSmoke_column[10];
 extern br_vector3 gZero_vector__smash;
 // GLOBAL: CARMA2_HW 0x0065d0c8
+/* Chunk data lengths: the original constants, except that chunks holding pointers take their length from the
+ * reader struct (PIPE_CHUNK_LENGTH) so that the pointers are stored whole on x64. On x86 every such
+ * expression equals the original constant (c2_element_tests checks this). */
 const tReplay_callback gReplay_callbacks[70] = {
     {
         NULL,
@@ -95,7 +98,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         NULL,
-        0x14,
+        (sizeof(tPipe_ped_incident) > 0x14 ? (tU32)sizeof(tPipe_ped_incident) : 0x14),
         NULL,
         NULL,
         0x0,
@@ -199,7 +202,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         NULL,
-        0x34,
+        PIPE_CHUNK_LENGTH(tPipe_chunk_non_car_replay),
         NULL,
         ApplyNonCar,
         0x3,
@@ -215,7 +218,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         NULL,
-        0x54,
+        PIPE_CHUNK_LENGTH(tPipe_chunk_oil_spill),
         NULL,
         ApplyOilSpill,
         0x2,
@@ -223,7 +226,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         NULL,
-        0x14,
+        PIPE_CHUNK_LENGTH(tPipe_chunk_smoke_column_replay),
         NULL,
         ApplySmokeColumn,
         0x1,
@@ -263,7 +266,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         NULL,
-        0x34,
+        PIPE_CHUNK_LENGTH(tPipe_chunk_skid_adjust),
         NULL,
         ApplySkidAdjustment,
         0x4,
@@ -271,7 +274,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         NULL,
-        0x8,
+        PIPE_CHUNK_LENGTH(tPipe_chunk_flap),
         NULL,
         ApplyFlap,
         0x5,
@@ -287,7 +290,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         NULL,
-        0xC,
+        PIPE_CHUNK_LENGTH(tPipe_chunk_relink),
         NULL,
         ApplyRelink,
         0x5,
@@ -295,7 +298,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         NULL,
-        0x4,
+        (tU32)sizeof(br_actor*),
         NULL,
         ApplyIdentity,
         0x1,
@@ -327,7 +330,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         NULL,
-        0xD0,
+        PIPE_CHUNK_LENGTH(tPipe_chunk_shrapnel_shower),
         NULL,
         ApplyShrapnelShower,
         0x4,
@@ -335,7 +338,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         NULL,
-        0x78,
+        (tU32)sizeof(tExplosion),
         NULL,
         ApplyExplosion,
         0x2,
@@ -351,7 +354,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         NULL,
-        0x8,
+        PIPE_CHUNK_LENGTH(tPipe_chunk_smash_model_change),
         NULL,
         ApplySmashModelChange,
         0x5,
@@ -375,7 +378,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         NULL,
-        0x10,
+        PIPE_CHUNK_LENGTH(tPipe_chunk_smash_texture_change_replay),
         NULL,
         ApplySmashTextureChange,
         0x5,
@@ -383,7 +386,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         ResetRepulseRay,
-        0xC,
+        PIPE_CHUNK_LENGTH(tPipe_chunk_repulse_ray_replay),
         NULL,
         ApplyRepulseRay,
         0x2,
@@ -399,7 +402,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         NULL,
-        0x10,
+        PIPE_CHUNK_LENGTH(tPipe_chunk_actor_trans),
         NULL,
         ApplyActorTrans,
         0x5,
@@ -543,7 +546,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         NULL,
-        0x26C,
+        (tU32)(sizeof(tPedestrian) + sizeof(tPed_character_instance) + sizeof(tPed_cache_006944c0)),
         NULL,
         ApplyPedDiagnostics,
         0x2,
@@ -583,7 +586,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         NULL,
-        0x8,
+        PIPE_CHUNK_LENGTH(tPipe_chunk_drone_straight_pos),
         NULL,
         ApplyDroneStraightPos,
         0x1,
@@ -599,7 +602,7 @@ const tReplay_callback gReplay_callbacks[70] = {
     },
     {
         ARResetNapalmBolts,
-        0x58,
+        PIPE_CHUNK_LENGTH(tPipe_chunk_napalm_bolt),
         NULL,
         ApplyNapalmBolt,
         0x4,
@@ -654,7 +657,7 @@ const tReplay_callback gReplay_callbacks[70] = {
 #ifdef CARPOCALYPSE2_MATCHING
 extern br_actor* C2_HOOK_CDECL BrActorRemove();
 extern void C2_HOOK_FASTCALL FUN_0043c240(tCar_spec* pCar_spec, float* pPlane);
-extern void C2_HOOK_FAKE_THISCALL FUN_004f0380(tU32 pCurrent_time, int pArg2, int* pArg3, tU32 pArg4, undefined4 pArg5, undefined4 pArg6, undefined4 pArg7, undefined4 pArg8, tU32 pStart_time, tU32 pOwner, undefined4 pArg11, undefined4 pArg12, undefined* pArg13, float pArg14, undefined4 pArg15);
+extern void C2_HOOK_FAKE_THISCALL FUN_004f0380(tU32 pCurrent_time, int pArg2, int* pArg3, tU32 pArg4, uintptr_t pArg5, uintptr_t pArg6, uintptr_t pArg7, uintptr_t pArg8, tU32 pStart_time, tU32 pOwner, uintptr_t pArg11, uintptr_t pArg12, undefined* pArg13, float pArg14, uintptr_t pArg15);
 extern br_matrix34 gMatrix34_006b78a0;
 extern char gPed_slick[];
 extern tProgram_state gProgram_state;
@@ -736,7 +739,8 @@ void C2_NAKED C2_HOOK_FASTCALL ApplySound(tPipe_chunk** pChunk) {
 #ifndef CARPOCALYPSE2_MATCHING
     tPipe_chunk_sound* chunk;
 
-    if (*(tU32*)0x676918 != 0) return;
+    /* 0x00676918 is gDisable_sound: a hard-coded address only exists in the original exe. */
+    if (gDisable_sound != 0) return;
 
     chunk = (tPipe_chunk_sound*)*pChunk;
     if (chunk->field_0x16 == 0) {
@@ -925,6 +929,7 @@ void C2_NAKED C2_HOOK_FASTCALL ApplyCar(tPipe_chunk** pChunk) {
 #ifndef CARPOCALYPSE2_MATCHING
     tU32 code = *(tU32*)*pChunk;
     tCar_spec* car;
+    tPipe_car_chunk* chunk;
     br_vector3 scaled;
     br_vector4 out4;
 
@@ -934,16 +939,19 @@ void C2_NAKED C2_HOOK_FASTCALL ApplyCar(tPipe_chunk** pChunk) {
         car = GetCarSpec(code >> 8, code & 0xffu);
     }
 
-    *(br_matrix34*)((tU8*)car->car_master_actor + 0x2c) = *(br_matrix34*)((tU8*)*pChunk + 4);
-    memcpy((tU8*)car->collision_info + 0x68, (tU8*)*pChunk + 0x34, 12);
+    /* tPipe_car_chunk follows the owner (x86 +4); actor + 0x2c / collision_info + 0x68 are t.t.mat / v. */
+    chunk = (tPipe_car_chunk*)PIPE_CHUNK_DATA(*pChunk);
+    car->car_master_actor->t.t.mat = chunk->mat;
+    car->collision_info->v = chunk->v;
     BrMatrix34TApplyV(&car->collision_info->velocity_car_space, &car->collision_info->v, &car->car_master_actor->t.t.mat);
 
     if (car->collision_info->velocity_car_space.v[0] * car->collision_info->velocity_car_space.v[0]
             + car->collision_info->velocity_car_space.v[1] * car->collision_info->velocity_car_space.v[1]
             + car->collision_info->velocity_car_space.v[2] * car->collision_info->velocity_car_space.v[2] < 0.01) {
-        car->direction.v[0] = -*(float*)((tU8*)car->car_master_actor + 0x44);
-        car->direction.v[1] = -*(float*)((tU8*)car->car_master_actor + 0x48);
-        car->direction.v[2] = -*(float*)((tU8*)car->car_master_actor + 0x4c);
+        /* actor + 0x44: the matrix's z row. */
+        car->direction.v[0] = -car->car_master_actor->t.t.mat.m[2][0];
+        car->direction.v[1] = -car->car_master_actor->t.t.mat.m[2][1];
+        car->direction.v[2] = -car->car_master_actor->t.t.mat.m[2][2];
     } else {
         float len;
         float inv;
@@ -951,9 +959,9 @@ void C2_NAKED C2_HOOK_FASTCALL ApplyCar(tPipe_chunk** pChunk) {
                         + car->collision_info->v.v[1] * car->collision_info->v.v[1]
                         + car->collision_info->v.v[2] * car->collision_info->v.v[2]);
         if (len > 2.3841858e-07f) {
-            car->direction.v[0] = *(volatile float*)((tU8*)car->collision_info + 0x68) * (float)(1.0 / (double)len);
-            car->direction.v[1] = *(volatile float*)((tU8*)car->collision_info + 0x6c) * (float)(1.0 / (double)len);
-            car->direction.v[2] = *(volatile float*)((tU8*)car->collision_info + 0x70) * (float)(1.0 / (double)len);
+            car->direction.v[0] = *(volatile float*)&car->collision_info->v.v[0] * (float)(1.0 / (double)len);
+            car->direction.v[1] = *(volatile float*)&car->collision_info->v.v[1] * (float)(1.0 / (double)len);
+            car->direction.v[2] = *(volatile float*)&car->collision_info->v.v[2] * (float)(1.0 / (double)len);
         } else {
             car->direction.v[0] = 1.0f;
             car->direction.v[1] = 0.0f;
@@ -961,7 +969,7 @@ void C2_NAKED C2_HOOK_FASTCALL ApplyCar(tPipe_chunk** pChunk) {
         }
     }
 
-    car->pos = *(br_vector3*)((tU8*)car->car_master_actor + 0x50);
+    car->pos = *(br_vector3*)car->car_master_actor->t.t.mat.m[3];
     scaled.v[0] = car->centre_of_mass_world_scale.v[0] * 0.1449275f;
     scaled.v[1] = car->centre_of_mass_world_scale.v[1] * 0.1449275f;
     scaled.v[2] = car->centre_of_mass_world_scale.v[2] * 0.1449275f;
@@ -970,11 +978,12 @@ void C2_NAKED C2_HOOK_FASTCALL ApplyCar(tPipe_chunk** pChunk) {
     car->pos.v[1] += out4.v[0];
     car->pos.v[2] += out4.v[0];
 
-    *(float*)((tU8*)car + 0x4a4) = (float)((double)(int)*(tS16*)((tU8*)*pChunk + 0x40) * 2.1362956633198035e-06);
-    *(float*)((tU8*)car + 0x1340) = (float)((int)(*(tU16*)((tU8*)*pChunk + 0x42) & 0x7ff) * 10);
-    *(int*)((tU8*)car + 0x135c) = (*(tU16*)((tU8*)*pChunk + 0x42) >> 12) - 1;
-    car->frame_collision_flag = *(tU16*)((tU8*)*pChunk + 0x42) >> 11 & 1;
-    car->field_0x18cc = *(int*)((tU8*)*pChunk + 0x44);
+    /* x86 car + 0x4a4 / 0x1340 / 0x135c are speedo_speed / revs / gear. */
+    car->speedo_speed = (float)((double)(int)chunk->speedo_speed * 2.1362956633198035e-06);
+    car->revs = (float)((int)(chunk->flags & 0x7ff) * 10);
+    car->gear = (chunk->flags >> 12) - 1;
+    car->frame_collision_flag = chunk->flags >> 11 & 1;
+    car->field_0x18cc = chunk->field_0x40;
 #else
     __asm {
             sub esp, 0x1c
@@ -1196,11 +1205,11 @@ void C2_NAKED C2_HOOK_FASTCALL ApplyGWS(tPipe_chunk** pChunk) {
         car = GetCarSpec(code >> 8, code & 0xffu);
     }
 
-    *(float*)((tU8*)car + 0x4a8) = (float)((double)(int)((tPipe_chunk_graphpical_wheel_stuff*)*pChunk)->field_0x6 * 0.001181102362);
-    *(float*)((tU8*)car + 0x4ac) = (float)((double)(int)((tPipe_chunk_graphpical_wheel_stuff*)*pChunk)->field_0x7 * 0.001181102362);
-    *(float*)((tU8*)car + 0x4b0) = (float)((double)(int)((tPipe_chunk_graphpical_wheel_stuff*)*pChunk)->field_0x8 * 0.001181102362);
-    *(float*)((tU8*)car + 0x4b4) = (float)((double)(int)((tPipe_chunk_graphpical_wheel_stuff*)*pChunk)->field_0x9 * 0.001181102362);
-    *(float*)((tU8*)car + 0x4a0) = (float)((double)(int)((tPipe_chunk_graphpical_wheel_stuff*)*pChunk)->field_0x4 * 0.001831110569);
+    car->lf_sus_position = (float)((double)(int)((tPipe_chunk_graphpical_wheel_stuff*)*pChunk)->field_0x6 * 0.001181102362);
+    car->rf_sus_position = (float)((double)(int)((tPipe_chunk_graphpical_wheel_stuff*)*pChunk)->field_0x7 * 0.001181102362);
+    car->lr_sus_position = (float)((double)(int)((tPipe_chunk_graphpical_wheel_stuff*)*pChunk)->field_0x8 * 0.001181102362);
+    car->rr_sus_position = (float)((double)(int)((tPipe_chunk_graphpical_wheel_stuff*)*pChunk)->field_0x9 * 0.001181102362);
+    car->steering_angle = (float)((double)(int)((tPipe_chunk_graphpical_wheel_stuff*)*pChunk)->field_0x4 * 0.001831110569);
 #else
     __asm {
             push ecx
@@ -1276,11 +1285,10 @@ void C2_NAKED C2_HOOK_FASTCALL ApplyDamage(tPipe_chunk** pChunk) {
         car = GetCarSpec(code >> 8, code & 0xffu);
     }
 
-    p = (int*)((tU8*)car + 0x4e0);
-
+    /* x86 car + 0x4e0, stride 0x2c: damage_units[i].damage_level. */
+    (void)p;
     for (i = 0; i < 12; i++) {
-        *p += ((tPipe_chunk_damage*)*pChunk)->field_0x4[i];
-        p = (int*)((tU8*)p + 0x2c);
+        car->damage_units[i].damage_level += ((tPipe_chunk_damage*)*pChunk)->field_0x4[i];
     }
 #else
     __asm {
@@ -1340,11 +1348,10 @@ void C2_NAKED C2_HOOK_FASTCALL UndoDamage(tPipe_chunk** pChunk, tPipe_chunk* pPr
         car = GetCarSpec(code >> 8, code & 0xffu);
     }
 
-    p = (int*)((tU8*)car + 0x4e0);
-
+    /* x86 car + 0x4e0, stride 0x2c: damage_units[i].damage_level. */
+    (void)p;
     for (i = 0; i < 12; i++) {
-        *p -= ((tPipe_chunk_damage*)*pChunk)->field_0x4[i];
-        p = (int*)((tU8*)p + 0x2c);
+        car->damage_units[i].damage_level -= ((tPipe_chunk_damage*)*pChunk)->field_0x4[i];
     }
 #else
     __asm {
@@ -1458,7 +1465,7 @@ void C2_NAKED C2_HOOK_FASTCALL UndoSpecial(tPipe_chunk** pChunk, tPipe_chunk* pP
 void C2_HOOK_FASTCALL ApplySpark(tPipe_chunk** pChunk) {
     tPipe_chunk_spark_replay* chunk = (tPipe_chunk_spark_replay*)*pChunk;
 
-    return CreateSingleSpark(chunk->field_0x0, (br_vector3*)&chunk->field_0x4[0], (br_vector3*)&chunk->field_0x4[0xc]);
+    return CreateSingleSpark((int)chunk->field_0x0, (br_vector3*)&chunk->field_0x4[0], (br_vector3*)&chunk->field_0x4[0xc]);
 }
 
 // FUNCTION: CARMA2_HW 0x004f87b0
@@ -1516,12 +1523,15 @@ void C2_NAKED C2_HOOK_FASTCALL ResetShrapnel(void) {
 void C2_HOOK_FASTCALL ApplyShrapnel(tPipe_chunk** pChunk) {
     tPipe_chunk_shrapnel_replay* chunk = (tPipe_chunk_shrapnel_replay*)*pChunk;
 
-    return WorkerShrapnel(chunk->field_0x0, &chunk->field_0x4[0], chunk->field_0x10, chunk->field_0x14);
+    return WorkerShrapnel((int)chunk->field_0x0, (br_vector3*)&chunk->field_0x4[0], chunk->field_0x10, chunk->field_0x14);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca400
 int C2_HOOK_FASTCALL CalcShrapnelLength(tPipe_chunk* pChunk) {
-    return (*(tU32*)pChunk & 0x8000) ? 0x14 : 0xc;
+    /* Bit 15 of the owner: age and material follow the position (0x14 / 0xc on x86; the material pointer
+     * makes the long form 0x18 on x64). */
+    return (*(tU32*)pChunk & 0x8000) ? (int)PIPE_CHUNK_LENGTH(tPipe_chunk_shrapnel_replay)
+                                     : (int)(offsetof(tPipe_chunk_shrapnel_replay, field_0x10) - sizeof(uintptr_t));
 }
 
 // FUNCTION: CARMA2_HW 0x004e4e30
@@ -1532,15 +1542,15 @@ void C2_HOOK_FASTCALL ResetScreenWobble(void) {
 
 // FUNCTION: CARMA2_HW 0x004c9180
 void C2_HOOK_FASTCALL ApplyScreenWobble(tPipe_chunk** pChunk) {
-    SetScreenWobble(((tPipe_chunk_screen_wobble*)((tU8*)*pChunk + 4))->wobble_x,
-                    ((tPipe_chunk_screen_wobble*)((tU8*)*pChunk + 4))->wobble_y);
+    SetScreenWobble(((tPipe_chunk_screen_wobble*)PIPE_CHUNK_DATA(*pChunk))->wobble_x,
+                    ((tPipe_chunk_screen_wobble*)PIPE_CHUNK_DATA(*pChunk))->wobble_y);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9e50
 void C2_HOOK_FASTCALL UndoScreenWobble(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
     SetPipeUndoFlag();
     if (pPrev_chunk != NULL) {
-        tPipe_chunk_screen_wobble* wobble = (tPipe_chunk_screen_wobble*)((tU8*)pPrev_chunk + 4);
+        tPipe_chunk_screen_wobble* wobble = (tPipe_chunk_screen_wobble*)PIPE_CHUNK_DATA(pPrev_chunk);
         SetScreenWobble(wobble->wobble_x, wobble->wobble_y);
     } else {
         SetScreenWobble(0, 0);
@@ -1552,14 +1562,14 @@ void C2_HOOK_FASTCALL UndoScreenWobble(tPipe_chunk** pChunk, tPipe_chunk* pPrev_
 void C2_HOOK_FASTCALL ApplyGrooveStop(tPipe_chunk** pChunk) {
     tPipe_chunk_groove_stop* chunk = (tPipe_chunk_groove_stop*)*pChunk;
 
-    return SetGrooveInterrupt(chunk->groove_index, &chunk->matrix, chunk->path_interrupt, chunk->object_interrupt, chunk->path_resumption, chunk->object_resumption);
+    return SetGrooveInterrupt((int)chunk->groove_index, &chunk->matrix, chunk->path_interrupt, chunk->object_interrupt, chunk->path_resumption, chunk->object_resumption);
 }
 
 // FUNCTION: CARMA2_HW 0x004c91b0
 void C2_HOOK_FASTCALL ApplyNonCar(tPipe_chunk** pChunk) {
     tPipe_chunk_non_car_replay* chunk = (tPipe_chunk_non_car_replay*)*pChunk;
 
-    return AdjustNonCar((br_actor*)chunk->field_0x4, (const br_matrix34*)&chunk->field_0x8);
+    return AdjustNonCar(chunk->field_0x4, &chunk->field_0x8);
 }
 
 // FUNCTION: CARMA2_HW 0x004fb510
@@ -1570,37 +1580,42 @@ void C2_HOOK_FASTCALL ResetSmoke(void) {
 // FUNCTION: CARMA2_HW 0x004c91c0
 void C2_HOOK_FASTCALL ApplySmoke(tPipe_chunk** pChunk) {
     tU8* chunk = (tU8*)*pChunk;
+    /* tPipe_chunk_smoke follows the owner (x86 chunk + 4 .. + 0xd). */
+    tPipe_chunk_smoke* smoke = (tPipe_chunk_smoke*)PIPE_CHUNK_DATA(chunk);
     br_vector3 tmp;
 
-    tmp.v[0] = (float)((double)(int)(tS16)*(tU16*)(chunk + 4) * 0.00125);
-    tmp.v[1] = (float)((double)(int)(tS16)*(tU16*)(chunk + 6) * 0.00125);
-    tmp.v[2] = (float)((double)(int)(tS16)*(tU16*)(chunk + 8) * 0.00125);
-    tmp.v[0] += *(float*)((tU8*)gProgram_state.current_car.car_master_actor + 0x50);
-    tmp.v[1] += *(float*)((tU8*)gProgram_state.current_car.car_master_actor + 0x54);
-    tmp.v[2] += *(float*)((tU8*)gProgram_state.current_car.car_master_actor + 0x58);
+    tmp.v[0] = (float)((double)(int)smoke->pos.v[0] * 0.00125);
+    tmp.v[1] = (float)((double)(int)smoke->pos.v[1] * 0.00125);
+    tmp.v[2] = (float)((double)(int)smoke->pos.v[2] * 0.00125);
+    /* actor + 0x50: the car's position (translation row). */
+    tmp.v[0] += gProgram_state.current_car.car_master_actor->t.t.mat.m[3][0];
+    tmp.v[1] += gProgram_state.current_car.car_master_actor->t.t.mat.m[3][1];
+    tmp.v[2] += gProgram_state.current_car.car_master_actor->t.t.mat.m[3][2];
 
-    return AdjustSmoke(*(int*)(chunk + 0), *(tU8*)(chunk + 0xd), &tmp, (float)*(tU16*)(chunk + 0xa) * 0.0009765625f, (float)*(tU8*)(chunk + 0xc) * 0.00390625f);
+    return AdjustSmoke(*(int*)(chunk + 0), smoke->type, &tmp, (float)smoke->radius * 0.0009765625f, (float)smoke->strength * 0.00390625f);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9330
 void C2_HOOK_FASTCALL ApplyOilSpill(tPipe_chunk** pChunk) {
     tPipe_chunk_oil_spill* chunk = (tPipe_chunk_oil_spill*)*pChunk;
 
-    return AdjustOilSpill(chunk->field_0x0, (const br_matrix34*)&chunk->field_0x4, *(float*)&chunk->field_0x34, *(float*)&chunk->field_0x38, chunk->field_0x3c, 0, (tCar_spec*)chunk->field_0x44, &chunk->field_0x48, chunk->field_0x54);
+    return AdjustOilSpill((int)chunk->field_0x0, &chunk->field_0x4, chunk->field_0x34, chunk->field_0x38, chunk->field_0x3c, 0, chunk->field_0x44, &chunk->field_0x48, chunk->field_0x54);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9280
 void C2_HOOK_FASTCALL ApplySmokeColumn(tPipe_chunk** pChunk) {
     tPipe_chunk_smoke_column_replay* chunk = (tPipe_chunk_smoke_column_replay*)*pChunk;
 
-    return AdjustSmokeColumn(chunk->field_0x0 & 0x3fff, (const tSmoke_column_core*)chunk->pad, chunk->field_0x14, chunk->field_0x0 >> 14);
+    return AdjustSmokeColumn((int)(chunk->field_0x0 & 0x3fff), &chunk->core, chunk->field_0x14, (int)(chunk->field_0x0 >> 14));
 }
 
 // FUNCTION: CARMA2_HW 0x004c92a0
 void C2_HOOK_FASTCALL ApplyFlame(tPipe_chunk** pChunk) {
     tU8* chunk = (tU8*)*pChunk;
+    /* Data (frame, then four floats) follows the owner: x86 chunk + 4 .. + 0x10. */
+    tU8* data = PIPE_CHUNK_DATA(chunk);
 
-    return AdjustFlame(*(int*)(chunk + 0), (int)(tS16)*(tU16*)(chunk + 4), *(float*)(chunk + 8), *(float*)(chunk + 0xc), *(float*)(chunk + 0x10), *(float*)(chunk + 0x10));
+    return AdjustFlame(*(int*)(chunk + 0), (int)(tS16)*(tU16*)(data + 0), *(float*)(data + 4), *(float*)(data + 8), *(float*)(data + 0xc), *(float*)(data + 0xc));
 }
 
 // FUNCTION: CARMA2_HW 0x004ca420
@@ -1665,7 +1680,7 @@ void C2_NAKED C2_HOOK_FASTCALL ResetProxRay(void) {
     do {
         ray->car = NULL;
         ray++;
-    } while ((int)ray < (int)&gProximity_rays[CARPOCALYPSE2_ASIZE(gProximity_rays)]);
+    } while (ray < &gProximity_rays[CARPOCALYPSE2_ASIZE(gProximity_rays)]);
 #else
     __asm {
             mov eax, offset gProximity_rays+0x8
@@ -1693,13 +1708,13 @@ void C2_NAKED C2_HOOK_FASTCALL ResetProxRay(void) {
 void C2_HOOK_FASTCALL ApplyProxRay(tPipe_chunk** pChunk) {
     tPipe_chunk_prox_ray_replay* chunk = (tPipe_chunk_prox_ray_replay*)*pChunk;
 
-    return AdjustProxRay(chunk->field_0x0, chunk->field_0x6, chunk->field_0x4, chunk->field_0x8);
+    return AdjustProxRay((int)chunk->field_0x0, chunk->field_0x6, chunk->field_0x4, chunk->field_0x8);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9810
 void C2_HOOK_FASTCALL ApplySkidAdjustment(tPipe_chunk** pChunk) {
     tPipe_chunk_skid_adjust* chunk = (tPipe_chunk_skid_adjust*)*pChunk;
-    AdjustSkid(chunk->skid_num, &chunk->matrix, chunk->material);
+    AdjustSkid((int)chunk->skid_num, &chunk->matrix, chunk->material);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9f20
@@ -1707,9 +1722,9 @@ void C2_HOOK_FASTCALL UndoSkidAdjustment(tPipe_chunk** pChunk, tPipe_chunk* pPre
     SetPipeUndoFlag();
     if (pPrev_chunk != NULL) {
         tPipe_chunk_skid_adjust* chunk = (tPipe_chunk_skid_adjust*)pPrev_chunk;
-        AdjustSkid(chunk->skid_num, &chunk->matrix, chunk->material);
+        AdjustSkid((int)chunk->skid_num, &chunk->matrix, chunk->material);
     } else {
-        HideSkid(((tPipe_chunk_skid_adjust*)*pChunk)->skid_num);
+        HideSkid((int)((tPipe_chunk_skid_adjust*)*pChunk)->skid_num);
     }
     ClearPipeUndoFlag();
 }
@@ -1718,14 +1733,14 @@ void C2_HOOK_FASTCALL UndoSkidAdjustment(tPipe_chunk** pChunk, tPipe_chunk* pPre
 void C2_HOOK_FASTCALL ApplyFlap(tPipe_chunk** pChunk) {
     tPipe_chunk_flap* chunk = (tPipe_chunk_flap*)*pChunk;
 
-    return ARApplyFlap((br_actor*)chunk->field_0x4, chunk->field_0x8);
+    return ARApplyFlap(chunk->field_0x4, chunk->field_0x8);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9f60
 void C2_HOOK_FASTCALL UndoFlap(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
     tPipe_chunk_flap* chunk = (tPipe_chunk_flap*)*pChunk;
 
-    return ARApplyFlap((br_actor*)chunk->field_0x4, (tS16)-chunk->field_0x8);
+    return ARApplyFlap(chunk->field_0x4, (tS16)-chunk->field_0x8);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca430
@@ -1773,7 +1788,7 @@ void C2_HOOK_FASTCALL ApplyRelink(tPipe_chunk** pChunk) {
 void C2_HOOK_FASTCALL UndoRelink(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
     tPipe_chunk_relink* chunk = (tPipe_chunk_relink*)*pChunk;
     br_actor* actor = chunk->actor;
-    br_actor* parent = (br_actor*)chunk->field_0x8;
+    br_actor* parent = chunk->field_0x8;
     if (actor->parent != NULL) {
         if (parent != NULL) {
             BrActorRelink_library(parent, actor);
@@ -1789,7 +1804,8 @@ void C2_HOOK_FASTCALL UndoRelink(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk)
 
 // FUNCTION: CARMA2_HW 0x004c9890
 void C2_HOOK_FASTCALL ApplyIdentity(tPipe_chunk** pChunk) {
-    BrMatrix34Identity((br_matrix34*)((tU8*)((tPipe_chunk_actor_trans*)*pChunk)->field_0x4 + 0x2c));
+    /* actor + 0x2c on x86: t.t.mat. */
+    BrMatrix34Identity(&((br_actor*)((tPipe_chunk_actor_trans*)*pChunk)->field_0x4)->t.t.mat);
 }
 
 static tPipe_chunk_split_weld* swGetChunk(tPipe_chunk** pp) {
@@ -1978,7 +1994,7 @@ void C2_HOOK_FASTCALL ApplyShrapnelShower(tPipe_chunk** pChunk) {
 
     memcpy(&gMatrix34_006b78a0, &chunk->field_0xa4, sizeof(chunk->field_0xa4));
 
-    return WorkerShrapnelShower(((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x4, (int*)((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x84, ((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x44, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x8, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x20, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x2c, (br_actor*)(uintptr_t)((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x50, ((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x48, ((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x0, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x54, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x88, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x14, *(float*)&((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0xa0, &((tPipe_chunk_shrapnel_shower*)*pChunk)->field_0x38, 0);
+    return WorkerShrapnelShower(chunk->field_0x4, chunk->field_0x84, chunk->field_0x44, &chunk->field_0x8, &chunk->field_0x20, &chunk->field_0x2c, chunk->field_0x50, chunk->field_0x48, (undefined4)chunk->field_0x0, &chunk->field_0x54, &chunk->field_0x88, &chunk->field_0x14, *(float*)&chunk->field_0xa0, &chunk->field_0x38, 0);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca070
@@ -1993,7 +2009,7 @@ void C2_NAKED C2_HOOK_FASTCALL UndoShrapnelShower(tPipe_chunk** pChunk, tPipe_ch
 
     memcpy(&gMatrix34_006b78a0, &prev->field_0xa4, sizeof(prev->field_0xa4));
 
-    return FUN_004f0380(chunk->field_0x48, prev->field_0x4, (int*)prev->field_0x84, prev->field_0x44, &prev->field_0x8, &prev->field_0x20, &prev->field_0x2c, prev->field_0x50, prev->field_0x48, prev->field_0x0, &prev->field_0x54, &prev->field_0x88, &prev->field_0x14, *(float*)&prev->field_0xa0, &prev->field_0x38);
+    return FUN_004f0380(chunk->field_0x48, prev->field_0x4, prev->field_0x84, prev->field_0x44, (uintptr_t)&prev->field_0x8, (uintptr_t)&prev->field_0x20, (uintptr_t)&prev->field_0x2c, (uintptr_t)prev->field_0x50, prev->field_0x48, (tU32)prev->field_0x0, (uintptr_t)&prev->field_0x54, (uintptr_t)&prev->field_0x88, (undefined*)&prev->field_0x14, *(float*)&prev->field_0xa0, (uintptr_t)&prev->field_0x38);
 #else
     __asm {
             mov eax, ecx
@@ -2070,21 +2086,22 @@ void C2_NAKED C2_HOOK_FASTCALL UndoShrapnelShower(tPipe_chunk** pChunk, tPipe_ch
 void C2_HOOK_FASTCALL ApplyExplosion(tPipe_chunk** pChunk) {
     tPipe_chunk_explosion* chunk = (tPipe_chunk_explosion*)*pChunk;
 
-    return CopyExplosionData(chunk->field_0x0, (tExplosion*)&chunk->field_0x4);
+    /* tExplosion data follows the owner (it holds pointers: 0x78 bytes on x86, larger on x64). */
+    return CopyExplosionData((int)chunk->field_0x0, (tExplosion*)PIPE_CHUNK_DATA(chunk));
 }
 
 // FUNCTION: CARMA2_HW 0x004c99e0
 void C2_HOOK_FASTCALL ApplyNonCarCreation(tPipe_chunk** pChunk) {
     tPipe_chunk_non_car_creation* chunk = (tPipe_chunk_non_car_creation*)*pChunk;
 
-    return TurnOnNonCar(chunk->field_0x0);
+    return TurnOnNonCar((int)chunk->field_0x0);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca100
 void C2_HOOK_FASTCALL UndoNonCarCreation(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
     tPipe_chunk_non_car_creation* chunk = (tPipe_chunk_non_car_creation*)*pChunk;
 
-    return TurnOffNonCar(chunk->field_0x0);
+    return TurnOffNonCar((int)chunk->field_0x0);
 }
 
 // FUNCTION: CARMA2_HW 0x004c99f0
@@ -2092,7 +2109,7 @@ void C2_HOOK_FASTCALL ApplySmashModelChange(tPipe_chunk** pChunk) {
     tPipe_chunk_smash_model_change* chunk = (tPipe_chunk_smash_model_change*)*pChunk;
 
     if (chunk->field_0x8) {
-        return ChangeSmashModel((br_actor*)chunk->field_0x0, (br_model*)chunk->field_0x4, (br_model*)chunk->field_0x8);
+        return ChangeSmashModel((br_actor*)chunk->field_0x0, chunk->field_0x4, chunk->field_0x8);
     }
     return TurnOffSmashModel((br_actor*)chunk->field_0x0);
 }
@@ -2102,7 +2119,7 @@ void C2_HOOK_FASTCALL UndoSmashModelChange(tPipe_chunk** pChunk, tPipe_chunk* pP
     tPipe_chunk_smash_model_change* chunk = (tPipe_chunk_smash_model_change*)*pChunk;
 
     if (chunk->field_0x8) {
-        return ChangeSmashModel((br_actor*)chunk->field_0x0, (br_model*)chunk->field_0x8, (br_model*)chunk->field_0x4);
+        return ChangeSmashModel((br_actor*)chunk->field_0x0, chunk->field_0x8, chunk->field_0x4);
     }
     return TurnOnSmashModel((br_actor*)chunk->field_0x0);
 }
@@ -2156,28 +2173,28 @@ void C2_HOOK_FASTCALL UndoSmashRemoveFaces(tPipe_chunk** pChunk, tPipe_chunk* pP
 void C2_HOOK_FASTCALL ApplySmashDecal(tPipe_chunk** pChunk) {
     tPipe_chunk_smash_decal* chunk = (tPipe_chunk_smash_decal*)*pChunk;
 
-    return TurnOnSmashDecal(chunk->field_0x0);
+    return TurnOnSmashDecal((int)chunk->field_0x0);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca150
 void C2_HOOK_FASTCALL UndoSmashDecal(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
     tPipe_chunk_smash_decal* chunk = (tPipe_chunk_smash_decal*)*pChunk;
 
-    return TurnOffSmashDecal(chunk->field_0x0);
+    return TurnOffSmashDecal((int)chunk->field_0x0);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9a30
 void C2_HOOK_FASTCALL ApplySmashTextureChange(tPipe_chunk** pChunk) {
     tPipe_chunk_smash_texture_change_replay* chunk = (tPipe_chunk_smash_texture_change_replay*)*pChunk;
 
-    return WorkerSmashTextureChange(chunk->field_0x0, chunk->field_0x4, chunk->field_0xc, chunk->field_0x10);
+    return WorkerSmashTextureChange((br_material*)chunk->field_0x0, chunk->field_0x4, chunk->field_0xc, chunk->field_0x10);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca160
 void C2_HOOK_FASTCALL UndoSmashTextureChange(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
     tPipe_chunk_smash_texture_change_replay* chunk = (tPipe_chunk_smash_texture_change_replay*)*pChunk;
 
-    return WorkerSmashTextureChange(chunk->field_0x0, chunk->field_0x4, chunk->field_0x10, chunk->field_0xc);
+    return WorkerSmashTextureChange((br_material*)chunk->field_0x0, chunk->field_0x4, chunk->field_0x10, chunk->field_0xc);
 }
 
 // FUNCTION: CARMA2_HW 0x004da990
@@ -2191,14 +2208,18 @@ void C2_HOOK_FASTCALL ResetRepulseRay(void) {
         }
         link->time = 0;
         i++;
-    } while ((int)&gRepulse_links[i].actor < (int)&gINT_006a0a5c);
+    /* The original stops at &gINT_006a0a5c, the global after the array: that is the array end, which the
+     * port's linker (and x64) need not place there. */
+    } while (i < (int)CARPOCALYPSE2_ASIZE(gRepulse_links));
 }
 
 // FUNCTION: CARMA2_HW 0x004c9a50
 void C2_HOOK_FASTCALL ApplyRepulseRay(tPipe_chunk** pChunk) {
-    tPipe_chunk_repulse_ray* chunk = (tPipe_chunk_repulse_ray*)*pChunk;
+    /* Owner (ray index), then origin, victim and time: the x86 port read them through the data struct
+     * shifted by one field, which only works while pointers are 4 bytes. */
+    tPipe_chunk_repulse_ray_replay* chunk = (tPipe_chunk_repulse_ray_replay*)*pChunk;
 
-    return WorkerRepulseRay((int)chunk->origin, (int)chunk->victim, (int)chunk->time, (int)chunk->field_0xc);
+    return WorkerRepulseRay((int)chunk->field_0x0, chunk->origin, chunk->victim, chunk->time);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca450
@@ -2242,7 +2263,7 @@ void C2_HOOK_FASTCALL UndoPedStatus(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chu
 void C2_HOOK_FASTCALL ApplyPedDir(tPipe_chunk** pChunk) {
     tPipe_chunk_ped_dir* chunk = (tPipe_chunk_ped_dir*)*pChunk;
 
-    return FUN_004ca4d0(chunk->field_0x0, &chunk->field_0x4);
+    return FUN_004ca4d0((int)chunk->field_0x0, &chunk->field_0x4);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9ae0
@@ -2266,7 +2287,7 @@ void C2_HOOK_FASTCALL UndoPedMove(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk
 void C2_HOOK_FASTCALL ApplyPedPhysics(tPipe_chunk** pChunk) {
     tPipe_chunk_ped_physics* chunk = (tPipe_chunk_ped_physics*)*pChunk;
 
-    return WorkerPedPhysics(chunk->field_0x0, &chunk->field_0x4);
+    return WorkerPedPhysics((int)chunk->field_0x0, &chunk->field_0x4);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9b20
@@ -2280,7 +2301,8 @@ void C2_HOOK_FASTCALL ApplyPedDismember(tPipe_chunk** pChunk) {
 void C2_HOOK_FASTCALL UndoPedDismember(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
     tPipe_chunk_ped_dismember* chunk = (tPipe_chunk_ped_dismember*)*pChunk;
 
-    return WorkerPedDismemberUndo(chunk->field_0x0, (int)chunk->field_0x4, (int)(*(tS8*)((tU8*)chunk + 6)));
+    /* x86 chunk + 6: the tU8 after the bone index. */
+    return WorkerPedDismemberUndo((tPedestrian*)chunk->field_0x0, (int)chunk->field_0x4, (int)(tS8)chunk->field_0x6);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9b40
@@ -2301,28 +2323,28 @@ void C2_HOOK_FASTCALL UndoPedFPChange(tPipe_chunk** pChunk, tPipe_chunk* pPrev_c
 void C2_HOOK_FASTCALL ApplyPedPos(tPipe_chunk** pChunk) {
     tPipe_chunk_ped_pos* chunk = (tPipe_chunk_ped_pos*)*pChunk;
 
-    return WorkerPedPos(chunk->field_0x0, &chunk->field_0x10);
+    return WorkerPedPos((tPedestrian*)chunk->field_0x0, &chunk->field_0x10);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca240
 void C2_HOOK_FASTCALL UndoPedPos(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
     tPipe_chunk_ped_pos* chunk = (tPipe_chunk_ped_pos*)*pChunk;
 
-    return WorkerPedPos(chunk->field_0x0, &chunk->field_0x4);
+    return WorkerPedPos((tPedestrian*)chunk->field_0x0, &chunk->field_0x4);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9b60
 void C2_HOOK_FASTCALL ApplyPedModelChange(tPipe_chunk** pChunk) {
     tPipe_chunk_ped_model_change* chunk = (tPipe_chunk_ped_model_change*)*pChunk;
 
-    return WorkerPedModelChange(chunk->field_0x0, (int)chunk->field_0x4, (int)chunk->field_0x6, (int)chunk->field_0x8);
+    return WorkerPedModelChange((tPedestrian*)chunk->field_0x0, (int)chunk->field_0x4, (int)chunk->field_0x6, (int)chunk->field_0x8);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca250
 void C2_HOOK_FASTCALL UndoPedModelChange(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
     tPipe_chunk_ped_model_change* chunk = (tPipe_chunk_ped_model_change*)*pChunk;
 
-    return WorkerPedModelChangeUndo(chunk->field_0x0, (int)chunk->field_0x4, chunk->field_0xc, (int)chunk->field_0xa);
+    return WorkerPedModelChangeUndo((tPedestrian*)chunk->field_0x0, (int)chunk->field_0x4, chunk->field_0xc, (int)chunk->field_0xa);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9b80
@@ -2336,7 +2358,7 @@ void C2_HOOK_FASTCALL ApplyPHILObject(tPipe_chunk** pChunk) {
 void C2_HOOK_FASTCALL ApplyGibShower(tPipe_chunk** pChunk) {
     tPipe_chunk_gib_shower* chunk = (tPipe_chunk_gib_shower*)*pChunk;
 
-    return FUN_004ccae0(chunk->field_0x0, chunk->field_0xc, chunk->field_0x8, *(float*)&chunk->field_0x10, chunk->field_0x4, &chunk->field_0x14, &chunk->field_0x20, &chunk->field_0x2c);
+    return FUN_004ccae0((tU32)chunk->field_0x0, chunk->field_0xc, chunk->field_0x8, *(float*)&chunk->field_0x10, chunk->field_0x4, &chunk->field_0x14, &chunk->field_0x20, &chunk->field_0x2c);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca270
@@ -2347,7 +2369,7 @@ void C2_HOOK_FASTCALL UndoGibShower(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chu
         return;
     }
 
-    return FUN_004ccc40(((tPipe_chunk_gib_shower*)*pChunk)->field_0xc, prev->field_0x0, prev->field_0xc, prev->field_0x8, *(float*)&prev->field_0x10, prev->field_0x4, &prev->field_0x14, &prev->field_0x20, &prev->field_0x2c);
+    return FUN_004ccc40(((tPipe_chunk_gib_shower*)*pChunk)->field_0xc, (tU32)prev->field_0x0, prev->field_0xc, prev->field_0x8, *(float*)&prev->field_0x10, prev->field_0x4, &prev->field_0x14, &prev->field_0x20, &prev->field_0x2c);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9bc0
@@ -2391,42 +2413,44 @@ void C2_HOOK_FASTCALL UndoGrooveOnOff(tPipe_chunk** pChunk, tPipe_chunk* pPrev_c
 void C2_HOOK_FASTCALL ApplyPowerupGot(tPipe_chunk** pChunk) {
     tPipe_chunk_powerup* chunk = (tPipe_chunk_powerup*)*pChunk;
 
-    return FUN_004df200((tPowerup*)chunk->field_0x0, (tCar_spec*)chunk->field_0x4);
+    /* Length 0 in the table: no car is stored, field_0x4 is whatever follows (as in the original). */
+    return FUN_004df200((tPowerup*)chunk->field_0x0, (tCar_spec*)(uintptr_t)chunk->field_0x4);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca2f0
 void C2_HOOK_FASTCALL UndoPowerupGot(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
     tPipe_chunk_powerup* chunk = (tPipe_chunk_powerup*)*pChunk;
 
-    return FUN_004df210((tPowerup*)chunk->field_0x0, (tCar_spec*)chunk->field_0x4);
+    return FUN_004df210((tPowerup*)chunk->field_0x0, (tCar_spec*)(uintptr_t)chunk->field_0x4);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9c10
 void C2_HOOK_FASTCALL ApplyPowerupLose(tPipe_chunk** pChunk) {
     tPipe_chunk_powerup* chunk = (tPipe_chunk_powerup*)*pChunk;
 
-    return FUN_004df210((tPowerup*)chunk->field_0x0, (tCar_spec*)chunk->field_0x4);
+    return FUN_004df210((tPowerup*)chunk->field_0x0, (tCar_spec*)(uintptr_t)chunk->field_0x4);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca300
 void C2_HOOK_FASTCALL UndoPowerupLose(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
     tPipe_chunk_powerup* chunk = (tPipe_chunk_powerup*)*pChunk;
 
-    return FUN_004df200((tPowerup*)chunk->field_0x0, (tCar_spec*)chunk->field_0x4);
+    /* Length 0 in the table: no car is stored, field_0x4 is whatever follows (as in the original). */
+    return FUN_004df200((tPowerup*)chunk->field_0x0, (tCar_spec*)(uintptr_t)chunk->field_0x4);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9c20
 void C2_HOOK_FASTCALL ApplyFunkEnable(tPipe_chunk** pChunk) {
     tPipe_chunk_funk_enable* chunk = (tPipe_chunk_funk_enable*)*pChunk;
 
-    return AdjustFunkEnable(chunk->field_0x0, chunk->field_0x4);
+    return AdjustFunkEnable((int)chunk->field_0x0, chunk->field_0x4);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca310
 void C2_HOOK_FASTCALL UndoFunkEnable(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
     tPipe_chunk_funk_enable* chunk = (tPipe_chunk_funk_enable*)*pChunk;
 
-    return AdjustFunkEnable(chunk->field_0x0, chunk->field_0x4 == 0);
+    return AdjustFunkEnable((int)chunk->field_0x0, chunk->field_0x4 == 0);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9c30
@@ -2447,7 +2471,7 @@ void C2_HOOK_FASTCALL UndoVanishDismembered(tPipe_chunk** pChunk, tPipe_chunk* p
 void C2_HOOK_FASTCALL FUN_004ca340(tPipe_chunk** pChunk) {
     tPipe_chunk* chunk = *pChunk;
 
-    if (*(tS16*)((tU8*)chunk + 4) != 0) {
+    if (*(tS16*)PIPE_CHUNK_DATA(chunk) != 0) {
         MakeModelMaterialsSingleSided((br_model*)*(void**)chunk);
         return;
     }
@@ -2458,7 +2482,7 @@ void C2_HOOK_FASTCALL FUN_004ca340(tPipe_chunk** pChunk) {
 void C2_HOOK_FASTCALL ApplyDSModel(tPipe_chunk** pChunk) {
     tPipe_chunk* chunk = *pChunk;
 
-    if (*(tS16*)((tU8*)chunk + 4) != 0) {
+    if (*(tS16*)PIPE_CHUNK_DATA(chunk) != 0) {
         MakeModelMaterialsDoubleSided((br_model*)*(void**)chunk);
     } else {
         DRActorEnumRecurse(((tCar_spec*)*(void**)chunk)->car_model_actor, (br_actor_enum_cbfn*)MakeCarModelsMaterialsSingleSided, *(void**)chunk);
@@ -2468,8 +2492,11 @@ void C2_HOOK_FASTCALL ApplyDSModel(tPipe_chunk** pChunk) {
 // FUNCTION: CARMA2_HW 0x004c9c70
 void C2_HOOK_FASTCALL ApplyPedDiagnostics(tPipe_chunk** pChunk) {
     tU8* chunk = (tU8*)*pChunk;
+    /* PipeSinglePedestrian: tPedestrian, tPed_character_instance and tPed_cache_006944c0 copies after the
+     * owner (x86 + 4 / + 0x58 / + 0x144); their sizes differ on x64. */
+    tU8* data = PIPE_CHUNK_DATA(chunk);
 
-    return AdjustPedDiagnostics(*(void**)chunk, chunk + 4, chunk + 0x58, chunk + 0x144);
+    return AdjustPedDiagnostics(*(tU32*)chunk, data, data + sizeof(tPedestrian), data + sizeof(tPedestrian) + sizeof(tPed_character_instance));
 }
 
 // FUNCTION: CARMA2_HW 0x004c9c90
@@ -2501,28 +2528,28 @@ void C2_HOOK_FASTCALL UndoExtendedSplash(tPipe_chunk** pChunk, tPipe_chunk* pPre
 
         RecordReplaySplash((void*)chunk->field_0x0, (tU8)chunk->field_0x4, chunk->field_0x8, (const tU32*)&chunk->field_0xc, (const tU32*)&chunk->field_0x18);
     } else {
-        ClearSplashReplay((void*)((tPipe_chunk_extended_splash*)*pChunk)->field_0x0);
+        ClearSplashReplay(((tPipe_chunk_extended_splash*)*pChunk)->field_0x0);
     }
     ClearPipeUndoFlag();
 }
 
 // FUNCTION: CARMA2_HW 0x004c9cc0
 void C2_HOOK_FASTCALL ApplyDroneRender(tPipe_chunk** pChunk) {
-    SetDroneRender(*(tU32*)*pChunk, *(tU16*)((tU8*)*pChunk + 4));
+    SetDroneRender(*(tU32*)*pChunk, *(tU16*)PIPE_CHUNK_DATA(*pChunk));
 }
 
 // FUNCTION: CARMA2_HW 0x004c9cd0
 void C2_HOOK_FASTCALL ApplyDroneCornerPos(tPipe_chunk** pChunk) {
     tPipe_chunk_drone_corner_pos* chunk = (tPipe_chunk_drone_corner_pos*)*pChunk;
 
-    return WorkerDroneCornerPos(chunk->field_0x0, chunk->field_0x4, chunk->field_0x6, chunk->field_0x8, &chunk->field_0xa);
+    return WorkerDroneCornerPos((int)chunk->field_0x0, chunk->field_0x4, chunk->field_0x6, chunk->field_0x8, &chunk->field_0xa);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9cf0
 void C2_HOOK_FASTCALL ApplyDroneStraightPos(tPipe_chunk** pChunk) {
     tPipe_chunk_drone_straight_pos* chunk = (tPipe_chunk_drone_straight_pos*)*pChunk;
 
-    return WorkerDroneStraightPos(chunk->field_0x0, chunk->field_0x4, chunk->field_0x8, chunk->field_0xa);
+    return WorkerDroneStraightPos((int)chunk->field_0x0, chunk->field_0x4, chunk->field_0x8, chunk->field_0xa);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9d10
@@ -2547,7 +2574,7 @@ void C2_HOOK_FASTCALL ARResetNapalmBolts(void) {
 void C2_HOOK_FASTCALL ApplyNapalmBolt(tPipe_chunk** pChunk) {
     tPipe_chunk_napalm_bolt* chunk = (tPipe_chunk_napalm_bolt*)*pChunk;
 
-    return AdjustNapalmBolt(chunk->field_0x0, (tPedestrian*)chunk->field_0x4, &chunk->field_0x8);
+    return AdjustNapalmBolt((int)chunk->field_0x0, chunk->field_0x4, chunk->field_0x8);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca390
@@ -2557,7 +2584,7 @@ void C2_HOOK_FASTCALL UndoNapalmBolt(tPipe_chunk** pChunk, tPipe_chunk* pPrev_ch
         tPipe_chunk_napalm_bolt* prev = (tPipe_chunk_napalm_bolt*)pPrev_chunk;
 
         if (prev->field_0x4 == chunk->field_0x4) {
-            return AdjustNapalmBolt(prev->field_0x0, (tPedestrian*)prev->field_0x4, &prev->field_0x8);
+            return AdjustNapalmBolt((int)prev->field_0x0, prev->field_0x4, prev->field_0x8);
         }
     }
 }
@@ -2616,7 +2643,8 @@ void C2_HOOK_FASTCALL UndoTransformType(tPipe_chunk** pChunk, tPipe_chunk* pPrev
 
 // FUNCTION: CARMA2_HW 0x004c9d80
 void C2_HOOK_FASTCALL ApplyOppoRenderage(tPipe_chunk** pChunk) {
-    SetOppoRender((tOpponent_spec*)*(tU32*)*pChunk, *(tU16*)((tU8*)*pChunk + 4));
+    /* The owner is the opponent pointer: read it whole (a tU32 read truncates it on x64). */
+    SetOppoRender((tOpponent_spec*)*(uintptr_t*)*pChunk, *(tU16*)PIPE_CHUNK_DATA(*pChunk));
 }
 
 // FUNCTION: CARMA2_HW 0x004c9dc0
