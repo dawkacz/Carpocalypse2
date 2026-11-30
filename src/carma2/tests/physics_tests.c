@@ -1039,6 +1039,17 @@ static void test_phil_lifecycle_and_properties(void) {
     PHILDisable();
 }
 
+static tPhysics_object* g_wake_object;
+static tPhysics_object* g_wake_activator;
+
+/* activate_passive hook for test_passive_wakes_on_hit: records the first wake-up it sees. */
+static void C2_HOOK_FASTCALL RecordActivatePassive(tPhysics_object* pObject, tPhysics_object* pActivator) {
+    if (g_wake_object == NULL) {
+        g_wake_object = pObject;
+        g_wake_activator = pActivator;
+    }
+}
+
 static void test_passive_wakes_on_hit(void) {
     br_vector3 pa = { { -0.5f, 10.f, 0.f } }, pb = { { 0.f, 10.f, 0.f } };
     br_vector3 va = { { 4.f, 0.f, 0.f } };
@@ -1049,9 +1060,16 @@ static void test_passive_wakes_on_hit(void) {
     gGravity_multiplier = 0.f;
     active_box = AddBox(.1f, .1f, .1f, 2.f, &pa, &va, NULL);
     passive_sphere = AddSphere(0.1f, 1.f, &pb, NULL, 0);
-    (void)active_box;
+    g_wake_object = NULL;
+    g_wake_activator = NULL;
+    g_world.activate_passive = RecordActivatePassive;
     Step(25);
+    g_world.activate_passive = NULL;
     ExpectAtMost("passive object pushed +x (want vx > 0.1)", 0.1 - passive_sphere->v.v[0], 0.);
+    /* The woken body must be told which body hit it (0x004bd9e0 passes the contact partner): peds use the
+     * activator's mass and velocity to decide whether a car hit kills them. */
+    ExpectNear("passive wake reports the passive object", (double)(g_wake_object == passive_sphere), 1., 0.1);
+    ExpectNear("passive wake reports the hitting body as activator", (double)(g_wake_activator == active_box), 1., 0.1);
 }
 
 static void test_zero_gravity(void) {

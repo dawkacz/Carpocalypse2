@@ -14545,12 +14545,12 @@ void C2_HOOK_FASTCALL PedProcessContact(tPedestrian* pPed, tPhysics_object* pCol
     if ((pCar != NULL && pCar->driver > 5) || pCollision_info->parent != NULL) {
         pPed->field_0x0c->field_0xc0 = pCar;
         if (pCollision_info->owner != NULL && pCollision_info->flags_0x238 == 0x20) {
-            ((tU8*)pPed->field_0x0c)[0x2e] |= 8;
+            *(tU8*)&pPed->field_0x0c->field_0x2e |= 8; /* was byte 0x2e: field_0x2e moves to 0x32 on x64 (field_0x1c is a pointer) */
         }
         if (pCollision_info->owner != NULL
                 && pCollision_info->flags_0x238 == 0x20
                 && gMutant_tail_state == 1) {
-            ((tU8*)pPed->field_0x0c)[0x2e] |= 0x10;
+            *(tU8*)&pPed->field_0x0c->field_0x2e |= 0x10;
         }
         if (pCollision_info->flags_0x238 == 0x40) {
             pPed->field_0x0c->field_0x2e = 0x40;
@@ -14561,7 +14561,7 @@ void C2_HOOK_FASTCALL PedProcessContact(tPedestrian* pPed, tPhysics_object* pCol
         }
     } else if (pCar != NULL && pPed->field_0x0c->field_0xc0 == NULL) {
         pPed->field_0x0c->field_0xc0 = (tCar_spec*)pCar->field_0xc8;
-        ((tU8*)pPed->field_0x0c)[0x2e] |= 1;
+        *(tU8*)&pPed->field_0x0c->field_0x2e |= 1;
     }
 }
 #pragma auto_inline(on)
@@ -14870,7 +14870,7 @@ int C2_NAKED C2_HOOK_FASTCALL SetPedFall(tPedestrian* pPed, int pSpeed, int pMov
     }
 skip_severing:
     if (severed_count > 4) {
-        ((tU8*)pPed->field_0x0c)[0x2e] |= 2;
+        *(tU8*)&pPed->field_0x0c->field_0x2e |= 2;
     }
 
     if (pPed->hit_points <= 0) {

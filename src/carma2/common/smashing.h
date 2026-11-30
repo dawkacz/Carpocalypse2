@@ -31,8 +31,8 @@ extern br_matrix34 gMatrix34_006b78a0;
 extern br_vector3 gVector3_006a4688;
 extern int gINT_006a3334;
 
-void C2_HOOK_FASTCALL SmashItIntoVerySmallPiecesIndeed(tPhysics_object* pObject, tSmashable_item_spec* pSpec, uintptr_t pArg3, tConnotations* pConnotations, tU32 pSeed, const br_vector3* pArg6, const br_vector3* pPoint, const br_vector3* pSound_position, br_actor* pActor, tU32 pTime, undefined4 pArg11, br_matrix34* pTransform, br_bounds3* pBounds, br_vector3* pPosition, float pDistance, undefined4 pArg16, int pFlag);
-void C2_HOOK_FASTCALL FUN_004edbe0(tSmashable_item_spec* pArg1, tPhysics_object* pArg2, tShrapnel_side_effects* pArg3, undefined4 pArg4, float pArg5);
+void C2_HOOK_FASTCALL SmashItIntoVerySmallPiecesIndeed(tPhysics_object* pObject, tSmashable_item_spec* pSpec, uintptr_t pArg3, tConnotations* pConnotations, tU32 pSeed, const br_vector3* pArg6, const br_vector3* pPoint, const br_vector3* pSound_position, br_actor* pActor, tU32 pTime, undefined4 pArg11, br_matrix34* pTransform, br_bounds3* pBounds, br_vector3* pPosition, float pDistance, const br_vector3* pArg16, int pFlag);
+void C2_HOOK_FASTCALL FUN_004edbe0(tSmashable_item_spec* pArg1, tPhysics_object* pArg2, tShrapnel_side_effects* pArg3, const br_vector3* pArg4, float pArg5);
 
 void C2_HOOK_FASTCALL InitGlassFragments(void);
 

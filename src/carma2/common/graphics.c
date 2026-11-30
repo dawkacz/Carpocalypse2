@@ -5453,6 +5453,21 @@ void C2_HOOK_FASTCALL DoACompleteRenderPass(int pMirror, br_matrix34* pCamera_to
             BrMaterialUpdate(extra_render->material, BR_MATU_COLOURMAP);
         }
     }
+#ifndef CARPOCALYPSE2_MATCHING
+    if (!pMirror && pScreen->width == gBack_screen->width) {
+        /* port: widescreen. Only the forward view spanning the whole screen width is widened (mirror,
+         * extra render-to-texture passes above and a narrower cockpit window stay in the 4:3 HUD area).
+         * The aspect is scaled for this pass only, so the game's own culling (track, sky, horizon) sees
+         * the wider frustum, then restored for the camera/cockpit code that reads it. */
+        br_camera* camera_data = pCamera->type_data;
+        br_scalar old_aspect = camera_data->aspect;
+
+        camera_data->aspect *= PDSetWidescreenWorld(1);
+        DoARenderPass(pCamera_to_world, pCamera, pScreen, pDepth, 1.f, 1, 1, 1);
+        PDSetWidescreenWorld(0);
+        camera_data->aspect = old_aspect;
+    } else
+#endif
     DoARenderPass(pCamera_to_world, pCamera, pScreen, pDepth, 1.f, !pMirror, !pMirror, !pMirror);
     gRendering_mirror = 0;
 }

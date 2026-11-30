@@ -120,6 +120,13 @@ extern void C2_HOOK_FASTCALL PDMouseButtons(int* pLeftButtonDown, int* pRightBut
  * last, so without this the replay mouse cursor went under the replay panel. Set back to 0 afterwards. */
 extern void C2_HOOK_FASTCALL PDDrawAbove2D(int pOn);
 
+/* Port-only widescreen: called with 1 right before the main forward 3D pass and with 0 after it. While on,
+ * a hardware renderer maps that pass across the full window width instead of the 4:3 (pillarboxed) area the
+ * 2D layer uses. Returns the factor (>= 1) the caller multiplies the camera aspect by, so the wider view
+ * shows more to the sides instead of stretching; 1 when widescreen is off (C2_WIDESCREEN unset), the window
+ * is not wider than 4:3, or the platform has a single 640x480 back buffer. */
+extern float C2_HOOK_FASTCALL PDSetWidescreenWorld(int pOn);
+
 extern tU32 C2_HOOK_FASTCALL PDGetJoystickButtonStates(void);
 
 extern void C2_HOOK_FASTCALL PDSetKeysFromJoystick(int *keys);

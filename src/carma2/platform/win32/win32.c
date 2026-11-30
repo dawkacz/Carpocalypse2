@@ -3265,6 +3265,12 @@ void C2_HOOK_FASTCALL PDDrawAbove2D(int pOn) {
     (void)pOn;
 }
 
+float C2_HOOK_FASTCALL PDSetWidescreenWorld(int pOn) {
+    /* One 640x480 back buffer: no wider area to draw the world into. */
+    (void)pOn;
+    return 1.f;
+}
+
 void C2_HOOK_FASTCALL PDMouseButtons(int *pLeftButtonDown, int *pRightButtonDown) {
     *pLeftButtonDown = gMouseLButtonDown;
     if (pRightButtonDown != NULL) {

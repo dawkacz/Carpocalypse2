@@ -433,6 +433,8 @@ int SDL3GPUREND_UploadBufferToBuffer(HVIDEO hVideo, SDL_GPUBuffer* buffer,
  * the safe destruction, so this is just a direct release — no deferred-free
  * lists needed (unlike the VK driver's manual memory management). */
 void SDL3GPUREND_DeferFreeImage(HVIDEO hVideo, SDL_GPUTexture* texture, SDL_GPUSampler* sampler);
+/* The open video (GPU device), or NULL once SDL3GPUREND_VideoClose destroyed it. */
+HVIDEO SDL3GPUREND_LiveVideo(void);
 void SDL3GPUREND_DeferFreeBuffer(HVIDEO hVideo, SDL_GPUBuffer* buffer);
 
 /* Drops buffers kept for per-frame immediate models. Call after the GPU is idle. */

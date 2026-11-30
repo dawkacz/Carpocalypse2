@@ -19832,7 +19832,11 @@ tPhysics_object** C2_HOOK_FASTCALL AppendOverlappingObjects(tPhysics_object* pOb
     return pLink;
 }
 
-static void WakeObjectOwner(tPhysics_object* pObject, tWorld_callbacks* pCallbacks) {
+/* Wake the jointed root of a passive pObject that just got a contact, and tell the world callbacks who woke it.
+ * pActivator is the other body in the contact (NULL for world faces). The original (0x004bd9e0) passes the
+ * partner here; passing pObject itself made peds hit by a car measure the impact against their own momentum,
+ * so a car hit never killed them. */
+static void WakeObjectOwner(tPhysics_object* pObject, tPhysics_object* pActivator, tWorld_callbacks* pCallbacks) {
     tPhysics_object* owner;
     tPhysics_object* child;
 
@@ -19845,7 +19849,7 @@ static void WakeObjectOwner(tPhysics_object* pObject, tWorld_callbacks* pCallbac
         SetFieldF0Tree(child, 0);
     }
     if (pCallbacks != NULL && pCallbacks->activate_passive != NULL) {
-        pCallbacks->activate_passive(owner, pObject);
+        pCallbacks->activate_passive(owner, pActivator);
     }
     if ((owner->child != NULL || owner->physics_joint2 != NULL) && owner->field_0x218 == 0) {
         MoveJointedObject(owner, 0, 0.f);
@@ -20279,7 +20283,7 @@ static int C2_NAKED C2_HOOK_FASTCALL QuickHingeGen(tPhysics_object* pObject, tPh
     added = FUN_004228b0(pObject, pContacts, pCount);
     if (added != 0) {
         if (pObject->field_0xf0 == 2) {
-            WakeObjectOwner(pObject, pCallbacks);
+            WakeObjectOwner(pObject, NULL, pCallbacks); /* world faces: no activator (xor edx, edx) */
         }
         pCount += added;
     }
@@ -20302,10 +20306,10 @@ static int C2_NAKED C2_HOOK_FASTCALL QuickHingeGen(tPhysics_object* pObject, tPh
         added = FUN_00425ca0(pObject, partner, pContacts, pCount);
         if (added != 0) {
             if (pObject->field_0xf0 == 2) {
-                WakeObjectOwner(pObject, pCallbacks);
+                WakeObjectOwner(pObject, partner, pCallbacks);
             }
             if (partner->field_0xf0 == 2) {
-                WakeObjectOwner(partner, pCallbacks);
+                WakeObjectOwner(partner, pObject, pCallbacks);
             }
             if (partner->disable_move_rotate != 0) { /* byte at 0xec: a resting partner is woken first */
                 FUN_004be0e0(partner, pHead);
@@ -27808,8 +27812,8 @@ int C2_NAKED C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU
             *(float*)&pSize = -39.2699f;
         }
         ((tU16*)pBuffer)[1] = (tU16)((*(float*)&pSize + 39.2699f) * 0.0127324f * 65534.f - 0.5f);
-        pObject = (tPhysics_object*)((tU8*)pObject + 0x8c);
-        BrMatrix34ToQuat(&quat, (br_matrix34*)pObject);
+        /* x86 +0x8c is transform_matrix; raw offsets shift on x64 */
+        BrMatrix34ToQuat(&quat, &pObject->transform_matrix);
         {
             float q = quat.z;
             if (q > 1.0f) {
@@ -27842,7 +27846,7 @@ int C2_NAKED C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU
         pBuffer[1] = pObject->uid;
         {
             int k;
-            br_vector3* v = (br_vector3*)((tU8*)pObject + 0x74);
+            br_vector3* v = &pObject->omega; /* x86 +0x74 */
             tU16* out = (tU16*)&pBuffer[2];
             for (k = 0; k < 3; k++) {
                 float c = v->v[0];
@@ -27856,8 +27860,8 @@ int C2_NAKED C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU
                 v = (br_vector3*)((tU8*)v + 4);
             }
         }
-        pObject = (tPhysics_object*)((tU8*)pObject + 0x8c);
-        BrMatrix34ToQuat(&quat, (br_matrix34*)pObject);
+        /* x86 +0x8c is transform_matrix; raw offsets shift on x64 */
+        BrMatrix34ToQuat(&quat, &pObject->transform_matrix);
         {
             float q = quat.z;
             if (q > 1.0f) {
@@ -27893,7 +27897,7 @@ check_big:
         pBuffer[1] = pObject->uid;
         {
             int k;
-            br_vector3* v = (br_vector3*)((tU8*)pObject + 0x74);
+            br_vector3* v = &pObject->omega; /* x86 +0x74 */
             tU16* out = (tU16*)&pBuffer[2];
             for (k = 0; k < 3; k++) {
                 float c = v->v[0];
@@ -27908,13 +27912,12 @@ check_big:
             }
         }
         {
-            tU32 vx = *(tU32*)((tU8*)pObject + 0x68);
-            pObject = (tPhysics_object*)((tU8*)pObject + 0x8c);
-            ((tU32*)pBuffer)[2] = vx;
-            ((tU32*)pBuffer)[3] = *(tU32*)((tU8*)pObject - 0x20);
-            ((tU32*)pBuffer)[4] = *(tU32*)((tU8*)pObject - 0x1c);
+            /* x86 +0x68/+0x6c/+0x70: the raw bits of the linear velocity */
+            ((tU32*)pBuffer)[2] = *(tU32*)&pObject->v.v[0];
+            ((tU32*)pBuffer)[3] = *(tU32*)&pObject->v.v[1];
+            ((tU32*)pBuffer)[4] = *(tU32*)&pObject->v.v[2];
         }
-        BrMatrix34ToQuat(&quat, (br_matrix34*)pObject);
+        BrMatrix34ToQuat(&quat, &pObject->transform_matrix);
         {
             float q = quat.z;
             if (q > 1.0f) {
@@ -27937,9 +27940,10 @@ check_big:
         }
         ((tU16*)pBuffer)[12] = QuantizeFloatToInt(quat.z, -1.0f, 1.0f);
         ((tU16*)pBuffer)[13] = QuantizeFloatToInt(quat.w, -1.0f, 1.0f);
-        ((tU32*)pBuffer)[7] = *(tU32*)((tU8*)pObject + 0x24);
-        ((tU32*)pBuffer)[8] = *(tU32*)((tU8*)pObject + 0x28);
-        ((tU32*)pBuffer)[9] = *(tU32*)((tU8*)pObject + 0x2c);
+        /* transform_matrix + 0x24: the translation row */
+        ((tU32*)pBuffer)[7] = *(tU32*)&pObject->transform_matrix.m[3][0];
+        ((tU32*)pBuffer)[8] = *(tU32*)&pObject->transform_matrix.m[3][1];
+        ((tU32*)pBuffer)[9] = *(tU32*)&pObject->transform_matrix.m[3][2];
         return 0x28;
     }
 #else

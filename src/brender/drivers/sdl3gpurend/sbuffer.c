@@ -300,8 +300,15 @@ void BREND_CMETHOD_DECL(BREND_CLASS(br_buffer_stored_), free)(br_object* _self) 
 
     ObjectContainerRemove(self->renderer, (br_object*)self);
 
+    /* At shutdown the screen pixelmap (holding the video) and the renderer's target are freed before
+     * the stored buffers, so neither may be walked here. Once the device is destroyed the texture
+     * went with it: there is nothing left to release. */
     if (self->image) {
-        SDL3GPUREND_DeferFreeImage(BufferStoredVideo(self), self->image, self->sampler);
+        HVIDEO hVideo = SDL3GPUREND_LiveVideo();
+
+        if (hVideo != NULL) {
+            SDL3GPUREND_DeferFreeImage(hVideo, self->image, self->sampler);
+        }
         self->image = NULL;
         self->sampler = NULL;
     }

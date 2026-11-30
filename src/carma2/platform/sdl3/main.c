@@ -223,8 +223,29 @@ int main(int argc, char *argv[]) {
 
     g_PerformanceFrequency = SDL_GetPerformanceFrequency();
 
-    g_SDL_Window = SDL_CreateWindow("carpocalypse2", 640, 480,
-        SDL_WINDOW_RESIZABLE | carpocalypse2_RendererWindowFlags());
+    {
+        /* C2_RESOLUTION=WxH sets the starting window size (e.g. 1920x1080); C2_FULLSCREEN=1 starts in
+         * borderless desktop fullscreen. The game still works in 640x480 coordinates: hardware renderers
+         * draw the 3D at the window's pixel size and scale the 2D, so this only changes the output. */
+        int win_w = 640, win_h = 480;
+        const char* res = SDL_getenv("C2_RESOLUTION");
+        const char* fs = SDL_getenv("C2_FULLSCREEN");
+        SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | carpocalypse2_RendererWindowFlags();
+
+        if (res != NULL && SDL_sscanf(res, "%dx%d", &win_w, &win_h) != 2) {
+            win_w = 640;
+            win_h = 480;
+        }
+        if (win_w < 320 || win_h < 240) {
+            win_w = 640;
+            win_h = 480;
+        }
+        if (fs != NULL && SDL_atoi(fs) > 0) {
+            /* shortcut: desktop resolution only, no exclusive mode switch; add SDL_SetWindowFullscreenMode if needed. */
+            flags |= SDL_WINDOW_FULLSCREEN;
+        }
+        g_SDL_Window = SDL_CreateWindow("carpocalypse2", win_w, win_h, flags);
+    }
     if (g_SDL_Window == NULL) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL_CreateWindow failed (%s)", SDL_GetError());
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "SDL_CreateWindow failed", SDL_GetError(), NULL);

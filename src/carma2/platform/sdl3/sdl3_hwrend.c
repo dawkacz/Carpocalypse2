@@ -163,6 +163,60 @@ static void C2_HOOK_CDECL renderer_get_viewport(int* x, int* y, float* width_mul
     }
 }
 
+/* C2_WIDESCREEN=1 lets the main forward 3D view fill a window wider than 4:3 (Hor+: same vertical field
+ * of view, more to the sides). Off by default so the game looks as it always has. */
+static int widescreen_enabled(void) {
+    static int enabled = -1;
+
+    if (enabled < 0) {
+        const char* e = SDL_getenv("C2_WIDESCREEN");
+        enabled = e != NULL && SDL_atoi(e) > 0;
+        SDL_Log("carpocalypse2: widescreen world view %s (C2_WIDESCREEN)", enabled ? "on" : "off");
+    }
+    return enabled;
+}
+
+/* sdl3gpurend viewport, in window pixels with game-pixel -> window-pixel scales. The 2D layer (overlay,
+ * text, HUD and every sub-scene) is always the 4:3 area centred in the window (pillar- or letterboxed),
+ * matching SDL3GPUREND_LetterboxViewport; only the widescreen world pass (gGLWorldRendering, set by
+ * PDSetWidescreenWorld) spans the full window width, which the widened camera aspect compensates for. */
+static void C2_HOOK_CDECL renderer_gpu_get_viewport(int* x, int* y, float* width_multiplier, float* height_multiplier) {
+    int w = 640, h = 480, vw, vh;
+
+    if (g_SDL_Window != NULL) {
+        SDL_GetWindowSizeInPixels(g_SDL_Window, &w, &h);
+    }
+    if (gGLWorldRendering) {
+        C2GLFitOutput(w, h, x, y, &vw, &vh);
+    } else {
+        C2GLUIRect(w, h, x, y, &vw, &vh);
+    }
+    *width_multiplier = (float)vw / 640.f;
+    *height_multiplier = (float)vh / 480.f;
+}
+
+float C2_HOOK_FASTCALL PDSetWidescreenWorld(int pOn) {
+    int w = 640, h = 480, x, y, vw, vh;
+    float factor;
+
+    gGLWorldRendering = 0;
+    if (!pOn || !widescreen_enabled() || !carpocalypse2_UseHardwareRenderer()) {
+        return 1.f;
+    }
+    if (g_SDL_Window != NULL) {
+        SDL_GetWindowSizeInPixels(g_SDL_Window, &w, &h);
+    }
+    C2GLFitOutput(w, h, &x, &y, &vw, &vh);
+    /* How much wider than 4:3 the output is: 1.333 for 16:9, 1.778 for 32:9. */
+    factor = (float)vw * 3.f / ((float)vh * 4.f);
+    if (factor <= 1.001f) {
+        return 1.f;
+    }
+    /* glrend reads the same flag: it skips squeezing these draws into the 4:3 UI area. */
+    gGLWorldRendering = 1;
+    return factor;
+}
+
 void carpocalypse2_WindowToGamePosition(float pWindow_x, float pWindow_y, int* pGame_x, int* pGame_y) {
     int x = 0, y = 0;
     int win_w = 640, win_h = 480, pix_w = 640, pix_h = 480;
@@ -179,8 +233,9 @@ void carpocalypse2_WindowToGamePosition(float pWindow_x, float pWindow_y, int* p
     if (win_h > 0) {
         pWindow_y *= (float)pix_h / (float)win_h;
     }
-    /* The 2D layer is drawn in the presentation rect the renderers fit into the window. */
-    renderer_get_viewport(&x, &y, &rx, &ry);
+    /* The 2D layer is the pillarboxed 4:3 area on both glrend and sdl3gpurend (the mouse is never read
+     * during the world pass, so this is the UI mapping). */
+    renderer_gpu_get_viewport(&x, &y, &rx, &ry);
     *pGame_x = (int)SDL_floorf((pWindow_x - (float)x) / (rx > 0.f ? rx : 1.f));
     *pGame_y = (int)SDL_floorf((pWindow_y - (float)y) / (ry > 0.f ? ry : 1.f));
 }
@@ -272,7 +327,7 @@ static void* C2_HOOK_CDECL renderer_gpu_get_window(void) {
 
 static br_device_sdl3gpu_callback_procs g_gpu_callbacks = {
     NULL, /* get_proc_address: linked build binds SDL3 directly */
-    renderer_get_viewport,
+    renderer_gpu_get_viewport,
     renderer_gpu_swap_buffers,
     NULL, /* free */
     renderer_gpu_get_window_size,

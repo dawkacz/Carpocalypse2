@@ -38,6 +38,7 @@ extern void __cdecl _ftol(void);
 #include "platform.h"
 #include "powerups.h"
 #include "pratcam.h"
+
 #include "physics.h"
 
 #include "raycast.h"
@@ -254,7 +255,7 @@ extern void C2_HOOK_FASTCALL SetBitForDetachment(br_actor* pActor, tCar_spec* pC
 extern void C2_HOOK_FAKE_THISCALL SetCarSuspGiveAndHeight(tCar_spec* pCar, float pFront_give_factor, float pRear_give_factor, float pDamping_factor, float pExtra_front_height, float pExtra_rear_height);
 extern void C2_HOOK_FASTCALL SetCrush(tCar_crush* pCrush, int pCount_vectors, br_vector3* pVectors, br_vector3* pVector1, br_vector3* pVector2, float pScalar, tU32 pValue);
 extern void C2_HOOK_FASTCALL SimpleCrushModel(br_model* pModel, int pCount, float* pPoints, float* pDir, float* pBounds);
-extern void C2_HOOK_FASTCALL SmashItIntoVerySmallPiecesIndeed(tPhysics_object* pObject, tSmashable_item_spec* pSpec, uintptr_t pArg3, tConnotations* pConnotations, tU32 pSeed, const br_vector3* pArg6, const br_vector3* pPoint, const br_vector3* pSound_position, br_actor* pActor, tU32 pTime, undefined4 pArg11, br_matrix34* pTransform, br_bounds3* pBounds, br_vector3* pPosition, float pDistance, undefined4 pArg16, int pFlag);
+extern void C2_HOOK_FASTCALL SmashItIntoVerySmallPiecesIndeed(tPhysics_object* pObject, tSmashable_item_spec* pSpec, uintptr_t pArg3, tConnotations* pConnotations, tU32 pSeed, const br_vector3* pArg6, const br_vector3* pPoint, const br_vector3* pSound_position, br_actor* pActor, tU32 pTime, undefined4 pArg11, br_matrix34* pTransform, br_bounds3* pBounds, br_vector3* pPosition, float pDistance, const br_vector3* pArg16, int pFlag);
 extern int C2_HOOK_FASTCALL SplitCheck(tCar_spec* pCar, int pMode, const br_vector3* pLine, br_scalar pHeight, br_vector4* pPlane);
 extern void C2_HOOK_FASTCALL SplitPolyhedronByPlane(tCollision_shape_polyhedron* pSource, tCollision_shape_polyhedron* pPositive_output, tCollision_shape_polyhedron* pNegative_output, float* pPlane);
 extern int C2_HOOK_FASTCALL TooFarToCrush(const br_model* pModel, int pCount, const br_vector3* pVertices, float pMax_dist_sq);
@@ -13809,7 +13810,7 @@ void C2_HOOK_FASTCALL FUN_0043d810(tU8* pMessage) {
             local_plane[3] = DRU16ToScalar(*(tU16*)(compressed_vector + 6), -2.5f, 2.5f);
             FUN_0042e2e0(car, local_plane, 0);
         }
-        crush_info = *(tU8**)(*(tU8**)((tU8*)car->car_crush_spec + 0x4cc) + 0x5c);
+        crush_info = (tU8*)car->car_crush_spec->actor->type_data; /* x86 spec+0x4cc actor, actor+0x5c type_data */
         if (crush_info != NULL) {
             if ((pMessage[0xc] & 2) == 0 && *(int*)(pMessage + 8) != -1) {
                 hierarchy_size = GetNetworkDataSize(pMessage + 0x16);
@@ -14630,10 +14631,11 @@ void C2_NAKED C2_HOOK_FASTCALL TotallySpamTheModel(tCar_spec* pCar_spec, float p
 
 paint:
     damage2 = pDamage * 1.5f;
-    pMorph_data = *(void**)((tU8*)pCar_spec + 0x8);
+    pMorph_data = pCar_spec->collision_info;
     pCount = 1;
     {
-        float* pBBox = (float*)((tU8*)pMorph_data + 0x24);
+        /* x86 collision_info + 0x24 is bb1 (min then max): the raw offset is not bb1 on x64 */
+        float* pBBox = &((tPhysics_object*)pMorph_data)->bb1.min.v[0];
         vdim[0] = pBBox[0] - 0.0289855f;
         vdim[1] = pBBox[1] - 0.0289855f;
         vdim[2] = pBBox[2] - 0.0289855f;
@@ -14713,11 +14715,11 @@ paint:
     if (GetAverageCrushLevel(pCar_spec) >= 0x4b) {
         return;
     }
-    if (PercentageChance((int)(*(float*)((tU8*)pCar_spec->car_crush_spec + 0x4bc) * 25.0f))) {
+    if (PercentageChance((int)(pCar_spec->car_crush_spec->snappability_factor * 25.0f))) {
         DeleteFarCrushes(pCar_spec);
         return;
     }
-    if (*(float*)((tU8*)pCar_spec->car_crush_spec + 0x148) == gCrushZero) {
+    if (pCar_spec->car_crush_spec->bendability_factor == gCrushZero) {
         return;
     }
     rnd = IRandomBetween(1, 8) - 1;
@@ -14728,44 +14730,44 @@ paint:
     case 0:
     {
         tCar_crush_spec* pSpec_a = pCar_spec->car_crush_spec;
-        void* pMorph_a = *(void**)((tU8*)pCar_spec + 0x8);
+        tPhysics_object* pMorph_a = pCar_spec->collision_info;
         spam_arg.count = 0;
-        spam_arg.v.v[1] = *(float*)((tU8*)pMorph_a + 0x34);
-        spam_arg.v.v[2] = *(float*)((tU8*)pSpec_a + 0x14c);
-        BendCar(pCar_spec, 0xe002, 0, 0, &spam_arg.v, *(float*)((tU8*)pMorph_a + 0x38), 0);
+        spam_arg.v.v[1] = pMorph_a->bb1.max.v[1];
+        spam_arg.v.v[2] = pSpec_a->bend_z_min;
+        BendCar(pCar_spec, 0xe002, 0, 0, &spam_arg.v, pMorph_a->bb1.max.v[2], 0);
         return;
     }
 
     case 1:
     {
         tCar_crush_spec* pSpec_b = pCar_spec->car_crush_spec;
-        void* pMorph_b = *(void**)((tU8*)pCar_spec + 0x8);
+        tPhysics_object* pMorph_b = pCar_spec->collision_info;
         spam_arg.count = 0;
-        spam_arg.v.v[1] = *(float*)((tU8*)pMorph_b + 0x28);
-        spam_arg.v.v[2] = *(float*)((tU8*)pSpec_b + 0x14c);
-        BendCar(pCar_spec, 0x1ffe, 0, 0, &spam_arg.v, *(float*)((tU8*)pMorph_b + 0x38), 0);
+        spam_arg.v.v[1] = pMorph_b->bb1.min.v[1];
+        spam_arg.v.v[2] = pSpec_b->bend_z_min;
+        BendCar(pCar_spec, 0x1ffe, 0, 0, &spam_arg.v, pMorph_b->bb1.max.v[2], 0);
         return;
     }
 
     case 2:
     {
         tCar_crush_spec* pSpec_c = pCar_spec->car_crush_spec;
-        void* pMorph_c = *(void**)((tU8*)pCar_spec + 0x8);
-        spam_arg.v.v[0] = *(float*)((tU8*)pMorph_c + 0x24);
+        tPhysics_object* pMorph_c = pCar_spec->collision_info;
+        spam_arg.v.v[0] = pMorph_c->bb1.min.v[0];
         spam_arg.v.v[1] = 0.0f;
-        spam_arg.v.v[2] = *(float*)((tU8*)pSpec_c + 0x14c);
-        BendCar(pCar_spec, 0, 0xe002, 0, &spam_arg.v, *(float*)((tU8*)pMorph_c + 0x38), 0);
+        spam_arg.v.v[2] = pSpec_c->bend_z_min;
+        BendCar(pCar_spec, 0, 0xe002, 0, &spam_arg.v, pMorph_c->bb1.max.v[2], 0);
         return;
     }
 
     case 3:
     {
         tCar_crush_spec* pSpec_d = pCar_spec->car_crush_spec;
-        void* pMorph_d = *(void**)((tU8*)pCar_spec + 0x8);
-        spam_arg.v.v[0] = *(float*)((tU8*)pMorph_d + 0x30);
+        tPhysics_object* pMorph_d = pCar_spec->collision_info;
+        spam_arg.v.v[0] = pMorph_d->bb1.max.v[0];
         spam_arg.v.v[1] = 0.0f;
-        spam_arg.v.v[2] = *(float*)((tU8*)pSpec_d + 0x14c);
-        BendCar(pCar_spec, 0, 0x1ffe, 0, &spam_arg.v, *(float*)((tU8*)pMorph_d + 0x38), 0);
+        spam_arg.v.v[2] = pSpec_d->bend_z_min;
+        BendCar(pCar_spec, 0, 0x1ffe, 0, &spam_arg.v, pMorph_d->bb1.max.v[2], 0);
         return;
     }
 
@@ -14775,11 +14777,11 @@ paint:
     case 7:
     {
         tCar_crush_spec* pSpec_e = pCar_spec->car_crush_spec;
-        void* pMorph_e = *(void**)((tU8*)pCar_spec + 0x8);
-        spam_arg.v.v[0] = (*(float*)((tU8*)pMorph_e + 0x24) + *(float*)((tU8*)pMorph_e + 0x30)) * 0.5f;
-        spam_arg.v.v[1] = (*(float*)((tU8*)pMorph_e + 0x28) + *(float*)((tU8*)pMorph_e + 0x34)) * 0.5f;
-        spam_arg.v.v[2] = *(float*)((tU8*)pSpec_e + 0x150);
-        BendCar(pCar_spec, 0, 0x1ffe, 0, &spam_arg.v, *(float*)((tU8*)pMorph_e + 0x2c), 0);
+        tPhysics_object* pMorph_e = pCar_spec->collision_info;
+        spam_arg.v.v[0] = (pMorph_e->bb1.min.v[0] + pMorph_e->bb1.max.v[0]) * 0.5f;
+        spam_arg.v.v[1] = (pMorph_e->bb1.min.v[1] + pMorph_e->bb1.max.v[1]) * 0.5f;
+        spam_arg.v.v[2] = pSpec_e->bend_z_max;
+        BendCar(pCar_spec, 0, 0x1ffe, 0, &spam_arg.v, pMorph_e->bb1.min.v[2], 0);
         return;
     }
     }
@@ -15934,8 +15936,8 @@ int C2_NAKED C2_HOOK_CDECL PredicateSpamPanel(br_actor* pActor, tCar_spec* pCar)
     if (detached == NULL) {
         goto fail;
     }
-    BrMatrix34ApplyP(&tmp1, &pCar->collision_info->cmpos, (br_matrix34*)((tU8*)pCar->collision_info->actor + 0x2c));
-    BrMatrix34ApplyP(&tmp2, &detached->cmpos, (br_matrix34*)((tU8*)detached->actor + 0x2c));
+    BrMatrix34ApplyP(&tmp1, &pCar->collision_info->cmpos, &pCar->collision_info->actor->t.t.mat); /* x86 actor+0x2c */
+    BrMatrix34ApplyP(&tmp2, &detached->cmpos, &detached->actor->t.t.mat);
     dx = tmp1.v[0] - tmp2.v[0];
     dy = tmp1.v[1] - tmp2.v[1];
     dz = tmp1.v[2] - tmp2.v[2];
@@ -16126,7 +16128,7 @@ fail:
 // FUNCTION: CARMA2_HW 0x00435d40
 void C2_NAKED C2_HOOK_FASTCALL DeleteFarCrushes(tCar_spec* pCar) {
 #ifndef CARPOCALYPSE2_MATCHING
-    br_bounds3* bounds = (br_bounds3*)((tU8*)pCar->collision_info + 0x24);
+    br_bounds3* bounds = &pCar->collision_info->bb1; /* x86 +0x24, not on x64 */
     br_vector3 line;
     br_vector4 plane;
     float angle = FRandomBetween(0.f, 6.2831855f);
@@ -19641,11 +19643,11 @@ typedef char br_face_size_check[(sizeof(br_face) == 0x28) ? 1 : -1];
 typedef char tFace_ref_size_check[(sizeof(tFace_ref) == 0x50) ? 1 : -1];
 #endif
 
-/* Fields of the smashable environment spec that are not (yet) named in tSmashable_item_spec. */
+/* The edge-marking fields of a smashable spec (named in tSmashable_item_spec_texture_change). */
 #define SMASH_SPEC_FACE_A(pSpec)    ((pSpec)->mode_data.texture_change.smash_face_a)
 #define SMASH_SPEC_FACE_B(pSpec)    ((pSpec)->mode_data.texture_change.smash_face_b)
-#define SMASH_SPEC_FLAGS_A(pSpec)   (*((tU8*)(pSpec) + 0xa0))
-#define SMASH_SPEC_FLAGS_B(pSpec)   (*((tU8*)(pSpec) + 0xa1))
+#define SMASH_SPEC_FLAGS_A(pSpec)   ((pSpec)->mode_data.texture_change.smash_flags_a)
+#define SMASH_SPEC_FLAGS_B(pSpec)   ((pSpec)->mode_data.texture_change.smash_flags_b)
 
 /* Remember which edge of which face was cut (a spec keeps up to two faces). */
 
@@ -26692,7 +26694,7 @@ void C2_NAKED C2_HOOK_FASTCALL ReceivedCrush(tU8* pContents) {
     tCar_crush_reordered_shape_info* entry;
 
     car = NetCarFromPlayerID(*(tPlayer_ID*)(pContents + 4));
-    if (car != NULL && gNet_mode != 2 && *(int*)((tU8*)car + 0x1d0) == 0 && gCrush_spam_gate == 0) {
+    if (car != NULL && gNet_mode != 2 && car->active == 0 /* x86 +0x1d0 */ && gCrush_spam_gate == 0) {
         ExpandCrush(&crush, (tCompressed_car_crush*)(pContents + 8));
         master_actor = car->car_master_actor;
         crush_spec = car->car_crush_spec;
@@ -30085,23 +30087,21 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0043a5b0(void* pElement, void* pArg2, void* p
 // FUNCTION: CARMA2_HW 0x0043a560
 int C2_NAKED C2_HOOK_FASTCALL FUN_0043a560(void* pThis, void* pArg2, void* pArg3) {
 #ifndef CARPOCALYPSE2_MATCHING
+    /* pThis is the enumerated actor, pArg3 the tCrushNetworkTransformContext. The old code read actor+0x60 (user),
+     * context+0x64 (car) and car+0xe14 (count_detail_levels) at x86 offsets through int casts: on x64 that made
+     * a garbage user pointer and crashed during crush unbending (DoCrushNetwork). */
+    tUser_crush_data* user;
+    tCar_spec* car;
     int i;
-    int count;
-    int** elem;
 
-    elem = *(int***)((tU8*)pThis + 0x60);
-    if (elem == NULL) {
+    user = ((br_actor*)pThis)->user;
+    if (user == NULL) {
         return 0;
     }
-    if ((int)elem[2] != 0) {
-        i = 0;
-        if (0 < *(int*)(*(int*)((tU8*)pArg3 + 0x64) + 0xe14)) {
-            do {
-                FUN_0043a5b0(*elem, pArg2, pArg3);
-                i++;
-                elem++;
-                count = *(int*)(*(int*)((tU8*)pArg3 + 0x64) + 0xe14);
-            } while (i < count);
+    car = ((tCrushNetworkTransformContext*)pArg3)->car;
+    if (user->crush_data != NULL) {
+        for (i = 0; i < car->count_detail_levels; i++) {
+            FUN_0043a5b0(user->models[i], pArg2, pArg3);
         }
     }
     return 0;
@@ -30787,7 +30787,7 @@ int C2_NAKED C2_HOOK_FASTCALL SelectCrushNetwork(undefined4* pField, tPhysics_ob
     tPhysics_object* child;
     tPhysics_object* recursive_child;
 
-    if (pObject != NULL && ((tU8*)pField)[1] != *(tU8*)((tU8*)pObject + 0x190)) {
+    if (pObject != NULL && ((tU8*)pField)[1] != pObject->uid /* x86 +0x190 */) {
         PhysicsError(9, "netphys got messed up");
     }
     total_size = SetObjectNetworkStuff((tU8*)pField, pObject, pMode);
@@ -30796,7 +30796,7 @@ int C2_NAKED C2_HOOK_FASTCALL SelectCrushNetwork(undefined4* pField, tPhysics_ob
             current_data = (tU8*)pField + total_size;
             if (pObject != NULL) {
                 child = pObject->child;
-                while (child != NULL && *(tU8*)((tU8*)child + 0x190) != current_data[1]) {
+                while (child != NULL && child->uid != current_data[1]) {
                     child = child->next;
                 }
                 matching_child = child;
@@ -30805,7 +30805,7 @@ int C2_NAKED C2_HOOK_FASTCALL SelectCrushNetwork(undefined4* pField, tPhysics_ob
             }
             if (pObject != NULL) {
                 child = pObject->child;
-                while (child != NULL && *(tU8*)((tU8*)child + 0x190) != current_data[1]) {
+                while (child != NULL && child->uid != current_data[1]) {
                     child = child->next;
                 }
                 recursive_child = child;
@@ -31377,7 +31377,7 @@ float C2_NAKED C2_HOOK_FASTCALL DoCrushNetwork(tCar_spec* pCar, int pAmount, flo
     br_matrix34 matrix;
 
     pCrush = pCar->car_crush_spec;
-    pCrush_data = (float*)((tU8*)pCrush + 0x154);
+    pCrush_data = (float*)&pCrush->field_0x154; /* x86 +0x154 */
     delta_amount = pAmount * 8;
     amount = (tU16)delta_amount;
     value_x = pCrush->field_0x190;
@@ -31794,20 +31794,19 @@ float C2_NAKED C2_HOOK_FASTCALL DoCrushNetwork(tCar_spec* pCar, int pAmount, flo
 // FUNCTION: CARMA2_HW 0x0043aa20
 void C2_NAKED C2_HOOK_FASTCALL FUN_0043aa20(void* pThis, void* pArg2) {
 #ifndef CARPOCALYPSE2_MATCHING
+    /* pThis is a tCar_crush_shape_info: reset each reordered point (field_0x18 = field_0x2c) and transform it by
+     * pArg2. The old code read count_points (+0xc) and the field_0x18 array pointer through int, truncating
+     * the pointer on x64. */
+    tCar_crush_shape_info* shape = (tCar_crush_shape_info*)pThis;
     int i;
-    int offset;
 
     i = 0;
-    if (0 < *(int*)((tU8*)pThis + 0xc)) {
-        offset = 0;
+    if (0 < shape->count_points) {
         do {
-            *(int*)(*(int*)((tU8*)pThis + 0x18) + offset + 0x18) = *(int*)(*(int*)((tU8*)pThis + 0x18) + offset + 0x2c);
-            *(int*)(*(int*)((tU8*)pThis + 0x18) + offset + 0x1c) = *(int*)(*(int*)((tU8*)pThis + 0x18) + 0x30 + offset);
-            *(int*)(*(int*)((tU8*)pThis + 0x18) + offset + 0x20) = *(int*)(*(int*)((tU8*)pThis + 0x18) + 0x34 + offset);
-            FUN_00434f60((void*)(*(int*)((tU8*)pThis + 0x18) + offset + 0x18), pArg2);
+            shape->field_0x18[i].field_0x18 = shape->field_0x18[i].field_0x2c;
+            FUN_00434f60(&shape->field_0x18[i].field_0x18, pArg2);
             i++;
-            offset += 0x38;
-        } while (i < *(int*)((tU8*)pThis + 0xc));
+        } while (i < shape->count_points);
     }
 #else
     __asm {
@@ -32134,8 +32133,8 @@ void C2_NAKED C2_HOOK_FASTCALL WeldCarPartial(tCar_spec* pCar) {
         return;
     }
     physics = pCar->collision_info;
-    ExpandVector3(&pos, (tCompressed_vector3*)((tU8*)physics + 0x484), -1.f, 1.f);
-    weld_y = DRU16ToScalar(*(tU16*)((tU8*)physics + 0x48a), -2.5f, 2.5f);
+    ExpandVector3(&pos, &physics->field_0x484, -1.f, 1.f); /* x86 +0x484 */
+    weld_y = DRU16ToScalar(*(tU16*)&physics->field_0x48a, -2.5f, 2.5f); /* x86 +0x48a */
     if (spec->field_0x4b8 != 0) {
         if (spec->field_0x548.v[0] != pos.v[0]
                 || spec->field_0x548.v[1] != pos.v[1]
@@ -32888,7 +32887,7 @@ void C2_NAKED C2_HOOK_FASTCALL ApplySmashTriggerNumber(tPhysics_object* pObject,
             if (gNet_mode != eNet_mode_none) {
                 id = NetPlayerFromCar(car) - gNet_players;
             } else {
-                id = *(tU16*)((tU8*)car + 0x80);
+                id = *(tU16*)&car->car_ID; /* x86 +0x80 */
             }
         } else {
             id = -1;
@@ -33480,7 +33479,7 @@ float C2_NAKED C2_HOOK_FASTCALL SmashEnvironment(tPhysics_object* pObject, undef
             BrActorToActorMatrix34(&actor_to_world, actor, gUniverse_actor);
             SmashItIntoVerySmallPiecesIndeed(pObject, spec, 0, &spec->mode_data.shrapnel.connotations, seed,
                 &scaled, pArg4, pArg4, actor, time, (undefined4)gCount_shrapnel_shower_calls, &actor_to_world, NULL,
-                &face->normal, pArg3, (undefined4)(uintptr_t)pArg6, pArg8);
+                &face->normal, pArg3, pArg6, pArg8);
             if (!pArg8) {
                 ApplySmashTriggerNumber(pObject, face, pArg3, pArg4, pArg5, pArg6, pArg7);
             }

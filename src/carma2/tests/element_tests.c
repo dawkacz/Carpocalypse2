@@ -1,10 +1,12 @@
 #include "car.h"
+#include "crush.h"
 #include "opponent.h"
 #include "smashing.h"
 #include "sound.h"
 #include "piping.h"
 #include "globvars.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -472,6 +474,59 @@ static void test_replay_check_car_pos(void) {
     gCar_ptr = NULL;
 }
 
+/* The 64-bit port replaced raw x86 byte offsets with named fields (KangerooJump, BendCar, TotallySpamTheModel,
+ * QueueNonCarCuboidActivation, network physics packing, ...). Invariant: on x86 each named field sits exactly at
+ * the offset the old code used, so build32 behaviour is unchanged; on x64 the fields simply move. */
+static void test_x86_offsets_of_named_fields(void) {
+#if defined(_M_IX86)
+    static const struct { const char* name; size_t got; size_t want; } checks[] = {
+        { "tPhysics_object.v", offsetof(tPhysics_object, v), 0x68 },
+        { "tPhysics_object.omega", offsetof(tPhysics_object, omega), 0x74 },
+        { "tPhysics_object.transform_matrix", offsetof(tPhysics_object, transform_matrix), 0x8c },
+        { "tPhysics_object.bb1", offsetof(tPhysics_object, bb1), 0x24 },
+        { "tPhysics_object.disable_move_rotate", offsetof(tPhysics_object, disable_move_rotate), 0xec },
+        { "tPhysics_object.uid", offsetof(tPhysics_object, uid), 0x190 },
+        { "tPhysics_object.field_0x274", offsetof(tPhysics_object, field_0x274), 0x274 },
+        { "tPhysics_object.field_0x484", offsetof(tPhysics_object, field_0x484), 0x484 },
+        { "tCar_spec.car_ID", offsetof(tCar_spec, car_ID), 0x80 },
+        { "tCar_spec.driver_name", offsetof(tCar_spec, driver_name), 0xec },
+        { "tCar_spec.invulnerable_no_damage", offsetof(tCar_spec, invulnerable_no_damage), 0x1b8 },
+        { "tCar_spec.invulnerable_no_wastage", offsetof(tCar_spec, invulnerable_no_wastage), 0x1bc },
+        { "tCar_spec.active", offsetof(tCar_spec, active), 0x1d0 },
+        { "tCar_spec.use_shell_model", offsetof(tCar_spec, use_shell_model), 0xe24 },
+        { "tCar_spec.repair_time", offsetof(tCar_spec, repair_time), 0x18a4 },
+        { "tCar_spec.softness_factor", offsetof(tCar_spec, softness_factor), 0x18d0 },
+        { "tCar_crush_spec.bendability_factor", offsetof(tCar_crush_spec, bendability_factor), 0x148 },
+        { "tCar_crush_spec.bend_z_min", offsetof(tCar_crush_spec, bend_z_min), 0x14c },
+        { "tCar_crush_spec.bend_z_max", offsetof(tCar_crush_spec, bend_z_max), 0x150 },
+        { "tCar_crush_spec.field_0x154", offsetof(tCar_crush_spec, field_0x154), 0x154 },
+        { "tCar_crush_spec.snappability_factor", offsetof(tCar_crush_spec, snappability_factor), 0x4bc },
+        { "tCar_crush_spec.actor", offsetof(tCar_crush_spec, actor), 0x4cc },
+        { "tTrackSoundGenerator.fx", offsetof(tTrackSoundGenerator, fx), 0x4 },
+        { "tTrackSoundGenerator.fx2_noncar", offsetof(tTrackSoundGenerator, fx2_noncar), 0x4c },
+        { "br_actor.t.t.mat", offsetof(br_actor, t.t.mat), 0x2c },
+        { "br_actor.t.t.translate.t", offsetof(br_actor, t.t.translate.t), 0x50 },
+        { "br_actor.type_data", offsetof(br_actor, type_data), 0x5c },
+        { "br_actor.user", offsetof(br_actor, user), 0x60 },
+        { "tCar_spec.count_detail_levels", offsetof(tCar_spec, count_detail_levels), 0xe14 },
+        { "tUser_crush_data.crush_data", offsetof(tUser_crush_data, crush_data), 0x8 },
+        { "tCrushNetworkTransformContext.crush_data", offsetof(tCrushNetworkTransformContext, crush_data), 0x60 },
+        { "tCrushNetworkTransformContext.car", offsetof(tCrushNetworkTransformContext, car), 0x64 },
+        { "tCar_crush_shape_info.count_points", offsetof(tCar_crush_shape_info, count_points), 0xc },
+        { "tCar_crush_shape_info.field_0x18", offsetof(tCar_crush_shape_info, field_0x18), 0x18 },
+        { "sizeof tCar_crush_reordered_shape_info", sizeof(tCar_crush_reordered_shape_info), 0x38 },
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(checks) / sizeof(checks[0]); i++) {
+        if (checks[i].got != checks[i].want) {
+            printf("FAIL x86 offset %s: 0x%x, expected 0x%x\n", checks[i].name, (unsigned)checks[i].got, (unsigned)checks[i].want);
+            g_failed = 1;
+        }
+    }
+#endif
+}
+
 int main(void) {
     test_collectible_index();
     test_skid();
@@ -482,6 +537,7 @@ int main(void) {
     test_replay_single_session();
     test_replay_apply_car_pos();
     test_replay_check_car_pos();
+    test_x86_offsets_of_named_fields();
     if (g_failed) {
         printf("element tests failed\n");
         return 1;

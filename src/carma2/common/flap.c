@@ -4991,7 +4991,7 @@ int C2_NAKED C2_HOOK_FASTCALL TrySplitCarOnVerticalForce(tPhysics_joint_data* pJ
             }
             if (can_split) {
                 force_threshold = (car->collision_info->M * gMin_force_to_split_Y_per_tonne)
-                    / (crush_spec->snappability_factor * *(float*)((tU8*)car + 0x18d0));
+                    / (crush_spec->snappability_factor * car->softness_factor);
                 if (force_threshold < total_force
                         && SplitCheck(car, 1, NULL, crush_spec->split_y_pos, split_plane) != 0) {
                     ScaleCollisionImpulses((tCollision_contact*)joint_base, pForces, pCount, split_joint_indices, split_joint_count, force_threshold);
@@ -5311,7 +5311,7 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00430e30(tPhysics_joint_data* pJoint_data, flo
                 crush_spec = car->car_crush_spec;
                 car_physics = car->collision_info;
                 force_threshold = (car_physics->M * gMin_force_to_split_XZ_per_tonne)
-                    / (crush_spec->snappability_factor * *(float*)((tU8*)car + 0x18d0));
+                    / (crush_spec->snappability_factor * car->softness_factor);
                 if (force_threshold <= pForces[joint_index]) {
                     hit_count = 0;
                     face_index = car_physics->box_face_start;
@@ -5321,7 +5321,7 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00430e30(tPhysics_joint_data* pJoint_data, flo
                                 goto found_two_faces;
                             }
                             face = &gFace_list__car[face_index];
-                            face_vertices = (float*)((tU8*)face + 4);
+                            face_vertices = face->v[0].v; /* x86 face + 4: after the material pointer */
                             for (edge_index = 0; edge_index < 3; edge_index++) {
                                 next_edge_index = (edge_index + 1) % 3;
                                 if (PointEdgeDistSq(&joint_data->anchor2, &face->v[edge_index], &face->v[next_edge_index])
@@ -6297,7 +6297,7 @@ void C2_NAKED C2_HOOK_FASTCALL BendCar(tCar_spec* pCar, br_angle pAngle_x, br_an
         ApplyRandomDamageToCar(pCar, gMin_bend_damage, gMax_bend_damage);
     }
 
-    *(int*)((tU8*)pCar + 0xe24) = 0;
+    pCar->use_shell_model = 0; /* x86 car+0xe24; the raw offset hit another field on x64 */
     fVar3 = (pCar->collision_info->bb1.max.v[0] - pCar->collision_info->bb1.min.v[0]) * gFloat_00589ae8;
     fVar2 = pCar->collision_info->bb1.max.v[2];
     fVar4 = (pCar->collision_info->bb1.max.v[1] - pCar->collision_info->bb1.min.v[1]) * gFloat_00589ae8;
@@ -7111,7 +7111,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_00438e50(void) {
         crush_spec = car->car_crush_spec;
         bend_position.v[0] = 0.f;
         bend_position.v[1] = collision_info->bb1.max.v[1];
-        bend_position.v[2] = *(br_scalar*)((tU8*)crush_spec + 0x14c);
+        bend_position.v[2] = crush_spec->bend_z_min; /* x86 +0x14c */
         BendCar(car, 0xe002, 0, 0, (br_vector3*)&bend_position, collision_info->bb1.max.v[2], 0);
         break;
     case 1:
@@ -7120,7 +7120,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_00438e50(void) {
         crush_spec = car->car_crush_spec;
         bend_position.v[0] = 0.f;
         bend_position.v[1] = collision_info->bb1.min.v[1];
-        bend_position.v[2] = *(br_scalar*)((tU8*)crush_spec + 0x14c);
+        bend_position.v[2] = crush_spec->bend_z_min; /* x86 +0x14c */
         BendCar(car, 0x1ffe, 0, 0, (br_vector3*)&bend_position, collision_info->bb1.max.v[2], 0);
         break;
     case 2:
@@ -7129,7 +7129,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_00438e50(void) {
         crush_spec = car->car_crush_spec;
         bend_position.v[0] = collision_info->bb1.min.v[0];
         bend_position.v[1] = 0.f;
-        bend_position.v[2] = *(br_scalar*)((tU8*)crush_spec + 0x14c);
+        bend_position.v[2] = crush_spec->bend_z_min; /* x86 +0x14c */
         BendCar(car, 0, 0xe002, 0, (br_vector3*)&bend_position, collision_info->bb1.max.v[2], 0);
         break;
     case 3:
@@ -7138,7 +7138,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_00438e50(void) {
         crush_spec = car->car_crush_spec;
         bend_position.v[0] = collision_info->bb1.max.v[0];
         bend_position.v[1] = 0.f;
-        bend_position.v[2] = *(br_scalar*)((tU8*)crush_spec + 0x14c);
+        bend_position.v[2] = crush_spec->bend_z_min; /* x86 +0x14c */
         BendCar(car, 0, 0x1ffe, 0, (br_vector3*)&bend_position, collision_info->bb1.max.v[2], 0);
         break;
     case 4:
@@ -7147,7 +7147,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_00438e50(void) {
         crush_spec = car->car_crush_spec;
         bend_position.v[0] = (collision_info->bb1.max.v[0] + collision_info->bb1.min.v[0]) * gFLOAT_00589a2c;
         bend_position.v[1] = (collision_info->bb1.max.v[1] + collision_info->bb1.min.v[1]) * gFLOAT_00589a2c;
-        bend_position.v[2] = *(br_scalar*)((tU8*)crush_spec + 0x150);
+        bend_position.v[2] = crush_spec->bend_z_max; /* x86 +0x150 */
         BendCar(car, 0, 0, 0x1ffe, (br_vector3*)&bend_position, collision_info->bb1.min.v[2], 0);
         break;
     default:

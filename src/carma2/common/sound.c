@@ -795,9 +795,9 @@ intptr_t C2_NAKED C2_HOOK_FASTCALL FoundSoundSource(br_actor* pActor, void* pCon
     generator = &gProgram_state.track_sound_generators[index];
     entry->generator = generator;
 
-    source = (char*)((tU8*)generator + 0x4);
+    source = (char*)&generator->fx; /* x86 +0x4 */
     if (generator->type == kSoundGeneratorType_noncar && pActor->identifier[3] == '!') {
-        source = (char*)((tU8*)generator + 0x4c);
+        source = (char*)&generator->fx2_noncar; /* x86 +0x4c */
     }
     memcpy(&entry->soundfx, source, sizeof(entry->soundfx));
     entry->pos = pActor->t.t.translate.t;

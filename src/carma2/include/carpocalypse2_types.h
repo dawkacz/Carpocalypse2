@@ -3849,6 +3849,8 @@ typedef struct {
     undefined field_0x7c[8];
     br_face* smash_face_a;  /* 0x84 (spec + 0x98): the faces already marked by SmashSpecRecordEdgeFace */
     br_face* smash_face_b;  /* 0x88 (spec + 0x9c) */
+    tU8 smash_flags_a;      /* 0x8c (spec + 0xa0): edge flags recorded for smash_face_a */
+    tU8 smash_flags_b;      /* 0x8d (spec + 0xa1) */
 } tSmashable_item_spec_texture_change;
 
 typedef struct {

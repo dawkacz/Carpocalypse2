@@ -3019,7 +3019,7 @@ void C2_NAKED C2_HOOK_FASTCALL CollideShitMine(tPhysics_object* pObject1, tPhysi
         }
         if (car != NULL && car->driver != 0
                 && (car->driver == 4 || car->driver == 2 || car->driver == 3)
-                && (*(tU32*)((tU8*)car + 0x100) & 0x10000) != 0) {
+                && (*(tU32*)&car->driver_name[0x100 - 0xec] & 0x10000) != 0) /* x86 car+0x100 lies inside driver_name; anchor it there so x64 reads the same bytes */ {
             goto collision;
         }
         if (other_object->flags_0x238 == '@') {
@@ -4434,7 +4434,7 @@ int C2_HOOK_FASTCALL GotTimeOrPower(tPowerup* powerup, tCar_spec* car) {
 
 // FUNCTION: CARMA2_HW 0x004dcae0
 int C2_HOOK_FASTCALL TrashBodywork(tPowerup* powerup, tCar_spec* car) {
-    TotallySpamTheModel(car, (float)(*(float*)((unsigned char*)car + 0x18d0) * gFLOAT_0058ac40 * gDOUBLE_0058ac48));
+    TotallySpamTheModel(car, (float)(car->softness_factor * gFLOAT_0058ac40 * gDOUBLE_0058ac48));
     if (car != NULL && car->driver == eDriver_local_human) {
         DRS3StartSound2(gXXX_outlet, 0x1388, 1, 0xff, 0xff, -1, -1);
         DRS3StartSound2(gXXX_outlet, 0x1389, 1, 0xff, 0xff, -1, -1);
@@ -4593,7 +4593,7 @@ int C2_NAKED C2_HOOK_FASTCALL HitMine(tPowerup* powerup, tCar_spec* car) {
     car->collision_info->omega.v[0] += FRandomPosNeg(powerup->float_params[3]) * gDouble_0058abe8 / car->collision_info->M;
     if (car != NULL) {
       if (car->driver > 5) {
-        f = *(float*)((unsigned char*)car + 0x18d0) * gDOUBLE_0058ac48;
+        f = car->softness_factor * gDOUBLE_0058ac48;
         if (!car->invulnerable_no_damage) {
             j = 0;
             max_damage = (int)(f * gFLOAT_0058ac8c);
@@ -5182,11 +5182,12 @@ int C2_HOOK_FASTCALL KangerooJump(tPowerup* powerup, tCar_spec* car) {
 
     PlayExclusiveFFBEffect("Kangeroo", 0);
     PratcamEvent(0x2a);
-    *(float*)((tU8*)car->collision_info + 0x6c) = powerup->float_params[0] * gConst_kangeroo_force_factor + *(float*)((tU8*)car->collision_info + 0x6c);
+    /* x86 +0x6c is v.v[1]: the raw offset hit transform data on x64 */
+    car->collision_info->v.v[1] = powerup->float_params[0] * gConst_kangeroo_force_factor + car->collision_info->v.v[1];
     if (car != NULL && car->driver == eDriver_local_human) {
         DRS3StartSound(gXXX_outlet, 0x2332);
     }
-    *((tU8*)car->collision_info + 0xec) = 0;
+    car->collision_info->disable_move_rotate = 0; /* x86 +0xec */
     return powerup - gPowerup_array;
 }
 
@@ -6696,7 +6697,7 @@ void C2_HOOK_FASTCALL ResetInvulnerability(tPowerup* powerup, tCar_spec* car) {
         }
     }
     car->invulnerable_no_crushage = 0;
-    *(int *)((tU8 *)car + 0x1b8) = 0;
+    car->invulnerable_no_damage = 0; /* x86 +0x1b8 */
 }
 
 // FUNCTION: CARMA2_HW 0x004dc8d0

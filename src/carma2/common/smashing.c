@@ -1075,10 +1075,10 @@ void C2_NAKED C2_HOOK_FASTCALL QueueNonCarCuboidActivation(br_actor* pActor, tNo
 
     time = GetTotalTime();
     if (pActor == NULL || pActor->identifier == NULL || pActor->identifier[0] != '&') {
-        matrix = (br_matrix34*)((tU8*)pContext + 0x8c);
+        /* pContext is the tPhysics_object that hit the cuboid; x86 +0x8c is its transform_matrix (shifted on x64) */
+        matrix = &((tPhysics_object*)pContext)->transform_matrix;
     } else {
-        pActor = (br_actor*)((tU8*)pActor + 0x2c);
-        matrix = (br_matrix34*)pActor;
+        matrix = &pActor->t.t.mat; /* x86 actor+0x2c */
     }
     activation = pActivations->activations;
     for (i = 0; i < pActivations->count_activations; i++, activation++) {
@@ -1128,7 +1128,7 @@ void C2_NAKED C2_HOOK_FASTCALL QueueNonCarCuboidActivation(br_actor* pActor, tNo
                 column_offset += sizeof(tTrack_square);
             } while (column_x <= (int)(max_column_x & 0xff));
         }
-        delayed.field_0x0 = *(br_vector3*)((tU8*)pContext + 0x68);
+        delayed.field_0x0 = ((tPhysics_object*)pContext)->v; /* x86 +0x68 */
         delayed.field_0xc = *(br_vector3*)((tU8*)matrix + 0x24);
         delayed.field_0x18 = (undefined4*)((tU8*)activation + 0x24);
         delayed.count_actions = search.count;
@@ -1442,7 +1442,7 @@ int C2_HOOK_CDECL FUN_004edb20(br_actor* pActor, tSmash_actor_search_context* pC
 }
 
 // FUNCTION: CARMA2_HW 0x004edbe0
-void C2_NAKED C2_HOOK_FASTCALL FUN_004edbe0(tSmashable_item_spec* param_1, tPhysics_object* param_2, tShrapnel_side_effects* param_3, undefined4 param_4, float param_5) {
+void C2_NAKED C2_HOOK_FASTCALL FUN_004edbe0(tSmashable_item_spec* param_1, tPhysics_object* param_2, tShrapnel_side_effects* param_3, const br_vector3* param_4, float param_5) {
 #ifndef CARPOCALYPSE2_MATCHING
   tU32 now;
   int side_idx;
@@ -2360,7 +2360,7 @@ void C2_HOOK_FASTCALL TouchCollectibleActor(tPhysics_object* pObject, br_actor* 
 }
 
 // FUNCTION: CARMA2_HW 0x004ed490
-void C2_NAKED C2_HOOK_FASTCALL SmashItIntoVerySmallPiecesIndeed(tPhysics_object* pObject, tSmashable_item_spec* pSpec, uintptr_t pArg3, tConnotations* pConnotations, tU32 pSeed, const br_vector3* pArg6, const br_vector3* pPoint, const br_vector3* pSound_position, br_actor* pActor, tU32 pTime, undefined4 pArg11, br_matrix34* pTransform, br_bounds3* pBounds, br_vector3* pPosition, float pDistance, undefined4 pArg16, int pFlag) {
+void C2_NAKED C2_HOOK_FASTCALL SmashItIntoVerySmallPiecesIndeed(tPhysics_object* pObject, tSmashable_item_spec* pSpec, uintptr_t pArg3, tConnotations* pConnotations, tU32 pSeed, const br_vector3* pArg6, const br_vector3* pPoint, const br_vector3* pSound_position, br_actor* pActor, tU32 pTime, undefined4 pArg11, br_matrix34* pTransform, br_bounds3* pBounds, br_vector3* pPosition, float pDistance, const br_vector3* pArg16, int pFlag) {
 #ifndef CARPOCALYPSE2_MATCHING
     int i;
     tCar_spec* owner;
@@ -2868,7 +2868,7 @@ void C2_NAKED C2_HOOK_FASTCALL FlushSmashQueue(int pFlush_powerups) {
                             (float)sqrt(BR_SQR(queued_smash->field_0x20.v[1])
                                 + BR_SQR(queued_smash->field_0x20.v[2])
                                 + BR_SQR(queued_smash->field_0x20.v[0])),
-                            (undefined4)(uintptr_t)&queued_smash->field_0x20, queued_smash->field_0x3c);
+                            &queued_smash->field_0x20, queued_smash->field_0x3c); /* pArg16 is a vector pointer: an undefined4 cast truncated it on x64 */
                     }
                 }
                 if (smashable->funk_material != NULL) {
@@ -3802,12 +3802,12 @@ void C2_NAKED C2_HOOK_FASTCALL DoPowerupRespawnSmash(br_actor *pActor) {
 
     if (gPowerup_respawn_sound_count != 0) {
         DRS3StartSound3D(gXXX_outlet, gPowerup_respawn_sound_ids[IRandomBetween(0, gPowerup_respawn_sound_count - 1)],
-            (br_vector3*)((tU8*)pActor + 0x50), &gZero_v__car,
+            &pActor->t.t.translate.t, &gZero_v__car, /* x86 actor+0x50 */
             1, 0xff, IRandomBetween(0xe000, 0x12000), 0x10000);
     }
     pBounds = &pActor->model->bounds;
     if (gPed_676914 == 0) {
-        if (PointOutOfSight((br_vector3*)((tU8*)pActor + 0x50), *(undefined4*)&gYon_squared, gYon_squared) != 0) {
+        if (PointOutOfSight(&pActor->t.t.translate.t, *(undefined4*)&gYon_squared, gYon_squared) != 0) {
             goto check_spill;
         }
     }

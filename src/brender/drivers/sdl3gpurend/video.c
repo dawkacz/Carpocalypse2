@@ -1652,6 +1652,10 @@ void SDL3GPUREND_DeferFreeImage(HVIDEO hVideo, SDL_GPUTexture* texture, SDL_GPUS
     if (sampler) SDL3_ReleaseGPUSampler(hVideo->device, sampler);
 }
 
+HVIDEO SDL3GPUREND_LiveVideo(void) {
+    return g_sdl3gpurend_video;
+}
+
 void SDL3GPUREND_DeferFreeBuffer(HVIDEO hVideo, SDL_GPUBuffer* buffer) {
     if (buffer)
         SDL3_ReleaseGPUBuffer(hVideo->device, buffer);

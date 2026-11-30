@@ -1928,9 +1928,9 @@ void C2_NAKED C2_HOOK_FASTCALL PlayerIsInfected(tNet_game_player_info* pPlayer) 
 
     if (pPlayer->field_0x80 == 0) {
         DisposeKevStuffCar(pPlayer->car);
-        *(int*)((tU8*)pPlayer->car + 0x1bc) = 1;
+        pPlayer->car->invulnerable_no_wastage = 1; /* x86 +0x1bc; raw offset shifted on x64 */
         pPlayer->car->invulnerable_no_crushage = 1;
-        *(int*)((tU8*)pPlayer->car + 0x1b8) = 1;
+        pPlayer->car->invulnerable_no_damage = 1; /* x86 +0x1b8 */
         pPlayer->field_0x80 = 1;
         offset = 0x18a8;
         do {
@@ -4378,7 +4378,7 @@ void C2_NAKED C2_HOOK_FASTCALL SendCarData(tU32 pNext_frame_time) {
         }
 
         for (j = 1; j < gNumber_of_net_players; j++) {
-            if (i == j && car->collision_info->field_0x49c == *(tU32*)((tU8*)car->collision_info + 0x274)) {
+            if (i == j && car->collision_info->field_0x49c == *(tU32*)&car->collision_info->field_0x274 /* x86 +0x274 */) {
                 /* the player's own car, and nothing new to tell them */
                 continue;
             }
@@ -6446,7 +6446,7 @@ void C2_HOOK_FASTCALL CompressCarDataChunk(tU8* pChunk, int pPlayer_index) {
     actor = car->car_master_actor;
     *(tS16*)(pChunk + 2) = (tS16)BrRadianToAngle(atan2(actor->t.t.mat.m[2][0], actor->t.t.mat.m[2][2]));
     *(int*)(pChunk + 4) = gNet_players[pPlayer_index].ID;
-    *(int*)(pChunk + 0x10) = *(int*)((tU8*)car + 0x18a4);
+    *(int*)(pChunk + 0x10) = *(int*)&car->repair_time; /* x86 car+0x18a4 */
 }
 
 // FUNCTION: CARMA2_HW 0x00499220
