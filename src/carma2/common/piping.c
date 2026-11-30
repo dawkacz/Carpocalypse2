@@ -1163,7 +1163,9 @@ void C2_NAKED C2_HOOK_CDECL ARDoSingleVariedSession(int pType, uintptr_t pOwner,
         va_end(ap);
         memcpy(buffer, &pOwner, sizeof(uintptr_t));
 
-        ARAddDataToSession(pType, pOwner, buffer, LengthOfChunk(buffer, pType) - sizeof(void*));
+        /* ARAddDataToSession writes the owner itself: pass only the data after it (as ARAddVariedDataToSession
+         * does). Passing the whole buffer stored the owner twice and shifted every PipeSingle* chunk. */
+        ARAddDataToSession(pType, pOwner, buffer + sizeof(uintptr_t), LengthOfChunk(buffer, pType) - sizeof(void*));
     }
     AREndPipingSession();
 #else
@@ -1984,7 +1986,9 @@ int C2_NAKED C2_HOOK_FASTCALL CheckCar(tPipe_chunk* pChunk_ptr, int pChunk_count
         }
         if (car == gCar_ptr) {
             BrVector3Copy(&gCar_pos, (br_vector3*)&transformation->m[3][0]);
-            BrVector3InvScale(&com_offset_c, &car->pos, WORLD_SCALE);
+            /* Centre-of-mass offset (car + 0x58 in the original), not the car's world position: using pos
+             * put the scanned position, and so the replay panning cameras placed from it, far off. */
+            BrVector3InvScale(&com_offset_c, &car->centre_of_mass_world_scale, WORLD_SCALE);
             BrMatrix34ApplyV(&com_offset_w, &com_offset_c, transformation);
             BrVector3Accumulate(&gCar_pos, &com_offset_w);
             BrVector3Sub(&difference, &gCar_pos, &gReference_pos);
@@ -3551,7 +3555,7 @@ void C2_HOOK_FASTCALL AddProxRayToPipingSession(int pRay_index, tCar_spec* pCar,
 }
 
 // FUNCTION: CARMA2_HW 0x004c8870
-void C2_HOOK_FASTCALL PipeSingleShrapnelShower(uintptr_t pId, undefined4 pArg2, undefined4 pArg3, undefined4 pArg4, br_vector3* pArg5, br_vector3* pArg6, float pArg7, br_vector3* pArg8, br_vector3* pArg9, undefined4 pArg10, br_bounds3* pArg11, undefined4 pArg12, br_matrix34* pArg13, br_vector3* pArg14, void* pArg15) {
+void C2_HOOK_FASTCALL PipeSingleShrapnelShower(uintptr_t pId, undefined4 pArg2, undefined4 pArg3, uintptr_t pArg4, br_vector3* pArg5, br_vector3* pArg6, float pArg7, br_vector3* pArg8, br_vector3* pArg9, int* pArg10, br_bounds3* pArg11, br_actor* pArg12, br_matrix34* pArg13, br_vector3* pArg14, void* pArg15) {
     /* Laid out by tPipe_chunk_shrapnel_shower (x86 data offsets = field name - 4): pArg12 (actor) and pArg10
      * (shrapnel spec) are pointers and keep 8 bytes on x64. */
     ARDoSingleVariedSession(0x1e, pId, 14,
@@ -5117,18 +5121,24 @@ replay_reset_callbacks:
                                     callback = &gPipe_callbacks[local_34->type];
                                 }
                                 gPipe_buffer_end_marker = saved_end_marker;
+                                /* Handlers as in the original's jump table (0x00403708): flags 1 re-applies the chunk,
+                                 * flags 2 and 3 apply the owner's previous chunk (undo_target) to step back, and only
+                                 * flags 4/5 call undo. The port called reset() for 1 and undo() for 2/3; undo is NULL
+                                 * for the car / wheel chunks (flags 3), so stepping or rewinding jumped to address 0. */
                                 switch (callback->flags) {
                                 case 1:
-                                    if (callback->reset != NULL) {
-                                        callback->reset();
+                                    if (callback->apply != NULL) {
+                                        callback->apply(&current_chunk);
                                         goto reverse_advance_chunk;
                                     }
                                     break;
                                 case 2:
-                                    if (callback->undo != NULL) {
+                                    if (callback->apply != NULL) {
                                         if (undo_target != NULL) {
+                                            tPipe_chunk* previous = (tPipe_chunk*)undo_target;
+
                                             gPipe_undo_enabled = 1;
-                                            callback->undo(&current_chunk, (tPipe_chunk*)undo_target);
+                                            callback->apply(&previous);
                                             gPipe_undo_enabled = 0;
                                         }
                                         goto reverse_advance_chunk;
@@ -5137,8 +5147,10 @@ replay_reset_callbacks:
                                 case 3:
                                     if (callback->apply != NULL) {
                                         if (undo_target != NULL) {
+                                            tPipe_chunk* previous = (tPipe_chunk*)undo_target;
+
                                             gPipe_undo_enabled = 1;
-                                            callback->undo(&current_chunk, (tPipe_chunk*)undo_target);
+                                            callback->apply(&previous);
                                             gPipe_undo_enabled = 0;
                                             goto reverse_advance_chunk;
                                         }
@@ -5985,7 +5997,7 @@ void C2_HOOK_FASTCALL PipeSingleRepulseRay(int pIndex, br_vector3* pOrigin, br_v
 
 #pragma auto_inline(off)
 // FUNCTION: CARMA2_HW 0x004c8bf0
-void C2_HOOK_FASTCALL FUN_004c8bf0(int pId, tU8 pValue_1, char pValue_2, char pValue_3) {
+void C2_HOOK_FASTCALL FUN_004c8bf0(uintptr_t pId, tU8 pValue_1, char pValue_2, char pValue_3) {
     ARDoSingleVariedSession(0x2c, pId, 3,
         2, 0, pValue_1,
         1, 2, pValue_2,

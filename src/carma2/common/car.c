@@ -1191,7 +1191,9 @@ void C2_NAKED C2_HOOK_FASTCALL SetUpPanningCamera(tCar_spec* c) {
     BrVector3SetFloat(&tv, 0.f, 1.f, 0.f);
     BrVector3Cross(&perp, &tv, &dir);
     ts = BrVector3Length(&perp);
-    if (ts < 10.f) {
+    /* 0.1 in the original (0x004107c7, gMatchFloat_00589470); 10 skipped the set-up whenever the car had
+     * moved less than 10 units sideways, leaving the camera where it was. */
+    if (ts < 0.1f) {
         return;
     }
     ts = 2.f / ts;
@@ -4871,7 +4873,11 @@ check_camera:
         PointCameraAtCar(&c->pos, mat, 1.f);
         return;
     }
+    /* Original (0x410566): more than 5m away re-places the camera at once; within 5m it is re-placed only
+     * when a face blocks the line from the car to the camera. The port had the two cases the other way. */
     if (d > 25.f) {
+        SetUpPanningCamera(c);
+    } else {
         br_vector3 dir;
         br_vector3 normal;
         br_scalar t;
@@ -5262,6 +5268,12 @@ int C2_NAKED C2_HOOK_FASTCALL IncidentCam(tCar_spec* c, tU32 pTime) {
         }
     } else {
         gCamera_incident_flag = 1;
+    }
+    /* No incident to show: the original returns 0 here (0x0040fc79 -> 0x0040fd1a) and lets the caller pan.
+     * Falling through reached the retry tail below, which re-ran SetUpPanningCamera every frame and made
+     * the action-tracking camera jump to a new random spot each frame. */
+    if (gCamera_incident_mode == 3) {
+        return 0;
     }
     switch (gCamera_incident_mode) {
         case 0:

@@ -719,7 +719,7 @@ typedef struct {
  * the x86 offsets; the actor and shrapnel spec pointers move on x64. */
 typedef struct {
     uintptr_t field_0x0;    /* owner */
-    tU32 field_0x4;
+    uintptr_t field_0x4;    /* smashed part (tCar_crush_smashable_part*), 0 = none; pointer-sized on x64 */
     br_vector3 field_0x8;
     br_vector3 field_0x14;
     br_vector3 field_0x20;

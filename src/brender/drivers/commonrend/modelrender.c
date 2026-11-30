@@ -202,7 +202,10 @@ void StoredSDL3GPURENDRenderGroup(br_geometry_stored* self, br_renderer* rendere
         int cull_i = 0;
         if (renderer->state.current->cull.type != BRT_TWO_SIDED
             && renderer->state.current->cull.type != BRT_NONE) {
-            cull_i = mvp_reverses_winding(&model.mvp) ? 2 : 1;
+            /* cache.c flips the depth axis of parallel projections (near = 0), which negates the
+             * determinant without changing the on-screen winding: undo that for the test. */
+            br_boolean depth_flipped = renderer->state.current->matrix.view_to_screen_hint == BRT_PARALLEL;
+            cull_i = (mvp_reverses_winding(&model.mvp) != depth_flipped) ? 2 : 1;
         }
 
         SDL_GPUGraphicsPipeline* pipeline = blending_on
@@ -234,7 +237,12 @@ void StoredSDL3GPURENDRenderGroup(br_geometry_stored* self, br_renderer* rendere
         if (st->surface.force_front)
             SDL3GPUREND_FlushTransparent(hVideo); /* forced-front draws stay on top of the alpha queue */
         br_boolean queued = BR_FALSE;
-        if (blending_on && !depth_off
+        if (hVideo->postOverlayMode) {
+            /* Drawn after the 2D overlay composite instead (SDL3GPUREND_SetDrawAbove2D). */
+            queued = SDL3GPUREND_QueuePostOverlay(hVideo, pipeline, self->vbo, self->vboOffset,
+                self->ibo, self->iboOffset, texture, sampler, groupinfo->count,
+                (uint32_t)(groupinfo->offset / sizeof(br_uint_16)), &model);
+        } else if (blending_on && !depth_off
             && (st->hidden.type == BRT_BUCKET_AND_BUFFER || st->hidden.type == BRT_BUCKET_SORT)
             && groupinfo->group->nvertices != 0) {
             const struct v11group* gp = groupinfo->group;

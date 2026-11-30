@@ -49,8 +49,6 @@ extern void C2_HOOK_FASTCALL WorkerPedMoveUndo(tPedestrian* pPed, int field_0x6,
 extern void C2_HOOK_FASTCALL WorkerPedStatus(uintptr_t field_0x0, tU8 field_0x4, tU8 field_0x5, tU8 field_0x6, tU8 field_0x7, tU8 field_0x9, tU8 field_0xb, br_vector3* p0xc, br_vector3* p0x18, br_vector3* p0x24);
 extern void C2_HOOK_FASTCALL WorkerPedStatusUndo(uintptr_t field_0x0, tU8 field_0x4, tU8 field_0x5, tU8 field_0x6, tU8 field_0x7, tU8 field_0x8, tU8 field_0xa, br_vector3* p0xc, br_vector3* p0x18, br_vector3* p0x24);
 extern tCar_spec* C2_HOOK_FASTCALL GetCarSpec(tVehicle_type pCategory, int pIndex);
-// FUN_004ca650 ignores its (fake-this)call edx argument and the original callers do not set it.
-typedef void (C2_HOOK_FASTCALL *tPedFPChangeNoEdx)(tPedestrian* pPed, float pSpeed);
 // Real (already implemented elsewhere) functions the replay wrappers tail-call.
 extern void C2_HOOK_FASTCALL FUN_004df210(tPowerup* pPowerup, tCar_spec* pCar);
 extern void C2_HOOK_FASTCALL ARUndoPowerupRespawn(br_actor* pActor, int pUnused);
@@ -657,7 +655,7 @@ const tReplay_callback gReplay_callbacks[70] = {
 #ifdef CARPOCALYPSE2_MATCHING
 extern br_actor* C2_HOOK_CDECL BrActorRemove();
 extern void C2_HOOK_FASTCALL FUN_0043c240(tCar_spec* pCar_spec, float* pPlane);
-extern void C2_HOOK_FAKE_THISCALL FUN_004f0380(tU32 pCurrent_time, int pArg2, int* pArg3, tU32 pArg4, uintptr_t pArg5, uintptr_t pArg6, uintptr_t pArg7, uintptr_t pArg8, tU32 pStart_time, tU32 pOwner, uintptr_t pArg11, uintptr_t pArg12, undefined* pArg13, float pArg14, uintptr_t pArg15);
+extern void C2_HOOK_FAKE_THISCALL FUN_004f0380(tU32 pCurrent_time, uintptr_t pArg2, int* pArg3, tU32 pArg4, uintptr_t pArg5, uintptr_t pArg6, uintptr_t pArg7, uintptr_t pArg8, tU32 pStart_time, tU32 pOwner, uintptr_t pArg11, uintptr_t pArg12, undefined* pArg13, float pArg14, uintptr_t pArg15);
 extern br_matrix34 gMatrix34_006b78a0;
 extern char gPed_slick[];
 extern tProgram_state gProgram_state;
@@ -931,7 +929,7 @@ void C2_NAKED C2_HOOK_FASTCALL ApplyCar(tPipe_chunk** pChunk) {
     tCar_spec* car;
     tPipe_car_chunk* chunk;
     br_vector3 scaled;
-    br_vector4 out4;
+    br_vector3 com_offset_w;
 
     if ((code & 0xffffff00u) == 0) {
         car = &gProgram_state.current_car;
@@ -973,10 +971,13 @@ void C2_NAKED C2_HOOK_FASTCALL ApplyCar(tPipe_chunk** pChunk) {
     scaled.v[0] = car->centre_of_mass_world_scale.v[0] * 0.1449275f;
     scaled.v[1] = car->centre_of_mass_world_scale.v[1] * 0.1449275f;
     scaled.v[2] = car->centre_of_mass_world_scale.v[2] * 0.1449275f;
-    BrMatrix34ApplyV(&out4, &scaled, &car->car_master_actor->t.t.mat);
-    car->pos.v[0] += out4.v[3];
-    car->pos.v[1] += out4.v[0];
-    car->pos.v[2] += out4.v[0];
+    /* pos = centre of mass in world space: translation + rotated COM offset, component by component (the
+     * original adds the 3-vector result x/y/z; reading a vector4 here put garbage into the car position the
+     * replay cameras aim at, so they shook and were placed wrong). */
+    BrMatrix34ApplyV(&com_offset_w, &scaled, &car->car_master_actor->t.t.mat);
+    car->pos.v[0] += com_offset_w.v[0];
+    car->pos.v[1] += com_offset_w.v[1];
+    car->pos.v[2] += com_offset_w.v[2];
 
     /* x86 car + 0x4a4 / 0x1340 / 0x135c are speedo_speed / revs / gear. */
     car->speedo_speed = (float)((double)(int)chunk->speedo_speed * 2.1362956633198035e-06);
@@ -2309,14 +2310,18 @@ void C2_HOOK_FASTCALL UndoPedDismember(tPipe_chunk** pChunk, tPipe_chunk* pPrev_
 void C2_HOOK_FASTCALL ApplyPedFPChange(tPipe_chunk** pChunk) {
     tPipe_chunk_ped_fp_change* chunk = (tPipe_chunk_ped_fp_change*)*pChunk;
 
-    return ((tPedFPChangeNoEdx)FUN_004ca650)((tPedestrian*)chunk->field_0x0, *(float*)&chunk->field_0x8);
+    /* Direct call: the cast to a 2-argument type put the speed in the wrong register on x64, where the
+     * dummy edx argument is a real parameter. */
+    return FUN_004ca650((tPedestrian*)chunk->field_0x0, 0, *(float*)&chunk->field_0x8);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca230
 void C2_HOOK_FASTCALL UndoPedFPChange(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
     tPipe_chunk_ped_fp_change* chunk = (tPipe_chunk_ped_fp_change*)*pChunk;
 
-    return ((tPedFPChangeNoEdx)FUN_004ca650)((tPedestrian*)chunk->field_0x0, *(float*)&chunk->field_0x4);
+    /* Direct call: the cast to a 2-argument type put the speed in the wrong register on x64, where the
+     * dummy edx argument is a real parameter. */
+    return FUN_004ca650((tPedestrian*)chunk->field_0x0, 0, *(float*)&chunk->field_0x4);
 }
 
 // FUNCTION: CARMA2_HW 0x004c9b50

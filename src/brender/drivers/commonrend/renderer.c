@@ -235,6 +235,9 @@ static void BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), sceneBegin)(br_renderer
                 (int)((int32_t)ceilf(vp_x + vp_w) - sc_x),
                 (int)((int32_t)ceilf(vp_y + vp_h) - sc_y)};
             SDL3_SetGPUScissor(hVideo->currentPass, &scissor);
+            /* Kept for draws replayed after the overlay (SDL3GPUREND_QueuePostOverlay). */
+            hVideo->sceneViewport = gpu_viewport;
+            hVideo->sceneScissor = scissor;
 
             hVideo->viewportX = (int)vp_x;
             hVideo->viewportY = (int)vp_y;

@@ -48,6 +48,11 @@ typedef struct SDL3GPUREND_DeviceInfo {
 
 void SDL3GPUREND_GetDeviceInfo(SDL3GPUREND_DeviceInfo* info);
 
+/* Non-zero: 3D draws made from now on are drawn after the 2D overlay (HUD, replay panel) is composited,
+ * i.e. on top of it, as the software renderer would when they follow the 2D in the back buffer. Set it
+ * around the draws only (the game's replay mouse cursor), then back to 0. */
+void SDL3GPUREND_SetDrawAbove2D(int pOn);
+
 /*
  * External render callback, invoked inside the driver's frame while a
  * command buffer is active. The first argument is the active

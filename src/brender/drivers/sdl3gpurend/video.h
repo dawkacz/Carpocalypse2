@@ -259,6 +259,20 @@ typedef struct _VIDEO {
     int transparentCount;
     int transparentCap;
 
+    /* Draws made while postOverlayMode is set are recorded here and replayed after the 2D overlay
+     * composite at present (SDL3GPUREND_SetDrawAbove2D), with the scene uniforms, viewport and
+     * scissor they were issued with. */
+    int postOverlayMode;
+    struct sdl3_transparent_draw* postOverlay;
+    int postOverlayCount;
+    int postOverlayCap;
+    shader_data_scene postOverlayScene;
+    SDL_GPUViewport postOverlayViewport;
+    SDL_Rect postOverlayScissor;
+    /* The viewport and scissor set by the current scene's sceneBegin. */
+    SDL_GPUViewport sceneViewport;
+    SDL_Rect sceneScissor;
+
     /* Host-side hooks copied from br_device_sdl3gpu_callback_procs at
      * SDL3GPUREND_VideoOpen. Optional — the driver tolerates NULL (no resize
      * detection), which is what keeps the driver buildable/runnable outside
@@ -337,6 +351,17 @@ bool SDL3GPUREND_QueueTransparent(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeli
  * at scene begin/end and before a render pass ends, while the scene's
  * uniforms, viewport and depth are still those the draws were queued with. */
 void SDL3GPUREND_FlushTransparent(HVIDEO hVideo);
+
+/* Records a draw for after the 2D overlay composite (postOverlayMode). Same arguments as
+ * SDL3GPUREND_QueueTransparent; returns false if the queue could not grow (draw immediately then). */
+bool SDL3GPUREND_QueuePostOverlay(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
+    SDL_GPUBuffer* vbo, size_t vboOffset, SDL_GPUBuffer* ibo, size_t iboOffset,
+    SDL_GPUTexture* texture, SDL_GPUSampler* sampler, uint32_t indexCount, uint32_t firstIndex,
+    const shader_data_model* model);
+
+/* Replays the draws recorded by SDL3GPUREND_QueuePostOverlay in order and empties the queue. Called
+ * at present, right after SDL3GPUREND_OverlayDraw, inside the frame's render pass. */
+void SDL3GPUREND_FlushPostOverlay(HVIDEO hVideo);
 
 void SDL3GPUREND_BeginRenderPass(HVIDEO hVideo);
 

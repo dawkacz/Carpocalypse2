@@ -970,7 +970,7 @@ extern int C2_HOOK_FASTCALL DRS3StartSound3D(tS3_outlet* pOutlet, int pSound_id,
 extern void C2_HOOK_FASTCALL DoGiblets(tPedestrian* pPed, tPhysics_object* pObject, tPhysics_object* pOptional_speed_object, float pForce, br_vector3* pInitial_velocity, int pStarting_size);
 extern void C2_HOOK_FASTCALL Explode(tExplosion_animation* pExplosion_animation, br_actor* pActor, br_bounds3* pBounds, br_vector3* pPos);
 extern float C2_HOOK_STDCALL FRandomPosNeg(float pN);
-extern void C2_HOOK_FASTCALL FUN_004c8bf0(int pId, tU8 pValue_1, char pValue_2, char pValue_3);
+extern void C2_HOOK_FASTCALL FUN_004c8bf0(uintptr_t pId, tU8 pValue_1, char pValue_2, char pValue_3);
 extern void C2_NORETURN C2_HOOK_CDECL FatalError();
 extern void C2_HOOK_FASTCALL FillInBounds(tBounds* bnds);
 extern int C2_HOOK_FASTCALL FindFacesInBox(tBounds* bnds, tFace_ref* face_list, int max_face, tWorld_callbacks* pWorld_callbacks);
@@ -14600,7 +14600,7 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004cd9e0(tPedestrian* pPed, int pBoneIndex) {
         previous_bone_index = pCharacter->field_0x6;
         result = MakeCharacterBonePhysicworthy(pCharacter, pBoneIndex, &velocity, &omega);
         if (result != 0 && pCharacter->field_0x6 >= 0) {
-            FUN_004c8bf0((int)pCharacter->ped, pBoneIndex, previous_bone_index, pCharacter->field_0x6);
+            FUN_004c8bf0((uintptr_t)pCharacter->ped, pBoneIndex, previous_bone_index, pCharacter->field_0x6);
             actor_set = &pCharacter->personality->form->actor_sets[pCharacter->field_0x4];
             if (actor_set->actors[pBoneIndex]->parent == NULL && (pBoneIndex == 0 || (pCharacter->field_0xc & gPow2_array[pBoneIndex]) != 0)) {
                 BrActorAdd(gNon_track_actor, actor_set->actors[pBoneIndex]);
@@ -14612,7 +14612,7 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004cd9e0(tPedestrian* pPed, int pBoneIndex) {
     previous_bone_index = pCharacter->field_0x6;
     result = MakeCharacterBonePhysicworthy(pCharacter, pBoneIndex, NULL, NULL);
     if (result != 0 && pCharacter->field_0x6 >= 0) {
-        FUN_004c8bf0((int)pCharacter->ped, pBoneIndex, previous_bone_index, pCharacter->field_0x6);
+        FUN_004c8bf0((uintptr_t)pCharacter->ped, pBoneIndex, previous_bone_index, pCharacter->field_0x6);
         actor_set = &pCharacter->personality->form->actor_sets[pCharacter->field_0x4];
         if (actor_set->actors[pBoneIndex]->parent == NULL && (pBoneIndex == 0 || (pCharacter->field_0xc & gPow2_array[pBoneIndex]) != 0)) {
             BrActorAdd(gNon_track_actor, actor_set->actors[pBoneIndex]);

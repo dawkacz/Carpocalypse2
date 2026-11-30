@@ -121,22 +121,29 @@ SDL_WindowFlags carpocalypse2_RendererWindowFlags(void) {
     return SDL_WINDOW_OPENGL;
 }
 
-/* C2_TEST_FPS=n caps the frame rate (e.g. 30 to match a slow target). */
+/* Default frame cap. The game records one action-replay frame per rendered frame into a fixed buffer (and
+ * replays one per rendered frame), and its timing was built for at most 100fps (the original 10ms frame-period
+ * floor). Uncapped, races ran at ~1000fps and filled the replay buffer in a few seconds. */
+#define RENDERER_DEFAULT_FPS_CAP 100
+
+/* Caps the frame rate: RENDERER_DEFAULT_FPS_CAP, or C2_TEST_FPS=n (n > 0 caps at n, e.g. 30 to match a slow
+ * target; 0 turns the cap off). Sleeps until 1/fps seconds have passed since the previous frame. */
 static void renderer_frame_limit(void) {
     static int fps = -1;
     static Uint64 last;
 
     if (fps < 0) {
         const char* e = SDL_getenv("C2_TEST_FPS");
-        fps = e != NULL ? SDL_atoi(e) : 0;
+        fps = e != NULL ? SDL_atoi(e) : RENDERER_DEFAULT_FPS_CAP;
     }
     if (fps > 0) {
-        Uint64 frame = 1000 / (Uint64)fps;
-        Uint64 now = SDL_GetTicks();
+        /* Nanoseconds: whole milliseconds would round 100fps to 10ms but 60fps to 16ms (62.5fps). */
+        Uint64 frame = SDL_NS_PER_SECOND / (Uint64)fps;
+        Uint64 now = SDL_GetTicksNS();
         if (last != 0 && now - last < frame) {
-            SDL_Delay((Uint32)(frame - (now - last)));
+            SDL_DelayPrecise(frame - (now - last));
         }
-        last = SDL_GetTicks();
+        last = SDL_GetTicksNS();
     }
 }
 
@@ -154,6 +161,28 @@ static void C2_HOOK_CDECL renderer_get_viewport(int* x, int* y, float* width_mul
         *width_multiplier = (float)vw / 640.f;
         *height_multiplier = (float)vh / 480.f;
     }
+}
+
+void carpocalypse2_WindowToGamePosition(float pWindow_x, float pWindow_y, int* pGame_x, int* pGame_y) {
+    int x = 0, y = 0;
+    int win_w = 640, win_h = 480, pix_w = 640, pix_h = 480;
+    float rx = 1.f, ry = 1.f;
+
+    if (g_SDL_Window != NULL) {
+        SDL_GetWindowSize(g_SDL_Window, &win_w, &win_h);
+        SDL_GetWindowSizeInPixels(g_SDL_Window, &pix_w, &pix_h);
+    }
+    /* Mouse events are in window coordinates, the presentation rect in pixels. */
+    if (win_w > 0) {
+        pWindow_x *= (float)pix_w / (float)win_w;
+    }
+    if (win_h > 0) {
+        pWindow_y *= (float)pix_h / (float)win_h;
+    }
+    /* The 2D layer is drawn in the presentation rect the renderers fit into the window. */
+    renderer_get_viewport(&x, &y, &rx, &ry);
+    *pGame_x = (int)SDL_floorf((pWindow_x - (float)x) / (rx > 0.f ? rx : 1.f));
+    *pGame_y = (int)SDL_floorf((pWindow_y - (float)y) / (ry > 0.f ? ry : 1.f));
 }
 
 static void renderer_swap_done(void) {
@@ -293,6 +322,14 @@ br_error carpocalypse2_OpenHardwareScreen(br_pixelmap** screen) {
         }
     }
     return r;
+}
+
+void C2_HOOK_FASTCALL PDDrawAbove2D(int pOn) {
+    /* shortcut: sdl3gpu only; glrend and softrend keep drawing the cursor in game order (under the 2D
+     * on glrend). Add a glrend post-overlay queue if the cursor matters there. */
+    if (carpocalypse2_UseSDL3GPU()) {
+        SDL3GPUREND_SetDrawAbove2D(pOn);
+    }
 }
 
 void PDDisplayFlush(br_pixelmap* pm) {

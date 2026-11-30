@@ -576,14 +576,18 @@ int C2_NAKED C2_HOOK_FASTCALL DoMouseCursor(void) {
 
     (void)button_was_down;
 
-    do {
-        time_now = PDGetTotalTime();
-        if (last_call_time == 0) {
-            delta_time = 1000;
-        } else {
-            delta_time = time_now - last_call_time;
+    /* The original spun here until 20ms had passed since the last call. That capped the replay at ~48fps,
+     * and replay plays one recorded frame per rendered frame: races recorded uncapped (~1ms frames) then
+     * replayed ~20x slow. delta_time only scales the cursor speed estimate, so floor it instead of waiting. */
+    time_now = PDGetTotalTime();
+    if (last_call_time == 0) {
+        delta_time = 1000;
+    } else {
+        delta_time = time_now - last_call_time;
+        if (delta_time < 1) {
+            delta_time = 1;
         }
-    } while (delta_time <= 20);
+    }
     GetMousePosition(&pos_x, &pos_y);
     mouse_moved = pos_x != gMouse_last_pos.x || pos_y != gMouse_last_pos.y;
     button_down = EitherMouseButtonDown();
@@ -655,7 +659,11 @@ int C2_NAKED C2_HOOK_FASTCALL DoMouseCursor(void) {
             ProcessTintedPoly(gCursor_tinted_bottom);
             ProcessTintedPoly(gCursor_tinted_right);
             ProcessTintedPoly(gCursor_tinted_center);
+            /* The cursor goes over the replay panel and HUD drawn before it (one back buffer in the
+             * original; the hardware renderers composite the 2D last). */
+            PDDrawAbove2D(1);
             RenderTintedPolys();
+            PDDrawAbove2D(0);
             TurnTintedPolyOff(gCursor_tinted_top);
             TurnTintedPolyOff(gCursor_tinted_left);
             TurnTintedPolyOff(gCursor_tinted_bottom);

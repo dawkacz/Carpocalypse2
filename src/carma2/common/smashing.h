@@ -48,7 +48,7 @@ void C2_HOOK_FASTCALL WorkerShrapnelShower(uintptr_t pOwner, int* pShrapnel_spec
 
 /* Replays a shrapnel shower backwards (UndoShrapnelShower); pArg5..8 / 11 / 12 / 15 are pointers passed
  * pointer-sized so x64 keeps them whole. */
-void C2_HOOK_FAKE_THISCALL FUN_004f0380(tU32 pCurrent_time, int pArg2, int* pArg3, tU32 pArg4, uintptr_t pArg5, uintptr_t pArg6, uintptr_t pArg7, uintptr_t pArg8, tU32 pStart_time, tU32 pOwner, uintptr_t pArg11, uintptr_t pArg12, undefined* pArg13, float pArg14, uintptr_t pArg15);
+void C2_HOOK_FAKE_THISCALL FUN_004f0380(tU32 pCurrent_time, uintptr_t pArg2, int* pArg3, tU32 pArg4, uintptr_t pArg5, uintptr_t pArg6, uintptr_t pArg7, uintptr_t pArg8, tU32 pStart_time, tU32 pOwner, uintptr_t pArg11, uintptr_t pArg12, undefined* pArg13, float pArg14, uintptr_t pArg15);
 
 void C2_HOOK_FASTCALL InitSmashing(void);
 

@@ -324,6 +324,154 @@ static void test_replay_chunk_round_trip(void) {
     gProgram_state.racing = 0;
 }
 
+/* Invariant: a PipeSingle* writer (ARDoSingleVariedSession) stores the owner once, then the data, so the
+ * reader struct sees the same values as for the ARAdd* writers. It used to store the owner twice, which
+ * shifted every field (replayed ped status read a pointer byte as an actor-set index and crashed). */
+static void test_replay_single_session(void) {
+    static tU8 local_buffer[15000];
+    static tU8 record[0x1000];
+    tU8* chunk;
+
+    memset(record, 0, sizeof(record));
+    gLocal_buffer = local_buffer;
+    gPipe_buffer_start = record;
+    gPipe_record_ptr = record;
+    gPipe_buffer_oldest = NULL;
+    gPipe_buffer_working_end = record;
+    gPipe_buffer_phys_end = record + sizeof(record);
+    gPipe_callbacks = gReplay_callbacks;
+    gPed_676914 = 0;
+    gProgram_state.racing = 1;
+
+    PipeSingleFlap(FakePointer(0x30), 1234);
+
+    chunk = record + sizeof(tPipe_chunk);
+    expect_int("single session type", ((tPipe_chunk*)record)->type, ePipe_chunk_flap_bits);
+    expect_int("single session count", (int)((tPipe_chunk*)record)->count, 1);
+    expect_ptr("single owner", (void*)((tPipe_chunk_flap*)chunk)->field_0x0, FakePointer(0x30));
+    expect_ptr("single flap actor", ((tPipe_chunk_flap*)chunk)->field_0x4, FakePointer(0x30));
+    expect_int("single flap angle", ((tPipe_chunk_flap*)chunk)->field_0x8, 1234);
+    expect_int("single session length", (int)(gPipe_record_ptr - record),
+        (int)(sizeof(tPipe_chunk) + LengthOfChunk(chunk, ePipe_chunk_flap_bits) + sizeof(tS16)));
+
+    /* Invariant: the shrapnel shower recorder keeps the full spec, actor and smashed-part pointers (it took them as
+     * undefined4, so on x64 the replay read a truncated spec and crashed in WorkerShrapnelShower). */
+    memset(record, 0, sizeof(record));
+    gPipe_record_ptr = record;
+    gPipe_buffer_working_end = record;
+    PipeSingleShrapnelShower(7, 100, 5, (uintptr_t)FakePointer(0x70), NULL, NULL, 0.f, NULL, NULL, FakePointer(0x40), NULL,
+        FakePointer(0x50), NULL, NULL, NULL);
+    expect_int("shower type", ((tPipe_chunk*)record)->type, 0x1e);
+    expect_ptr("shower spec", ((tPipe_chunk_shrapnel_shower*)chunk)->field_0x84, FakePointer(0x40));
+    expect_ptr("shower actor", ((tPipe_chunk_shrapnel_shower*)chunk)->field_0x50, FakePointer(0x50));
+    expect_ptr("shower part", (void*)((tPipe_chunk_shrapnel_shower*)chunk)->field_0x4, FakePointer(0x70));
+    expect_int("shower seed", (int)((tPipe_chunk_shrapnel_shower*)chunk)->field_0x44, 5);
+    expect_int("shower time", (int)((tPipe_chunk_shrapnel_shower*)chunk)->field_0x48, 100);
+
+    /* Invariant: the ped dismember recorder keeps the whole ped pointer as owner (it took an int, so on
+     * x64 UndoPedDismember dereferenced a truncated ped and crashed). */
+    {
+        extern void C2_HOOK_FASTCALL FUN_004c8bf0(uintptr_t pId, tU8 pValue_1, char pValue_2, char pValue_3);
+        tPipe_chunk_ped_dismember* d = (tPipe_chunk_ped_dismember*)chunk;
+
+        memset(record, 0, sizeof(record));
+        gPipe_record_ptr = record;
+        gPipe_buffer_working_end = record;
+        FUN_004c8bf0((uintptr_t)FakePointer(0x60), 7, 3, -2);
+        expect_int("dismember type", ((tPipe_chunk*)record)->type, 44);
+        expect_ptr("dismember ped", (void*)d->field_0x0, FakePointer(0x60));
+        expect_int("dismember bone", d->field_0x4, 7);
+        expect_int("dismember prev", d->field_0x6, 3);
+        expect_int("dismember field_0x7", d->field_0x7, -2);
+    }
+
+    gPipe_buffer_start = NULL;
+    gPipe_record_ptr = NULL;
+    gPipe_buffer_working_end = NULL;
+    gPipe_buffer_phys_end = NULL;
+    gLocal_buffer = NULL;
+    gMr_chunky = NULL;
+    gProgram_state.racing = 0;
+}
+
+/* Invariant: replaying a car chunk sets the car's pos to the recorded translation plus the rotated centre of
+ * mass offset (world scale / 6.9), x to x, y to y, z to z. It used to add garbage, which shook the replay
+ * cameras aimed at the car. */
+static void test_replay_apply_car_pos(void) {
+    extern void C2_HOOK_FASTCALL ApplyCar(tPipe_chunk** pChunk);
+    static br_actor actor;
+    static tPhysics_object info;
+    struct {
+        uintptr_t owner;
+        tPipe_car_chunk car;
+    } rec;
+    tPipe_chunk* chunk = (tPipe_chunk*)&rec;
+    tCar_spec* car = &gProgram_state.current_car;
+    br_actor* saved_actor = car->car_master_actor;
+    tPhysics_object* saved_info = car->collision_info;
+
+    memset(&rec, 0, sizeof(rec));
+    rec.owner = 0; /* 0 = the player's car */
+    BrMatrix34Identity(&rec.car.mat);
+    rec.car.mat.m[3][0] = 10.f;
+    rec.car.mat.m[3][1] = 20.f;
+    rec.car.mat.m[3][2] = 30.f;
+    car->car_master_actor = &actor;
+    car->collision_info = &info;
+    BrVector3Set(&car->centre_of_mass_world_scale, 0.69f, 1.38f, 2.07f);
+
+    ApplyCar(&chunk);
+
+    expect_near("apply car pos x", car->pos.v[0], 10.1f);
+    expect_near("apply car pos y", car->pos.v[1], 20.2f);
+    expect_near("apply car pos z", car->pos.v[2], 30.3f);
+
+    car->car_master_actor = saved_actor;
+    car->collision_info = saved_info;
+}
+
+/* Invariant: CheckCar (the replay camera's car-position scan) reports the recorded translation plus the
+ * rotated centre-of-mass offset, not plus the car's current world position. */
+static void test_replay_check_car_pos(void) {
+    extern br_vector3 gCar_pos;
+    extern br_scalar gMax_distance;
+    extern br_vector3 gReference_pos;
+    static tU8 play_marker[2];
+    struct {
+        uintptr_t owner;
+        tPipe_car_chunk car;
+    } rec;
+    tCar_spec* car = &gProgram_state.current_car;
+    tU8* saved_play = gPipe_play_ptr;
+    tU8* saved_record = gPipe_record_ptr;
+
+    memset(&rec, 0, sizeof(rec));
+    BrMatrix34Identity(&rec.car.mat);
+    rec.car.mat.m[3][0] = 10.f;
+    rec.car.mat.m[3][1] = 20.f;
+    rec.car.mat.m[3][2] = 30.f;
+    BrVector3Set(&car->pos, 500.f, 600.f, 700.f);
+    BrVector3Set(&car->centre_of_mass_world_scale, 0.69f, 1.38f, 2.07f);
+    gCar_ptr = car;
+    gPipe_play_ptr = &play_marker[0];   /* play != record: ARReplayForwards() is true */
+    gPipe_record_ptr = &play_marker[1];
+    gReplay_rate = 1.f;
+    gOldest_time = 0;
+    gMax_distance = 1e9f;
+    BrVector3Set(&gReference_pos, 0.f, 0.f, 0.f);
+
+    CheckCar((tPipe_chunk*)&rec, 1, 100);
+
+    expect_near("check car pos x", gCar_pos.v[0], 10.1f);
+    expect_near("check car pos y", gCar_pos.v[1], 20.2f);
+    expect_near("check car pos z", gCar_pos.v[2], 30.3f);
+
+    gPipe_play_ptr = saved_play;
+    gPipe_record_ptr = saved_record;
+    gReplay_rate = 0.f;
+    gCar_ptr = NULL;
+}
+
 int main(void) {
     test_collectible_index();
     test_skid();
@@ -331,6 +479,9 @@ int main(void) {
     test_env_sound_off();
     test_replay_chunk_lengths();
     test_replay_chunk_round_trip();
+    test_replay_single_session();
+    test_replay_apply_car_pos();
+    test_replay_check_car_pos();
     if (g_failed) {
         printf("element tests failed\n");
         return 1;

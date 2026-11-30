@@ -51,7 +51,6 @@ const double gDouble_0058aee8 = 0.001;
 const double gDouble_0058aef0 = 6.283185307179586;
 extern void C2_HOOK_FASTCALL FUN_004f8b50(const br_vector3* pPosition, const br_vector3* pVelocity, const br_vector3* pDirection, br_scalar pStrength, int pMaterialCount, br_material** pMaterials);
 extern void C2_HOOK_FASTCALL FUN_004c8940(uintptr_t pOwner);
-typedef void (C2_HOOK_FASTCALL *tCreateSmokeColumn2Worker)(int, br_actor*, int, int, int);
 
 #include "powerups.h"
 #include "spark.h"
@@ -107,7 +106,7 @@ extern int C2_HOOK_FASTCALL IRandomBetween(int pA, int pB);
 extern tNet_message* C2_HOOK_FASTCALL NetBuildGuaranteedMessage(tU8 pNet_message_type, int pOption);
 extern int C2_HOOK_FASTCALL NetGuaranteedSendMessageToAllPlayers(tNet_game_details* pDetails, tNet_message* pMessage, void* pNotifyFail);
 extern int C2_HOOK_FASTCALL PercentageChance(int pC);
-extern void C2_HOOK_FASTCALL PipeSingleShrapnelShower(uintptr_t pId, undefined4 pArg2, undefined4 pArg3, undefined4 pArg4, br_vector3* pArg5, br_vector3* pArg6, float pArg7, br_vector3* pArg8, br_vector3* pArg9, undefined4 pArg10, br_bounds3* pArg11, undefined4 pArg12, br_matrix34* pArg13, br_vector3* pArg14, void* pArg15);
+extern void C2_HOOK_FASTCALL PipeSingleShrapnelShower(uintptr_t pId, undefined4 pArg2, undefined4 pArg3, uintptr_t pArg4, br_vector3* pArg5, br_vector3* pArg6, float pArg7, br_vector3* pArg8, br_vector3* pArg9, int* pArg10, br_bounds3* pArg11, br_actor* pArg12, br_matrix34* pArg13, br_vector3* pArg14, void* pArg15);
 extern int C2_HOOK_FASTCALL PointOutOfSight(const br_vector3* pPoint, undefined4 pArg2, br_scalar pMax_distance);
 extern float C2_HOOK_FASTCALL PositionFragment(br_actor* pActor, tSmashable_initial_position_spec* pInitial_position, br_actor* pSource_actor, br_vector3* pPosition4, br_vector3* pPosition5, br_actor* pRotation_actor, float* pRandom_ranges, br_matrix34* pPost_matrix);
 extern tNet_game_details* gCurrent_net_game;
@@ -1155,10 +1154,14 @@ void C2_NAKED C2_HOOK_FASTCALL WorkerShrapnelShower(uintptr_t pOwner, int* pShra
                         iVar8 = 0;
                         do {
                             v11model* prep = (v11model*)cloned_actor->model->prepared;
+                            int smokiness;
+
                             uVar9 = IRandomBetween(0, prep->groups[0].nvertices);
-                            IRandomBetween(spec->type_info.noncar.min_smokiness, spec->type_info.noncar.max_smokiness);
-                            ((tCreateSmokeColumn2Worker)CreateSmokeColumn2)(2, cloned_actor,
-                                    (int)(uintptr_t)non_car, 0, (int)uVar9);
+                            smokiness = IRandomBetween(spec->type_info.noncar.min_smokiness, spec->type_info.noncar.max_smokiness);
+                            /* As the original (0x004ebf52): (2, actor, non-car as the car, no object, smokiness,
+                             * vertex, 10000000 ms). The old 5-int cast dropped colour and lifetime and cut the
+                             * non-car pointer to 32 bits, crashing in CreateSmokeColumn2 on x64. */
+                            CreateSmokeColumn2(2, cloned_actor, (tCar_spec*)non_car, NULL, smokiness, (int)uVar9, 0x989680);
                             iVar8++;
                         } while (iVar8 < spec->type_info.noncar.count_fire_columns);
                     }
@@ -1187,9 +1190,9 @@ void C2_NAKED C2_HOOK_FASTCALL WorkerShrapnelShower(uintptr_t pOwner, int* pShra
         break;
     }
     if (spec->type == 2 || spec->type == 1) {
-        PipeSingleShrapnelShower(pArg9, pTime, pSeed, (undefined4)pOwner, pArg4,
+        PipeSingleShrapnelShower(pArg9, pTime, pSeed, pOwner, pArg4,
                 pPosition, pDistance, pArg5, pArg6,
-                (undefined4)(uintptr_t)pShrapnel_spec, (br_bounds3*)pFragment_owner, (undefined4)(uintptr_t)pArg7,
+                pShrapnel_spec, (br_bounds3*)pFragment_owner, pArg7,
                 spec->type == 2 ? &basis : pTransform,
                 pArg14, &gMatrix34_006b78a0);
         gCount_shrapnel_shower_calls++;

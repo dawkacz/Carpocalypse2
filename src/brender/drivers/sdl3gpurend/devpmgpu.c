@@ -97,6 +97,8 @@ static br_error BR_CMETHOD_DECL(br_device_pixelmap_sdl3gpurendf, doubleBuffer)(b
      * lands on top of the GPU-rendered 3D content. */
     if (hVideo->overlayDirty)
         SDL3GPUREND_OverlayDraw(hVideo);
+    /* 3D draws the game asked to have on top of the 2D (replay mouse cursor). */
+    SDL3GPUREND_FlushPostOverlay(hVideo);
 
     SDL3GPUREND_EndRenderPass(hVideo);
     SDL3GPUREND_Present(hVideo);

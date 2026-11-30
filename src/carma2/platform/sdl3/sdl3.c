@@ -881,8 +881,9 @@ int PDGetRegisterSourceLocation(char *buffer, int *buffer_size) {
 
 void C2_HOOK_FASTCALL PDGetMousePosition(int *pX, int *pY) {
     /* OG win32 calls GetCursorPos + ScreenToClient: does it get an updated position from the message pump? */
-    *pX = gPD_mouse_position_x;
-    *pY = gPD_mouse_position_y;
+    /* The game screen is scaled and letterboxed into a resizable window, so window coordinates only matched
+     * the game's near the top-left: convert them (the replay cursor and buttons rely on this). */
+    carpocalypse2_WindowToGamePosition(gPD_mouse_position_x, gPD_mouse_position_y, pX, pY);
 }
 
 void PDRevertPalette(void) {

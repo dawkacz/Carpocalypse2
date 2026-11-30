@@ -51,4 +51,8 @@ br_error carpocalypse2_OpenHardwareScreen(br_pixelmap** screen);
  * pixel writes (palette/headup text) that the driver composites as an overlay. */
 void PDDisplayFlush(br_pixelmap* pm);
 
+/* Maps a mouse position in SDL window coordinates to the game's 640x480 screen, undoing the letterbox /
+ * widescreen fit and the window's pixel density. Results can fall outside the screen (callers clamp). */
+void carpocalypse2_WindowToGamePosition(float pWindow_x, float pWindow_y, int* pGame_x, int* pGame_y);
+
 #endif /* CARPOCALYPSE2_SDL3_HWREND_H */

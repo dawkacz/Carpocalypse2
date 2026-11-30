@@ -244,7 +244,7 @@ extern char* C2_HOOK_CDECL BrResStrDup();
 extern void C2_NORETURN C2_HOOK_FASTCALL PDFatalError(const char* pThe_str);
 extern void C2_HOOK_FASTCALL PipeSingleBloodSpurt(uintptr_t pId, undefined4 pArg2, undefined4 pArg3, br_vector3* pArg4, br_vector3* pArg5, br_vector3* pArg6);
 extern void C2_HOOK_FASTCALL PipeSingleGibShower(uintptr_t pId, undefined4 pArg2, undefined4 pArg3, undefined4 pArg4, undefined4 pArg5, br_vector3* pArg6, br_vector3* pArg7, br_vector3* pArg8);
-extern void C2_HOOK_FASTCALL PipeSingleShrapnelShower(uintptr_t pId, undefined4 pArg2, undefined4 pArg3, undefined4 pArg4, br_vector3* pArg5, br_vector3* pArg6, float pArg7, br_vector3* pArg8, br_vector3* pArg9, undefined4 pArg10, br_bounds3* pArg11, undefined4 pArg12, br_matrix34* pArg13, br_vector3* pArg14, void* pArg15);
+extern void C2_HOOK_FASTCALL PipeSingleShrapnelShower(uintptr_t pId, undefined4 pArg2, undefined4 pArg3, uintptr_t pArg4, br_vector3* pArg5, br_vector3* pArg6, float pArg7, br_vector3* pArg8, br_vector3* pArg9, int* pArg10, br_bounds3* pArg11, br_actor* pArg12, br_matrix34* pArg13, br_vector3* pArg14, void* pArg15);
 #endif
 #ifdef CARPOCALYPSE2_MATCHING
 extern char gDouble_0058af00[];
@@ -776,7 +776,7 @@ void C2_NAKED C2_HOOK_FASTCALL MungeGlassFragments2(int pEnd_race) {
 
                     if (the_time >= fragment->end_time) {
                         if (!(field_0x18 & 0x80000000)) {
-                            PipeSingleShrapnelShower(field_0x18, fragment->time_last_move, 0, 0, NULL, NULL, 0.f, NULL, NULL, 0, NULL, 0, NULL, NULL, NULL);
+                            PipeSingleShrapnelShower(field_0x18, fragment->time_last_move, 0, 0, NULL, NULL, 0.f, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
                         } else if (field_0x18 & 0x40000000) {
                             PipeSingleGibShower(field_0x18, fragment->time_last_move, 0, 0, 0, NULL, NULL, NULL);
                         } else {
@@ -6006,12 +6006,12 @@ void C2_HOOK_FASTCALL InitFragmentSpeed(tSmash_vertex* pFragment, tSmashable_ini
 }
 
 // FUNCTION: CARMA2_HW 0x004f0380
-void C2_HOOK_FAKE_THISCALL FUN_004f0380(tU32 pCurrent_time, int pArg2, int* pArg3, tU32 pArg4, uintptr_t pArg5, uintptr_t pArg6, uintptr_t pArg7, uintptr_t pArg8, tU32 pStart_time, tU32 pOwner, uintptr_t pArg11, uintptr_t pArg12, undefined* pArg13, float pArg14, uintptr_t pArg15) {
+void C2_HOOK_FAKE_THISCALL FUN_004f0380(tU32 pCurrent_time, uintptr_t pArg2, int* pArg3, tU32 pArg4, uintptr_t pArg5, uintptr_t pArg6, uintptr_t pArg7, uintptr_t pArg8, tU32 pStart_time, tU32 pOwner, uintptr_t pArg11, uintptr_t pArg12, undefined* pArg13, float pArg14, uintptr_t pArg15) {
     int i;
     tSmash_vertex* fragment;
     float time_since;
 
-    WorkerShrapnelShower((uintptr_t)pArg2, pArg3, pArg4, (br_vector3*)(uintptr_t)pArg5, (br_vector3*)(uintptr_t)pArg6, (br_vector3*)(uintptr_t)pArg7, (br_actor*)(uintptr_t)pArg8, pStart_time, pOwner, (br_matrix34*)(uintptr_t)pArg11, (void*)(uintptr_t)pArg12, (br_vector3*)pArg13, pArg14, (br_vector3*)(uintptr_t)pArg15, 0);
+    WorkerShrapnelShower(pArg2, pArg3, pArg4, (br_vector3*)(uintptr_t)pArg5, (br_vector3*)(uintptr_t)pArg6, (br_vector3*)(uintptr_t)pArg7, (br_actor*)(uintptr_t)pArg8, pStart_time, pOwner, (br_matrix34*)(uintptr_t)pArg11, (void*)(uintptr_t)pArg12, (br_vector3*)pArg13, pArg14, (br_vector3*)(uintptr_t)pArg15, 0);
     time_since = (float)(pCurrent_time - pStart_time);
     fragment = gSmash_glass_fragments;
     i = CARPOCALYPSE2_ASIZE(gSmash_glass_fragments);

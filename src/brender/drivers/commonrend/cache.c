@@ -111,7 +111,11 @@ static void UpdateMatrices(state_cache* cache, state_matrix* matrix) {
 #if defined(BREND_DRIVER_GL)
     VIDEOI_D3DtoGLProjection(&cache->model.p);
 #elif defined(BREND_DRIVER_SDL3GPUREND)
-    if (matrix->view_to_screen_hint == BRT_PERSPECTIVE) {
+    /* Parallel cameras need the flip too: BRender's parallel matrix (CameraToScreenMatrix4) maps the hither
+     * plane to z = +1 and yon to -1, so unflipped, the nearest parallel geometry got the farthest depth. The
+     * tinted-poly camera (replay cursor, screen tints) then lost the depth test to the scene. The winding
+     * test in modelrender.c compensates for this flip. */
+    if (matrix->view_to_screen_hint == BRT_PERSPECTIVE || matrix->view_to_screen_hint == BRT_PARALLEL) {
         negate_z_column(&cache->model.p);
     }
     negate_y_row(&cache->model.p);

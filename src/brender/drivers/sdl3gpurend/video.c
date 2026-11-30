@@ -810,6 +810,10 @@ void SDL3GPUREND_VideoClose(HVIDEO hVideo) {
     hVideo->transparent = NULL;
     hVideo->transparentCount = 0;
     hVideo->transparentCap = 0;
+    free(hVideo->postOverlay);
+    hVideo->postOverlay = NULL;
+    hVideo->postOverlayCount = 0;
+    hVideo->postOverlayCap = 0;
     ReleaseRings(hVideo);
 
     if (hVideo->defaultFragShader && hVideo->defaultFragShader != hVideo->brenderFragShader)
@@ -970,6 +974,92 @@ void SDL3GPUREND_FlushTransparent(HVIDEO hVideo) {
         SDL3GPUREND_PushModel(hVideo, &d->model, sizeof(d->model));
         SDL3_DrawGPUIndexedPrimitives(hVideo->currentPass, d->indexCount, 1, d->firstIndex, 0, 0);
     }
+}
+
+/* Appends one draw to a deferred-draw array, growing it as needed. */
+static sdl3_transparent_draw* AppendDeferredDraw(sdl3_transparent_draw** pArray, int* pCount, int* pCap) {
+    if (*pCount == *pCap) {
+        int cap = *pCap ? *pCap * 2 : 64;
+        sdl3_transparent_draw* grown = realloc(*pArray, (size_t)cap * sizeof(*grown));
+        if (grown == NULL)
+            return NULL;
+        *pArray = grown;
+        *pCap = cap;
+    }
+    return &(*pArray)[(*pCount)++];
+}
+
+bool SDL3GPUREND_QueuePostOverlay(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
+    SDL_GPUBuffer* vbo, size_t vboOffset, SDL_GPUBuffer* ibo, size_t iboOffset,
+    SDL_GPUTexture* texture, SDL_GPUSampler* sampler, uint32_t indexCount, uint32_t firstIndex,
+    const shader_data_model* model) {
+    sdl3_transparent_draw* d = AppendDeferredDraw(&hVideo->postOverlay, &hVideo->postOverlayCount, &hVideo->postOverlayCap);
+    if (d == NULL)
+        return false;
+    d->pipeline = pipeline;
+    d->vbo = vbo;
+    d->vboOffset = vboOffset;
+    d->ibo = ibo;
+    d->iboOffset = iboOffset;
+    d->texture = texture;
+    d->sampler = sampler;
+    d->indexCount = indexCount;
+    d->firstIndex = firstIndex;
+    d->view_z = 0.f;
+    d->seq = hVideo->postOverlayCount - 1;
+    d->model = *model;
+    /* shortcut: one scene uniform block / viewport for the whole queue (the last recorder wins); fine for
+     * the replay cursor, which is the only user. Store them per draw if more scenes start using it. */
+    hVideo->postOverlayScene = hVideo->sceneData;
+    hVideo->postOverlayViewport = hVideo->sceneViewport;
+    hVideo->postOverlayScissor = hVideo->sceneScissor;
+    return true;
+}
+
+void SDL3GPUREND_FlushPostOverlay(HVIDEO hVideo) {
+    int i;
+    int n = hVideo->postOverlayCount;
+
+    hVideo->postOverlayCount = 0;
+    if (n == 0 || !hVideo->currentPass || !hVideo->commandBuffer)
+        return;
+    SDL3_PushGPUVertexUniformData(hVideo->commandBuffer, SDL3GPUREND_SCENE_UNIFORM_SLOT,
+        &hVideo->postOverlayScene, (Uint32)SHADER_SCENE_UNIFORM_BYTES);
+    SDL3_PushGPUFragmentUniformData(hVideo->commandBuffer, SDL3GPUREND_SCENE_UNIFORM_SLOT,
+        &hVideo->postOverlayScene, (Uint32)SHADER_SCENE_UNIFORM_BYTES);
+    SDL3_SetGPUViewport(hVideo->currentPass, &hVideo->postOverlayViewport);
+    SDL3_SetGPUScissor(hVideo->currentPass, &hVideo->postOverlayScissor);
+    for (i = 0; i < n; i++) {
+        const sdl3_transparent_draw* d = &hVideo->postOverlay[i];
+        if (d->pipeline != hVideo->lastPipeline) {
+            SDL3_BindGPUGraphicsPipeline(hVideo->currentPass, d->pipeline);
+            hVideo->lastPipeline = d->pipeline;
+        }
+        if (d->vbo != hVideo->lastVbo || d->vboOffset != hVideo->lastVboOffset ||
+            d->ibo != hVideo->lastIbo || d->iboOffset != hVideo->lastIboOffset) {
+            SDL_GPUBufferBinding vb = { d->vbo, (Uint32)d->vboOffset };
+            SDL_GPUBufferBinding ib = { d->ibo, (Uint32)d->iboOffset };
+            SDL3_BindGPUVertexBuffers(hVideo->currentPass, 0, &vb, 1);
+            SDL3_BindGPUIndexBuffer(hVideo->currentPass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+            hVideo->lastVbo = d->vbo;
+            hVideo->lastVboOffset = d->vboOffset;
+            hVideo->lastIbo = d->ibo;
+            hVideo->lastIboOffset = d->iboOffset;
+        }
+        if (d->texture != NULL && (d->texture != hVideo->lastTexture || d->sampler != hVideo->lastSampler)) {
+            SDL_GPUTextureSamplerBinding tsb = { d->texture, d->sampler };
+            SDL3_BindGPUFragmentSamplers(hVideo->currentPass, SDL3GPUREND_FRAGMENT_SAMPLER_SLOT, &tsb, 1);
+            hVideo->lastTexture = d->texture;
+            hVideo->lastSampler = d->sampler;
+        }
+        SDL3GPUREND_PushModel(hVideo, &d->model, sizeof(d->model));
+        SDL3_DrawGPUIndexedPrimitives(hVideo->currentPass, d->indexCount, 1, d->firstIndex, 0, 0);
+    }
+}
+
+void SDL3GPUREND_SetDrawAbove2D(int pOn) {
+    if (g_sdl3gpurend_video != NULL)
+        g_sdl3gpurend_video->postOverlayMode = pOn;
 }
 
 void SDL3GPUREND_UpdateScene(HVIDEO hVideo, void* data, size_t size) {

@@ -115,6 +115,11 @@ extern void C2_HOOK_FASTCALL PDRevertPalette(void);
 
 extern void C2_HOOK_FASTCALL PDMouseButtons(int* pLeftButtonDown, int* pRightButtonDown);
 
+/* Port-only: non-zero makes the following 3D draws land on top of the 2D already drawn this frame (HUD,
+ * replay panel), as they would in the original's single back buffer. Hardware renderers composite the 2D
+ * last, so without this the replay mouse cursor went under the replay panel. Set back to 0 afterwards. */
+extern void C2_HOOK_FASTCALL PDDrawAbove2D(int pOn);
+
 extern tU32 C2_HOOK_FASTCALL PDGetJoystickButtonStates(void);
 
 extern void C2_HOOK_FASTCALL PDSetKeysFromJoystick(int *keys);
