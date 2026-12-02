@@ -756,7 +756,7 @@ undefined4 C2_HOOK_FASTCALL CBPassiveCollision(tPed_character_instance* pCharact
 
 int C2_HOOK_FASTCALL CBActiveHalted(tPed_character_instance* pCharacter, tPhysics_object* pPhysics);
 
-int C2_HOOK_FASTCALL CBActiveHaltedInternal(tPed_character_instance* pCharacter, tPhysics_object* pPhysics, int pMode);
+int C2_HOOK_FASTCALL CBActiveHaltedInternal(tPed_character_instance* pCharacter, tPhysics_object* pPhysics, const tFace_ref* pMode);
 
 void C2_HOOK_FASTCALL CBMovedByPhysics(tPed_character_instance* pCharacter, tPhysics_object* pPhysics, undefined4 pArg3);
 
@@ -772,7 +772,7 @@ void C2_HOOK_FASTCALL CBFillInObject(tPhysics_object* pObject, undefined4 pArg2)
 
 void C2_HOOK_FASTCALL CBLoadForm(tPed_form* pPed_form, FILE* pF);
 
-void C2_HOOK_FASTCALL CBDisposeForm(undefined4* pArg1);
+void C2_HOOK_FASTCALL CBDisposeForm(tPed_form* pForm);
 
 void C2_HOOK_FASTCALL CBLoadPersonality(tPed_personality* pPersonality, FILE* pF);
 
