@@ -5331,7 +5331,7 @@ int C2_NAKED C2_HOOK_FASTCALL IncidentCam(tCar_spec* c, tU32 pTime) {
             }
             if (removed) {
                 XZToColumnXZ(&col_x, &col_z, ((br_actor*)gIncident_car_data[1])->t.t.translate.t.v[0], ((br_actor*)gIncident_car_data[1])->t.t.translate.t.v[2], &gProgram_state.track_spec);
-                BrActorAdd(&gProgram_state.track_spec.columns[col_z][col_x].actor_0x0, (br_actor*)gIncident_car_data[1]);
+                BrActorAdd(gProgram_state.track_spec.columns[col_z][col_x].actor_0x0, (br_actor*)gIncident_car_data[1]);
             }
             BrVector3Sub(&tv, &cam1, &gCamera->t.t.translate.t);
             if (tv.v[0] * tv.v[0] + tv.v[2] * tv.v[2] < 0.0225) {
@@ -10261,7 +10261,7 @@ int C2_HOOK_FASTCALL GetPrecalculatedFacesUnderCar(tCar_spec* pCar, tFace_ref** 
     return pCar->collision_info->box_face_end - pCar->collision_info->box_face_start;
 }
 
-void C2_HOOK_FASTCALL FUN_0041deb0(tCar_spec* pCar, const br_vector3* pPosition, const br_vector3* pImpulse, tCar_spec* pOtherCar, undefined4 pArg5, const br_vector3* pPoints, undefined4 pArg7);
+void C2_HOOK_FASTCALL FUN_0041deb0(tCar_spec* pCar, const br_vector3* pPosition, const br_vector3* pImpulse, tCar_spec* pOtherCar, undefined4 pArg5, const br_vector3* pPoints, br_actor* pActor);
 void C2_HOOK_FASTCALL FUN_0045c910(tCar_spec* pCar, const br_vector3* pPoint, br_vector3* pForce, float pImpulse);
 void C2_HOOK_FASTCALL CreateSparks(const br_vector3* pPosition, br_vector3* pVelocity, const br_vector3* pForce, br_scalar pStrength, tCar_spec* pCar);
 void C2_HOOK_FASTCALL CreateSparkShower(br_vector3* pPosition, br_vector3* pVelocity, br_vector3* pForce, tNon_car_spec* pOwner1, tNon_car_spec* pOwner2);
@@ -10678,7 +10678,7 @@ merge_done:
                     world_force.v[1] *= 6.9;
                     world_force.v[2] *= 6.9;
                     effects = 1;
-                    CreateSparkShower(&world_point, &world_velocity, &world_force, (tCar_spec*)object1->owner, (tCar_spec*)object2->owner);
+                    CreateSparkShower(&world_point, &world_velocity, &world_force, (tNon_car_spec*)object1->owner, (tNon_car_spec*)object2->owner);
                     CrashNoise(&world_force, &world_point, 0);
                 }
             } else {
@@ -13034,7 +13034,13 @@ merge_done:
 #pragma inline_depth()
 
 // FUNCTION: CARMA2_HW 0x0041e310
-int C2_HOOK_FASTCALL ProcessJointForcesCallback(undefined4 param_1, undefined4 param_2, undefined4 param_3) {
+/* World-callback slot process_joint_forces: the original does nothing and returns 0. The parameters are
+ * pointers in the original, so they must not be undefined4 (truncated on 64-bit and a mismatched
+ * tWorld_callbacks slot type). */
+int C2_HOOK_FASTCALL ProcessJointForcesCallback(void* pRows, float* pSolution, int pRow_count) {
+    (void)pRows;
+    (void)pSolution;
+    (void)pRow_count;
     return 0;
 }
 
@@ -13051,14 +13057,14 @@ void C2_HOOK_FASTCALL PedPreCollisionStuff(void);
 #define ePipe_chunk_extended_splash 59
 
 // FUNCTION: CARMA2_HW 0x00414910
-void C2_NAKED C2_HOOK_FASTCALL NewFacesListCallback(tPhysics_object* pCollision, undefined4* arg2) {
+void C2_NAKED C2_HOOK_FASTCALL NewFacesListCallback(tPhysics_object* pCollision, tFace_ref* pPling_face) {
 #ifndef CARPOCALYPSE2_MATCHING
     tFace_ref* pFace;
     br_bounds3 current_bounds;
     br_scalar old_d;
     float prop7;
 
-    pFace = (tFace_ref*)arg2;
+    pFace = pPling_face;
     old_d = pCollision->water_d;
     if (pCollision->owner == NULL) {
         return;
@@ -20840,6 +20846,9 @@ void C2_NAKED C2_HOOK_FASTCALL MoveAndCollideCar(tCar_spec* pCar, br_scalar pDt)
 static br_vector3 gUp_vector__car = { { 0.f, 1.f, 0.f } };
 
 void C2_HOOK_FASTCALL ApplyNonCarTumble(tPhysics_object* pObject, br_vector3* pV, br_scalar pTumbleFactor, br_scalar pTumbleThreshold);
+/* Defined in crush.c. The matching build gets this from the extern list near the top of the file; the C-only
+ * build needs the prototype here, otherwise the call in MoveNonCar is an implicit declaration. */
+void C2_HOOK_FASTCALL PushObject(tPhysics_object* pObject, br_vector3* pPos, br_vector3* pV, br_vector3* pUp);
 
 // FUNCTION: CARMA2_HW 0x00418250
 void C2_NAKED C2_HOOK_FASTCALL MoveNonCar(tNon_car_spec* pNon_car, br_scalar pDt) {
@@ -23339,7 +23348,7 @@ void C2_NAKED C2_HOOK_FASTCALL CalcForce(tCar_spec* pCar, br_scalar pDt) {
     B.v[1] = 0.f;
     B.v[2] = 0.f;
     pCar->curvature = pCar->curvature + pCar->field_0x1260;
-    pCar->field_0x195c = 0;
+    pCar->field_0x195c = NULL;
     vol = pCar->collision_info->last_special_volume;
     wheelratio = (pCar->wpos[2].v[2] - pCar->centre_of_mass_world_scale.v[2])
         / (pCar->wpos[0].v[2] - pCar->centre_of_mass_world_scale.v[2]);
@@ -23526,7 +23535,7 @@ void C2_NAKED C2_HOOK_FASTCALL CalcForce(tCar_spec* pCar, br_scalar pDt) {
         if (objs[i] == NULL || force[i] == 0.f) {
             continue;
         }
-        pCar->field_0x195c = (unsigned int)objs[i];
+        pCar->field_0x195c = objs[i];
         if (objs[i]->disable_move_rotate != 0
                 && objs[i]->owner != NULL
                 && objs[i]->flags_0x238 == 1
@@ -28262,7 +28271,7 @@ void C2_HOOK_FASTCALL CrashNoise(br_vector3* pForce, br_vector3* pPosition, int 
 }
 
 // FUNCTION: CARMA2_HW 0x0041deb0
-void C2_NAKED C2_HOOK_FASTCALL FUN_0041deb0(tCar_spec* pCar, const br_vector3* pPosition, const br_vector3* pImpulse, tCar_spec* pOtherCar, undefined4 pArg5, const br_vector3* pPoints, undefined4 pArg7) {
+void C2_NAKED C2_HOOK_FASTCALL FUN_0041deb0(tCar_spec* pCar, const br_vector3* pPosition, const br_vector3* pImpulse, tCar_spec* pOtherCar, undefined4 pArg5, const br_vector3* pPoints, br_actor* pActor) {
 #ifndef CARPOCALYPSE2_MATCHING
     float fVar1;
     float fVar2;
@@ -28277,6 +28286,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0041deb0(tCar_spec* pCar, const br_vector3* p
     } local;
 
     (void)pArg5;
+    (void)pActor; /* the colliding actor is passed by ProcessForcesCallback but never read here */
 
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tCar_spec, field_0xc8, 0xc8);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tCar_spec, damage_magnitude_accumulator, 0x133c);

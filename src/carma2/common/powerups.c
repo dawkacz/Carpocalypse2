@@ -23,6 +23,7 @@
 #include "physics.h"
 #include "piping.h"
 #include "platform.h"
+#include "pratcam.h"
 
 #include "raycast.h"
 
@@ -200,7 +201,7 @@ static void C2_HOOK_FASTCALL PaletteFuckedUpByDrugs(br_pixelmap* pPixelmap, int 
 #endif
 #ifdef CARPOCALYPSE2_MATCHING
 extern void C2_HOOK_FASTCALL ARPowerupLose(tPowerup* pPowerup, tCar_spec* pCar);
-extern void C2_HOOK_FASTCALL AddRepulseLink(tU32 pTime, tCar_spec* pCar, undefined4 pField_0x24, br_vector3* pOrigin, br_vector3* pVictim, float pField_0x18, float pField_0x1c);
+extern void C2_HOOK_FASTCALL AddRepulseLink(tU32 pTime, tCar_spec* pCar, tCar_spec* pVictim_car, br_vector3* pOrigin, br_vector3* pVictim, float pField_0x18, float pField_0x1c);
 extern br_actor* C2_HOOK_CDECL BrActorRemove();
 extern void C2_HOOK_FASTCALL CrashEarnings(tCar_spec* pCar1, tCar_spec* pCar2);
 extern void C2_HOOK_FASTCALL DRPixelmapText(br_pixelmap* pPixelmap, int pX, int pY, const tDR_font* pFont, const char* pText, int pRight_edge);
@@ -2275,9 +2276,9 @@ void C2_NAKED C2_HOOK_FASTCALL CloseDownPowerUps(void) {
                     tNet_message* message;
 
                     message = NetBuildGuaranteedMessage(0x16, 0);
-                    *(int*)((tU8*)message + 0x28) = 2;
-                    *(tPlayer_ID*)((tU8*)message + 0x1c) = gLocal_net_ID;
-                    *(int*)((tU8*)message + 0x20) = powerup - gPowerup_array;
+                    message->contents.powerup.field_0x10 = 2;
+                    message->contents.powerup.player_id = gLocal_net_ID;
+                    message->contents.powerup.powerup_index = powerup - gPowerup_array;
                     NetGuaranteedSendMessageToAllPlayers(gCurrent_net_game, message, NULL);
                 }
                 gProgram_state.current_car.powerups[powerup - gPowerup_array] = 0;
@@ -2451,9 +2452,9 @@ void C2_NAKED C2_HOOK_FASTCALL CloseDownPowerUpsForCar(tCar_spec* pCar) {
             tNet_message* message;
 
             message = NetBuildGuaranteedMessage(0x16, 0);
-            *(int*)((tU8*)message + 0x28) = 2;
-            *(tPlayer_ID*)((tU8*)message + 0x1c) = gLocal_net_ID;
-            *(int*)((tU8*)message + 0x20) = i;
+            message->contents.powerup.field_0x10 = 2;
+            message->contents.powerup.player_id = gLocal_net_ID;
+            message->contents.powerup.powerup_index = i;
             NetGuaranteedSendMessageToAllPlayers(gCurrent_net_game, message, 0);
         }
         gProgram_state.current_car.powerups[i] = 0;
@@ -3596,9 +3597,9 @@ __inline void C2_HOOK_FASTCALL LosePowerupX(tPowerup* pPowerup, undefined4 pArg2
         tNet_message* message;
 
         message = NetBuildGuaranteedMessage(0x16, 0);
-        *(int*)((tU8*)message + 0x28) = 2;
-        *(tPlayer_ID*)((tU8*)message + 0x1c) = gLocal_net_ID;
-        *(int*)((tU8*)message + 0x20) = pPowerup - gPowerup_array;
+        message->contents.powerup.field_0x10 = 2;
+        message->contents.powerup.player_id = gLocal_net_ID;
+        message->contents.powerup.powerup_index = pPowerup - gPowerup_array;
         NetGuaranteedSendMessageToAllPlayers(gCurrent_net_game, message, NULL);
     }
     gProgram_state.current_car.powerups[pPowerup - gPowerup_array] = 0;
@@ -4316,6 +4317,8 @@ void C2_HOOK_FASTCALL SetChangingPowerup(br_actor* pActor) {
 // FUNCTION: CARMA2_HW 0x004d8d30
 int C2_HOOK_FASTCALL GotPowerup(tCar_spec* pCar, int pIndex) {
     GotPowerupEarwig(pCar, pIndex, 1, 1);
+    /* callers ignore the result; the original leaves whatever GotPowerupEarwig left in eax */
+    return 0;
 }
 
 // FUNCTION: CARMA2_HW 0x004dc170
@@ -6052,7 +6055,11 @@ int C2_NAKED C2_HOOK_FASTCALL SetPissed(tPowerup* powerup, tCar_spec* car) {
         gCredit_multiplier = *powerup->integer_params;
         gPissed_hold_time = powerup->float_params[3];
 
-        pOut = gPissed_flicker_frames;
+        /* gPissed_flicker holds amplitudes [0..11], periods [12..23] and phase offsets [24..35]. The original walks
+         * from gPissed_flicker_frames (index 12) to gPissed_flicker_limit (index 15) as if they were one array;
+         * as separate globals that is out-of-bounds pointer arithmetic on any layout but the x86 one, so index
+         * the real array instead (same single iteration: slot 0). */
+        pOut = &gPissed_flicker[12];
         do {
             float* p = pOut;
             for (k = 1; k; k--) {
@@ -6065,7 +6072,7 @@ int C2_NAKED C2_HOOK_FASTCALL SetPissed(tPowerup* powerup, tCar_spec* car) {
                 p += 1;
             }
             pOut += 3;
-        } while ((int)pOut < (int)&gPissed_flicker_limit);
+        } while (pOut < &gPissed_flicker[15]);
     }
     return powerup - gPowerup_array;
 #else
@@ -6207,9 +6214,9 @@ int C2_NAKED C2_HOOK_FASTCALL PowerupCancel(tPowerup* powerup, tCar_spec* car) {
         }
         if (gNet_mode != eNet_mode_none) {
             msg = NetBuildGuaranteedMessage(0x16, 0);
-            *(int*)((tU8*)msg + 0x28) = 2;
-            *(tPlayer_ID*)((tU8*)msg + 0x1c) = gLocal_net_ID;
-            *(int*)((tU8*)msg + 0x20) = p - gPowerup_array;
+            msg->contents.powerup.field_0x10 = 2;
+            msg->contents.powerup.player_id = gLocal_net_ID;
+            msg->contents.powerup.powerup_index = p - gPowerup_array;
             NetGuaranteedSendMessageToAllPlayers(gCurrent_net_game, msg, NULL);
         }
         gProgram_state.current_car.powerups[p - gPowerup_array] = 0;
@@ -6250,9 +6257,9 @@ int C2_NAKED C2_HOOK_FASTCALL PowerupCancel(tPowerup* powerup, tCar_spec* car) {
             }
             if (gNet_mode != eNet_mode_none) {
                 msg = NetBuildGuaranteedMessage(0x16, 0);
-                *(int*)((tU8*)msg + 0x28) = 2;
-                *(tPlayer_ID*)((tU8*)msg + 0x1c) = gLocal_net_ID;
-                *(int*)((tU8*)msg + 0x20) = tailp - gPowerup_array;
+                msg->contents.powerup.field_0x10 = 2;
+                msg->contents.powerup.player_id = gLocal_net_ID;
+                msg->contents.powerup.powerup_index = tailp - gPowerup_array;
                 NetGuaranteedSendMessageToAllPlayers(gCurrent_net_game, msg, NULL);
             }
             gProgram_state.current_car.powerups[tailp - gPowerup_array] = 0;
@@ -6648,9 +6655,9 @@ int C2_HOOK_FASTCALL CutOffTail(tPowerup* powerup, tCar_spec* car) {
     }
     if (gNet_mode != eNet_mode_none) {
         msg = NetBuildGuaranteedMessage(0x16, 0);
-        *(int*)((tU8*)msg + 0x28) = 2;
-        *(tPlayer_ID*)((tU8*)msg + 0x1c) = gLocal_net_ID;
-        *(int*)((tU8*)msg + 0x20) = tailp - gPowerup_array;
+        msg->contents.powerup.field_0x10 = 2;
+        msg->contents.powerup.player_id = gLocal_net_ID;
+        msg->contents.powerup.powerup_index = tailp - gPowerup_array;
         NetGuaranteedSendMessageToAllPlayers(gCurrent_net_game, msg, NULL);
     }
     gProgram_state.current_car.powerups[tailp - gPowerup_array] = 0;
@@ -6951,7 +6958,7 @@ void C2_NAKED C2_HOOK_FASTCALL PissedEffect(tPowerup* powerup, tU32 time) {
     if (gCredit_multiplier == 0) {
         return;
     }
-    pOut = gPissed_flicker_frames;
+    pOut = &gPissed_flicker[12]; /* see SetPissed: frames..limit are gPissed_flicker[12..14] */
     do {
         p = pOut;
         for (k = 1; k != 0; k--) {
@@ -6979,7 +6986,7 @@ void C2_NAKED C2_HOOK_FASTCALL PissedEffect(tPowerup* powerup, tU32 time) {
             p += 1;
         }
         pOut += 3;
-    } while (pOut < &gPissed_flicker_limit);
+    } while (pOut < &gPissed_flicker[15]);
     if (now > (tU32)gPissed_next_time) {
         int pitch;
         int r;
@@ -7392,9 +7399,9 @@ void C2_NAKED C2_HOOK_FASTCALL KeyboardPowerupFinished(tPowerup* pPowerup, int p
         }
         if (gNet_mode != eNet_mode_none) {
             tNet_message* msg = NetBuildGuaranteedMessage(0x16, 0);
-            *(int*)((tU8*)msg + 0x28) = 2;
-            *(tPlayer_ID*)((tU8*)msg + 0x1c) = gLocal_net_ID;
-            *(int*)((tU8*)msg + 0x20) = pPowerup - gPowerup_array;
+            msg->contents.powerup.field_0x10 = 2;
+            msg->contents.powerup.player_id = gLocal_net_ID;
+            msg->contents.powerup.powerup_index = pPowerup - gPowerup_array;
             NetGuaranteedSendMessageToAllPlayers(gCurrent_net_game, msg, NULL);
         }
         gProgram_state.current_car.powerups[pPowerup - gPowerup_array] = 0;
@@ -8304,7 +8311,7 @@ void C2_NAKED C2_HOOK_FASTCALL RemoveRepulseLinksForCar(tCar_spec* pCar) {
     for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gRepulse_links); i++) {
         link = &gRepulse_links[i];
         if (link->time != 0
-                && (link->car == pCar || link->field_0x24 == (undefined4)(uintptr_t)pCar)) {
+                && (link->car == pCar || link->victim == pCar)) {
             link->time = 0;
 
             if (link->actor->parent == gNon_track_actor) {
@@ -8362,7 +8369,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004ddde0(tCar_spec* pCar) {
 #ifndef CARPOCALYPSE2_MATCHING
     tShit_mine* mine;
 
-    for (mine = gShit_mines; (int)&mine->field_0x30 < (int)&gShit_mines[CARPOCALYPSE2_ASIZE(gShit_mines)].field_0x30; mine++) {
+    for (mine = gShit_mines; mine < &gShit_mines[CARPOCALYPSE2_ASIZE(gShit_mines)]; mine++) {
         if ((mine->flags & 1) != 0) {
             if (mine->car == pCar) {
                 mine->car = NULL;
@@ -8754,9 +8761,9 @@ void C2_NAKED C2_HOOK_FASTCALL LoseCarPowerups(tCar_spec* pCar) {
                         }
                         if (gNet_mode != eNet_mode_none) {
                             message = NetBuildGuaranteedMessage(0x16, 0);
-                            *(int*)((tU8*)message + 0x28) = 2;
-                            *(tPlayer_ID*)((tU8*)message + 0x1c) = gLocal_net_ID;
-                            *(int*)((tU8*)message + 0x20) = powerup - gPowerup_array;
+                            message->contents.powerup.field_0x10 = 2;
+                            message->contents.powerup.player_id = gLocal_net_ID;
+                            message->contents.powerup.powerup_index = powerup - gPowerup_array;
                             NetGuaranteedSendMessageToAllPlayers(gCurrent_net_game, message, NULL);
                         }
                         gProgram_state.current_car.powerups[powerup - gPowerup_array] = 0;
@@ -8913,7 +8920,7 @@ void C2_NAKED C2_HOOK_FASTCALL LoseCarPowerups(tCar_spec* pCar) {
 }
 
 // FUNCTION: CARMA2_HW 0x004da870
-void C2_NAKED C2_HOOK_FASTCALL AddRepulseLink(tU32 pTime, tCar_spec* pCar, undefined4 pField_0x24, br_vector3* pOrigin, br_vector3* pVictim, float pField_0x18, float pField_0x1c) {
+void C2_NAKED C2_HOOK_FASTCALL AddRepulseLink(tU32 pTime, tCar_spec* pCar, tCar_spec* pVictim_car, br_vector3* pOrigin, br_vector3* pVictim, float pField_0x18, float pField_0x1c) {
 #ifndef CARPOCALYPSE2_MATCHING
     tRepulse_link* link;
     tU32 link_time;
@@ -8926,7 +8933,7 @@ void C2_NAKED C2_HOOK_FASTCALL AddRepulseLink(tU32 pTime, tCar_spec* pCar, undef
     index = -1;
     i = 0;
     link = &gRepulse_links[0];
-    while ((int)link < (int)&gRepulse_links[6]) {
+    while (link < &gRepulse_links[6]) {
         link_time = link->time;
         if (link_time == 0) {
             index = i;
@@ -8949,7 +8956,7 @@ void C2_NAKED C2_HOOK_FASTCALL AddRepulseLink(tU32 pTime, tCar_spec* pCar, undef
     gRepulse_links[index].field_0x18 = pField_0x18;
     gRepulse_links[index].field_0x1c = pField_0x1c;
     gRepulse_links[index].car = pCar;
-    gRepulse_links[index].field_0x24 = pField_0x24;
+    gRepulse_links[index].victim = pVictim_car;
 #else
     __asm {
             push ecx

@@ -4,8 +4,10 @@
 #include "displays.h"
 #include "globvars.h"
 #include "graphics1.h"
+#include "loading.h"
 #include "pedestrn.h"
 #include "physics.h"
+#include "piping.h"
 #include "pratcam.h"
 #include "spark.h"
 #include "globvrpb.h"
@@ -292,10 +294,10 @@ int C2_NAKED C2_HOOK_FASTCALL GotPowerupX(tCar_spec* pCar, int pIndex, int pArg3
             && the_powerup->got_proc != RepulseOpponents) {
         tNet_message* message = NetBuildGuaranteedMessage(0x16, 0);
 
-        *(int*)((tU8*)message + 0x28) = 0;
-        *(tPlayer_ID*)((tU8*)message + 0x1c) = gLocal_net_ID;
-        *(int*)((tU8*)message + 0x20) = result;
-        *(int*)((tU8*)message + 0x24) = the_powerup->type == ePowerup_timed ? the_powerup->duration : 0;
+        message->contents.powerup.field_0x10 = 0;
+        message->contents.powerup.player_id = gLocal_net_ID;
+        message->contents.powerup.powerup_index = result;
+        message->contents.powerup.time_remaining = the_powerup->type == ePowerup_timed ? the_powerup->duration : 0;
         NetGuaranteedSendMessageToAllPlayers(gCurrent_net_game, message, NULL);
     }
     /* HUD icon for ordinary non-instant powerups (consumables are drawn from the inventory) */

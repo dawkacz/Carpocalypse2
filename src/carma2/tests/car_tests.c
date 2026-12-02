@@ -4,7 +4,11 @@
 #include "apo.h"
 #include "car.h"
 #include "drmem.h"
+#include "globvars.h"
+#include "network.h"
 #include "physics.h"
+#include "powerups.h"
+#include "replay.h"
 #include "spark.h"
 #include "world.h"
 #include "carpocalypse2_macros.h"
@@ -12,6 +16,8 @@
 #include <brender/brender.h>
 
 #include <math.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -277,6 +283,151 @@ static void test_material_callback_signatures(void) {
     ExpectTrue("UnBlendifyMaterialCB is a tMaterialMaybeUpdate_cbfn", unblendify != NULL);
 }
 
+extern tRepulse_link gRepulse_links[6];
+extern void C2_HOOK_FASTCALL WorkerPowerupRespawn(br_actor* pActor, int pUnused);
+extern void C2_HOOK_FASTCALL FUN_0041deb0(tCar_spec* pCar, br_vector3* pPosition, br_vector3* pImpulse, tCar_spec* pOtherCar, undefined4 pArg5, const br_vector3* pPoints, br_actor* pActor);
+
+/* tCar_spec::field_0x195c remembers the last tPhysics_object a suspension ray hit, so it must hold a full
+ * pointer (it was undefined4 and truncated on 64-bit). Invariant: it is pointer-sized, has the exact
+ * tPhysics_object* type, and keeps the bits of an address above 4 GiB. */
+static void test_car_field_0x195c_is_pointer(void) {
+    tCar_spec car;
+    tPhysics_object** slot = &car.field_0x195c;
+    tPhysics_object* heap_object = calloc(1, sizeof(*heap_object));
+
+    memset(&car, 0, sizeof(car));
+    ExpectInt("field_0x195c is pointer sized", (int)sizeof(car.field_0x195c), (int)sizeof(void*));
+    *slot = heap_object;
+    ExpectTrue("heap pointer round-trips", car.field_0x195c == heap_object);
+    if (sizeof(void*) == 8) {
+        *slot = (tPhysics_object*)(uintptr_t)0x123456789abcull;
+        ExpectTrue("bits above 4 GiB survive", (uintptr_t)car.field_0x195c == (uintptr_t)0x123456789abcull);
+    }
+#if defined(_M_IX86)
+    ExpectInt("x86 offset of field_0x195c", (int)offsetof(tCar_spec, field_0x195c), 0x195c);
+#endif
+    free(heap_object);
+}
+
+/* AddRepulseLink stores both the owning car and the repelled victim as real tCar_spec pointers (the victim was
+ * an undefined4 that RemoveRepulseLinksForCar compared against a pointer). Invariants: a free slot is used
+ * first; with all slots busy the oldest link is replaced; RemoveRepulseLinksForCar clears links whose car OR
+ * victim matches and leaves the others untouched. */
+static void test_add_repulse_link_stores_victim_pointer(void) {
+    tCar_spec* cars = calloc(3, sizeof(tCar_spec));
+    br_vector3 origin = { { 1.f, 2.f, 3.f } };
+    br_vector3 victim_pos = { { 4.f, 5.f, 6.f } };
+    br_actor* saved_non_track = gNon_track_actor;
+    br_actor* non_track = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    int i;
+
+    gNon_track_actor = non_track;
+    memset(gRepulse_links, 0, sizeof(gRepulse_links));
+    for (i = 0; i < 6; i++) {
+        gRepulse_links[i].actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    }
+
+    AddRepulseLink(100, &cars[0], &cars[1], &origin, &victim_pos, .25f, .5f);
+    ExpectInt("first link takes slot 0", gRepulse_links[0].time, 100);
+    ExpectTrue("car stored", gRepulse_links[0].car == &cars[0]);
+    ExpectTrue("victim stored as pointer", gRepulse_links[0].victim == &cars[1]);
+    ExpectTrue("origin stored", gRepulse_links[0].pos_origin == &origin);
+    ExpectTrue("victim position stored", gRepulse_links[0].pos_victim == &victim_pos);
+    ExpectNear("field_0x18", gRepulse_links[0].field_0x18, .25, 1e-6);
+    ExpectNear("field_0x1c", gRepulse_links[0].field_0x1c, .5, 1e-6);
+
+    for (i = 1; i < 6; i++) {
+        AddRepulseLink(100 + 10 * i, &cars[2], &cars[2], &origin, &victim_pos, 0.f, 0.f);
+    }
+    AddRepulseLink(999, &cars[1], &cars[0], &origin, &victim_pos, 0.f, 0.f);
+    ExpectInt("full table replaces the oldest link", gRepulse_links[0].time, 999);
+    ExpectTrue("replacement car", gRepulse_links[0].car == &cars[1]);
+    ExpectTrue("replacement victim", gRepulse_links[0].victim == &cars[0]);
+
+    RemoveRepulseLinksForCar(&cars[0]);
+    ExpectInt("link whose victim matches is cleared", gRepulse_links[0].time, 0);
+    ExpectInt("unrelated link kept", gRepulse_links[1].time != 0, 1);
+    RemoveRepulseLinksForCar(&cars[2]);
+    for (i = 1; i < 6; i++) {
+        ExpectInt("links of car 2 cleared", gRepulse_links[i].time, 0);
+    }
+#if defined(_M_IX86)
+    ExpectInt("x86 tRepulse_link stride used by the asm", (int)sizeof(tRepulse_link), 0x28);
+#endif
+    memset(gRepulse_links, 0, sizeof(gRepulse_links));
+    gNon_track_actor = saved_non_track;
+    free(cars);
+}
+
+/* FUN_0041deb0 is called by the physics process_forces callback with the colliding br_actor* as its last
+ * argument (it was an undefined4 slot). Invariant: passing a pointer there is accepted and ignored, and
+ * the "who hit whom" links (field_0xc8, pointer sized) are set for cars that are not real drivers. */
+static void test_car_hit_accepts_actor_pointer(void) {
+    tCar_spec* cars = calloc(2, sizeof(tCar_spec));
+    br_vector3 position = { { 0.f, 0.f, 0.f } };
+    br_vector3 impulse = { { 1.f, 1.f, 1.f } };
+    br_actor* actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+
+    cars[0].driver = eDriver_non_car_unused_slot;
+    cars[1].driver = eDriver_non_car_unused_slot;
+    FUN_0041deb0(&cars[0], &position, &impulse, &cars[1], 0, NULL, actor);
+    ExpectTrue("other car remembers the car that hit it", cars[1].field_0xc8 == (undefined*)&cars[0]);
+    ExpectTrue("car remembers the other car", cars[0].field_0xc8 == (undefined*)&cars[1]);
+
+    FUN_0041deb0(&cars[0], &position, &impulse, NULL, 0, NULL, actor);
+    ExpectTrue("hitting the world keeps the existing link", cars[0].field_0xc8 == (undefined*)&cars[1]);
+    free(cars);
+}
+
+/* Layout of the powerup net message chunk: the original code poked message + 0x1c/0x20/0x24/0x28 directly;
+ * the named union fields must stay on those x86 offsets (relative to the 0x18 byte header). */
+static void test_net_message_powerup_chunk_layout(void) {
+    ExpectInt("contents offset", (int)offsetof(tNet_message, contents), 0x18);
+    ExpectInt("powerup.player_id", (int)offsetof(tNet_message, contents.powerup.player_id), 0x1c);
+    ExpectInt("powerup.powerup_index", (int)offsetof(tNet_message, contents.powerup.powerup_index), 0x20);
+    ExpectInt("powerup.time_remaining", (int)offsetof(tNet_message, contents.powerup.time_remaining), 0x24);
+    ExpectInt("powerup.field_0x10", (int)offsetof(tNet_message, contents.powerup.field_0x10), 0x28);
+}
+
+/* Layout of the shrapnel-spawns-non-car message (type 0x22) built by WorkerShrapnelShower: offsets are the
+ * ones the original poked and the size is the 0x64 bytes network.c allocates for the message. */
+static void test_net_message_shrapnel_non_car_layout(void) {
+    ExpectInt("seed", (int)offsetof(tNet_message, contents.shrapnel_non_car.seed), 0x1c);
+    ExpectInt("non_car_index", (int)offsetof(tNet_message, contents.shrapnel_non_car.non_car_index), 0x20);
+    ExpectInt("actor_id", (int)offsetof(tNet_message, contents.shrapnel_non_car.actor_id), 0x22);
+    ExpectInt("velocity", (int)offsetof(tNet_message, contents.shrapnel_non_car.velocity), 0x24);
+    ExpectInt("omega", (int)offsetof(tNet_message, contents.shrapnel_non_car.omega), 0x30);
+    ExpectInt("probability_fire", (int)offsetof(tNet_message, contents.shrapnel_non_car.probability_fire), 0x6c);
+    ExpectInt("count_fire_columns", (int)offsetof(tNet_message, contents.shrapnel_non_car.count_fire_columns), 0x70);
+    ExpectInt("min_smokiness", (int)offsetof(tNet_message, contents.shrapnel_non_car.min_smokiness), 0x74);
+    ExpectInt("max_smokiness", (int)offsetof(tNet_message, contents.shrapnel_non_car.max_smokiness), 0x78);
+    ExpectInt("chunk size", (int)sizeof(tNet_message_chunk_shrapnel_non_car), 0x64);
+}
+
+/* WorkerPowerupRespawn takes the powerup actor pointer (it took an int and wrote through a truncated
+ * address). Invariant: the actor is switched to BR_RSTYLE_FACES and nothing else is touched. */
+static void test_replay_powerup_respawn_worker(void) {
+    br_actor* actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+
+    actor->render_style = BR_RSTYLE_NONE;
+    WorkerPowerupRespawn(actor, 0);
+    ExpectInt("render style restored", actor->render_style, BR_RSTYLE_FACES);
+    BrActorFree(actor);
+}
+
+/* The physics callbacks must have the signatures tWorld_callbacks expects, and the joint-force callback
+ * must report "nothing to do" (0) rather than falling off the end of an int function. */
+static void test_world_callback_signatures(void) {
+    int (C2_HOOK_FASTCALL *joint)(void*, float*, int) = ProcessJointForcesCallback;
+    void (C2_HOOK_FASTCALL *new_faces)(tPhysics_object*, tFace_ref*) = NewFacesListCallback;
+    tPreprocess_AR_callback* pre = PreProcess;
+    tPostProcess_AR_callback* post = PostProcess;
+    float solution[1] = { 0.f };
+
+    ExpectTrue("callbacks resolve", joint != NULL && new_faces != NULL && pre != NULL && post != NULL);
+    ExpectInt("joint callback returns 0", joint(NULL, solution, 0), 0);
+}
+
 typedef struct {
     const char* name;
     void (*fn)(void);
@@ -290,6 +441,13 @@ static const tTest g_tests[] = {
     { "record_replay_splash", test_record_replay_splash },
     { "dispose_flame", test_dispose_flame },
     { "material_callback_signatures", test_material_callback_signatures },
+    { "car_field_0x195c_is_pointer", test_car_field_0x195c_is_pointer },
+    { "add_repulse_link_stores_victim_pointer", test_add_repulse_link_stores_victim_pointer },
+    { "car_hit_accepts_actor_pointer", test_car_hit_accepts_actor_pointer },
+    { "net_message_powerup_chunk_layout", test_net_message_powerup_chunk_layout },
+    { "net_message_shrapnel_non_car_layout", test_net_message_shrapnel_non_car_layout },
+    { "replay_powerup_respawn_worker", test_replay_powerup_respawn_worker },
+    { "world_callback_signatures", test_world_callback_signatures },
 };
 
 int main(int argc, char** argv) {

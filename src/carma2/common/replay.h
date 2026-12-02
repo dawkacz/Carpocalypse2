@@ -126,9 +126,9 @@ void C2_HOOK_FASTCALL AfterActionReplay(void);
 
 void C2_HOOK_FASTCALL DoZappyActionReplayHeadups(int pFrame_number);
 
-void C2_HOOK_FASTCALL PreProcess(int pFrame_period);
+void C2_HOOK_FASTCALL PreProcess(tU32 pFrame_period);
 
-void C2_HOOK_FASTCALL PostProcess(int pFrame_period);
+void C2_HOOK_FASTCALL PostProcess(tU32 pFrame_period);
 
 void C2_HOOK_FASTCALL ToggleReplay(int* pArg1, int* pArg2);
 

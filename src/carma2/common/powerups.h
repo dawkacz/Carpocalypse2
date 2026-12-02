@@ -53,7 +53,11 @@ void C2_HOOK_FASTCALL InitPowerups(void);
 
 void C2_HOOK_FASTCALL RemoveRepulseEffect(tRepulse_link* pRepulse);
 
-void C2_HOOK_FASTCALL AddRepulseLink(tU32 pTime, tCar_spec* pCar, undefined4 pField_0x24, br_vector3* pOrigin, br_vector3* pVictim, float pField_0x18, float pField_0x1c);
+/* Loses every other held powerup that shares a group with pThe_powerup, so only one powerup of a group is active
+ * at a time. */
+void C2_HOOK_FASTCALL LoseAllSimilarPowerups(tPowerup* pThe_powerup);
+
+void C2_HOOK_FASTCALL AddRepulseLink(tU32 pTime, tCar_spec* pCar, tCar_spec* pVictim_car, br_vector3* pOrigin, br_vector3* pVictim, float pField_0x18, float pField_0x1c);
 
 void C2_HOOK_FASTCALL RemoveRepulseLinksForCar(tCar_spec* pCar);
 
