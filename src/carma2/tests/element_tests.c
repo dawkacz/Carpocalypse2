@@ -11,6 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+extern void C2_HOOK_FASTCALL MakeAISimpleEditSectionHere(br_model* pModel, int pVert_index, int pFace_index, tDrone_path_node* pNode, br_vector3* pPos, br_material* pMaterial1, br_material* pMaterial2);
+extern int C2_HOOK_FASTCALL FUN_0045a7f0(char* pFilename, void** pContext);
 extern int gNumber_of_powerups;
 extern int gAmbient_sound;
 extern br_scalar gFloat_005896d4;
@@ -549,6 +551,80 @@ static void test_follow_path_with_empty_route(void) {
     }
 }
 
+/* MakeAISimpleEditSectionHere: one drone-path section becomes a vertical
+ * quad from the node to pPos: 4 vertices (y + 0.15 +/- 0.1) and 2 faces with
+ * the given materials.  Ported from asm 0x004020e0. */
+static void test_ai_edit_section_quad(void) {
+    static br_vertex vertices[8];
+    static br_face faces[4];
+    static br_model model;
+    static tDrone_path_node node;
+    static br_material mat1;
+    static br_material mat2;
+    br_vector3 pos;
+
+    memset(vertices, 0, sizeof(vertices));
+    memset(faces, 0, sizeof(faces));
+    memset(&model, 0, sizeof(model));
+    memset(&node, 0, sizeof(node));
+    model.vertices = vertices;
+    model.faces = faces;
+    BrVector3Set(&node.position, 1.f, 2.f, 3.f);
+    BrVector3Set(&pos, 4.f, 5.f, 6.f);
+    MakeAISimpleEditSectionHere(&model, 4, 2, &node, &pos, &mat1, &mat2);
+
+    expect_near("ai quad v0 x", vertices[4].p.v[0], 1.f);
+    expect_near("ai quad v0 y", vertices[4].p.v[1], 2.25f);
+    expect_near("ai quad v0 z", vertices[4].p.v[2], 3.f);
+    expect_near("ai quad v1 x", vertices[5].p.v[0], 4.f);
+    expect_near("ai quad v1 y", vertices[5].p.v[1], 5.25f);
+    expect_near("ai quad v2 y", vertices[6].p.v[1], 2.05f);
+    expect_near("ai quad v3 y", vertices[7].p.v[1], 5.05f);
+    expect_near("ai quad v3 z", vertices[7].p.v[2], 6.f);
+    expect_int("ai quad face0 v0", faces[2].vertices[0], 5);
+    expect_int("ai quad face0 v1", faces[2].vertices[1], 7);
+    expect_int("ai quad face0 v2", faces[2].vertices[2], 6);
+    expect_int("ai quad face0 smoothing", faces[2].smoothing, 0xffff);
+    expect_int("ai quad face0 material", faces[2].material == &mat1, 1);
+    expect_int("ai quad face1 v0", faces[3].vertices[0], 4);
+    expect_int("ai quad face1 v1", faces[3].vertices[1], 5);
+    expect_int("ai quad face1 v2", faces[3].vertices[2], 6);
+    expect_int("ai quad face1 material", faces[3].material == &mat2, 1);
+    expect_int("ai quad leaves other faces", faces[0].vertices[0] | faces[1].vertices[0], 0);
+}
+
+/* FUN_0045a7f0 (F4 actor-list callback): the context is two real pointers
+ * (the original packed them into int[2], which truncates on x64).  Matching
+ * .ACT files are added sorted, shown "Capitalised"; POWERUP/CPOINT/TRACKX
+ * files and non-matching names are skipped. */
+static void test_actor_list_callback(void) {
+    static tHeadup_text_buffer buffer;
+    char filter[] = ".ACT";
+    char name1[] = "zebra.act";
+    char name2[] = "Eagle.ACT";
+    char name3[] = "powerup.act";
+    char name4[] = "readme.txt";
+    void* context[2];
+    tHeadup_text* text;
+
+    memset(&buffer, 0, sizeof(buffer));
+    context[0] = &buffer;
+    context[1] = filter;
+    expect_int("actor list returns 0", FUN_0045a7f0(name1, context), 0);
+    FUN_0045a7f0(name2, context);
+    FUN_0045a7f0(name3, context);
+    FUN_0045a7f0(name4, context);
+    expect_int("actor list count", buffer.count, 2);
+    text = buffer.texts;
+    expect_int("actor list sorted first", text != NULL && strcmp(text->text, "Eagle.act") == 0, 1);
+    expect_int("actor list sorted second", text != NULL && text->next != NULL && strcmp(text->next->text, "Zebra.act") == 0, 1);
+    while (buffer.texts != NULL) {
+        text = buffer.texts;
+        buffer.texts = text->next;
+        free(text);
+    }
+}
+
 int main(void) {
     test_collectible_index();
     test_skid();
@@ -561,6 +637,8 @@ int main(void) {
     test_replay_check_car_pos();
     test_x86_offsets_of_named_fields();
     test_follow_path_with_empty_route();
+    test_ai_edit_section_quad();
+    test_actor_list_callback();
     if (g_failed) {
         printf("element tests failed\n");
         return 1;

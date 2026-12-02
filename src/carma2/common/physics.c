@@ -75,10 +75,10 @@ extern const double gDOUBLE_0058a8c0;
 const br_scalar gFLOAT_00589954 = 0.0f;
 
 // GLOBAL: CARMA2_HW 0x0058a414
-const br_scalar gFLOAT_0058a414 = 39.2699f;
+const br_scalar gFLOAT_0058a414 = 39.2699089050293f; /* exact original value (was 39.2699f) */
 
 // GLOBAL: CARMA2_HW 0x0058a420
-const br_scalar gFLOAT_0058a420 = 78.5398f;
+const br_scalar gFLOAT_0058a420 = 78.5398178100586f; /* exact original value (was 78.5398f) */
 
 #define PHYSICS_BUFFER_PART_SIZE 40000
 #define PHYSICS_BUFFER_OTHER_SIZE 50000
@@ -4020,6 +4020,29 @@ static br_scalar C2_HOOK_FASTCALL PlaneValue(const br_vector4* pPlane, const br_
     return BrVector3Dot(pPlane, pP) + pPlane->v[3];
 }
 
+/* Unit normal of the plane spanned by pA x pB, computed with the original's
+ * precision: VC5 kept each cross-product component on the x87 stack (80-bit)
+ * until it was stored as a float, then took the length of the stored floats
+ * the same way.  Float products cancel for nearly parallel edges and drop to
+ * the (1, 0, 0) fallback where the original still found a plane, which made
+ * the convex-hull builders keep different points.  pOut may alias neither input. */
+static void HullCrossNormalise(br_vector3* pOut, const br_vector3* pA, const br_vector3* pB) {
+    double length;
+
+    pOut->v[0] = (float)((double)pA->v[1] * pB->v[2] - (double)pA->v[2] * pB->v[1]);
+    pOut->v[1] = (float)((double)pA->v[2] * pB->v[0] - (double)pA->v[0] * pB->v[2]);
+    pOut->v[2] = (float)((double)pA->v[0] * pB->v[1] - (double)pA->v[1] * pB->v[0]);
+    length = sqrt((double)pOut->v[0] * pOut->v[0] + (double)pOut->v[1] * pOut->v[1] + (double)pOut->v[2] * pOut->v[2]);
+    if (length > BR_SCALAR_EPSILON * 2) {
+        length = 1.0 / length;
+        pOut->v[0] = (float)(pOut->v[0] * length);
+        pOut->v[1] = (float)(pOut->v[1] * length);
+        pOut->v[2] = (float)(pOut->v[2] * length);
+    } else {
+        BrVector3Set(pOut, 1.f, 0.f, 0.f);
+    }
+}
+
 // FUNCTION: CARMA2_HW 0x004211f0
 tPhysicsError C2_NAKED C2_HOOK_FASTCALL ProcessTetrahedronPolyhedronCollisionShape(tCollision_shape_polyhedron_data* pPolyhedron, tPolyhedron_edge_indexes* pEdges) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -4051,8 +4074,7 @@ tPhysicsError C2_NAKED C2_HOOK_FASTCALL ProcessTetrahedronPolyhedronCollisionSha
     /* PlaneEquation */
     BrVector3Sub(&tv1, &pPolyhedron->points[2], &pPolyhedron->points[1]);
     BrVector3Sub(&tv2, &pPolyhedron->points[1], &pPolyhedron->points[0]);
-    BrVector3Cross(&pPolyhedron->planes[0], &tv2, &tv1);
-    BrVector3Normalise(&pPolyhedron->planes[0], &pPolyhedron->planes[0]);
+    HullCrossNormalise((br_vector3*)&pPolyhedron->planes[0], &tv2, &tv1);
     pPolyhedron->planes[0].v[3] = -BrVector3Dot(&pPolyhedron->planes[0], &pPolyhedron->points[0]);
 
     pEdges[2].index1 = 0;
@@ -4086,8 +4108,7 @@ tPhysicsError C2_NAKED C2_HOOK_FASTCALL ProcessTetrahedronPolyhedronCollisionSha
         /* PlaneEquation */
         BrVector3Sub(&tv1, &pPolyhedron->points[3], &pPolyhedron->points[i]);
         BrVector3Sub(&tv2, &pPolyhedron->points[o_i], &pPolyhedron->points[i]);
-        BrVector3Cross(&pPolyhedron->planes[o], &tv1, &tv2);
-        BrVector3Normalise(&pPolyhedron->planes[o], &pPolyhedron->planes[o]);
+        HullCrossNormalise((br_vector3*)&pPolyhedron->planes[o], &tv1, &tv2);
         pPolyhedron->planes[o].v[3] = -BrVector3Dot(&pPolyhedron->planes[o], &pPolyhedron->points[3]);
 
         pEdges[i].index2 = o;
@@ -4726,8 +4747,7 @@ int C2_NAKED C2_HOOK_FASTCALL PolyhedronCollisionShape_AddPoint(tCollision_shape
                 BrVector3Sub(&tv1, pVertex, v1);
                 BrVector3Sub(&tv2, v2, v1);
                 new_plane = &new_planes[count_new_planes];
-                BrVector3Cross(new_plane, &tv1, &tv2);
-                BrVector3Normalise(new_plane, new_plane);
+                HullCrossNormalise((br_vector3*)new_plane, &tv1, &tv2);
                 if (BrVector3Dot(&pPolyhedron->planes[plane1], &pPolyhedron->planes[plane1]) * BrVector3Dot(new_plane, &pPolyhedron->planes[plane2])
                         - BrVector3Dot(&pPolyhedron->planes[plane1], &pPolyhedron->planes[plane2]) * BrVector3Dot(new_plane, &pPolyhedron->planes[plane1]) < 0.f) {
                     BrVector4Negate(new_plane, new_plane);
@@ -5715,7 +5735,6 @@ tPhysicsError C2_NAKED C2_HOOK_FASTCALL AddPolyhedronCollisionShapePlanes(tColli
     int first_vertex;
     br_vector3 tv1;
     br_vector3 tv2;
-    br_vector3 tv3;
     int i;
     int indices_buffer[301];
     br_vector3 point_buffer[300];
@@ -5731,8 +5750,7 @@ tPhysicsError C2_NAKED C2_HOOK_FASTCALL AddPolyhedronCollisionShapePlanes(tColli
     }
     BrVector3Sub(&tv1, &pPolyhedron->points[first_vertex + 1], &pPolyhedron->points[first_vertex + 0]);
     BrVector3Sub(&tv2, &pPolyhedron->points[first_vertex + 2], &pPolyhedron->points[first_vertex + 0]);
-    BrVector3Cross(&tv3, &tv1, &tv2);
-    BrVector3Normalise(&gPhysics_reference_normal_comparison, &tv3);
+    HullCrossNormalise(&gPhysics_reference_normal_comparison, &tv1, &tv2);
 
     index_min = 0;
     for (i = 1; i < pPolyhedron->count_points; i++) {
@@ -6580,8 +6598,11 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00422030(br_model* pModel, int pCount_vertices
         int index1;
         int index2;
         float min_distance;
-        float sum1;
-        float sum2;
+        /* The asm adds the square roots on the x87 stack and never stores the sums:
+         * on symmetric clouds (e.g. collinear points) the two sums tie and float
+         * rounding picked the other vertex. */
+        double sum1;
+        double sum2;
 
         min_distance = 3.4028235e+38f;
         for (i = 0; i < count_vertices; i++) {
@@ -6620,14 +6641,14 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00422030(br_model* pModel, int pCount_vertices
                 } else {
                     distance_index = ((i - 1) * i >> 1) + index1;
                 }
-                sum1 = sqrtf(distances[distance_index]) + sum1;
+                sum1 = sqrt(distances[distance_index]) + sum1;
 
                 if (i < index2) {
                     distance_index = ((index2 - 1) * index2 >> 1) + i;
                 } else {
                     distance_index = ((i - 1) * i >> 1) + index2;
                 }
-                sum2 = sqrtf(distances[distance_index]) + sum2;
+                sum2 = sqrt(distances[distance_index]) + sum2;
             }
         }
         if (sum1 >= sum2) {
@@ -26447,7 +26468,11 @@ void C2_NAKED C2_HOOK_FAKE_THISCALL InterpolateSingleObject(tPhysics_object* pOb
         return;
     }
 
-    len = BrVector3Length(&pObject->rotate_omega);
+    /* The asm sums the squares on the x87 stack (80-bit) and rounds once after the sqrt; a
+     * float sum can land the angle on the other side of a br_angle truncation step. */
+    len = (float)sqrt((double)pObject->rotate_omega.v[0] * pObject->rotate_omega.v[0]
+        + (double)pObject->rotate_omega.v[1] * pObject->rotate_omega.v[1]
+        + (double)pObject->rotate_omega.v[2] * pObject->rotate_omega.v[2]);
     axis.v[0] = pObject->rotate_omega.v[0] / len;
     axis.v[1] = pObject->rotate_omega.v[1] / len;
     axis.v[2] = pObject->rotate_omega.v[2] / len;

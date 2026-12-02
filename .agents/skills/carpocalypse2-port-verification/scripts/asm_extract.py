@@ -117,8 +117,104 @@ def symbolize_globals(line, fn, globals_by_addr):
     return RAW_IMM.sub(sub, line)
 
 
+ORIG_SPAN = 0x800  # bytes copied on each side of an original data address (see --exe)
+ORIG_USED = {}  # original address -> bytes copied from the exe around it
+
+
+class OriginalExe:
+    """The original CARMA2_HW.EXE, for data the asm addresses by its ORIGINAL absolute address."""
+
+    def __init__(self, path):
+        import pefile
+        self.pe = pefile.PE(path, fast_load=True)
+        self.base = self.pe.OPTIONAL_HEADER.ImageBase
+
+    def contains(self, va):
+        rva = va - self.base
+        return any(s.VirtualAddress <= rva < s.VirtualAddress + max(s.Misc_VirtualSize, s.SizeOfRawData)
+                   for s in self.pe.sections) and va >= 0x580000
+
+    def around(self, va):
+        """2*ORIG_SPAN bytes centred on va (zeros where the image has none)."""
+        out = bytearray()
+        for a in range(va - ORIG_SPAN, va + ORIG_SPAN):
+            try:
+                out += self.pe.get_data(a - self.base, 1) or b"\0"
+            except Exception:
+                out += b"\0"
+        return bytes(out)
+
+
+def orig_ref(exe, va):
+    """Symbol expression standing for original address va: the middle of a copy of the exe's bytes
+    there, so the asm can index forwards and backwards from it (tables addressed through an interior
+    pointer, e.g. `[eax*4 + 0x6610c8]` = sine table - 180 entries)."""
+    ORIG_USED.setdefault(va, exe.around(va))
+    return "ORIG_%08x + 0x%x" % (va, ORIG_SPAN)
+
+
+def decode_emits(lines, fn, exe):
+    """Runs of `_emit` bytes that encode an absolute memory operand (mod=00 rm=101 disp32, e.g.
+    `dc 0d 18 b2 58 00` = fmul qword ptr [0x58b218]) read ORIGINAL addresses; rewrite those
+    instructions as text pointing at copied exe bytes. This changes the byte layout, so it is only
+    safe in functions without relocated jump tables (warned about)."""
+    from capstone import Cs, CS_ARCH_X86, CS_MODE_32
+    md = Cs(CS_ARCH_X86, CS_MODE_32)
+    out, i = [], 0
+    while i < len(lines):
+        if not re.match(r"\s*_emit 0x", lines[i]):
+            out.append(lines[i])
+            i += 1
+            continue
+        run = []
+        while i < len(lines) and re.match(r"\s*_emit 0x", lines[i]):
+            run.append(lines[i])
+            i += 1
+        data = bytes(int(l.split()[1], 16) for l in run)
+        insns = list(md.disasm(data, 0))
+        if sum(x.size for x in insns) != len(data) or not any(
+                re.search(r"\[0x[0-9a-f]{6,8}\]|\+ 0x[0-9a-f]{6,8}\]", x.op_str) for x in insns):
+            out += run
+            continue
+        if any(re.match(r"\s*jmp dword ptr \[\w+\*4 \+ ", l) for l in lines):
+            print("note: %s: rewrote an _emit with an absolute address in a function with a jump table; "
+                  "check ASM_RelocateJumpTables() returns 0 (same-length rewrites keep the layout)" % fn, file=sys.stderr)
+        ind = re.match(r"\s*", run[0]).group(0)
+        for x in insns:
+            text = re.sub(r"0x([0-9a-f]{6,8})(?=\])",
+                          lambda m: orig_ref(exe, int(m.group(1), 16)) if exe.contains(int(m.group(1), 16))
+                          else m.group(0), x.op_str)
+            out.append("%s%s %s" % (ind, x.mnemonic, text))
+    return out
+
+
+MATCH_SYM = re.compile(r"\bgMatch[A-Za-z]*_([0-9a-fA-F]{8})\b")
+RAW_MEM = re.compile(r"(\[[^\]]*?)(?<![\w$])0x([0-9a-fA-F]{6,8})(?=\s*\])")
+
+
+def resolve_original_data(line, fn, exe):
+    """Matching-only gMatch*_ADDR symbols are dummy arrays in the native build, and raw original
+    addresses mean nothing there: point both at copied exe bytes."""
+    if "_emit" in line:
+        return line
+    line = MATCH_SYM.sub(lambda m: orig_ref(exe, int(m.group(1), 16)), line)
+    line = RAW_MEM.sub(lambda m: m.group(1) + orig_ref(exe, int(m.group(2), 16))
+                       if exe.contains(int(m.group(2), 16)) else m.group(0), line)
+
+    def imm(m):
+        v = int(m.group(1), 16)
+        return "offset " + orig_ref(exe, v) if exe.contains(v) and 0x589000 <= v < 0x800000 else m.group(0)
+    if re.match(r"\s*(mov|push|cmp|add|sub|lea)\b", line) and "[" not in line.split(",")[-1]:
+        head, sep, tail = line.rpartition(",") if "," in line else ("", "", line)
+        if re.match(r"\s*push\b", line):
+            line = RAW_IMM.sub(imm, line)
+        elif sep:
+            line = head + sep + RAW_IMM.sub(imm, tail)
+    return line
+
+
 PAD_LEA = re.compile(r"^(\s*)lea (e[abcd]x|esi|edi), \[\2\]\s*$")
-REG_NUM = {"eax": 0, "ecx": 1, "edx": 2, "ebx": 3, "esi": 6, "edi": 7}
+REG_NUM = {"eax": 0, "ecx": 1, "edx": 2, "ebx": 3, "ebp": 5, "esi": 6, "edi": 7}
 
 
 def original_padding(line):
@@ -130,6 +226,24 @@ def original_padding(line):
     r = REG_NUM[m.group(2)]
     ind = m.group(1)
     return "%s_emit 0x8d\n%s_emit 0x%02x\n%s_emit 0x00" % (ind, ind, 0x40 | r << 3 | r, ind)
+
+
+ESP_MOV = re.compile(r"^(\s*)mov (?:dword ptr \[esp\], (e[abcd]x|esi|edi|ebp)|(e[abcd]x|esi|edi|ebp), dword ptr \[esp\])\s*$")
+
+
+def original_esp_operand(line):
+    """`mov [esp], reg` / `mov reg, [esp]` were `89/8b 44+r*8 24 00` (disp8 0) in the original; a
+    modern MSVC assembles the 3-byte form, which moves everything after it (e.g. a jump table)."""
+    m = ESP_MOV.match(line)
+    if not m:
+        return line
+    ind = m.group(1)
+    store = m.group(2) is not None
+    r = REG_NUM.get(m.group(2) or m.group(3))
+    if r is None:
+        return line
+    op = 0x89 if store else 0x8B
+    return "\n".join("%s_emit 0x%02x" % (ind, v) for v in (op, 0x44 | r << 3, 0x24, 0x00))
 
 
 def extract(src_lines, name):
@@ -207,6 +321,9 @@ def main():
     ap.add_argument("--raw", action="append", default=[], metavar="0xADDR=NAME",
                     help="map a raw original data address the asm uses as a number (one with no "
                          "// GLOBAL marker, e.g. a string) to a symbol you define in your driver")
+    ap.add_argument("--exe", metavar="PATH",
+                    help="original CARMA2_HW.EXE: resolve original absolute data addresses (raw numbers, "
+                         "_emit-encoded operands, matching-only gMatch*_ADDR symbols) to copies of its bytes")
     ap.add_argument("--entry", action="append", default=[], metavar="NAME=N",
                     help="generate cdecl `int CALL_ASM_NAME(a1, a2, s1..sN)` that calls ASM_NAME with "
                          "a1/a2 in ECX/EDX and N stack dwords, so C code can call the original asm")
@@ -237,6 +354,7 @@ def main():
     for spec in a.raw:
         addr, name = spec.split("=")
         globals_by_addr[int(addr, 16)] = name
+    exe = OriginalExe(a.exe) if a.exe and a.mode == "harness" else None
     tnames = [t.split("=")[0] for t in a.thunk]
     thunked = re.compile(r"(\b(?:call|offset)\s+)(%s)\b" % "|".join(map(re.escape, tnames))) if tnames else None
     bodies, external_calls = [], set()
@@ -244,12 +362,15 @@ def main():
     for fn in names:
         external_calls |= calls_in(raw[fn]) - set(names)
         body = []
-        for line in raw[fn]:
+        src_lines = decode_emits(raw[fn], fn, exe) if exe else raw[fn]
+        for line in src_lines:
             if not re.match(r"\s*call\s", line):
                 data.update(re.findall(r"\b(g[A-Za-z_0-9]+)\b", line))
-            line = original_padding(rename.sub(lambda m: "ASM_" + m.group(1), line))
+            line = original_esp_operand(original_padding(rename.sub(lambda m: "ASM_" + m.group(1), line)))
             if a.mode == "harness":
                 line = symbolize_globals(line, fn, globals_by_addr)
+                if exe:
+                    line = resolve_original_data(line, fn, exe)
             if thunked:
                 line = thunked.sub(lambda m: m.group(1) + "FC_" + m.group(2), line)
             if a.mode == "harness":
@@ -264,7 +385,12 @@ def main():
     used_crt = {c for _, body in bodies for line in body for c in SKIP_CALLS if re.search(r"\bcall\s+%s\b" % c, line)}
     out += ["void %s(void);" % c for c in sorted(external_calls | used_crt | (SKIP_CALLS if a.mode == "listing" else set()))]
     for d in sorted(data | USED_GLOBALS):
+        if exe and MATCH_SYM.match(d):
+            continue  # replaced by a copy of the original bytes
         out.append("extern char %s[];" % d)
+    for va, blob in sorted(ORIG_USED.items()):
+        out.append("/* original bytes 0x%x +/- 0x%x (copied from the exe: constants only) */" % (va, ORIG_SPAN))
+        out.append("static const unsigned char ORIG_%08x[%d] = {%s};" % (va, len(blob), ",".join(str(b) for b in blob)))
     jt = jump_table_code()
     out += [l for l in jt if l.startswith("void* JT_")]
     for fn, body in bodies:

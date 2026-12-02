@@ -4760,8 +4760,11 @@ typedef struct tPhysics_object {
     br_bounds3 field_0xf4;
     br_bounds3 field_0x10c;
     br_bounds3 field_0x124;
-    float radius_squared;
+    /* 0x13c / 0x140: bounding-sphere radius and its square, in that order
+     * (UpdateCollisionObject 0x004c60a0 stores sqrt to 0x13c and the sum of
+     * squares to 0x140; PedScanForObjects compares a squared distance with 0x140). */
     float radius;
+    float radius_squared;
     br_matrix34 field_0x144;
     tU16 box_face_start;
     tU16 box_face_end;

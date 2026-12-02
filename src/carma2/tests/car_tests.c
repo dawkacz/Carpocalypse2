@@ -5,6 +5,7 @@
 #include "car.h"
 #include "drmem.h"
 #include "physics.h"
+#include "carpocalypse2_macros.h"
 
 #include <brender/brender.h>
 

@@ -133,7 +133,7 @@ const float gFLOAT_00589ff8 = -2.0f;
 const double gDouble_0058a000 = 0.002;
 
 // GLOBAL: CARMA2_HW 0x0058a038
-const float gUNK_0058a038 = -0.002f;
+const float gUNK_0058a038 = -0.005f; /* was -0.002f; the original holds -0.005 */
 
 // GLOBAL: CARMA2_HW 0x0058f7f0
 const tPolyhedron_edge_indexes gBox_edges_0058f7f0[12] = {
@@ -5131,67 +5131,60 @@ void C2_NAKED C2_HOOK_FASTCALL StationarySphereEdgeCollide(br_vector3* pEdge_sta
 // FUNCTION: CARMA2_HW  0x0045e020
 void C2_NAKED C2_HOOK_FASTCALL FUN_0045e020(br_vector3* pVertex, br_vector3* pSphere_start, br_vector3* pSphere_end, br_vector3* pSphere_direction, tCollision_shape_sphere_data* pSphere, br_vector3* pPoint, br_vector3* pNormal, br_scalar* pT) {
 #ifndef CARPOCALYPSE2_MATCHING
+    /* Precision follows the asm: what it stores to memory is float (the vertex
+     * offset, |d|^2, the projection copy, the squared miss distance, t); what it
+     * keeps on the x87 stack is double here (dot products, the projection used
+     * in the miss distance, the sphere centre at t and the normal).  Rounding
+     * those to float shifted contact normals by ~1e-4 against the original. */
     br_scalar x;
     br_scalar y;
     br_scalar z;
-    br_scalar direction_x;
-    br_scalar direction_y;
-    br_scalar direction_z;
-    br_scalar projection;
-    br_scalar distance;
-    br_scalar time;
-    br_scalar length;
-    br_scalar scale;
-    br_scalar point_z;
-    br_vector3 delta;
     br_scalar direction_squared;
     br_scalar projection_scalar;
     br_scalar distance_squared;
     br_scalar time_scalar;
+    double projection;
+    double center_x;
+    double center_y;
+    double center_z;
+    double normal_x;
+    double normal_y;
+    double normal_z;
+    double length;
+    double scale;
+    const br_vector3* d = pSphere_direction;
 
     (void)pSphere_end;
-    direction_y = pSphere_direction->v[1];
-    direction_z = pSphere_direction->v[2];
+    x = pVertex->v[0] - pSphere_start->v[0];
     y = pVertex->v[1] - pSphere_start->v[1];
     z = pVertex->v[2] - pSphere_start->v[2];
-    direction_x = pSphere_direction->v[0];
-    x = pVertex->v[0] - pSphere_start->v[0];
-    delta.v[0] = x;
-    delta.v[1] = y;
-    delta.v[2] = z;
-    direction_squared = (direction_y * direction_y + direction_z * direction_z) + direction_x * direction_x;
-    projection = ((direction_z * delta.v[2] + pSphere_direction->v[1] * delta.v[1])
-        + pSphere_direction->v[0] * delta.v[0]) / direction_squared;
-    projection_scalar = projection;
-    distance = ((x * delta.v[0] + y * delta.v[1]) + z * delta.v[2]) - (projection * projection_scalar) * direction_squared;
-    distance_squared = distance;
+    direction_squared = (float)(((double)d->v[1] * d->v[1] + (double)d->v[2] * d->v[2]) + (double)d->v[0] * d->v[0]);
+    projection = (((double)d->v[2] * z + (double)d->v[1] * y) + (double)d->v[0] * x) / direction_squared;
+    projection_scalar = (float)projection;
+    distance_squared = (float)((((double)x * x + (double)y * y) + (double)z * z)
+        - (projection * projection_scalar) * direction_squared);
     if (distance_squared > pSphere->radius_squared) {
         return;
     }
-    time = projection_scalar - sqrtf((pSphere->radius_squared - distance_squared) / direction_squared);
-    time_scalar = time;
-    if (!(time >= 0.0f) || time_scalar > 1.0f) {
+    time_scalar = (float)(projection_scalar - sqrt(((double)pSphere->radius_squared - distance_squared) / direction_squared));
+    if (!(time_scalar >= 0.0f) || time_scalar > 1.0f) {
         return;
     }
     pPoint->v[0] = pVertex->v[0];
     pPoint->v[1] = pVertex->v[1];
-    point_z = pVertex->v[2];
-    pPoint->v[2] = point_z;
-    direction_y = pSphere_direction->v[1] * time_scalar;
-    direction_x = pSphere_direction->v[0] * time_scalar;
-    direction_z = pSphere_direction->v[2] * time_scalar;
-    direction_x += pSphere_start->v[0];
-    direction_y += pSphere_start->v[1];
-    direction_z += pSphere_start->v[2];
-    x = pPoint->v[0] - direction_x;
-    y = pPoint->v[1] - direction_y;
-    z = point_z - direction_z;
-    length = sqrtf((x * x + y * y) + z * z);
+    pPoint->v[2] = pVertex->v[2];
+    center_x = (double)d->v[0] * time_scalar + pSphere_start->v[0];
+    center_y = (double)d->v[1] * time_scalar + pSphere_start->v[1];
+    center_z = (double)d->v[2] * time_scalar + pSphere_start->v[2];
+    normal_x = pPoint->v[0] - center_x;
+    normal_y = pPoint->v[1] - center_y;
+    normal_z = pPoint->v[2] - center_z;
+    length = sqrt((normal_x * normal_x + normal_y * normal_y) + normal_z * normal_z);
     if (length > 2.3841858e-7f) {
         scale = 1.0 / length;
-        pNormal->v[0] = scale * x;
-        pNormal->v[1] = scale * y;
-        pNormal->v[2] = scale * z;
+        pNormal->v[0] = (float)(scale * normal_x);
+        pNormal->v[1] = (float)(scale * normal_y);
+        pNormal->v[2] = (float)(scale * normal_z);
     } else {
         pNormal->v[0] = 1.0f;
         pNormal->v[1] = 0.0f;
@@ -13417,6 +13410,10 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0045d920(br_scalar* pStart, br_scalar* pEnd, 
         StationarySphereEdgeCollide((const br_vector3*)pStart, (const br_vector3*)pEnd, (br_vector3*)&ray_delta, fVar1, (const br_vector3*)pEdge_end, (const tCollision_shape_sphere_data*)pSphere, (br_vector3*)pCollision_pos, (br_vector3*)pNormal, pT);
         return;
     }
+    /* shortcut: float temporaries here, where the asm keeps x87 80-bit ones;
+     * on rare grazing hits the contact normal differs from the original by
+     * ~1e-4 (collision_tests asm_collision_leaves allows that).  Match the asm's
+     * evaluation order if that ever matters. */
     fVar2 = (local_28 * local_34 + local_2c * local_38 + local_30 * local_3c) / fVar3;
     local_3c = local_3c * fVar2;
     local_38 = local_38 * fVar2;

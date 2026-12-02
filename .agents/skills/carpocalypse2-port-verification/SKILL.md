@@ -29,6 +29,30 @@ Use these scripts when porting functions from `#else __asm { ... }` blocks (`CAR
   python .agents/skills/carpocalypse2-runtime-debugging/scripts/listing.py . rm_listing.c ASM_ReceivedMessage 0x2c4 --plain
   ```
 
+- **`--exe CARMA2_HW.EXE` (needs pefile + capstone):** the asm reaches some data by its *original* absolute address: raw numbers (`mov eax, 0x661938`), operands hidden in `_emit` runs (`dc 0d 18 b2 58 00` = `fmul qword ptr [0x58b218]`), and matching-only `gMatch*_ADDR` symbols, which are dummy arrays in the native build. Without `--exe` the harness silently reads garbage or zeros there. With it, each such address becomes `ORIG_<addr> + 0x800`, the middle of a +/-2 KB copy of the exe's bytes, so tables reached through an interior pointer (`[eax*4 + 0x6610c8]` = sine table - 180 entries) index correctly in both directions. Copies are fine for constants and tables only; a *native* global that the original placed inside a table (e.g. `gTrig_006617d0`) still needs a `sed` to the copy, as in `src/carma2/tests/regen_asm_trig.sh`.
+
+## Checking constants against the exe
+
+`python .agents/skills/carpocalypse2-port-verification/scripts/check_constants.py` compares every `// GLOBAL` float/double constant with the exe's bytes. reccmp's function scores never see a wrong constant, and the asm in a differential test links the same native symbol, so both sides would be wrong together. It found `gUNK_0058a038 = -0.002f` (original -0.005). Run it after adding constants.
+
+## Bulk C-vs-asm benches (verified naked functions)
+
+A naked function's C body is what the native game runs, but reccmp scores only its asm. These benches run the C next to the extracted asm on thousands of random valid inputs (one "world" struct, snapshot, C, restore into the same memory, asm, compare word by word with float slack only for float-looking words):
+
+| Bench | Regenerate | Functions |
+|---|---|---|
+| `math_util_tests asm_*` | `sh src/carma2/tests/regen_asm_trig.sh` | all 20 naked trig.c functions (fast trig, DRMatrix rotations) |
+| `collision_tests asm_collision_leaves` | `sh src/carma2/tests/regen_asm_collision.sh` | 18 leaf collision routines of finteray.c / raycast.c |
+| `physics_tests asm_physics_leaves` | `sh src/carma2/tests/regen_asm_physics_leaves.sh` | 25 physics.c routines (+ `DRVector3Diminish`): torque/brake, bounds update and merge, levelling, interpolation, regrouping, joint translation/friction/classification, 3x3 inverse, joint axes, solver velocity terms, RQ decomposition + back-substitution, tree flatten/walks, drag, `PHILGetObjectProperty` |
+| `collision_tests asm_hull` | `sh src/carma2/tests/regen_asm_hull.sh` | convex-hull builders: `ConvexHull3D` (+ tetrahedron, add-point, plane builder), vertex reduction `FUN_00422030`, model to hull `FUN_00422400`, budgeted hull `FUN_004222c0` |
+| `damage_tests`, `physics_tests` | see gameplay-diagnostics references | car damage, solver pieces |
+
+Found so far: the hull builders took plane normals from a float cross product, which cancels for nearly parallel edges and fell back to (1,0,0) where the original (80-bit) still found the plane, so car/object collision hulls kept different points (`HullCrossNormalise` in physics.c); `tPhysics_object` had `radius` / `radius_squared` swapped (0x13c is the radius, 0x140 its square; `UpdateCollisionObject` wrote them crossed, so pedestrians avoided objects using r instead of r^2); `DRMatrix34Rotate` used `s*x` for `m[0][1]` (skewed every arbitrary-axis rotation); `FUN_0045e020` rounded x87-register intermediates to float (contact normals off ~1e-4). `FUN_0045d920` keeps a documented ~1e-4 residual (looser tolerance in the bench). When a test disagrees with the C, check the asm before "fixing" the C: several test expectations written from intuition were wrong (inward plane normals, `DRstrlwr` upper-cases, 1-degree trig tables).
+
+Layout: VC5 encoded `[esp]` as `[esp + 0]` (disp8). `asm_extract.py` emits those bytes for `mov [esp], reg` / `mov reg, [esp]` and for padding `lea`s, otherwise a function with a jump table comes out shorter and `ASM_RelocateJumpTables()` returns non-zero (the physics bench fails on that). Precision: where a C port rounds an intermediate to float that the asm keeps on the x87 stack, values on a truncation edge (a `br_angle`, an int cast) can flip; compute it in double like the asm (`InterpolateSingleObject` |omega|).
+
+To add a batch: pick leaf functions (few callees), extract with `--closure --exe`, bridge C-only fastcall callees with `--thunk NAME=N`, declare `CALL_ASM_` prototypes (a float return is still in st(0)), build the world, add `COLL_DIFF`-style comparisons.
+
 ## Functions with no `__asm` block (port-written stubs)
 
 reccmp marks some functions `"stub": true` with a low score (e.g. `DoPullActorFromWorld` 0x41ff20 was

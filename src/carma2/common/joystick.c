@@ -29,6 +29,7 @@
 #ifdef CARPOCALYPSE2_PLATFORM_WIN32
 #include "win32/win32_dinput.h"
 #endif
+#include <ctype.h>
 #include <string.h>
 
 #include <stdio.h>
@@ -1812,7 +1813,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0045b790(void* pThis) {
             FUN_0045a920((tHeadup_text_buffer*)pThis, dest, 0);
         }
         entry++;
-    } while ((int)entry < (int)(gJoystick_headup_texts + CARPOCALYPSE2_ASIZE(gJoystick_headup_texts)));
+    } while (entry < gJoystick_headup_texts + CARPOCALYPSE2_ASIZE(gJoystick_headup_texts));
 #else
     __asm {
             push ebx
@@ -1862,15 +1863,19 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0045b790(void* pThis) {
 }
 
 // FUNCTION: CARMA2_HW 0x0045a7f0
-int C2_NAKED C2_HOOK_FASTCALL FUN_0045a7f0(char* pFilename, int* pArg2) {
+/* PDEnumPath callback: adds pFilename (shown lower-case, first letter upper) to
+ * the headup text buffer pContext[0] when it contains pContext[1] (or the
+ * filter is ".*"), skipping POWERUP/CPOINT/TRACKX files.  Always returns 0 so
+ * enumeration continues.  pContext was int[2] in the original (x86 only). */
+int C2_NAKED C2_HOOK_FASTCALL FUN_0045a7f0(char* pFilename, void** pContext) {
 #ifndef CARPOCALYPSE2_MATCHING
     char local_100[256];
     char* substr;
     void* this_ptr;
     tHeadup_text* mem;
 
-    this_ptr = (void*)pArg2[0];
-    substr = (char*)pArg2[1];
+    this_ptr = pContext[0];
+    substr = (char*)pContext[1];
     memcpy(local_100, pFilename, strlen(pFilename) + 1);
     DRstrlwr(local_100);
     if (strstr(local_100, "POWERUP") == NULL && strstr(local_100, "CPOINT") == NULL && strstr(local_100, "TRACKX") == NULL) {

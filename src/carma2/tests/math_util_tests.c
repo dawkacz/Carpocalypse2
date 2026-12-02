@@ -12,6 +12,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Path separator, normally set by the platform layer (globvars.c). */
+extern const char* gDir_separator;
+
 static int g_failed;
 static const char* g_test;
 
@@ -68,14 +71,21 @@ static void test_fast_trig_degrees(void) {
     ExpectNear("scalar tan(45)", FastScalarTan(45), 1.f, 1e-3);
 }
 
+/* The game's fast trig truncates a br_angle to whole degrees before the
+ * table lookup (as the original does), and BR_ANGLE_DEG(d) is d*182, slightly
+ * under d degrees, so BR_ANGLE_DEG(90) lands on 89.  Use exact angles here.
+ * The arc-sin/cos binary search stops at 1-degree resolution, so those
+ * expectations allow 1 degree. */
+#define EXACT_ANGLE_DEG(d) ((br_angle)((d) * 65536 / 360))
+
 static void test_fast_trig_angles_and_inverse(void) {
-    ExpectNear("sin angle 90", FastScalarSinAngle(BR_ANGLE_DEG(90)), 1.f, 1e-3);
-    ExpectNear("cos angle 180", FastScalarCosAngle(BR_ANGLE_DEG(180)), -1.f, 1e-3);
-    ExpectNear("tan angle 45", FastScalarTanAngle(BR_ANGLE_DEG(45)), 1.f, 1e-2);
+    ExpectNear("sin angle 90", FastScalarSinAngle(EXACT_ANGLE_DEG(90)), 1.f, 1e-3);
+    ExpectNear("cos angle 180", FastScalarCosAngle(EXACT_ANGLE_DEG(180)), -1.f, 1e-3);
+    ExpectNear("tan angle 45", FastScalarTanAngle(EXACT_ANGLE_DEG(45)), 1.f, 1e-2);
 
     ExpectNear("asin(0)", FastFloatArcSin(0.f), 0.f, 1e-3);
-    ExpectNear("asin(1)", FastFloatArcSin(1.f), 90.f, 0.5);
-    ExpectNear("acos(1)", FastFloatArcCos(1.f), 0.f, 1e-3);
+    ExpectNear("asin(1)", FastFloatArcSin(1.f), 90.f, 1.0);
+    ExpectNear("acos(1)", FastFloatArcCos(1.f), 0.f, 1.0);
     ExpectNear("acos(0)", FastFloatArcCos(0.f), 90.f, 0.5);
 
     ExpectNear("atan2(1, 0)", FastFloatArcTan2(1.f, 0.f), 90.f, 0.5);
@@ -83,7 +93,7 @@ static void test_fast_trig_angles_and_inverse(void) {
     ExpectNear("atan2(0, -1)", FastFloatArcTan2(0.f, -1.f), 180.f, 0.5);
     ExpectNear("atan2(-1, 0)", FastFloatArcTan2(-1.f, 0.f), 270.f, 0.5);
 
-    ExpectTrue("atan2 angle(1, 0) near 90 deg", abs((int)FastFloatArcTan2Angle(1.f, 0.f) - (int)BR_ANGLE_DEG(90)) <= 200);
+    ExpectTrue("atan2 angle(1, 0) near 90 deg", abs((int)FastFloatArcTan2Angle(1.f, 0.f) - (int)EXACT_ANGLE_DEG(90)) <= 200);
 }
 
 static void test_dr_matrix_rotations(void) {
@@ -93,22 +103,22 @@ static void test_dr_matrix_rotations(void) {
     br_vector3 out;
     br_vector3 axis = { { 0.f, 1.f, 0.f } };
 
-    DRMatrix34RotateY(&m, BR_ANGLE_DEG(90));
+    DRMatrix34RotateY(&m, EXACT_ANGLE_DEG(90));
     BrMatrix34ApplyV(&out, &v, &m);
     ExpectNear("RotateY(90) x", out.v[0], 0.f, 1e-3);
     ExpectNear("RotateY(90) z", out.v[2], -1.f, 1e-3);
 
-    DRMatrix34RotateZ(&m, BR_ANGLE_DEG(90));
+    DRMatrix34RotateZ(&m, EXACT_ANGLE_DEG(90));
     BrMatrix34ApplyV(&out, &v, &m);
     ExpectNear("RotateZ(90) x", out.v[0], 0.f, 1e-3);
     ExpectNear("RotateZ(90) y", out.v[1], 1.f, 1e-3);
 
-    DRMatrix34RotateX(&m, BR_ANGLE_DEG(90));
+    DRMatrix34RotateX(&m, EXACT_ANGLE_DEG(90));
     BrMatrix34ApplyV(&out, &(br_vector3){ { 0.f, 1.f, 0.f } }, &m);
     ExpectNear("RotateX(90) y", out.v[1], 0.f, 1e-3);
     ExpectNear("RotateX(90) z", out.v[2], 1.f, 1e-3);
 
-    DRMatrix34Rotate(&m, BR_ANGLE_DEG(90), &axis);
+    DRMatrix34Rotate(&m, EXACT_ANGLE_DEG(90), &axis);
     BrMatrix34ApplyV(&out, &v, &m);
     ExpectNear("Rotate(axis Y, 90) x", out.v[0], 0.f, 1e-3);
     ExpectNear("Rotate(axis Y, 90) z", out.v[2], -1.f, 1e-3);
@@ -116,7 +126,7 @@ static void test_dr_matrix_rotations(void) {
     DRMatrix34RotateCos(&m, &axis, 0.f);
     ExpectNear("RotateCos(0) m[0][0]", m.m[0][0], 0.f, 1e-3);
 
-    DRMatrix23Rotate(&m2, BR_ANGLE_DEG(90));
+    DRMatrix23Rotate(&m2, EXACT_ANGLE_DEG(90));
     ExpectNear("Matrix23Rotate(90) m[0][0]", m2.m[0][0], 0.f, 1e-3);
     ExpectNear("Matrix23Rotate(90) m[0][1]", m2.m[0][1], 1.f, 1e-3);
 }
@@ -128,11 +138,15 @@ static void test_strings_and_paths(void) {
     char dir[128];
     char stem[128];
 
+    /* Normally set by the platform layer at startup; path helpers read it. */
+    gDir_separator = "\\";
+
     Uppercaseificate(buf, "Carma2_Test!");
     ExpectStr("Uppercaseificate", buf, "CARMA2_TEST!");
 
+    /* Despite its name, DRstrlwr upper-cases (0x005158d0 calls toupper). */
     DRstrlwr(buf);
-    ExpectStr("DRstrlwr", buf, "carma2_test!");
+    ExpectStr("DRstrlwr", buf, "CARMA2_TEST!");
 
     ExpectInt("DRStricmp equal", DRStricmp("Alpha", "aLpHa"), 0);
     ExpectTrue("DRStricmp less", DRStricmp("abc", "abd") < 0);
@@ -207,6 +221,161 @@ static void test_plane_timer_colour_and_actors(void) {
     ExpectTrue("CloneActor clones child", DRActorFindRecurse(cloned, "WHEEL_FL") != NULL);
 }
 
+/* ---- trig.c: C ports vs the original asm (asm_trig.c, x86 only) ----
+ * Each naked trig function's C body runs next to its original asm on the same
+ * inputs.  Table lookups must match bit for bit; matrices allow x87-vs-SSE
+ * rounding (1e-6 relative).  Regenerate the asm: sh src/carma2/tests/regen_asm_trig.sh */
+#if defined(_M_IX86)
+/* cdecl entries from asm_trig.c: ECX/EDX = first two args, then stack dwords.
+ * They are `call ASM_x; ret`, so a float result is still in st(0). */
+float CALL_ASM_FastFloatCos(int pDeg, int pUnused);
+float CALL_ASM_FastFloatTan(int pDeg, int pUnused);
+float CALL_ASM_FastScalarCos(int pDeg, int pUnused);
+float CALL_ASM_FastScalarTan(int pDeg, int pUnused);
+float CALL_ASM_FastScalarCosAngle(int pAngle, int pUnused);
+float CALL_ASM_FastScalarTanAngle(int pAngle, int pUnused);
+void CALL_ASM_DRMatrix34RotateX(br_matrix34* pMat, int pAngle);
+void CALL_ASM_DRMatrix34RotateY(br_matrix34* pMat, int pAngle);
+void CALL_ASM_DRMatrix34RotateZ(br_matrix34* pMat, int pAngle);
+void CALL_ASM_DRMatrix34Rotate(br_matrix34* pMat, int pAngle, br_vector3* pAxis);
+void CALL_ASM_DRMatrix34PreRotateX(br_matrix34* pMat, int pAngle);
+void CALL_ASM_DRMatrix34PostRotateX(br_matrix34* pMat, int pAngle);
+void CALL_ASM_DRMatrix34PreRotateY(br_matrix34* pMat, int pAngle);
+void CALL_ASM_DRMatrix34PostRotateY(br_matrix34* pMat, int pAngle);
+void CALL_ASM_DRMatrix34PreRotateZ(br_matrix34* pMat, int pAngle);
+void CALL_ASM_DRMatrix34PostRotateZ(br_matrix34* pMat, int pAngle);
+void CALL_ASM_DRMatrix23Rotate(br_matrix23* pMat, int pAngle);
+void CALL_ASM_DRMatrix23PreRotate(br_matrix23* pMat, int pAngle);
+void CALL_ASM_DRMatrix23PostRotate(br_matrix23* pMat, int pAngle);
+void CALL_ASM_DRMatrix34RotateCos(br_matrix34* pDest, const br_vector3* pAxis, float pCos);
+
+static unsigned int g_rng = 12345u;
+
+/* Deterministic pseudo-random float in [pLo, pHi]. */
+static float RandFloat(float pLo, float pHi) {
+    g_rng = g_rng * 1103515245u + 12345u;
+    return pLo + (pHi - pLo) * (float)((g_rng >> 8) & 0xffff) / 65535.f;
+}
+
+/* Compares pCount floats with x87-vs-SSE slack; reports the first difference. */
+static void ExpectSameFloats(const char* what, int pCase, const float* pC, const float* pAsm, int pCount) {
+    int i;
+
+    for (i = 0; i < pCount; i++) {
+        if (!(fabs(pC[i] - pAsm[i]) <= 1e-6 + 1e-6 * fabs(pAsm[i]))) {
+            printf("FAIL %s: %s case %d: element %d: C %.9g, asm %.9g\n", g_test, what, pCase, i, pC[i], pAsm[i]);
+            g_failed = 1;
+            return;
+        }
+    }
+}
+
+/* Table lookups must agree bit for bit (two NaNs count as equal). */
+static void ExpectSameBits(const char* what, int pInput, float pC, float pAsm) {
+    if (memcmp(&pC, &pAsm, sizeof(float)) != 0 && !(pC != pC && pAsm != pAsm)) {
+        printf("FAIL %s: %s(%d): C %.9g, asm %.9g\n", g_test, what, pInput, pC, pAsm);
+        g_failed = 1;
+    }
+}
+
+static void RandomMatrix34(br_matrix34* pM) {
+    int i;
+
+    for (i = 0; i < 12; i++) {
+        ((float*)pM->m)[i] = RandFloat(-3.f, 3.f);
+    }
+}
+
+/* Every integer degree in +/-4 turns and every br_angle: C vs asm, bit for bit. */
+static void test_asm_fast_trig(void) {
+    int d;
+    int a;
+
+    for (d = -1440; d <= 1440 && !g_failed; d++) {
+        ExpectSameBits("FastFloatCos", d, FastFloatCos(d), CALL_ASM_FastFloatCos(d, 0));
+        ExpectSameBits("FastScalarCos", d, FastScalarCos(d), CALL_ASM_FastScalarCos(d, 0));
+        ExpectSameBits("FastFloatTan", d, FastFloatTan(d), CALL_ASM_FastFloatTan(d, 0));
+        ExpectSameBits("FastScalarTan", d, FastScalarTan(d), CALL_ASM_FastScalarTan(d, 0));
+    }
+    for (a = 0; a < 65536 && !g_failed; a++) {
+        ExpectSameBits("FastScalarCosAngle", a, FastScalarCosAngle((br_angle)a), CALL_ASM_FastScalarCosAngle(a, 0));
+        ExpectSameBits("FastScalarTanAngle", a, FastScalarTanAngle((br_angle)a), CALL_ASM_FastScalarTanAngle(a, 0));
+    }
+}
+
+typedef void (*tRot34)(br_matrix34*, br_angle);
+typedef void (*tAsmRot34)(br_matrix34*, int);
+typedef void (*tRot23)(br_matrix23*, br_angle);
+typedef void (*tAsmRot23)(br_matrix23*, int);
+
+/* The DRMatrix rotations (set, pre- and post-multiplied) on random matrices
+ * and every 7th br_angle; arbitrary-axis and cosine forms with random unit axes. */
+static void test_asm_dr_matrix_rotations(void) {
+    static const struct { const char* name; tRot34 c; tAsmRot34 asm_fn; } rot34[] = {
+        { "DRMatrix34RotateX", DRMatrix34RotateX, CALL_ASM_DRMatrix34RotateX },
+        { "DRMatrix34RotateY", DRMatrix34RotateY, CALL_ASM_DRMatrix34RotateY },
+        { "DRMatrix34RotateZ", DRMatrix34RotateZ, CALL_ASM_DRMatrix34RotateZ },
+        { "DRMatrix34PreRotateX", DRMatrix34PreRotateX, CALL_ASM_DRMatrix34PreRotateX },
+        { "DRMatrix34PostRotateX", DRMatrix34PostRotateX, CALL_ASM_DRMatrix34PostRotateX },
+        { "DRMatrix34PreRotateY", DRMatrix34PreRotateY, CALL_ASM_DRMatrix34PreRotateY },
+        { "DRMatrix34PostRotateY", DRMatrix34PostRotateY, CALL_ASM_DRMatrix34PostRotateY },
+        { "DRMatrix34PreRotateZ", DRMatrix34PreRotateZ, CALL_ASM_DRMatrix34PreRotateZ },
+        { "DRMatrix34PostRotateZ", DRMatrix34PostRotateZ, CALL_ASM_DRMatrix34PostRotateZ },
+    };
+    static const struct { const char* name; tRot23 c; tAsmRot23 asm_fn; } rot23[] = {
+        { "DRMatrix23Rotate", DRMatrix23Rotate, CALL_ASM_DRMatrix23Rotate },
+        { "DRMatrix23PreRotate", DRMatrix23PreRotate, CALL_ASM_DRMatrix23PreRotate },
+        { "DRMatrix23PostRotate", DRMatrix23PostRotate, CALL_ASM_DRMatrix23PostRotate },
+    };
+    br_matrix34 m34_c;
+    br_matrix34 m34_asm;
+    br_matrix23 m23_c;
+    br_matrix23 m23_asm;
+    br_vector3 axis;
+    float cosine;
+    size_t f;
+    int a;
+    int i;
+
+    for (f = 0; f < sizeof(rot34) / sizeof(rot34[0]); f++) {
+        for (a = 0; a < 65536; a += 7) {
+            RandomMatrix34(&m34_c);
+            m34_asm = m34_c;
+            rot34[f].c(&m34_c, (br_angle)a);
+            rot34[f].asm_fn(&m34_asm, a);
+            ExpectSameFloats(rot34[f].name, a, (float*)m34_c.m, (float*)m34_asm.m, 12);
+        }
+    }
+    for (f = 0; f < sizeof(rot23) / sizeof(rot23[0]); f++) {
+        for (a = 0; a < 65536; a += 7) {
+            for (i = 0; i < 6; i++) {
+                ((float*)m23_c.m)[i] = RandFloat(-3.f, 3.f);
+            }
+            m23_asm = m23_c;
+            rot23[f].c(&m23_c, (br_angle)a);
+            rot23[f].asm_fn(&m23_asm, a);
+            ExpectSameFloats(rot23[f].name, a, (float*)m23_c.m, (float*)m23_asm.m, 6);
+        }
+    }
+    for (a = 0; a < 65536; a += 13) {
+        BrVector3Set(&axis, RandFloat(-1.f, 1.f), RandFloat(-1.f, 1.f), RandFloat(-1.f, 1.f));
+        BrVector3Normalise(&axis, &axis);
+        RandomMatrix34(&m34_c);
+        m34_asm = m34_c;
+        DRMatrix34Rotate(&m34_c, (br_angle)a, &axis);
+        CALL_ASM_DRMatrix34Rotate(&m34_asm, a, &axis);
+        ExpectSameFloats("DRMatrix34Rotate", a, (float*)m34_c.m, (float*)m34_asm.m, 12);
+
+        cosine = RandFloat(-1.f, 1.f);
+        RandomMatrix34(&m34_c);
+        m34_asm = m34_c;
+        DRMatrix34RotateCos(&m34_c, &axis, cosine);
+        CALL_ASM_DRMatrix34RotateCos(&m34_asm, &axis, cosine);
+        ExpectSameFloats("DRMatrix34RotateCos", a, (float*)m34_c.m, (float*)m34_asm.m, 12);
+    }
+}
+#endif
+
 typedef struct {
     const char* name;
     void (*fn)(void);
@@ -219,6 +388,10 @@ static const tTest g_tests[] = {
     { "strings_and_paths", test_strings_and_paths },
     { "scalar_and_random_helpers", test_scalar_and_random_helpers },
     { "plane_timer_colour_and_actors", test_plane_timer_colour_and_actors },
+#if defined(_M_IX86)
+    { "asm_fast_trig", test_asm_fast_trig },
+    { "asm_dr_matrix_rotations", test_asm_dr_matrix_rotations },
+#endif
 };
 
 int main(int argc, char** argv) {

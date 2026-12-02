@@ -631,11 +631,17 @@ OSErr C2_HOOK_FASTCALL InitMovie(void) {
 }
 
 // FUNCTION: CARMA2_HW 0x004e0fe0
+/* Creates the QuickTime video track, media, frame pixmap and compression
+ * buffers for replay-to-movie recording.  Returns 0 on success, non-zero on
+ * any QuickTime error (the caller then shows "movie error" and aborts). */
 int C2_NAKED C2_HOOK_FASTCALL CreateMovie(void) {
 #ifndef CARPOCALYPSE2_MATCHING
-
-    NOT_IMPLEMENTED();
-    return 0;
+    /* Non-matching builds link external/dummyqt, which has no QuickTime
+     * behind it, so there is nothing to record into: report failure so the
+     * replay recorder aborts cleanly instead of writing frames to nowhere.
+     * shortcut: movie export needs a real encoder (e.g. AVI/PNG frames) to
+     * replace QuickTime; port this then. */
+    return 1;
 #else
     __asm {
             push esi

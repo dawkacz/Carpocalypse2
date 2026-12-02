@@ -232,7 +232,8 @@ tPhysics_object* gUnknown_006923d8;
 // GLOBAL: CARMA2_HW 0x0079d860
 tHeadup_text_buffer gHeadup_text_buffer_0079d860;
 
-extern int C2_HOOK_FASTCALL FUN_0045a7f0(char* pFilename, int* pArg2);
+extern int C2_HOOK_FASTCALL FUN_0045a7f0(char* pFilename, void** pContext);
+extern void C2_HOOK_FASTCALL FUN_0045a0c0(void);
 extern const char* gSelected_actor_name;
 extern void C2_HOOK_CDECL MurderLastActor(void);
 
@@ -6141,10 +6142,55 @@ void C2_NAKED C2_HOOK_FASTCALL PollCarControls(tU32 pTime_difference) {
 }
 
 // FUNCTION: CARMA2_HW 0x0045a670
+/* F4 debug overlay, mode 1 (cheat): toggles a headup list of the race
+ * directory's .ACT actor files, drawn over an accent polygon.  Second call
+ * removes the polygon again.  Mirrors FUN_0045acf0 (mode 2), but fills the
+ * list from disk through PDEnumPath + FUN_0045a7f0 instead of dummy text. */
 void C2_NAKED C2_HOOK_FASTCALL FUN_0045a670(void) {
 #ifndef CARPOCALYPSE2_MATCHING
+    char path[256];
+    char filter[12];
+    /* FUN_0045a7f0's context: { text buffer, filename filter (DRstrlwr'd,
+     * which upper-cases like the filenames it is matched against) }.
+     * The original packed both into int[2]; pointers keep it x64-safe. */
+    void* context[2];
+    int i;
 
-    NOT_IMPLEMENTED();
+    if (gINT_0068b8e4) {
+        gINT_0068b8e4 = 0;
+        if (gAcc_poly_actor != NULL && gRender_acc_poly_actor != 0) {
+            BrActorRemove(gAcc_poly_actor);
+            gRender_acc_poly_actor = 0;
+        }
+        return;
+    }
+    gINT_0068b8e4 = 1;
+    FUN_0044a8a0(gProgram_state.frame_rate_headup, 10, 350);
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gRace_head_ups); i++) {
+        FUN_0044a8a0(gRace_head_ups[i], 10, 120 + i * 10);
+        ChangeHeadupFont(gRace_head_ups[i], -2);
+    }
+    CreateAccentPolyActor(8.0f, 118.0f, 130.0f, 224.0f);
+    if (gHeadup_text_buffer_0079d860.count != 0) {
+        return;
+    }
+    PathCat(path, gRace_path, "");
+    if (gHeadup_text_buffer_0079d860.field_0x14 < 5) {
+        gHeadup_text_buffer_0079d860.field_0x14 = 10;
+    }
+    strcpy(filter, ".ACT");
+    gHeadup_text_buffer_0079d860.texts = NULL;
+    gHeadup_text_buffer_0079d860.count = 0;
+    gHeadup_text_buffer_0079d860.pos_last_add = 0;
+    gHeadup_text_buffer_0079d860.text_last_add = NULL;
+    gHeadup_text_buffer_0079d860.field_0x4 = NULL;
+    gHeadup_text_buffer_0079d860.field_0x10 = 22;
+    DRstrlwr(filter);
+    context[0] = &gHeadup_text_buffer_0079d860;
+    context[1] = filter;
+    PDEnumPath(path, (tEnumPathCallback)FUN_0045a7f0, context);
+    gHeadup_text_buffer_0079d860.pos_last_add = 0;
+    gHeadup_text_buffer_0079d860.text_last_add = gHeadup_text_buffer_0079d860.texts;
 #else
     __asm {
             mov eax, dword ptr [gINT_0068b8e4]
@@ -6507,7 +6553,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0045ae20(void) {
             ChangeHeadupText(*headup, "");
         }
         headup++;
-    } while ((int)headup < (int)&gRace_head_ups[22]);
+    } while (headup < &gRace_head_ups[22]);
 #else
     __asm {
             mov eax, dword ptr [gINT_0068b8e4]

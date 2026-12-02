@@ -2327,10 +2327,40 @@ void C2_HOOK_FASTCALL DisposeDronesRaceStuff(void) {
 }
 
 // FUNCTION: CARMA2_HW 0x004020e0
+/* Drone-path edit view: writes one path section as a thin vertical quad
+ * between pNode->position and pPos into pModel.  Uses 4 vertices starting at
+ * pVert_index (node bottom, pos bottom, node top, pos top) and 2 faces
+ * starting at pFace_index: face 0 (v+1, v+3, v+2) gets pMaterial1, face 1
+ * (v, v+1, v+2) gets pMaterial2.  World units: both ends are lifted 0.15
+ * (y - -0.15), then the quad spans y+0.1 (v, v+1) to y-0.1 (v+2, v+3).  The
+ * named constants are kept so the rounding order matches the original. */
 void C2_NAKED C2_HOOK_FASTCALL MakeAISimpleEditSectionHere(br_model* pModel, int pVert_index, int pFace_index, tDrone_path_node* pNode, br_vector3* pPos, br_material* pMaterial1, br_material* pMaterial2) {
 #ifndef CARPOCALYPSE2_MATCHING
+    /* The original stores each y to a float before the second subtraction. */
+    float node_y = pNode->position.v[1] - gFLOAT_00589318;
+    float pos_y = pPos->v[1] - gFLOAT_00589318;
+    br_vertex* v = &pModel->vertices[pVert_index];
+    br_face* f = &pModel->faces[pFace_index];
 
-    NOT_IMPLEMENTED();
+    BrVector3Set(&v[0].p, pNode->position.v[0], node_y, pNode->position.v[2]);
+    v[0].p.v[1] -= gFLOAT_0058931c;
+    BrVector3Set(&v[1].p, pPos->v[0], pos_y, pPos->v[2]);
+    v[1].p.v[1] -= gFLOAT_0058931c;
+    BrVector3Set(&v[2].p, pNode->position.v[0], node_y, pNode->position.v[2]);
+    v[2].p.v[1] -= gFLOAT_00589320;
+    BrVector3Set(&v[3].p, pPos->v[0], pos_y, pPos->v[2]);
+    v[3].p.v[1] -= gFLOAT_00589320;
+
+    f[0].vertices[0] = pVert_index + 1;
+    f[0].vertices[1] = pVert_index + 3;
+    f[0].vertices[2] = pVert_index + 2;
+    f[0].smoothing = 0xffff;
+    f[0].material = pMaterial1;
+    f[1].vertices[0] = pVert_index;
+    f[1].vertices[1] = pVert_index + 1;
+    f[1].vertices[2] = pVert_index + 2;
+    f[1].smoothing = 0xffff;
+    f[1].material = pMaterial2;
 #else
     __asm {
             sub esp, 0x18

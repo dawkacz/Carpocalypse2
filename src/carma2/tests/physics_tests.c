@@ -14,6 +14,7 @@
 #include <brender/brender.h>
 
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1084,6 +1085,388 @@ static void test_zero_gravity(void) {
     ExpectAtMost("zero gravity keeps |v| near 0", Len(&box->v), 1e-4);
 }
 
+/* ---- small physics.c routines: C ports vs the original asm (x86 only) ----
+ * These are naked functions: reccmp scores their asm, so only this bench checks
+ * the C the game runs.  Each case builds a random but valid world (three linked
+ * physics objects with actors, joints, shapes and a parent/child chain),
+ * snapshots it, runs the C, restores the snapshot into the same memory, runs the
+ * original asm (asm_physics_leaves.c) and compares the whole world word by word.
+ * Regenerate the asm: sh src/carma2/tests/regen_asm_physics_leaves.sh */
+#if defined(_M_IX86)
+int CALL_ASM_PhysicsObjectApplyTorque(tPhysics_object* pObject, const br_vector3* pTorque);
+float CALL_ASM_SignedTwiceAreaOf3DTriangle(const br_vector3* pV1, const br_vector3* pV2);
+int CALL_ASM_FlagsAreGo(tPhysics_object* pObj1, tPhysics_object* pObj2);
+int CALL_ASM_ApplyWaterOmegaBrake(tPhysics_object* pObject, const br_vector3* pV);
+int CALL_ASM_UpdateCollisionObject(tPhysics_object* pCollision_info, int pUnused);
+int CALL_ASM_LevelOutOnSurface(tPhysics_object* pObject, int pUnused);
+int CALL_ASM_InterpolateSingleObject(tPhysics_object* pObject, int pUnused, float pDt);
+int CALL_ASM_FUN_004b8fe0(tPhysics_object* pObject, int pUnused, float pDelta_time);
+int CALL_ASM_TranslateObject(tPhysics_object* pObject, int pUnused);
+int CALL_ASM_FUN_004be350(float* pDestination, const float* pSource);
+int CALL_ASM_AddDoubleTorqueToMatrix(tPhysics_object* pObject, int pUnused);
+int CALL_ASM_FUN_0049cb00(tPhysics_object* pObject, br_matrix34* pMatrix, br_matrix34* pParent_matrix);
+int CALL_ASM_FUN_004b77b0(float* pDestination, tPhysics_joint_data** pJoint_data, int pCount);
+int CALL_ASM_FUN_004c5830(br_scalar* pMatrix, int pDim, br_scalar* pQ);
+int CALL_ASM_FUN_004c53b0(float* pMatrix, float* pData, float* pJoint_data, float* pJoint_dt, int pCount);
+int ASM_RelocateJumpTables(void);
+int CALL_ASM_FUN_004c6200(tPhysics_object* pObject, tPhysics_object* pBuffer, int pRemaining);
+int CALL_ASM_MakeObjectListDoSomething(tPhysics_object* pObject, int pUnused);
+int CALL_ASM_FUN_004b9650(tPhysics_object* pObject, tPhysics_object* pParent_context);
+int CALL_ASM_RepositionObjectGroup(tPhysics_object* pObject, int pUnused, float pDt);
+int CALL_ASM_FUN_004c28a0(tPhysics_object* pObject, int pUnused, float pDt);
+int CALL_ASM_MergeBoundsIntoParent(tPhysics_object* pObject, br_bounds3* pBox);
+int CALL_ASM_ProcessDrag2(tPHIL_queued_header* pObject_info, tPhysics_object* pObject, float pDrag, int pObject_info_flags, tSpecial_volume* pSpecial_volume);
+int CALL_ASM_DRVector3Diminish(br_vector3* pV1, const br_vector3* pV2);
+float CALL_ASM_PHILGetObjectProperty(tPhysics_object* pCollision_info, int pParam);
+extern int C2_HOOK_FASTCALL FUN_004c6200(tPhysics_object* pObject, tPhysics_object* pBuffer, int pRemaining);
+extern void C2_HOOK_FASTCALL MakeObjectListDoSomething(tPhysics_object* pObject);
+extern int C2_HOOK_FASTCALL FUN_004b9650(tPhysics_object* pObject, tPhysics_object* pParent_context);
+extern void C2_HOOK_FAKE_THISCALL RepositionObjectGroup(tPhysics_object* pObject, float pDt);
+extern void C2_HOOK_FAKE_THISCALL FUN_004c28a0(tPhysics_object* pObject, float pDt);
+extern void C2_HOOK_FASTCALL MergeBoundsIntoParent(tPhysics_object* pObject, br_bounds3* pBox);
+extern void C2_HOOK_FASTCALL ProcessDrag2(tPHIL_queued_header* pObject_info, tPhysics_object* pObject, float pDrag, int pObject_info_flags, tSpecial_volume* pSpecial_volume);
+extern void C2_HOOK_FASTCALL DRVector3Diminish(br_vector3* pV1, const br_vector3* pV2);
+extern float C2_HOOK_FASTCALL PHILGetObjectProperty(tPhysics_object* pCollision_info, int pParam);
+extern int gFace_num__car;
+extern int gPHIL_enabled;
+extern br_scalar gFLOAT_00692dd0;
+extern br_scalar gFLOAT_00692dd4;
+int CALL_ASM_BuildUniversalJointAxes(br_matrix34* pMatA, br_matrix34* pMatB, br_vector3* pChild0, br_vector3* pParent0, br_vector3* pChild1, br_vector3* pParent1, br_vector3* pAxis, br_vector3* pNormal);
+extern void C2_HOOK_FASTCALL BuildUniversalJointAxes(br_matrix34* pMatA, br_matrix34* pMatB, br_vector3* pChild0, br_vector3* pParent0, br_vector3* pChild1, br_vector3* pParent1, br_vector3* pAxis, br_vector3* pNormal);
+extern br_vector3 gPhysics_reference_normal_comparison;
+
+/* A joint with room for two limits (tPhysics_joint ends in a flexible array). */
+typedef struct {
+    float raw[(sizeof(tPhysics_joint) + 2 * sizeof(tPhysics_joint_limit) + 3) / 4];
+} tPhys_joint_slot;
+#define PHYS_JOINT(W, I) ((tPhysics_joint*)(W)->joint[I].raw)
+
+/* Everything one call can read or write. */
+typedef struct {
+    tPhysics_object o[5];       /* o[0] tested, o[1] its parent / linked body, o[2] its child, o[3..4] its siblings */
+    br_actor actor[5];
+    tPhysics_shape shape[2];    /* o[0]'s shape list */
+    tPhys_joint_slot joint[5];
+    br_matrix34 m[3];
+    br_vector3 v[8];
+    float f[24];
+    tPhysics_joint_data jd[4];  /* solver rows for FUN_004b77b0 */
+    tPhysics_joint_data* jdp[4];
+    float mat[64];              /* square system (dim <= 8) for the RQ solver */
+    float q[64];
+    float rhs[8];
+    float x[8];
+    int dim;
+    tPhysics_object flat[6];    /* FUN_004c6200's output */
+    tCollision_info_owner owner;
+    tPHIL_queued_header header;
+    tSpecial_volume volume;
+    br_bounds3 box;
+    float globals[2];           /* gFLOAT_00692dd0 / dd4 after the call */
+    int ret;
+} tPhys_world;
+
+static tPhys_world g_pw;
+static tPhys_world g_pw_snapshot;
+static tPhys_world g_pw_c;
+
+static void RandVec(br_vector3* pV, float pRange) {
+    BrVector3Set(pV, Rand(-pRange, pRange), Rand(-pRange, pRange), Rand(-pRange, pRange));
+}
+
+static void RandBounds(br_bounds3* pB, float pRange) {
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        pB->min.v[i] = Rand(-pRange, 0.f);
+        pB->max.v[i] = Rand(0.f, pRange);
+    }
+}
+
+/* A random object: physical state plus the pointers the routines follow. */
+static void RandomPhysObject(tPhys_world* w, int i, unsigned int pSeed) {
+    tPhysics_object* o = &w->o[i];
+
+    RandomBody(o);
+    o->actor = &w->actor[i];
+    RandomRotation(&w->actor[i].t.t.mat);
+    RandVec(&o->cmpos, 0.3f);
+    RandBounds(&o->bb1, 2.f);
+    RandBounds(&o->bb2, 2.f);
+    RandVec(&o->pos, 5.f);
+    RandVec(&o->field_0x17c, 5.f);
+    RandVec(&o->rotate_omega, 3.f);
+    RandVec(&o->water_normal, 1.f);
+    BrVector3Normalise(&o->water_normal, &o->water_normal);
+    o->water_d = Rand(-2.f, 2.f);
+    o->water_depth_factor = Rand(0.f, 1.f);
+    o->disable_move_rotate = (tU8)((pSeed >> i) % 5 == 0);
+    o->flags = (int)((pSeed * 2654435761u) >> (8 + i)) & 0xff;
+    o->field_0x1a0 = (int)((pSeed * 40503u) >> i) & 0x0f;
+    o->field_0x1a4 = (undefined4)(((pSeed * 9973u) >> i) & 0x0f);
+    o->physics_joint1 = PHYS_JOINT(w, i);
+    o->physics_joint2 = PHYS_JOINT(w, (i + 1) % 5);
+}
+
+static void BuildPhysWorld(unsigned int pSeed) {
+    tPhys_world* w = &g_pw;
+    int i;
+
+    memset(w, 0, sizeof(*w));
+    g_rng = pSeed * 2654435761u + 7u;
+    for (i = 0; i < 5; i++) {
+        tPhysics_joint* j = PHYS_JOINT(w, i);
+
+        j->type = (tPhysics_joint_type)((pSeed + i) % 6);
+        j->friction = (pSeed + i) % 3 == 0 ? 0.f : Rand(0.f, 50.f);
+        RandVec(&j->field_0x08, 1.f);
+        RandVec(&j->field_0x14, 1.f);
+        RandVec(&j->hinge_axis2, 1.f);
+        RandVec(&j->hinge_axis3, 1.f);
+        RandVec(&j->hinge_axis, 1.f);
+        BrVector3Normalise(&j->hinge_axis, &j->hinge_axis);
+        RandVec(&j->parent_bone_axis, 1.f);
+        j->count_limits = 0;
+    }
+    for (i = 0; i < 5; i++) {
+        RandomPhysObject(w, i, pSeed);
+    }
+    /* sibling list o[0] -> o[3] -> o[4], finite */
+    w->o[0].next = (pSeed & 16) ? &w->o[3] : NULL;
+    w->o[3].next = (pSeed & 32) ? &w->o[4] : NULL;
+    w->o[3].parent = w->o[0].parent;
+    w->o[4].parent = w->o[0].parent;
+    w->o[0].field_0x240 = (pSeed % 9 == 0) ? NULL : &w->owner;
+    w->owner.field_0x04 = (tU16)(pSeed * 7u);
+    w->owner.field_0x0c = Rand(0.f, 5.f);
+    w->owner.field_0x10 = Rand(0.f, 5.f);
+    w->owner.field_0x14 = Rand(0.f, 5.f);
+    w->header.collision_info = &w->o[0];
+    w->header.field_0x14 = (pSeed & 64) ? 0.f : Rand(0.1f, 2.f);
+    w->volume.viscosity_multiplier = Rand(0.f, 4.f);
+    RandBounds(&w->box, 3.f);
+    /* o[1] -> o[0] -> o[2]: parent chain and child list, both finite */
+    w->o[0].parent = (pSeed & 1) ? &w->o[1] : NULL;
+    w->o[1].child = (pSeed & 1) ? &w->o[0] : NULL;
+    w->o[0].child = (pSeed & 2) ? &w->o[2] : NULL;
+    w->o[2].parent = (pSeed & 2) ? &w->o[0] : NULL;
+    w->o[0].field_0x230 = (pSeed & 4) ? &w->o[1] : NULL;
+    for (i = 0; i < 2; i++) {
+        w->shape[i].common.type = kCollisionShapeType_Box;
+        RandBounds(&w->shape[i].common.bb, 2.f);
+    }
+    w->shape[0].common.next = (pSeed & 8) ? &w->shape[1] : NULL;
+    w->o[0].shape = (pSeed % 7 == 0) ? NULL : &w->shape[0];
+    for (i = 0; i < 3; i++) {
+        RandomRotation(&w->m[i]);
+    }
+    for (i = 0; i < 8; i++) {
+        RandVec(&w->v[i], 3.f);
+    }
+    for (i = 0; i < 24; i++) {
+        w->f[i] = Rand(-3.f, 3.f);
+    }
+    for (i = 0; i < 4; i++) {
+        tPhysics_joint_data* jd = &w->jd[i];
+
+        jd->object1 = &w->o[i % 3];
+        jd->object2 = (pSeed + i) % 3 == 0 ? NULL : &w->o[(i + 1) % 3];
+        jd->field_0x5c = (pSeed + i) % 4 == 0 ? eJoint_limit_11 : (int)((pSeed + i) % 4);
+        RandVec(&jd->anchor1, 1.f);
+        RandVec(&jd->anchor2, 1.f);
+        RandVec(&jd->axis1, 1.f);
+        RandVec(&jd->axis2, 1.f);
+        w->jdp[i] = jd;
+    }
+    /* a diagonally dominant system, now and then with a zero row (singular path) */
+    w->dim = 1 + (int)(pSeed % 8);
+    for (i = 0; i < 64; i++) {
+        w->mat[i] = Rand(-1.f, 1.f);
+    }
+    for (i = 0; i < w->dim; i++) {
+        w->mat[i * w->dim + i] += 4.f;
+        w->rhs[i] = Rand(-3.f, 3.f);
+    }
+    if (pSeed % 11 == 0) {
+        memset(&w->mat[(w->dim - 1) * w->dim], 0, w->dim * sizeof(float));
+    }
+    RandVec(&gPhysics_reference_normal_comparison, 1.f);
+}
+
+/* Globals the routines read or write: the same values before each side, and
+ * what they hold afterwards is copied into the world for the comparison. */
+static void ResetPhysGlobals(unsigned int pSeed) {
+    gFace_num__car = 5 + (int)(pSeed % 50);
+    gPHIL_enabled = (pSeed % 13 == 0);
+    gFLOAT_00692dd0 = -1.f;
+    gFLOAT_00692dd4 = 1.f;
+}
+
+/* FUN_004b9650 reports a translation joint as physics_joint1 through
+ * PhysicsError (exit), in the original too: give it hinges there instead. */
+static void NoTranslationJoint1(tPhys_world* w) {
+    int i;
+
+    for (i = 0; i < 5; i++) {
+        if (PHYS_JOINT(w, i)->type == eJoint_translation) {
+            PHYS_JOINT(w, i)->type = eJoint_hinge;
+        }
+    }
+}
+
+static void CapturePhysGlobals(tPhys_world* w) {
+    w->globals[0] = gFLOAT_00692dd0;
+    w->globals[1] = gFLOAT_00692dd4;
+}
+
+static int ComparePhysWorlds(const char* pName, unsigned int pSeed) {
+    const unsigned int* a = (const unsigned int*)&g_pw_c;
+    const unsigned int* b = (const unsigned int*)&g_pw;
+    size_t i;
+
+    for (i = 0; i < sizeof(tPhys_world) / 4; i++) {
+        unsigned int ea = (a[i] >> 23) & 0xff;
+        unsigned int eb = (b[i] >> 23) & 0xff;
+        float fa;
+        float fb;
+
+        if (a[i] == b[i]) {
+            continue;
+        }
+        memcpy(&fa, &a[i], 4);
+        memcpy(&fb, &b[i], 4);
+        /* float slack only for words that look like real floats (see damage-tests.md) */
+        if ((a[i] << 1 == 0 || (ea >= 0x20 && ea < 0xa0)) && (b[i] << 1 == 0 || (eb >= 0x20 && eb < 0xa0))
+            && fabs(fa - fb) <= 1e-5 + 1e-4 * fabs(fb)) {
+            continue;
+        }
+        printf("FAIL %s: %s seed %u: world byte 0x%x: C 0x%08x (%g), asm 0x%08x (%g)\n",
+            g_test, pName, pSeed, (unsigned)(i * 4), a[i], fa, b[i], fb);
+        printf("     (o[] is 0x%x bytes each, actor[] at 0x%x, joint[] at 0x%x, m at 0x%x, v at 0x%x, f at 0x%x)\n",
+            (unsigned)sizeof(tPhysics_object), (unsigned)offsetof(tPhys_world, actor),
+            (unsigned)offsetof(tPhys_world, joint), (unsigned)offsetof(tPhys_world, m),
+            (unsigned)offsetof(tPhys_world, v), (unsigned)offsetof(tPhys_world, f));
+        g_failed = 1;
+        return 0;
+    }
+    return 1;
+}
+
+#define PHYS_DIFF(NAME, C_CALL, ASM_CALL)                         \
+    do {                                                          \
+        unsigned int seed_;                                       \
+        int bad_ = 0;                                             \
+        if (g_trace) printf("  %s\n", NAME);                      \
+        for (seed_ = 1; seed_ <= 3000 && bad_ < 3; seed_++) {     \
+            tPhys_world* w = &g_pw;                               \
+            br_vector3 ref_;                                      \
+            BuildPhysWorld(seed_);                                \
+            ref_ = gPhysics_reference_normal_comparison;          \
+            g_pw_snapshot = g_pw;                                 \
+            ResetPhysGlobals(seed_);                              \
+            C_CALL;                                               \
+            CapturePhysGlobals(&g_pw);                            \
+            g_pw_c = g_pw;                                        \
+            g_pw = g_pw_snapshot;                                 \
+            gPhysics_reference_normal_comparison = ref_;          \
+            ResetPhysGlobals(seed_);                              \
+            w = &g_pw;                                            \
+            ASM_CALL;                                             \
+            CapturePhysGlobals(&g_pw);                            \
+            if (!ComparePhysWorlds(NAME, seed_)) {                \
+                bad_++;                                           \
+            }                                                     \
+        }                                                         \
+    } while (0)
+
+/* Each routine: C port and original asm agree on 3000 random worlds. */
+static void test_asm_physics_leaves(void) {
+    /* PHILGetObjectProperty switches through a jump table of original addresses */
+    if (ASM_RelocateJumpTables() != 0) {
+        printf("FAIL %s: a jump table in asm_physics_leaves.c is not where the original has it (layout changed)\n", g_test);
+        g_failed = 1;
+        return;
+    }
+    PHYS_DIFF("PhysicsObjectApplyTorque",
+        PhysicsObjectApplyTorque(&w->o[0], &w->v[0]),
+        CALL_ASM_PhysicsObjectApplyTorque(&w->o[0], &w->v[0]));
+    PHYS_DIFF("SignedTwiceAreaOf3DTriangle",
+        w->f[0] = SignedTwiceAreaOf3DTriangle(&w->v[0], &w->v[1]),
+        w->f[0] = CALL_ASM_SignedTwiceAreaOf3DTriangle(&w->v[0], &w->v[1]));
+    PHYS_DIFF("FlagsAreGo",
+        w->ret = FlagsAreGo(&w->o[0], &w->o[1]),
+        w->ret = CALL_ASM_FlagsAreGo(&w->o[0], &w->o[1]));
+    PHYS_DIFF("ApplyWaterOmegaBrake",
+        ApplyWaterOmegaBrake(&w->o[0], &w->v[0]),
+        CALL_ASM_ApplyWaterOmegaBrake(&w->o[0], &w->v[0]));
+    PHYS_DIFF("UpdateCollisionObject",
+        UpdateCollisionObject(&w->o[0]),
+        CALL_ASM_UpdateCollisionObject(&w->o[0], 0));
+    PHYS_DIFF("LevelOutOnSurface",
+        LevelOutOnSurface(&w->o[0]),
+        CALL_ASM_LevelOutOnSurface(&w->o[0], 0));
+    PHYS_DIFF("InterpolateSingleObject",
+        InterpolateSingleObject(&w->o[0], w->f[0] * 0.05f),
+        CALL_ASM_InterpolateSingleObject(&w->o[0], 0, w->f[0] * 0.05f));
+    PHYS_DIFF("FUN_004b8fe0",
+        FUN_004b8fe0(&w->o[0], w->f[0] * 0.05f),
+        CALL_ASM_FUN_004b8fe0(&w->o[0], 0, w->f[0] * 0.05f));
+    PHYS_DIFF("TranslateObject",
+        TranslateObject(&w->o[0]),
+        CALL_ASM_TranslateObject(&w->o[0], 0));
+    PHYS_DIFF("FUN_004be350",
+        /* a rotation's 3x3 part: well conditioned (a near-singular random
+         * matrix amplifies x87-vs-SSE rounding past any sane tolerance) */
+        FUN_004be350(&w->f[12], &w->m[2].m[0][0]),
+        CALL_ASM_FUN_004be350(&w->f[12], &w->m[2].m[0][0]));
+    PHYS_DIFF("AddDoubleTorqueToMatrix",
+        w->ret = AddDoubleTorqueToMatrix(&w->o[0]),
+        w->ret = CALL_ASM_AddDoubleTorqueToMatrix(&w->o[0], 0));
+    PHYS_DIFF("FUN_0049cb00",
+        FUN_0049cb00(&w->o[0], &w->m[0], w->o[0].parent != NULL ? &w->m[1] : NULL),
+        CALL_ASM_FUN_0049cb00(&w->o[0], &w->m[0], w->o[0].parent != NULL ? &w->m[1] : NULL));
+    PHYS_DIFF("FUN_004b77b0",
+        FUN_004b77b0(w->f, w->jdp, 1 + (int)(seed_ % 4)),
+        CALL_ASM_FUN_004b77b0(w->f, w->jdp, 1 + (int)(seed_ % 4)));
+    PHYS_DIFF("FUN_004c5830",
+        w->ret = FUN_004c5830(w->mat, w->dim, (undefined4*)w->q),
+        w->ret = CALL_ASM_FUN_004c5830(w->mat, w->dim, w->q));
+    PHYS_DIFF("FUN_004c53b0",
+        FUN_004c53b0(w->mat, w->q, w->rhs, w->x, w->dim),
+        CALL_ASM_FUN_004c53b0(w->mat, w->q, w->rhs, w->x, w->dim));
+    PHYS_DIFF("FUN_004c6200",
+        w->ret = FUN_004c6200(&w->o[0], w->flat, 1 + (int)(seed_ % 6)),
+        w->ret = CALL_ASM_FUN_004c6200(&w->o[0], w->flat, 1 + (int)(seed_ % 6)));
+    PHYS_DIFF("MakeObjectListDoSomething",
+        MakeObjectListDoSomething(&w->o[0]),
+        CALL_ASM_MakeObjectListDoSomething(&w->o[0], 0));
+    PHYS_DIFF("FUN_004b9650",
+        (NoTranslationJoint1(w), w->ret = FUN_004b9650(&w->o[0], &w->o[1])),
+        (NoTranslationJoint1(w), w->ret = CALL_ASM_FUN_004b9650(&w->o[0], &w->o[1])));
+    PHYS_DIFF("RepositionObjectGroup",
+        RepositionObjectGroup(&w->o[0], w->f[0] * 0.05f),
+        CALL_ASM_RepositionObjectGroup(&w->o[0], 0, w->f[0] * 0.05f));
+    PHYS_DIFF("FUN_004c28a0",
+        FUN_004c28a0(&w->o[0], w->f[0] * 0.05f),
+        CALL_ASM_FUN_004c28a0(&w->o[0], 0, w->f[0] * 0.05f));
+    PHYS_DIFF("MergeBoundsIntoParent",
+        MergeBoundsIntoParent(&w->o[0], (seed_ & 1) ? &w->box : NULL),
+        CALL_ASM_MergeBoundsIntoParent(&w->o[0], (seed_ & 1) ? &w->box : NULL));
+    PHYS_DIFF("ProcessDrag2",
+        ProcessDrag2(&w->header, &w->o[0], w->f[1] + 3.f, (int)(seed_ & 8), &w->volume),
+        CALL_ASM_ProcessDrag2(&w->header, &w->o[0], w->f[1] + 3.f, (int)(seed_ & 8), &w->volume));
+    PHYS_DIFF("DRVector3Diminish",
+        DRVector3Diminish(&w->v[0], &w->v[1]),
+        CALL_ASM_DRVector3Diminish(&w->v[0], &w->v[1]));
+    PHYS_DIFF("PHILGetObjectProperty",
+        w->f[0] = PHILGetObjectProperty(&w->o[0], (int)(seed_ % 10)),
+        w->f[0] = CALL_ASM_PHILGetObjectProperty(&w->o[0], (int)(seed_ % 10)));
+    PHYS_DIFF("BuildUniversalJointAxes",
+        BuildUniversalJointAxes(&w->m[0], &w->m[1], &w->v[0], &w->v[1], &w->v[2], &w->v[3], &w->v[4], &w->v[5]),
+        CALL_ASM_BuildUniversalJointAxes(&w->m[0], &w->m[1], &w->v[0], &w->v[1], &w->v[2], &w->v[3], &w->v[4], &w->v[5]));
+}
+#endif
+
 typedef struct {
     const char* name;
     void (*fn)(void);
@@ -1112,12 +1495,17 @@ static const tTest g_tests[] = {
     { "phil_lifecycle_and_properties", test_phil_lifecycle_and_properties },
     { "passive_wakes_on_hit", test_passive_wakes_on_hit },
     { "zero_gravity", test_zero_gravity },
+#if defined(_M_IX86)
+    { "asm_physics_leaves", test_asm_physics_leaves },
+#endif
 };
 
 int main(int argc, char** argv) {
     size_t i;
     int ran = 0;
 
+    /* unbuffered: a crash in a C-vs-asm bench must not swallow the lines before it */
+    setvbuf(stdout, NULL, _IONBF, 0);
     g_trace = getenv("C2_PHYS_TRACE") != NULL;
     BrV1dbBeginWrapper_Float();
     CreateStainlessClasses();
