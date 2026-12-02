@@ -24,7 +24,7 @@ void C2_HOOK_FASTCALL QueueOilSpill2(
     float pField_0x40,
     float pField_0x44,
     br_material* pMaterial,
-    int pField_0x50);
+    br_material* pField_0x50);
 
 void C2_HOOK_FASTCALL QueueOilSpill(tCar_spec* pCar);
 
@@ -66,6 +66,9 @@ extern void C2_HOOK_FASTCALL RemoveCarsOilSlicks(tCar_spec* pCar);
 #include "c2_hooks.h"
 
 extern int gNext_oil_pixie;
+
+/* Pool of 32 oil/blood spill slots; a slot is free while car_actor is NULL. */
+extern tOil_spill_info gOily_spills[32];
 
 void C2_HOOK_FASTCALL ResetOilSpills(void);
 

@@ -99,7 +99,7 @@ void C2_HOOK_FASTCALL FlushPowerupQueue(void);
 
 void C2_HOOK_FASTCALL QueueNonCarCuboidActivation(br_actor* pActor, tNon_car_cuboid_activations* pActivations, void* pContext);
 
-int C2_HOOK_CDECL FUN_004edb20(br_actor* pActor, tSmash_actor_search_context* pContext);
+intptr_t C2_HOOK_CDECL FUN_004edb20(br_actor* pActor, void* pArg);
 
 typedef struct tQueueOilSpill2Settings tQueueOilSpill2Settings;
 void C2_HOOK_FASTCALL DoSpillage(tSlick_spec* pSlick, br_actor* pActor);

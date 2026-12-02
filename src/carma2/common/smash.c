@@ -247,6 +247,10 @@ void C2_HOOK_FASTCALL DoSpillage(tSlick_spec* pSlick, br_actor* pActor) {
 
 // KillFragment
 
+/* Queues a smashable part for step-by-step repair animation in gRepair_animations.
+ * pCar_spec: car being repaired (stored as a full pointer in tRepair_animation.field_0x8).
+ * pSmashable: part to repair; if it is already queued its slot is reused (and the car updated), otherwise the first
+ * free slot is taken. The request is silently dropped when all 25 slots are in use. */
 void C2_HOOK_FASTCALL AddRepairAnimationToQueue(tCar_spec* pCar_spec, tCar_crush_smashable_part* pSmashable) {
     tRepair_animation* p;
     int i;
