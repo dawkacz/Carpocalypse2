@@ -116,8 +116,8 @@ typedef void C2_HOOK_FASTCALL tTurn_on_AR_callback(void);
 typedef void C2_HOOK_FASTCALL tTurn_off_AR_callback(void);
 typedef void C2_HOOK_FASTCALL tAfter_AR_callback(void);
 typedef void C2_HOOK_FASTCALL tZappy_AR_callback(int pFrame_number);
-typedef void C2_HOOK_FASTCALL tPreprocess_AR_callback(int pFrame_period);
-typedef void C2_HOOK_FASTCALL tPostProcess_AR_callback(int pFrame_period);
+typedef void C2_HOOK_FASTCALL tPreprocess_AR_callback(tU32 pFrame_period);
+typedef void C2_HOOK_FASTCALL tPostProcess_AR_callback(tU32 pFrame_period);
 
 typedef enum {
     eFPR_OK = 0,
@@ -3087,7 +3087,7 @@ typedef struct tCar_spec {
     tCarCockpitMaterial window_materials[5];
     tU16 old_material_count;
     tU16 new_material_count;
-    undefined4 field_0x195c;
+    tPhysics_object* field_0x195c; /* last physics object a suspension ray hit with non-zero force (0x195c on x86); a pointer, so 8 bytes on 64-bit */
     br_pixelmap* field_0x1960;
 } tCar_spec;
 
@@ -4983,7 +4983,7 @@ typedef struct {
     float field_0x18;
     float field_0x1c;
     tCar_spec* car;
-    undefined4 field_0x24;
+    tCar_spec* victim; /* car being repelled (a pointer, not undefined4: it is compared with a tCar_spec*) */
 } tRepulse_link;
 
 typedef struct {
@@ -5865,6 +5865,23 @@ typedef struct {
     tU16 flags;
 } tNet_message_chunk_non_car_position;
 
+/* Shrapnel shower that spawns a non-car (message type 0x22, 0x64 bytes), built by WorkerShrapnelShower.
+ * Offsets are relative to tNet_message.contents (message + 0x18 on x86). */
+typedef struct {
+    tNet_message_chunk_header header;
+    undefined field_0x2[2];
+    tU32 seed;                    /* 0x04: srand seed the receiver replays */
+    tU16 non_car_index;           /* 0x08: index in the track's non-car list */
+    tU16 actor_id;                /* 0x0a: two bytes of the source actor's identifier */
+    br_vector3 velocity;          /* 0x0c: initial linear velocity */
+    br_vector3 omega;             /* 0x18: initial angular velocity */
+    undefined field_0x24[0x30];   /* 0x24: not written by this port */
+    int probability_fire;         /* 0x54 */
+    int count_fire_columns;       /* 0x58 */
+    int min_smokiness;            /* 0x5c */
+    int max_smokiness;            /* 0x60 */
+} tNet_message_chunk_shrapnel_non_car;
+
 typedef struct {
     tNet_message_chunk_header header;
     undefined field_0x2[2];
@@ -5992,10 +6009,14 @@ typedef struct {
     float field_0xc;
 } tToggled_door;
 
+struct tCollision_contact;
+
+/* World callbacks invoked by the PHIL solver (physics.c). The first argument of process_forces is the
+ * tCollision_contact array (defined in physics.h); process_joint_forces receives the joint row buffer. */
 typedef struct tWorld_callbacks {
-    int (C2_HOOK_FASTCALL * process_forces)(void*, float*, int arg3);
+    int (C2_HOOK_FASTCALL * process_forces)(struct tCollision_contact*, float*, int arg3);
     int (C2_HOOK_FASTCALL * process_joint_forces)(void*, float*, int);
-    void (C2_HOOK_FASTCALL * new_face_list)(tPhysics_object*, undefined4 *);
+    void (C2_HOOK_FASTCALL * new_face_list)(tPhysics_object*, tFace_ref*); /* object, gPling_face */
     int (C2_HOOK_FASTCALL * find_faces_in_box)(tBounds*, tFace_ref*, int, struct tWorld_callbacks*);
     tNon_car_spec* (C2_HOOK_FASTCALL * pull_actor_from_world)(br_actor*);
     void (C2_HOOK_FASTCALL * stop_groovidelic)(br_actor*);
@@ -6090,6 +6111,7 @@ typedef union {
     tNet_message_chunk_mine_explode mine_explode; /* type = 0x31 */
     tNet_message_chunk_detach_bit detach_bit; /* type = 0x33 */
     tNet_message_chunk_powerup powerup; /* type = 0x16 */
+    tNet_message_chunk_shrapnel_non_car shrapnel_non_car; /* type = 0x22 */
 } tNet_message_chunk;
 
 typedef struct {

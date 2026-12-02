@@ -64,9 +64,11 @@ extern void C2_HOOK_FASTCALL FUN_004c8940(uintptr_t pOwner);
 // inline the stub bodies into the wrappers, letting the wrappers emit a tail
 // call/jmp to this external symbol.
 
-void C2_HOOK_FASTCALL WorkerPowerupRespawn(int field_0x0, int field_0x4) {
-
-    *(char*)(field_0x0 + 0x20) = 4;
+/* Replay worker for a powerup respawn: makes the powerup actor render again (render_style is at +0x20 on x86;
+ * 4 == BR_RSTYLE_FACES). pUnused is the chunk's second word and is ignored. */
+void C2_HOOK_FASTCALL WorkerPowerupRespawn(br_actor* pActor, int pUnused) {
+    (void)pUnused;
+    pActor->render_style = BR_RSTYLE_FACES;
 }
 
 #ifdef CARPOCALYPSE2_MATCHING
@@ -1109,8 +1111,8 @@ void C2_NAKED C2_HOOK_FASTCALL WorkerShrapnelShower(uintptr_t pOwner, int* pShra
                     }
                     if (gNet_mode == 2) {
                         local_c0 = NetBuildGuaranteedMessage(0x22, 0);
-                        *(tU32*)((tU8*)local_c0 + 0x1c) = uVar5;
-                        *(tU16*)((tU8*)local_c0 + 0x20) = (tU16)gProgram_state.track_spec.count_non_cars;
+                        local_c0->contents.shrapnel_non_car.seed = uVar5;
+                        local_c0->contents.shrapnel_non_car.non_car_index = (tU16)gProgram_state.track_spec.count_non_cars;
                     }
                     if (iVar3 >= 0) {
                         iVar6 = IRandomBetween(0, spec->type_info.noncar.count_actors - 1);
@@ -1119,7 +1121,7 @@ void C2_NAKED C2_HOOK_FASTCALL WorkerShrapnelShower(uintptr_t pOwner, int* pShra
                         src_actor = spec->type_info.noncar.actors[local_c4];
                     }
                     if (gNet_mode == 2) {
-                        *(tU16*)((tU8*)local_c0 + 0x22) = *(tU16*)(src_actor->identifier + 1);
+                        local_c0->contents.shrapnel_non_car.actor_id = *(tU16*)(src_actor->identifier + 1);
                     }
                     cloned_actor = CloneActor(src_actor);
                     sprintf(cloned_actor->identifier + 4, "%04d.ACT", gProgram_state.track_spec.count_non_cars);
@@ -1167,16 +1169,16 @@ void C2_NAKED C2_HOOK_FASTCALL WorkerShrapnelShower(uintptr_t pOwner, int* pShra
                     }
                     if (gNet_mode == 2) {
                         BrMatrix34Copy(&basis, &gMatrix34_006b78a0);
-                        *(float*)((tU8*)local_c0 + 0x24) = non_car->collision_info->v.v[0];
-                        *(float*)((tU8*)local_c0 + 0x28) = non_car->collision_info->v.v[1];
-                        *(float*)((tU8*)local_c0 + 0x2c) = non_car->collision_info->v.v[2];
-                        *(float*)((tU8*)local_c0 + 0x30) = non_car->collision_info->omega.v[0];
-                        *(float*)((tU8*)local_c0 + 0x34) = non_car->collision_info->omega.v[1];
-                        *(float*)((tU8*)local_c0 + 0x38) = non_car->collision_info->omega.v[2];
-                        *(int*)((tU8*)local_c0 + 0x6c) = spec->type_info.noncar.probability_fire;
-                        *(int*)((tU8*)local_c0 + 0x70) = spec->type_info.noncar.count_fire_columns;
-                        *(int*)((tU8*)local_c0 + 0x74) = spec->type_info.noncar.min_smokiness;
-                        *(int*)((tU8*)local_c0 + 0x78) = spec->type_info.noncar.max_smokiness;
+                        local_c0->contents.shrapnel_non_car.velocity.v[0] = non_car->collision_info->v.v[0];
+                        local_c0->contents.shrapnel_non_car.velocity.v[1] = non_car->collision_info->v.v[1];
+                        local_c0->contents.shrapnel_non_car.velocity.v[2] = non_car->collision_info->v.v[2];
+                        local_c0->contents.shrapnel_non_car.omega.v[0] = non_car->collision_info->omega.v[0];
+                        local_c0->contents.shrapnel_non_car.omega.v[1] = non_car->collision_info->omega.v[1];
+                        local_c0->contents.shrapnel_non_car.omega.v[2] = non_car->collision_info->omega.v[2];
+                        local_c0->contents.shrapnel_non_car.probability_fire = spec->type_info.noncar.probability_fire;
+                        local_c0->contents.shrapnel_non_car.count_fire_columns = spec->type_info.noncar.count_fire_columns;
+                        local_c0->contents.shrapnel_non_car.min_smokiness = spec->type_info.noncar.min_smokiness;
+                        local_c0->contents.shrapnel_non_car.max_smokiness = spec->type_info.noncar.max_smokiness;
                     }
                     FUN_004c8940(gProgram_state.track_spec.count_non_cars - 1);
                     if (gNet_mode == 2) {

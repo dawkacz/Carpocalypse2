@@ -16,6 +16,7 @@
 #include "mainloop.h"
 #include "netgame.h"
 #include "oil.h"
+#include "opponent.h"
 #include "pedestrn.h"
 #include "piping.h"
 #include "platform.h"
@@ -23,6 +24,7 @@
 #include "replay_callbacks.h"
 #include "movie.h"
 #include "sound.h"
+#include "spark.h"
 #include "video.h"
 #include "world.h"
 #include "utility.h"
@@ -31,6 +33,10 @@
 
 #include "carpocalypse2_macros.h"
 #include "replay.h"
+
+/* Provided by the platform layer (win32_windows.c / sdl3.c); not part of the shared headers. */
+extern void C2_HOOK_FASTCALL PDDisposeActionReplayBuffer(void);
+
 // GLOBAL: CARMA2_HW 0x00679278
 int gAction_replay_manual_camera_target_type;
 
@@ -967,18 +973,20 @@ void C2_HOOK_FASTCALL DoZappyActionReplayHeadups(int pFrame_number) {
 }
 
 // FUNCTION: CARMA2_HW 0x004e6950
-void C2_HOOK_FASTCALL PreProcess(int pFrame_period) {
+/* Frame-start callback of the replay loop (tARDoActionReplay_frame_callback): pFrame_period is the frame time in ms. */
+void C2_HOOK_FASTCALL PreProcess(tU32 pFrame_period) {
     UpdateFramePeriod(&gCamera_period);
     if (ARGetReplayRate() < 0.0f) {
-        ((void (C2_HOOK_FASTCALL *)(int))MungePedestrians)(pFrame_period);
+        ((void (C2_HOOK_FASTCALL *)(int))MungePedestrians)((int)pFrame_period);
     }
 }
 
 // FUNCTION: CARMA2_HW 0x004e6980
-void C2_HOOK_FASTCALL PostProcess(int pFrame_period) {
-    ProcessOilSpills((tU32)pFrame_period);
+/* Frame-end callback of the replay loop (tARDoActionReplay_frame_callback): pFrame_period is the frame time in ms. */
+void C2_HOOK_FASTCALL PostProcess(tU32 pFrame_period) {
+    ProcessOilSpills(pFrame_period);
     if (ARGetReplayRate() >= 0.0f) {
-        ((void (C2_HOOK_FASTCALL *)(int))MungePedestrians)(pFrame_period);
+        ((void (C2_HOOK_FASTCALL *)(int))MungePedestrians)((int)pFrame_period);
     }
     MungePowerupStuff(pFrame_period);
 }

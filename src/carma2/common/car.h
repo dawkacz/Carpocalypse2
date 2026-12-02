@@ -380,9 +380,9 @@ int C2_HOOK_FASTCALL GetPrecalculatedFacesUnderCar(tCar_spec* pCar, tFace_ref** 
 
 int C2_HOOK_FASTCALL ProcessForcesCallback(tCollision_contact* pContacts, float* pImpulses, int pCount);
 
-int C2_HOOK_FASTCALL ProcessJointForcesCallback(undefined4 param_1,undefined4 param_2,undefined4 param_3);
+int C2_HOOK_FASTCALL ProcessJointForcesCallback(void* pRows, float* pSolution, int pRow_count);
 
-void C2_HOOK_FASTCALL NewFacesListCallback(tPhysics_object* pCollision, undefined4 *arg2);
+void C2_HOOK_FASTCALL NewFacesListCallback(tPhysics_object* pCollision, tFace_ref* pPling_face);
 
 tNon_car_spec* C2_HOOK_FASTCALL DoPullActorFromWorld(br_actor* actor);
 int C2_HOOK_FASTCALL FUN_00420360(tPhysics_object* pObject);

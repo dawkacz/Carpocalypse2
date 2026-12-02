@@ -4,15 +4,19 @@
 #include "car.h"
 #include "crush.h"
 #include "crush1.h"
+#include "drone.h"
 #include "flap.h"
 #include "funks.h"
 #include "font.h"
 #include "grafdata.h"
 #include "globvars.h"
 #include "input.h"
+#include "opponent.h"
 #include "piping.h"
+#include "powerup.h"
 #include "powerups.h"
 #include "replay.h"
+#include "skidmark.h"
 #include "smash.h"
 #include "smashing.h"
 #include "sound.h"
@@ -28,6 +32,7 @@
 #include "carpocalypse2_macros.h"
 #include "world.h"
 #include "c2_math.h"
+#include "c2_string.h"
 
 
 // Unmapped replay pipe worker helpers (orig PDB has no symbols for these;
@@ -71,7 +76,7 @@ extern void C2_HOOK_FASTCALL DoInitialTail(void);
 extern void C2_HOOK_FASTCALL UndoInitialTail(void);
 extern void C2_HOOK_FASTCALL AdjustFunkEnable(int pIndex, tS16 pEnable);
 extern void C2_HOOK_FASTCALL AdjustPedDiagnostics(tU32 pSubject_index, void* pUnused2, void* pUnused3, void* pUnused4);
-extern void C2_HOOK_FASTCALL WorkerPowerupRespawn(int field_0x0, int field_0x4);
+extern void C2_HOOK_FASTCALL WorkerPowerupRespawn(br_actor* pActor, int pUnused);
 extern void C2_HOOK_FASTCALL WorkerShrapnelShower(uintptr_t pOwner, int* pShrapnel_spec, tU32 pSeed, br_vector3* pArg4, br_vector3* pArg5, br_vector3* pArg6, br_actor* pArg7, int pTime, undefined4 pArg9, br_matrix34* pTransform, void* pFragment_owner, br_vector3* pPosition, float pDistance, br_vector3* pArg14, undefined4 pArg15);
 extern tNapalm_bolt gNapalm_bolts[5];
 extern int gDisable_sound;
@@ -2598,7 +2603,7 @@ void C2_HOOK_FASTCALL UndoNapalmBolt(tPipe_chunk** pChunk, tPipe_chunk* pPrev_ch
 void C2_HOOK_FASTCALL ApplyPowerupRespawn(tPipe_chunk** pChunk) {
     tPipe_chunk_powerup* chunk = (tPipe_chunk_powerup*)*pChunk;
 
-    return ARDoPowerupRespawn((br_actor*)chunk->field_0x0, chunk->field_0x4);
+    ARDoPowerupRespawn((br_actor*)chunk->field_0x0, chunk->field_0x4);
 }
 
 // FUNCTION: CARMA2_HW 0x004ca3b0
