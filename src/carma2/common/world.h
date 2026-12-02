@@ -319,7 +319,15 @@ void C2_HOOK_FASTCALL MungeMaterialSV(br_matrix34* pMat, br_material* pMat_1, br
 
 br_uint_32 C2_HOOK_FASTCALL ApplyTransToModels(br_actor* pActor, br_matrix34* pMat, void* pData);
 
-intptr_t C2_HOOK_CDECL MoveModelVertices(br_actor* pActor, br_vector3* pOffset);
+/* br_actor_enum_cbfn: raises *(int*)pData to the highest special-actor number found in the identifiers it visits. */
+intptr_t C2_HOOK_CDECL FindHighestSpecialActorNumber(br_actor* pActor, void* pData);
+
+/* br_actor_enum_cbfn: rewrites the special actor's identifier with the number carried in pData
+ * (an int passed through the callback's void*, i.e. (void*)(intptr_t)number). */
+intptr_t C2_HOOK_CDECL RenameSpecialActor(br_actor* pActor, void* pData);
+
+/* br_actor_enum_cbfn: translates the model's vertices by the br_vector3 pointed to by pData. */
+intptr_t C2_HOOK_CDECL MoveModelVertices(br_actor* pActor, void* pData);
 
 void C2_HOOK_FASTCALL RecenterActorModels(br_actor* pActor, br_vector3* pOffset);
 

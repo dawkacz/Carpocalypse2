@@ -5528,7 +5528,6 @@ void C2_HOOK_FASTCALL FrontendRedrawMenu(void) {
     FRONTEND_DrawMenu(gCurrent_frontend_spec);
     MaybeDoMouseCursor();
     PDScreenBufferSwap(0);
-    return 0;
 }
 
 // FUNCTION: CARMA2_HW 0x0046d8e0

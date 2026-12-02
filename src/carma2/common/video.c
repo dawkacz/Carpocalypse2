@@ -628,6 +628,9 @@ OSErr C2_HOOK_FASTCALL InitMovie(void) {
         PathCat(gQuick_time_movie_path_stub, gApplication_path, "MOVIE");
         return CreateMovieFile(&gQt_file_spec, sigMoviePlayer, smCurrentScript, createMovieFileDeleteCurFile, &gQuicktime_movie_file, &gQuicktime_movie);
     }
+#ifndef CARPOCALYPSE2_MATCHING
+    return noErr;
+#endif
 }
 
 // FUNCTION: CARMA2_HW 0x004e0fe0

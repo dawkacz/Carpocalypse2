@@ -634,7 +634,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004b4070(void) {
     do {
         BrMemFree(*p);
         p++;
-    } while ((int)p < (int)&gKey_names[CARPOCALYPSE2_ASIZE(gKey_names)]);
+    } while (p < &gKey_names[CARPOCALYPSE2_ASIZE(gKey_names)]);
 #else
     __asm {
             push esi

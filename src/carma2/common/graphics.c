@@ -7,6 +7,7 @@
 #include "displays.h"
 #include "errors.h"
 #include "finteray.h"
+#include "frontend.h"
 #include "globvars.h"
 #include "globvrbm.h"
 #include "globvrpb.h"

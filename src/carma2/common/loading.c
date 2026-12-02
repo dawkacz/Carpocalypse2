@@ -7149,7 +7149,7 @@ void C2_HOOK_FASTCALL GetAVector(FILE* pF, br_vector3* pV) {
 }
 
 // FUNCTION: CARMA2_HW 0x0048c130
-int C2_HOOK_CDECL AttachGroovidelic(br_actor* pActor, void* pData) {
+intptr_t C2_HOOK_CDECL AttachGroovidelic(br_actor* pActor, void* pData) {
     tUser_crush_data* user_crush;
 
     user_crush = pActor->user;
@@ -7160,7 +7160,7 @@ int C2_HOOK_CDECL AttachGroovidelic(br_actor* pActor, void* pData) {
 }
 
 // FUNCTION: CARMA2_HW 0x0042a220
-int C2_HOOK_CDECL ActorModelAttachCrushData(br_actor* pActor, void* pData) {
+intptr_t C2_HOOK_CDECL ActorModelAttachCrushData(br_actor* pActor, void* pData) {
     tUser_crush_data* user_crush;
 
     if (pActor->type != BR_ACTOR_MODEL) {
@@ -8382,7 +8382,7 @@ void C2_NAKED C2_HOOK_FASTCALL ReadNonCarMechanicsData(FILE* pF, tNon_car_spec* 
 }
 
 // FUNCTION: CARMA2_HW 0x00450600
-int C2_HOOK_CDECL LinkyCallback(br_actor* pActor, void* pData) {
+intptr_t C2_HOOK_CDECL LinkyCallback(br_actor* pActor, void* pData) {
     tLinkyCallback_context* context;
     int i;
 

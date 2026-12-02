@@ -1026,7 +1026,7 @@ void C2_HOOK_FASTCALL InitCarSkidStuff(tCar_spec* pCar) {
 void C2_HOOK_FASTCALL SkidsPerFrame(void) {
     tSkid *skid;
 
-    for (skid = &gSkids[0]; (int)skid < (int)&gSkids[CARPOCALYPSE2_ASIZE(gSkids)]; skid++) {
+    for (skid = &gSkids[0]; skid < &gSkids[CARPOCALYPSE2_ASIZE(gSkids)]; skid++) {
         if (skid->actor->render_style != BR_RSTYLE_NONE) {
             skid->actor->t.t.translate.t = skid->pos;
         }

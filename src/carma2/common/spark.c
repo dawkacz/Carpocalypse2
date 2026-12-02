@@ -380,7 +380,7 @@ extern void C2_HOOK_FASTCALL AREndPipingSession(void);
 extern float C2_HOOK_FASTCALL ARGetReplayRate(void);
 extern void C2_HOOK_FASTCALL ARStartPipingSession(tPipe_chunk_type pType);
 extern void C2_HOOK_FASTCALL AddFlameToPipingSession(int pIndex, int pFrame, br_scalar pScale_x, br_scalar pScale_y, br_scalar pOffset_x, br_scalar pOffset_z);
-extern void C2_HOOK_FASTCALL AddSmokeColumnToPipingSession(int pIndex, tSmoke_column* pSmoke_column, int pVertex, int pColour);
+extern void C2_HOOK_FASTCALL AddSmokeColumnToPipingSession(int pIndex, tSmoke_column_core* pCore, int pVertex, int pColour);
 extern void C2_HOOK_FASTCALL AddSmudgeToPipingSession(tU16 pCar_ID, int pModel_index, int pVertex_count, tSmudged_vertex* pCoordinates);
 extern br_actor* C2_HOOK_CDECL BrActorAdd();
 extern void C2_HOOK_CDECL BrActorFree();
@@ -4485,7 +4485,7 @@ void C2_NAKED C2_HOOK_FASTCALL MungeSmokeColumn(tU32 pTime) {
         } else {
             if (gSmoke_column[i].core.field_0x0 != 0) {
                 ARStartPipingSession(ePipe_chunk_smoke_column);
-                AddSmokeColumnToPipingSession(i, &gSmoke_column[i], gSmoke_column[i].vertex_index, gSmoke_column[i].colour);
+                AddSmokeColumnToPipingSession(i, &gSmoke_column[i].core, gSmoke_column[i].vertex_index, gSmoke_column[i].colour);
                 AREndPipingSession();
             }
             gColumn_flags &= ~(1 << i);

@@ -15,6 +15,7 @@
 #include "platform.h"
 
 #include <s3/s3.h>
+#include <s3/internal/audio.h>
 
 #include "c2_string.h"
 
@@ -1283,9 +1284,9 @@ void C2_NAKED C2_HOOK_FASTCALL MungeEnvironmentalSound(void) {
         }
         for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gEnvironment_sound_sources); i++) {
 
-            if (gEnvironment_sound_sources[i].field_0x18 == 0 && gEnvironment_sound_sources[i].field_0x10 != NULL) {
+            if (gEnvironment_sound_sources[i].field_0x18 == 0 && gEnvironment_sound_sources[i].field_0x10 != 0) {
                 S3UpdateSoundSource(gCar_outlet, -1, gEnvironment_sound_sources[i].source, -1.f, -1, -1, 0, -1, -1);
-                gEnvironment_sound_sources[i].field_0x10 = NULL;
+                gEnvironment_sound_sources[i].field_0x10 = 0;
             }
         }
     }
@@ -2240,7 +2241,7 @@ void C2_NAKED C2_HOOK_FASTCALL InitSoundSources(void) {
         for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gEnvironment_sound_sources); i++) {
 
             env_src = &gEnvironment_sound_sources[i];
-            env_src->field_0x10 = NULL;
+            env_src->field_0x10 = 0;
             if (env_src->source == NULL) {
                 env_src->source = S3CreateSoundSourceBR(&env_src->position, &gZero_v__car, gCar_outlet);
                 if (env_src->source != NULL) {

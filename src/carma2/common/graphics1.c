@@ -3,6 +3,7 @@
 #include "init.h"
 #include "displays.h"
 #include "font.h"
+#include "graphics2.h"
 #include "mainloop.h"
 #include "utility.h"
 #include "errors.h"
@@ -690,6 +691,9 @@ br_pixelmap* C2_HOOK_FASTCALL FUN_0044b980(int pIndex) {
     case 12:
         return gDAT_0074ca74;
     }
+#ifndef CARPOCALYPSE2_MATCHING
+    return NULL;
+#endif
 }
 
 // FUNCTION: CARMA2_HW 0x0044ba10

@@ -2291,9 +2291,9 @@ void C2_NAKED C2_HOOK_FASTCALL LeftInventory(void) {
         }
         if (gNet_mode != eNet_mode_none) {
             msg = NetBuildGuaranteedMessage(0x16, 0);
-            *(int*)((tU8*)msg + 0x28) = 2;
-            *(tPlayer_ID*)((tU8*)msg + 0x1c) = gLocal_net_ID;
-            *(int*)((tU8*)msg + 0x20) = powerup - gPowerup_array;
+            msg->contents.powerup.field_0x10 = 2;
+            msg->contents.powerup.player_id = gLocal_net_ID;
+            msg->contents.powerup.powerup_index = (int)(powerup - gPowerup_array);
             NetGuaranteedSendMessageToAllPlayers(gCurrent_net_game, msg, NULL);
         }
         gProgram_state.current_car.powerups[powerup - gPowerup_array] = 0;
@@ -2494,9 +2494,9 @@ void C2_NAKED C2_HOOK_FASTCALL RightInventory(void) {
         }
         if (gNet_mode != eNet_mode_none) {
             msg = NetBuildGuaranteedMessage(0x16, 0);
-            *(int*)((tU8*)msg + 0x28) = 2;
-            *(tPlayer_ID*)((tU8*)msg + 0x1c) = gLocal_net_ID;
-            *(int*)((tU8*)msg + 0x20) = powerup - gPowerup_array;
+            msg->contents.powerup.field_0x10 = 2;
+            msg->contents.powerup.player_id = gLocal_net_ID;
+            msg->contents.powerup.powerup_index = (int)(powerup - gPowerup_array);
             NetGuaranteedSendMessageToAllPlayers(gCurrent_net_game, msg, NULL);
         }
         gProgram_state.current_car.powerups[powerup - gPowerup_array] = 0;
@@ -7614,7 +7614,7 @@ void C2_HOOK_FASTCALL ViewOpponent(void) {
 
             gCar_to_view_id = gNet_players[gView_opponent_index].ID;
             message = NetBuildGuaranteedMessage(0x2f, 0);
-            *(tPlayer_ID*)((tU8*)message + 0x1c) = gCar_to_view_id;
+            message->contents.view_car.player = gCar_to_view_id;
             NetGuaranteedSendMessageToHost(gCurrent_net_game, message, NULL);
             return;
         }

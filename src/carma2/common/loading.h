@@ -431,9 +431,9 @@ br_material* C2_HOOK_FASTCALL GetSimpleMaterial(char* pName, tRendererShadingTyp
 
 void C2_HOOK_FASTCALL GetAVector(FILE* pF, br_vector3* pV);
 
-int C2_HOOK_CDECL AttachGroovidelic(br_actor* pActor, void* pData);
+intptr_t C2_HOOK_CDECL AttachGroovidelic(br_actor* pActor, void* pData);
 
-int C2_HOOK_CDECL ActorModelAttachCrushData(br_actor* pActor, void* pData);
+intptr_t C2_HOOK_CDECL ActorModelAttachCrushData(br_actor* pActor, void* pData);
 
 void C2_HOOK_FASTCALL AttachCrushDataToActorModels(br_actor* pActor, tCar_spec* pCar_spec);
 
@@ -457,7 +457,7 @@ void C2_HOOK_FASTCALL LoadTrackModels(tBrender_storage *pStorage, const char *pP
 
 void C2_HOOK_FASTCALL ReadNonCarMechanicsData(FILE* pF, tNon_car_spec* pNon_car_spec);
 
-int C2_HOOK_CDECL LinkyCallback(br_actor* pActor, void* data);
+intptr_t C2_HOOK_CDECL LinkyCallback(br_actor* pActor, void* data);
 
 void C2_HOOK_FASTCALL LinkDroneActorsToModelsAndSetRenderStyle(tDrone_spec* pDrone, int pModel_start, int pModel_end);
 

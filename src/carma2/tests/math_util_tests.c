@@ -1,16 +1,25 @@
 /* Math, trigonometry, and utility subsystem unit tests (c2_common).
  * Runs without game data, window, or renderer.
  */
+#include "carpocalypse2_types.h"
 #include "drmem.h"
+#include "globvars.h"
+#include "loading.h"
 #include "trig.h"
 #include "utility.h"
+#include "world.h"
+#include "world2.h"
 
 #include <brender/brender.h>
 
 #include <math.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+extern int gCurrent_dropped_actor_index;
 
 /* Path separator, normally set by the platform layer (globvars.c). */
 extern const char* gDir_separator;
@@ -291,6 +300,161 @@ static void test_plane_timer_colour_and_actors(void) {
     ExpectTrue("CloneActor clones child", DRActorFindRecurse(cloned, "WHEEL_FL") != NULL);
 }
 
+/* ---- world.c / world2.c / loading.c: enum callbacks and net-message layouts ---- */
+
+/* The world/loading enum callbacks are br_actor_enum_cbfn (intptr_t return, void* user data), so
+ * DRActorEnumRecurse never reads garbage upper bits of the return register and the user data can
+ * carry a full 64-bit pointer. Assigning them to the typedef also fails to compile cleanly if a
+ * callback drifts back to an int return or a typed second parameter. */
+static void test_world_enum_callbacks(void) {
+    br_actor_enum_cbfn* attach_groove_cb = AttachGroovidelic;
+    br_actor_enum_cbfn* attach_crush_cb = ActorModelAttachCrushData;
+    br_actor_enum_cbfn* linky_cb = LinkyCallback;
+    br_actor_enum_cbfn* move_cb = MoveModelVertices;
+    br_actor* actor;
+    br_model* model;
+    br_model* drone_models[2];
+    br_vector3 offset = { { 1.f, -2.f, 0.5f } };
+    tUser_crush_data user;
+    tLinkyCallback_context ctx;
+    tBrender_storage saved_storage;
+    br_vector3 before;
+
+    ExpectTrue("AttachGroovidelic is an enum callback", attach_groove_cb != NULL);
+
+    /* MoveModelVertices: the offset reaches the callback through the void* user data. */
+    actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+    model = BrModelAllocate("move", 2, 1);
+    model->vertices[0].p.v[0] = 10.f;
+    model->vertices[0].p.v[1] = 10.f;
+    model->vertices[0].p.v[2] = 10.f;
+    model->vertices[1].p.v[0] = 0.f;
+    model->vertices[1].p.v[1] = 0.f;
+    model->vertices[1].p.v[2] = 0.f;
+    actor->model = model;
+    ExpectTrue("MoveModelVertices returns 0 (continue)", move_cb(actor, &offset) == 0);
+    ExpectNear("vertex 0 x moved", model->vertices[0].p.v[0], 11.0, 1e-6);
+    ExpectNear("vertex 0 y moved", model->vertices[0].p.v[1], 8.0, 1e-6);
+    ExpectNear("vertex 1 z moved", model->vertices[1].p.v[2], 0.5, 1e-6);
+    actor->model = NULL;
+    before = offset;
+    ExpectTrue("MoveModelVertices without a model continues", move_cb(actor, &offset) == 0);
+    ExpectNear("offset untouched", offset.v[0], before.v[0], 0.0);
+
+    /* ActorModelAttachCrushData: only model actors without crush data/groove get a default entry. */
+    memset(&user, 0, sizeof(user));
+    actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+    actor->identifier = BrResStrDup(actor, "BODY");
+    actor->user = &user;
+    ExpectTrue("ActorModelAttachCrushData continues", attach_crush_cb(actor, NULL) == 0);
+    ExpectTrue("crush data attached", user.crush_data != NULL);
+    if (user.crush_data != NULL) {
+        ExpectInt("default crush id", user.crush_data->id, 0xe9);
+        ExpectStr("crush actor name", user.crush_data->actor_name, "BODY");
+        ExpectNear("default softness", user.crush_data->softness_factor, 1.0, 1e-6);
+    }
+    actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    ExpectTrue("non-model actors are skipped", attach_crush_cb(actor, NULL) == 0);
+
+    /* LinkyCallback: the drone model range travels in the void* context; matching models are swapped in. */
+    saved_storage = gDroneStorage;
+    drone_models[0] = BrModelAllocate("other", 1, 1);
+    drone_models[0]->identifier = BrResStrDup(drone_models[0], "OTHER");
+    drone_models[1] = BrModelAllocate("hull", 1, 1);
+    drone_models[1]->identifier = BrResStrDup(drone_models[1], "HULL");
+    gDroneStorage.models = drone_models;
+    ctx.drone = NULL;
+    ctx.model_start = 0;
+    ctx.model_end = 2;
+    actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+    actor->model = BrModelAllocate("hull", 1, 1);
+    actor->model->identifier = BrResStrDup(actor->model, "hull");
+    ExpectTrue("LinkyCallback continues", linky_cb(actor, &ctx) == 0);
+    ExpectTrue("LinkyCallback relinks to the drone's model", actor->model == drone_models[1]);
+    gDroneStorage = saved_storage;
+}
+
+/* The spawned-actor renumbering passes the actor number through the callback's void* argument,
+ * so it must survive a pointer-sized round trip and be read back as a plain int. */
+static void test_rename_special_actor_number(void) {
+    br_actor_enum_cbfn* rename_cb = RenameSpecialActor;
+    br_actor* actor;
+    int saved_index = gCurrent_dropped_actor_index;
+
+    actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    actor->identifier = BrResStrDup(actor, "AB.ACT");
+    gCurrent_dropped_actor_index = -1;
+    ExpectTrue("RenameSpecialActor continues", rename_cb(actor, (void*)(intptr_t)42) == 0);
+    ExpectStr("number embedded in the identifier", actor->identifier, "AB000042.ACT");
+
+    gCurrent_dropped_actor_index = saved_index;
+}
+
+/* FUN_00448480 (a tPMFMCB) must read the face material through br_face (stride 0x28 on x86,
+ * wider on 64-bit), not through raw x86 offsets: an upward-facing textured face gets a cloned
+ * "<name>.road" material without a colour map; others get none. */
+static void test_road_material_callback(void) {
+    br_pixelmap fake_texture;
+    br_model* model;
+    br_material* textured;
+    br_material* road;
+
+    memset(&fake_texture, 0, sizeof(fake_texture));
+    textured = BrMaterialAllocate("roadsrf");
+    textured->identifier = BrResStrDup(textured, "roadsrf");
+    textured->colour_map = &fake_texture;
+    model = BrModelAllocate("road", 3, 2);
+    model->vertices[0].p.v[0] = 0.f;
+    model->vertices[0].p.v[1] = 0.f;
+    model->vertices[0].p.v[2] = 0.f;
+    model->vertices[1].p.v[0] = 1.f;
+    model->vertices[1].p.v[1] = 0.f;
+    model->vertices[1].p.v[2] = 0.f;
+    model->vertices[2].p.v[0] = 0.f;
+    model->vertices[2].p.v[1] = 0.f;
+    model->vertices[2].p.v[2] = 1.f;
+    /* Face 0 winds so its edge cross product points straight up; face 1 is the reverse (points down). */
+    model->faces[0].vertices[0] = 0;
+    model->faces[0].vertices[1] = 2;
+    model->faces[0].vertices[2] = 1;
+    model->faces[0].material = textured;
+    model->faces[1] = model->faces[0];
+    model->faces[1].vertices[1] = 1;
+    model->faces[1].vertices[2] = 2;
+
+    ExpectTrue("downward face is not a road", FUN_00448480(model, 1) == NULL);
+    road = FUN_00448480(model, 0);
+    ExpectTrue("upward textured face gets a road material", road != NULL);
+    if (road != NULL) {
+        ExpectStr("road material name", road->identifier, "roadsrf.road");
+        ExpectTrue("road material is untextured", road->colour_map == NULL);
+        ExpectTrue("source material keeps its texture", textured->colour_map == &fake_texture);
+        ExpectTrue("second request reuses the registered material", FUN_00448480(model, 0) == road);
+    }
+    textured->colour_map = NULL;
+    ExpectTrue("an untextured face needs no road material", FUN_00448480(model, 0) == NULL);
+}
+
+/* Network chunk layouts that structur.c, controls.c and world.c now address through named
+ * fields instead of x86 message offsets. None of these structs hold pointers, so the offsets are
+ * the same on 32- and 64-bit. */
+static void test_net_message_chunk_offsets(void) {
+    ExpectInt("tNet_message header size", (int)sizeof(tNet_message_header), 0x18);
+    ExpectInt("message contents start (x86 message+0x18)", (int)offsetof(tNet_message, contents), 0x18);
+    ExpectInt("guaranteed body start", (int)offsetof(tNet_message, guaranteed), 0x18);
+    ExpectInt("powerup.player_id (message+0x1c)",
+        (int)(offsetof(tNet_message, contents) + offsetof(tNet_message_chunk_powerup, player_id)), 0x1c);
+    ExpectInt("powerup.powerup_index (message+0x20)",
+        (int)(offsetof(tNet_message, contents) + offsetof(tNet_message_chunk_powerup, powerup_index)), 0x20);
+    ExpectInt("powerup.field_0x10 (message+0x28)",
+        (int)(offsetof(tNet_message, contents) + offsetof(tNet_message_chunk_powerup, field_0x10)), 0x28);
+    ExpectInt("view_car.player (message+0x1c)",
+        (int)(offsetof(tNet_message, contents) + offsetof(tNet_message_chunk_view_car, player)), 0x1c);
+    ExpectInt("tStored_smash is a whole smash chunk", (int)sizeof(tStored_smash), 0x38);
+    ExpectInt("tStored_smash.field_0x34 (message+0x4c)",
+        (int)(offsetof(tNet_message, guaranteed) + offsetof(tStored_smash, field_0x34)), 0x4c);
+}
+
 /* ---- trig.c: C ports vs the original asm (asm_trig.c, x86 only) ----
  * Each naked trig function's C body runs next to its original asm on the same
  * inputs.  Table lookups must match bit for bit; matrices allow x87-vs-SSE
@@ -459,6 +623,10 @@ static const tTest g_tests[] = {
     { "scalar_and_random_helpers", test_scalar_and_random_helpers },
     { "random_helpers_any_rand_max", test_random_helpers_any_rand_max },
     { "plane_timer_colour_and_actors", test_plane_timer_colour_and_actors },
+    { "world_enum_callbacks", test_world_enum_callbacks },
+    { "rename_special_actor_number", test_rename_special_actor_number },
+    { "road_material_callback", test_road_material_callback },
+    { "net_message_chunk_offsets", test_net_message_chunk_offsets },
 #if defined(_M_IX86)
     { "asm_fast_trig", test_asm_fast_trig },
     { "asm_dr_matrix_rotations", test_asm_dr_matrix_rotations },

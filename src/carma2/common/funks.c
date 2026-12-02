@@ -4,6 +4,7 @@
 #include "carpocalypse2_types.h"
 #include "c2_string.h"
 #include "flicplay.h"
+#include "piping.h"
 #include "utility.h"
 #include "world.h"
 // GLOBAL: CARMA2_HW 0x0068b840

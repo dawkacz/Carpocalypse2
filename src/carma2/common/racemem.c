@@ -17,6 +17,9 @@ int C2_HOOK_FASTCALL GetRuntimeVariable(int pAddress) {
     if (pAddress >= 0 && pAddress < 1000) {
         return gRace_memory[pAddress];
     }
+#ifndef CARPOCALYPSE2_MATCHING
+    return 0;
+#endif
 }
 
 // FUNCTION: CARMA2_HW 0x004e7460
@@ -26,6 +29,9 @@ int C2_HOOK_FASTCALL AccumulateRuntimeVariable(int pAddress, int pAmount) {
         gRace_memory[pAddress] = (tS8)(gRace_memory[pAddress] + pAmount);
         return gRace_memory[pAddress];
     }
+#ifndef CARPOCALYPSE2_MATCHING
+    return 0;
+#endif
 }
 
 // FUNCTION: CARMA2_HW 0x004e7480
@@ -40,4 +46,7 @@ int C2_HOOK_FASTCALL ToggleRuntimeVariable(int pAddress) {
             return 1;
         }
     }
+#ifndef CARPOCALYPSE2_MATCHING
+    return 0;
+#endif
 }
