@@ -63,8 +63,11 @@ void C2_HOOK_FASTCALL CreateShrapnelShower(const br_vector3* pPosition, const br
 
 // ActorFunks
 
+/* Sets the master-disable bit on every funkotronic used by pCar: those on its model actor tree and
+ * those on the smashable parts of both crush-bit lists (car_crush_spec). */
 extern void C2_HOOK_FASTCALL MasterDisableCarFunks(tCar_spec* pCar);
 
+/* Inverse of MasterDisableCarFunks: clears the master-disable bit on the same funkotronics. */
 void C2_HOOK_FASTCALL MasterEnableCarFunks(tCar_spec* pCar);
 
 extern int C2_HOOK_FASTCALL SetPixelmap(br_material* pMaterial);
@@ -246,6 +249,11 @@ extern void* C2_HOOK_FASTCALL GetSplashIndex(tPhysics_object* pObject);
 // InitReplaySplashes
 extern void C2_HOOK_FASTCALL InitReplaySplashes(void);
 
+/* Records or refreshes the gReplay_splashes slot for pObject (compared by full pointer value).
+ * pType: splash kind. pWater_density: float bits. pNormal: 3 float words. pBounds: 6 float words
+ * (br_bounds3, min then max). All float inputs are raw bit patterns, copied verbatim. */
+extern void C2_HOOK_FASTCALL RecordReplaySplash(void* pObject, int pType, tU32 pWater_density, const tU32* pNormal, const tU32* pBounds);
+
 #define CARPOCALYPSE2_SPARK_H
 
 #include "carpocalypse2_types.h"
@@ -357,9 +365,11 @@ void C2_HOOK_FASTCALL ForEveryCarMaterial(tCar_spec* pCar_spec, tMaterialMaybeUp
 int C2_HOOK_FASTCALL SetMaterialPrelitCB(br_material* pMaterial);
 
 
-intptr_t C2_HOOK_FASTCALL UnBlendifyMaterialCB(br_material* pMaterial);
+/* tMaterialMaybeUpdate_cbfn: returns 1 if the material's blendification changed, else 0. */
+int C2_HOOK_FASTCALL UnBlendifyMaterialCB(br_material* pMaterial);
 
-intptr_t C2_HOOK_FASTCALL BlendifyMaterialCB(br_material* pMaterial);
+/* tMaterialMaybeUpdate_cbfn: returns 1 if the material's blendification changed, else 0. */
+int C2_HOOK_FASTCALL BlendifyMaterialCB(br_material* pMaterial);
 
 void C2_HOOK_FASTCALL StopCarSmokingInstantly(tCar_spec* pCar_spec);
 

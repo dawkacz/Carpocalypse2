@@ -2162,7 +2162,10 @@ int C2_HOOK_FASTCALL FUN_004f9390(br_model* pModel) {
 }
 
 // UNLABELED: CARMA2_HW 0x004fec30
-int C2_HOOK_CDECL FUN_004fec30(br_actor* pActor, void* pCallback) {
+/* DRActorEnumRecurse callback (br_actor_enum_cbfn: intptr_t return, so the ABI matches on x64).
+ * For each model actor with groove data, calls pCallback (a tModelUpdate_cbfn*-style fastcall taking
+ * a br_model*) on its model. Always returns 0 so the recursion visits every actor. */
+intptr_t C2_HOOK_CDECL FUN_004fec30(br_actor* pActor, void* pCallback) {
 
     if (pActor->type != 1) {
         return 0;
@@ -3229,7 +3232,7 @@ void C2_HOOK_FASTCALL ForEveryCarMaterial(tCar_spec* pCar_spec, tMaterialMaybeUp
 }
 
 // FUNCTION: CARMA2_HW 0x004fed50
-intptr_t C2_HOOK_FASTCALL UnBlendifyMaterialCB(br_material* pMaterial) {
+int C2_HOOK_FASTCALL UnBlendifyMaterialCB(br_material* pMaterial) {
     if (GetBlendificatiousnessOfMaterial(pMaterial) != 100) {
         BlendifyMaterial(pMaterial, 100);
         BrMaterialUpdate(pMaterial, BR_MATU_ALL);
@@ -3239,7 +3242,7 @@ intptr_t C2_HOOK_FASTCALL UnBlendifyMaterialCB(br_material* pMaterial) {
 }
 
 // FUNCTION: CARMA2_HW 0x004fed00
-intptr_t C2_HOOK_FASTCALL BlendifyMaterialCB(br_material* pMaterial) {
+int C2_HOOK_FASTCALL BlendifyMaterialCB(br_material* pMaterial) {
     if (GetBlendificatiousnessOfMaterial(pMaterial) != 25) {
         BlendifyMaterial(pMaterial, 25);
         BrMaterialUpdate(pMaterial, BR_MATU_ALL);
@@ -10343,11 +10346,10 @@ void C2_HOOK_FASTCALL CreateSingleSpark(int pIndex_and_colour, br_vector3* pPos,
 intptr_t C2_HOOK_CDECL ActorFunks(br_actor* pActor, void* pCallback);
 
 // FUNCTION: CARMA2_HW 0x004f8ca0
+/* sets the master-disable bit on every funkotronic of pCar (model actor tree via ActorFunks, then the smashables
+ * of both crush-bit lists). Walks tCar_bit_spec by element: the asm's 0x14 stride is x86-only. */
 void C2_NAKED C2_HOOK_FASTCALL MasterDisableCarFunks(tCar_spec* pCar) {
 #ifndef CARPOCALYPSE2_MATCHING
-#ifndef CARPOCALYPSE2_MATCHING
-    /* stub: no-op for Linux boot */
-#else
     int i;
     int j;
     tCar_crush_spec* spec = pCar->car_crush_spec;
@@ -10396,7 +10398,6 @@ void C2_NAKED C2_HOOK_FASTCALL MasterDisableCarFunks(tCar_spec* pCar) {
             }
         }
     }
-#endif
 #else
     __asm {
             sub esp, 8
@@ -10521,11 +10522,10 @@ void C2_NAKED C2_HOOK_FASTCALL MasterDisableCarFunks(tCar_spec* pCar) {
 }
 
 // FUNCTION: CARMA2_HW 0x004f8e10
+/* clears the master-disable bit on every funkotronic of pCar (model actor tree via ActorFunks, then the smashables
+ * of both crush-bit lists). Walks tCar_bit_spec by element: the asm's 0x14 stride is x86-only. */
 void C2_NAKED C2_HOOK_FASTCALL MasterEnableCarFunks(tCar_spec* pCar) {
 #ifndef CARPOCALYPSE2_MATCHING
-#ifndef CARPOCALYPSE2_MATCHING
-    /* stub: no-op for Linux boot */
-#else
     int i;
     int j;
     tCar_crush_spec* spec = pCar->car_crush_spec;
@@ -10575,7 +10575,6 @@ void C2_NAKED C2_HOOK_FASTCALL MasterEnableCarFunks(tCar_spec* pCar) {
             }
         }
     }
-#endif
 #else
     __asm {
             sub esp, 8
@@ -11796,19 +11795,16 @@ void C2_HOOK_FASTCALL SetSmokeOn(int pSmoke_on) {
 
 // FUNCTION: CARMA2_HW 0x004fc9e0
 void C2_HOOK_FASTCALL DisposeFlame(void) {
-    br_actor** flame_actor;
     int i;
 
     gSmoke_flags = 0;
-    i = 0;
-    flame_actor = &gSmoke_column[0].flame_actor;
-    do {
+    /* Index the column array: the original stepped a br_actor** by 31 words, which is a 124-byte
+     * tSmoke_column stride only where pointers are 4 bytes. */
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gSmoke_column); i++) {
         if (gColumn_flags & (1 << i)) {
-            BrActorRemove(*flame_actor);
+            BrActorRemove(gSmoke_column[i].flame_actor);
         }
-        flame_actor += 31;
-        i++;
-    } while ((int)flame_actor < (int)((tU8*)gSmoke_column + sizeof(gSmoke_column) + ((tU8*)&gSmoke_column[0].flame_actor - (tU8*)&gSmoke_column[0])));
+    }
     gColumn_flags = 0;
 }
 
@@ -12485,44 +12481,51 @@ void C2_HOOK_FASTCALL InitReplaySplashes(void) {
 }
 
 // FUNCTION: CARMA2_HW 0x004fef40
+/* Records (or refreshes) a replay splash for a water-touching object in gReplay_splashes.
+ * pObject: key identifying the object (actor, ped or tPhysics_object pointer, see GetSplashIndex).
+ * pType: splash kind stored in tReplay_splash::type. pWater_density: float bits of the water density.
+ * pNormal: 3 float words (surface normal). pBounds: 6 float words (br_bounds3, min then max).
+ * gReplay_splash_flags bit i marks slot i as in use. */
 void C2_NAKED C2_HOOK_FASTCALL RecordReplaySplash(void* pObject, int pType, tU32 pWater_density, const tU32* pNormal, const tU32* pBounds) {
 #ifndef CARPOCALYPSE2_MATCHING
-    register int* replay_splash;
-    register int i;
-    register int slot_index;
+    int slot_index = -1;
+    int i;
+    tReplay_splash* replay_splash;
 
-    slot_index = -1;
-    i = 0;
-    replay_splash = (int*)gReplay_splashes;
-    do {
+    /* Walk gReplay_splashes by element (tReplay_splash is 0x30 bytes on x86 but larger on x64, where its
+     * object pointer is 8 bytes), remembering the first free slot while looking for pObject. */
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gReplay_splashes); i++) {
+        replay_splash = &gReplay_splashes[i];
         if ((gReplay_splash_flags & (1 << i)) == 0) {
             if (slot_index < 0) {
                 slot_index = i;
             }
-        } else if ((int)pObject == replay_splash[0]) {
+        } else if (replay_splash->object.actor == (br_actor*)pObject) {
+            slot_index = i;
             goto update_splash;
         }
-        replay_splash += 12;
-        i++;
-    } while ((int)replay_splash < (int)(gReplay_splashes + CARPOCALYPSE2_ASIZE(gReplay_splashes)));
+    }
     if (slot_index < 0) {
+        /* No free slot: recycle a random one. The original asked for IRandomBetween(0, 10), which is
+         * inclusive and so can pick index 10, one past the end of the table (it overwrote the neighbouring
+         * global). Only the bug-fix build clamps the range. */
+#ifdef CARPOCALYPSE2_FIX_BUGS
+        slot_index = IRandomBetween(0, (int)CARPOCALYPSE2_ASIZE(gReplay_splashes) - 1);
+#else
         slot_index = IRandomBetween(0, 10);
+#endif
     }
     gReplay_splash_flags |= 1 << slot_index;
-    i = slot_index;
-    ((int*)gReplay_splashes)[i * 12] = (int)pObject;
-    ((int*)gReplay_splashes)[i * 12 + 1] = pType;
+    replay_splash = &gReplay_splashes[slot_index];
+    replay_splash->object.actor = (br_actor*)pObject;
+    replay_splash->type = pType;
 update_splash:
-    ((int*)gReplay_splashes)[i * 12 + 2] = pWater_density;
-    ((int*)gReplay_splashes)[i * 12 + 3] = pNormal[0];
-    ((int*)gReplay_splashes)[i * 12 + 4] = pNormal[1];
-    ((int*)gReplay_splashes)[i * 12 + 5] = pNormal[2];
-    ((int*)gReplay_splashes)[i * 12 + 6] = pBounds[0];
-    ((int*)gReplay_splashes)[i * 12 + 7] = pBounds[1];
-    ((int*)gReplay_splashes)[i * 12 + 8] = pBounds[2];
-    ((int*)gReplay_splashes)[i * 12 + 9] = pBounds[3];
-    ((int*)gReplay_splashes)[i * 12 + 10] = pBounds[4];
-    ((int*)gReplay_splashes)[i * 12 + 11] = pBounds[5];
+    replay_splash = &gReplay_splashes[slot_index];
+    /* The record stores raw IEEE-754 bit patterns (the caller hands the pipe chunk's tU32 words through),
+     * so copy bits rather than converting the integer to float. */
+    memcpy(&replay_splash->water_density, &pWater_density, sizeof(replay_splash->water_density));
+    memcpy(&replay_splash->normal, pNormal, sizeof(replay_splash->normal));
+    memcpy(&replay_splash->bb, pBounds, sizeof(replay_splash->bb));
 #else
     __asm {
             push ebx
@@ -13441,16 +13444,13 @@ void C2_HOOK_FASTCALL DisposeSplash(void) {
         BrMaterialRemove(gSplash_material[i]);
         BrMaterialFree(gSplash_material[i]);
     }
-    i = 0;
-    splash = &gSplash[0];
-    do {
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gSplash); i++) {
+        splash = &gSplash[i];
         if ((gSplash_flags & (1 << i)) != 0 && splash->actor->parent != NULL) {
             BrActorRemove(splash->actor);
         }
         BrActorFree(splash->actor);
-        splash++;
-        i++;
-    } while ((int)splash < (int)((tU8*)gSplash + sizeof(gSplash)));
+    }
     BrModelRemove(gSplash_model);
     BrModelFree(gSplash_model);
 }
