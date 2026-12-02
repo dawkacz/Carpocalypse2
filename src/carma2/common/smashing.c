@@ -5,6 +5,7 @@
 #include "crush.h"
 
 #include "displays.h"
+#include "errors.h"
 
 #include "explosions.h"
 
@@ -171,7 +172,7 @@ extern void C2_HOOK_FASTCALL Explode(tExplosion_animation* pExplosion_animation,
 extern float C2_HOOK_STDCALL FRandomBetween(float pA, float pB);
 extern float C2_HOOK_STDCALL FRandomPosNeg(float pN);
 extern void C2_HOOK_FASTCALL FUN_004d9d00(tPhysics_object* pObject, int pMode);
-extern int C2_HOOK_CDECL FUN_004edb20();
+extern intptr_t C2_HOOK_CDECL FUN_004edb20();
 extern const char* C2_HOOK_FASTCALL GetMiscString(int pIndex);
 extern int C2_HOOK_FASTCALL GetRuntimeVariable(int pAddress);
 extern tU32 C2_HOOK_FASTCALL GetTotalTime(void);
@@ -236,7 +237,7 @@ extern char gSmashable_triggers_by_identifier[];
 extern br_actor* gTrack_actor;
 #endif
 #ifdef CARPOCALYPSE2_MATCHING
-extern int gPowerup_respawn_field_0x50;
+extern br_material* gPowerup_respawn_field_0x50;
 extern float C2_HOOK_FASTCALL ARGetReplayRate(void);
 extern br_actor* C2_HOOK_CDECL BrActorRemove();
 extern void C2_HOOK_CDECL BrResFree();
@@ -957,7 +958,7 @@ void C2_HOOK_FASTCALL MungeAnimationRepairs(void) {
         if (animation->field_0x0 != NULL && the_time - animation->field_0x4 >= 150) {
             tCar_crush_smashable_part* smashable = (tCar_crush_smashable_part*)animation->field_0x0;
             if (smashable->field_0x4c != 0) {
-                ActuallyRepairSmash((tCar_spec*)animation->field_0x8, smashable, smashable->field_0x4c - 1);
+                ActuallyRepairSmash(animation->field_0x8, smashable, smashable->field_0x4c - 1);
                 animation->field_0x4 += 150;
             }
             if (smashable->field_0x4c == 0) {
@@ -982,7 +983,7 @@ void C2_NAKED C2_HOOK_FASTCALL MungeGlassFragments(void) {
         if (animation->field_0x0 != NULL && the_time - animation->field_0x4 >= 150) {
             tCar_crush_smashable_part* smashable = (tCar_crush_smashable_part*)animation->field_0x0;
             if (smashable->field_0x4c != 0) {
-                ActuallyRepairSmash((tCar_spec*)animation->field_0x8, smashable, smashable->field_0x4c - 1);
+                ActuallyRepairSmash(animation->field_0x8, smashable, smashable->field_0x4c - 1);
                 animation->field_0x4 += 150;
             }
             if (smashable->field_0x4c == 0) {
@@ -1067,8 +1068,7 @@ void C2_NAKED C2_HOOK_FASTCALL QueueNonCarCuboidActivation(br_actor* pActor, tNo
     tU32 max_column_x;
     tU32 min_column_z;
     tU32 max_column_z;
-    volatile int* active;
-    tU8* active_end;
+    int slot;
 
     C2_HOOK_BUG_ON(sizeof(tNon_car_cuboid_activation) != 0x40);
     C2_HOOK_BUG_ON(sizeof(tDelayed_non_car) != 0xc0);
@@ -1128,28 +1128,35 @@ void C2_NAKED C2_HOOK_FASTCALL QueueNonCarCuboidActivation(br_actor* pActor, tNo
                 column_offset += sizeof(tTrack_square);
             } while (column_x <= (int)(max_column_x & 0xff));
         }
-        delayed.field_0x0 = ((tPhysics_object*)pContext)->v; /* x86 +0x68 */
-        delayed.field_0xc = *(br_vector3*)((tU8*)matrix + 0x24);
-        delayed.field_0x18 = (undefined4*)((tU8*)activation + 0x24);
+        delayed.field_0x0 = ((tPhysics_object*)pContext)->v;
+        /* Row 3 of a br_matrix34 is the translation (x86 byte offset 0x24); index it as a typed row instead of
+         * walking raw bytes so the copy cannot depend on struct layout. */
+        delayed.field_0xc.v[0] = matrix->m[3][0];
+        delayed.field_0xc.v[1] = matrix->m[3][1];
+        delayed.field_0xc.v[2] = matrix->m[3][2];
+        /* Points at the activation's field_0x24 (x86 byte offset 0x24); tNon_car_cuboid_activation holds no
+         * pointers, so the offset is identical on 32- and 64-bit. */
+        delayed.field_0x18 = (undefined4*)&activation->field_0x24;
         delayed.count_actions = search.count;
         for (column_x = 0; column_x < delayed.count_actions; column_x++) {
             delayed.actor_time_actions[column_x].actor = search.actors[column_x];
             delayed.actor_time_actions[column_x].time = time + IRandomBetween((tU16)activation->field_0x0, (tU16)activation->field_0x2);
         }
-        active = &gSmash_explosions[0].active;
-        active_end = (tU8*)gSmash_explosions + sizeof(gSmash_explosions) + sizeof(int);
-        while (*active != 0) {
-            active = (int*)((tU8*)active + sizeof(tSmash_explosion));
-            if ((tU8*)active >= active_end) {
+        /* Find the first free delayed-effect slot. tSmash_explosion contains pointers, so its size differs between
+         * 32- and 64-bit and must not be walked with hard-coded strides. */
+        for (slot = 0; slot < (int)CARPOCALYPSE2_ASIZE(gSmash_explosions); slot++) {
+            if (gSmash_explosions[slot].active == 0) {
                 break;
             }
         }
-        if ((tU8*)active < active_end) {
+        if (slot < (int)CARPOCALYPSE2_ASIZE(gSmash_explosions)) {
             tSmash_explosion* queued;
 
-            queued = (tSmash_explosion*)((tU8*)active - sizeof(int));
+            queued = &gSmash_explosions[slot];
             queued->type = 0;
-            queued->active = (int)(intptr_t)pContext;
+            /* `active` is only ever tested against zero. The original stored the 32-bit pContext pointer here;
+             * truncating that to int on x64 could yield 0 and leave the slot looking free, so store a flag. */
+            queued->active = 1;
             queued->what.non_car = delayed;
         }
     }
@@ -1396,8 +1403,12 @@ void C2_NAKED C2_HOOK_FASTCALL QueueNonCarCuboidActivation(br_actor* pActor, tNo
 #endif
 }
 
+/* br_actor_enum_cbfn callback: collects the '&'-prefixed actors whose position lies inside the search bounds.
+ * pActor: actor visited by DRActorEnumRecurse. pArg: tSmash_actor_search_context* (void* to match br_actor_enum_cbfn).
+ * Returns 0 to keep enumerating, or -1 to stop once the context is full (20 actors). */
 // FUNCTION: CARMA2_HW 0x004edb20
-int C2_HOOK_CDECL FUN_004edb20(br_actor* pActor, tSmash_actor_search_context* pContext) {
+intptr_t C2_HOOK_CDECL FUN_004edb20(br_actor* pActor, void* pArg) {
+    tSmash_actor_search_context* pContext = (tSmash_actor_search_context*)pArg;
     char* identifier;
     char first_digit;
     br_vector3* position;
@@ -3512,8 +3523,9 @@ void C2_HOOK_FASTCALL DoDelayedSmash(tDelayed_smash* pDelayed_smash) {
             return;
         }
     }
+    /* crush.h still declares SmashEnvironment's face argument as undefined4*; it is a tFace_ref*. */
     SmashEnvironment(
-        pDelayed_smash->field_0x90, &pDelayed_smash->face,
+        pDelayed_smash->field_0x90, (undefined4*)&pDelayed_smash->face,
         (int)(uintptr_t)pDelayed_smash->field_0x8c, &pDelayed_smash->field_0xc,
         &pDelayed_smash->field_0x0, &pDelayed_smash->field_0x1c,
         1, 0);
@@ -3793,7 +3805,7 @@ br_scalar gPowerup_respawn_field_0x44;
 br_material* gPowerup_respawn_material;
 
 // GLOBAL: CARMA2_HW 0x006a7f50
-int gPowerup_respawn_field_0x50;
+br_material* gPowerup_respawn_field_0x50;
 
 // FUNCTION: CARMA2_HW 0x004ecea0
 void C2_NAKED C2_HOOK_FASTCALL DoPowerupRespawnSmash(br_actor *pActor) {

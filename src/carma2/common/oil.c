@@ -133,6 +133,11 @@ void C2_NAKED C2_HOOK_FASTCALL ResetOilSpills(void) {
 #endif
 }
 
+/* Queues (or recycles the oldest) oil/blood spill slot in gOily_spills.
+ * pCar: car that owns the spill, or NULL for a world spill. pActor/pModel: car master actor and model the spill is
+ * attached to. pSpill_time_offset: ms added to the current time. pMaterial: material applied to the spill actor.
+ * pField_0x50: material copied onto a car wheel (tCar_spec.field_0x16fc[]) driving through the spill; a pointer on
+ * every target, so it must not be passed as int (truncates on x64). */
 // FUNCTION: CARMA2_HW 0x004a6c80
 void C2_NAKED C2_HOOK_FASTCALL QueueOilSpill2(
     tCar_spec* pCar,
@@ -149,7 +154,7 @@ void C2_NAKED C2_HOOK_FASTCALL QueueOilSpill2(
     float pField_0x40,
     float pField_0x44,
     br_material* pMaterial,
-    int pField_0x50)
+    br_material* pField_0x50)
 {
 #ifndef CARPOCALYPSE2_MATCHING
     int i;
@@ -339,7 +344,7 @@ void C2_HOOK_FASTCALL QueueOilSpill(tCar_spec* pCar) {
         0.01f,
         0.15f,
         oily_material,
-        0);
+        NULL);
 }
 
 // FUNCTION: CARMA2_HW 0x004a7460
@@ -1135,25 +1140,25 @@ void C2_NAKED C2_HOOK_FASTCALL GetOilFrictionFactors(tCar_spec* pCar, br_scalar*
                     if (PointInSpill(&wheel_world, i)) {
                         pCar->oil_remaining[2] = SRandomBetween(oil_min, oil_max);
                         pCar->maybe_blood_remaining[2] = SRandomBetween(friction_min, friction_max);
-                        pCar->field_0x16fc[2] = (br_material*)gOily_spills[i].field_0x50;
+                        pCar->field_0x16fc[2] = gOily_spills[i].field_0x50;
                     }
                     BrMatrix34ApplyP(&wheel_world, &pCar->wpos[3], &pCar->car_master_actor->t.t.mat);
                     if (PointInSpill(&wheel_world, i)) {
                         pCar->oil_remaining[3] = SRandomBetween(oil_min, oil_max);
                         pCar->maybe_blood_remaining[3] = SRandomBetween(friction_min, friction_max);
-                        pCar->field_0x16fc[3] = (br_material*)gOily_spills[i].field_0x50;
+                        pCar->field_0x16fc[3] = gOily_spills[i].field_0x50;
                     }
                     BrMatrix34ApplyP(&wheel_world, &pCar->wpos[0], &pCar->car_master_actor->t.t.mat);
                     if (PointInSpill(&wheel_world, i)) {
                         pCar->oil_remaining[0] = SRandomBetween(oil_min, oil_max);
                         pCar->maybe_blood_remaining[0] = SRandomBetween(friction_min, friction_max);
-                        pCar->field_0x16fc[0] = (br_material*)gOily_spills[i].field_0x50;
+                        pCar->field_0x16fc[0] = gOily_spills[i].field_0x50;
                     }
                     BrMatrix34ApplyP(&wheel_world, &pCar->wpos[1], &pCar->car_master_actor->t.t.mat);
                     if (PointInSpill(&wheel_world, i)) {
                         pCar->oil_remaining[1] = SRandomBetween(oil_min, oil_max);
                         pCar->maybe_blood_remaining[1] = SRandomBetween(friction_min, friction_max);
-                        pCar->field_0x16fc[1] = (br_material*)gOily_spills[i].field_0x50;
+                        pCar->field_0x16fc[1] = gOily_spills[i].field_0x50;
                     }
                 }
             }

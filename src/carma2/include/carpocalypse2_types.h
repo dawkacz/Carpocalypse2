@@ -1,6 +1,7 @@
 #ifndef CARPOCALYPSE2_TYPES_H
 #define CARPOCALYPSE2_TYPES_H
 
+#include <stdint.h>
 #include <brender/br_types.h>
 #include <s3/s3.h>
 
@@ -3957,7 +3958,7 @@ typedef struct {
     float field_0x44;
     float field_0x48;
     float field_0x4c;
-    undefined4 field_0x50;
+    br_material* field_0x50; /* material assigned to a car wheel (tCar_spec.field_0x16fc[]) that drives through the spill; pointer-sized for x64 */
 } tOil_spill_info;
 
 typedef struct {
@@ -4921,8 +4922,9 @@ typedef struct {
     float field_0xe0;
     undefined field_0xe4[0x20];
     /* MoveNonCar stores tNon_car_spec.flags through this object. On 64-bit that
-     * dword lies past the 32-bit tail and would land on the next slot's pointer. */
-#ifdef _WIN64
+     * dword lies past the 32-bit tail and would land on the next slot's pointer.
+     * Keyed on pointer width (not _WIN64) so Linux/macOS/Android 64-bit are covered too. */
+#if UINTPTR_MAX > 0xffffffffu
     undefined non_car_tail[0x10];
 #endif
 } tCrush_info;
@@ -5794,7 +5796,7 @@ typedef struct tDrone_spec {
 typedef struct {
     void *field_0x0;
     tU32 field_0x4;
-    undefined4 field_0x8;
+    tCar_spec* field_0x8; /* car being repaired; pointer-sized for x64 */
 } tRepair_animation;
 
 typedef enum {
