@@ -6195,11 +6195,67 @@ void C2_NAKED C2_HOOK_FASTCALL DoFullyDetaching(void) {
 #endif
 }
 
+#ifndef CARPOCALYPSE2_MATCHING
+/**
+ * Decides whether a bit hanging off the car must be tested for detaching/reattaching by BendCar.
+ *
+ * The x86 code reached the bit's bend bounds through raw offsets (bit actor + 0x60 = user, then
+ * model + 0x3c / + 0x48), which land on unrelated fields once pointers are 8 bytes wide.
+ *
+ * @param pBit            bit in the car's attached-bits list (tCar_crush_spec::field_0x274)
+ * @param pBend_z         z component of the bend impact position, in car space
+ * @param pBend_extent    bend distance (BendCar's pArg6) along z, in car space units
+ * @return non-zero when the bit has no model bounds yet, or lies outside the bend's reach so BendCar
+ *         must either detach it or put it back on its parent
+ */
+int BendCarBitIsOutsideBendReach(const tCar_bit_spec* pBit, float pBend_z, float pBend_extent) {
+    const tUser_crush_data* user;
+    float scaled_offset;
+    float reach_z;
+
+    user = pBit->field_0x0->user;
+    if (user == NULL || user->models[0] == NULL) {
+        return 1;
+    }
+    scaled_offset = (pBend_z - pBend_extent) * gFloat_00589ae4;
+    reach_z = scaled_offset + pBend_extent;
+    if (scaled_offset < gCrushZero) {
+        return user->models[0]->bounds.min.v[2] < reach_z;
+    }
+    return reach_z < user->models[0]->bounds.max.v[2];
+}
+
+/**
+ * First step of BendCar: every bit still attached to the car that the bend reaches is either fully
+ * detached (when its joint says it moved far enough from the parent) or reattached to its parent.
+ *
+ * @param pCar             car being bent
+ * @param pCrush_spec      \p pCar's crush spec; its field_0x274 array (field_0x270 entries) is walked
+ * @param pBend_z          z component of the bend impact position, in car space
+ * @param pBend_extent     bend distance along z, in car space units
+ */
+void BendCarDetachOrReattachBits(tCar_spec* pCar, tCar_crush_spec* pCrush_spec, float pBend_z, float pBend_extent) {
+    int i;
+
+    for (i = 0; i < pCrush_spec->field_0x270; i++) {
+        tCar_bit_spec* bit = &pCrush_spec->field_0x274[i];
+
+        if (!BendCarBitIsOutsideBendReach(bit, pBend_z, pBend_extent)) {
+            continue;
+        }
+        if (BitObjectIsSufficientlyOutsideCarObjectToDetach(bit->field_0x8)) {
+            FullyDetachBit(pCar, bit->field_0x8);
+        } else {
+            ReAttachBit(pCar, bit->field_0x4, bit->field_0x0, bit->field_0x8);
+        }
+    }
+}
+#endif
+
 // FUNCTION: CARMA2_HW 0x00433c70
 void C2_NAKED C2_HOOK_FASTCALL BendCar(tCar_spec* pCar, br_angle pAngle_x, br_angle pAngle_y, br_angle pAngle_z, const br_vector3* pArg5, float pArg6, int pArg7) {
 #ifndef CARPOCALYPSE2_MATCHING
     tCar_crush_spec* crush_spec;
-    undefined4* puVar7;
     int i;
     float fVar1;
     float fVar2;
@@ -6216,40 +6272,7 @@ void C2_NAKED C2_HOOK_FASTCALL BendCar(tCar_spec* pCar, br_angle pAngle_x, br_an
     }
     bend.car = pCar;
 
-    i = 0;
-    fVar2 = pArg5->v[2];
-    if (0 < crush_spec->field_0x270) {
-        puVar7 = (undefined4*)&crush_spec->field_0x274[0].field_0x8;
-        do {
-            void** bit_object_ptr;
-
-            bit_object_ptr = *(void***)((tU8*)puVar7[-2] + 0x60);
-            if (bit_object_ptr == NULL || *bit_object_ptr == NULL) {
-                goto LAB_00433d12;
-            }
-            fVar1 = (fVar2 - pArg6) * gFloat_00589ae4;
-            fVar3 = fVar1 + pArg6;
-            if (fVar1 < gCrushZero) {
-                if (*(float*)((tU8*)*bit_object_ptr + 0x3c) < fVar3) {
-                    goto LAB_00433d12;
-                }
-            } else if (fVar3 < *(float*)((tU8*)*bit_object_ptr + 0x48)) {
-                goto LAB_00433d12;
-            }
-            goto LAB_00433d39;
-
-        LAB_00433d12:
-            if (BitObjectIsSufficientlyOutsideCarObjectToDetach((tPhysics_object*)*puVar7)) {
-                FullyDetachBit(pCar, (tPhysics_object*)*puVar7);
-            } else {
-                ReAttachBit(pCar, (br_actor*)puVar7[-1], (br_actor*)puVar7[-2], (tPhysics_object*)*puVar7);
-            }
-
-        LAB_00433d39:
-            i++;
-            puVar7 += 5;
-        } while (i < crush_spec->field_0x270);
-    }
+    BendCarDetachOrReattachBits(pCar, crush_spec, pArg5->v[2], pArg6);
     MungeDetachLists(crush_spec);
 
     FUN_00435550(pCar, pCar->car_master_actor, pAngle_x, pAngle_y, pAngle_z, pArg5, pArg6,

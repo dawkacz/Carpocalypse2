@@ -141,7 +141,7 @@ extern void C2_HOOK_FASTCALL ExpandVector3(br_vector3* pDest, const tCompressed_
 extern void C2_HOOK_FASTCALL FUN_0042f5d0(br_model* pSource_model, br_model** pModel_out1, br_model** pModel_out2, float* pPlane, int pArg5);
 extern int C2_HOOK_FASTCALL FUN_00564e5e(int pSample_id);
 extern void C2_NORETURN C2_HOOK_CDECL FatalError();
-extern int C2_HOOK_CDECL FindActorByCrushEntryID();
+extern intptr_t C2_HOOK_CDECL FindActorByCrushEntryID();
 extern int C2_HOOK_FASTCALL GetCarCount(tVehicle_type pCategory);
 extern tCar_spec* C2_HOOK_FASTCALL GetCarSpec(tVehicle_type pCategory, int pIndex);
 extern tU32 C2_HOOK_FASTCALL GetTotalTime(void);
@@ -6636,7 +6636,7 @@ void C2_NAKED C2_HOOK_FASTCALL ReceivedCrushDetach(tU8* pContents) {
 #ifndef CARPOCALYPSE2_MATCHING
     tCar_spec* car;
     tFind_crush_actor_arg find_arg;
-    tU32 actor;
+    br_actor* actor;
     int count;
     int i;
 
@@ -6650,17 +6650,17 @@ void C2_NAKED C2_HOOK_FASTCALL ReceivedCrushDetach(tU8* pContents) {
                 car->car_model_actor,
                 FindActorByCrushEntryID,
                 &find_arg) != 0
-                ? (tU32)find_arg.actor
-                : 0;
-            if (actor != 0) {
+                ? find_arg.actor
+                : NULL;
+            if (actor != NULL) {
                 count = gCount_net_crush_detach_list;
                 for (i = 0; i < count; i++) {
-                    if (gNet_crush_detach_list[i].actor == (br_actor*)actor) {
+                    if (gNet_crush_detach_list[i].actor == actor) {
                         return;
                     }
                 }
                 gNet_crush_detach_list[count].car = car;
-                gNet_crush_detach_list[count].actor = (br_actor*)actor;
+                gNet_crush_detach_list[count].actor = actor;
                 gNet_crush_detach_list[count].field_0x8 = *(tU32*)(pContents + 0xc);
                 ExpandVector3(&gNet_crush_detach_list[count].field_0xc, (tCompressed_vector3*)(pContents + 0x10), -10.f, 10.f);
                 ExpandVector3(&gNet_crush_detach_list[gCount_net_crush_detach_list].field_0x18, (tCompressed_vector3*)(pContents + 0x16), -10.f, 10.f);
@@ -6761,7 +6761,7 @@ void C2_NAKED C2_HOOK_FASTCALL ReceivedFullDetachBit(tU8* pParam) {
     br_bounds3 local_18;
     int local_48;
     register int count;
-    tU32* pPhysics_object;
+    tCar_bit_spec* bit;
 
     if (gCount_net_crush_full_detach_bit_list == CARPOCALYPSE2_ASIZE(gNet_crush_full_detach_bit_list)) {
         return;
@@ -6777,14 +6777,16 @@ void C2_NAKED C2_HOOK_FASTCALL ReceivedFullDetachBit(tU8* pParam) {
         count = crush->field_0x270;
         i = 0;
         if (count > 0) {
-            pPhysics_object = (tU32*)&crush->field_0x274[0].field_0x8;
+            /* Typed walk: the x86 build stepped 5 dwords (0x14 bytes) per bit, which is not
+               sizeof(tCar_bit_spec) once its pointers are 8 bytes wide. */
+            bit = &crush->field_0x274[0];
             while (i < count) {
-                object = (tPhysics_object*)*pPhysics_object;
+                object = bit->field_0x8;
                 if (object->uid == pParam[8]) {
                     goto found_crush_bit;
                 }
                 i++;
-                pPhysics_object += 5;
+                bit++;
             }
         }
     }
@@ -6821,7 +6823,7 @@ found_crush_bit:
         }
         gNet_crush_full_detach_bit_list[list_count].car = car;
         gNet_crush_full_detach_bit_list[list_count].object = object;
-        *(tU32*)gNet_crush_full_detach_bit_list[list_count].field_0x8 = *(tU32*)(pParam + 0xc);
+        gNet_crush_full_detach_bit_list[list_count].field_0x8 = *(tU32*)(pParam + 0xc);
         gCount_net_crush_full_detach_bit_list++;
     }
 #else

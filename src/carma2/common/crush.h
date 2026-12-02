@@ -40,7 +40,7 @@ typedef struct tCrush_bend_context {
 } tCrush_bend_context;
 intptr_t C2_HOOK_CDECL FUN_0043b470(br_actor* pActor, tModel_mash_context* pContext);
 int C2_HOOK_CDECL FUN_00434320(br_actor* pActor, int pArg2);
-int C2_HOOK_CDECL FindActorByCrushEntryID(br_actor* pActor, void* pArg);
+intptr_t C2_HOOK_CDECL FindActorByCrushEntryID(br_actor* pActor, void* pArg);
 int C2_HOOK_FASTCALL GetNetworkDataSize(tU8* pNet_data);
 
 
@@ -180,7 +180,7 @@ void C2_HOOK_FASTCALL LinkCarCrushDatas(br_actor *pActor, tCar_crush_buffer *pBu
 
 int C2_HOOK_CDECL LinkCrushData(br_actor* pActor, void* pData);
 
-int C2_HOOK_CDECL LinkCarCrushData(br_actor* pActor, void* data);
+intptr_t C2_HOOK_CDECL LinkCarCrushData(br_actor* pActor, void* data);
 
 int C2_HOOK_CDECL AllocateUserDetailLevel(br_actor* pActor, void* pData);
 
@@ -413,6 +413,14 @@ void C2_HOOK_FASTCALL SendSplitHalfNonCarData(tNon_car_spec* pNon_car, undefined
 void C2_HOOK_FASTCALL ToggleFlapsFromNetwork(tNet_message_chunk* pChunk);
 
 void C2_HOOK_FASTCALL FUN_0043d5f0(const tU8* pMessage);
+
+/* Finds the actor of the bit whose tPhysics_object::uid is pUID among pCount tCar_bit_spec entries
+ * (a tCar_crush_spec field_0x274 / field_0x2b4 list); NULL when none matches. */
+br_actor* FindCrushBitActorByUID(const tCar_bit_spec* pBits, int pCount, tU8 pUID);
+
+/* Network handler: queue a reattach of the bit named by message uid (+8) after tick (+0xc).
+ * Message: player id at +4. Ignored when the list is full or the bit is already queued. */
+void C2_HOOK_FASTCALL FUN_0043cd60(void* pParam);
 
 void C2_HOOK_FASTCALL UpdateCrushTimers(void);
 void C2_HOOK_FASTCALL FUN_004f6320(tSmashable_noncar_action* pAction);
