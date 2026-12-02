@@ -1,15 +1,18 @@
 name: CI
 
-# Runs on PRs, version tags, and manual dispatch. Version tags are bare
-# numbers (0.58, 1.0, ...); the v* pattern is kept so a prefixed tag builds
-# too instead of silently doing nothing. (Pushes to main trigger nothing
-# here: reccmp-report used to cover them but is currently disabled.) The
+# Runs on PRs, pushes to main, version tags, and manual dispatch. Version tags
+# are bare numbers (0.58, 1.0, ...); the v* pattern is kept so a prefixed tag
+# builds too instead of silently doing nothing. Every build leg configures the
+# non-matching SDL3 64-bit port and runs the portable ctest suites (no secrets,
+# no game data). The
 # tags add the release legs: zip packaging inside the build job (Windows and
 # macOS), the AppImage job, and APK packaging inside the Android job -- all
 # of which build only on tags and dispatch -- and the release job attaches
 # what they produced to the GitHub Release for the tag.
 on:
   push:
+    branches:
+      - main
     tags:
       - '[0-9]*'
       - 'v*'
@@ -29,8 +32,9 @@ jobs:
       fail-fast: false
       matrix:
         platform:
-          # The two portability legs: the SDL3 port, each on the runner's
-          # own toolchain. SDL3 itself comes from ./.github/actions/setup-sdl3
+          # The three portability legs (Linux x86_64, Windows x64, macOS
+          # arm64): the SDL3 port, each on the runner's own toolchain.
+          # SDL3 itself comes from ./.github/actions/setup-sdl3
           # -- pinned by .github/sdl3-version.txt, cached across runs, built
           # from source only on a miss.
           #
@@ -45,8 +49,6 @@ jobs:
           #    s3/3d.c. The Win32 target still gets compiled by reccmp-
           #    report's matching build; a second, warning-fatal copy of it
           #    here was red more often than green.
-          #  - the plain Linux matrix leg: packaging/make-appimage.sh in the
-          #    appimage job below is the Linux build.
           #
           # werror stays off on purpose: the tree still trips warnings (gcc
           # reports seven -- pointer-to-int casts in brender's loader, a
@@ -57,6 +59,13 @@ jobs:
           # C2_NAKED in c2_hooks.h, which downgrade those so a clang build
           # exists at all). Turning a leg's werror on is the last step of
           # clearing its list, not the first.
+          - {
+              name: "Linux x86_64",
+              os: ubuntu-latest,
+              sdl3: true,
+              werror: false,
+              cmake-args: '-DCARPOCALYPSE2_PLATFORM=SDL3 -DCMAKE_BUILD_TYPE=Release',
+            }
           - {
               name: "macOS",
               os: macos-latest,
@@ -99,6 +108,12 @@ jobs:
       # sdl3gpurend compiles the shared GLSL shaders to SPIR-V at build time
       # (src/brender/drivers/sdl3gpurend/CMakeLists.txt), so glslang has to be
       # on PATH before CMake configures. Brew on macOS, the prebuilt Khronos release on Windows.
+      - name: Install glslang (Linux)
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends glslang-tools
+
       - name: Install glslang (macOS)
         if: ${{ runner.os == 'macOS' }}
         run: brew install glslang
@@ -125,8 +140,9 @@ jobs:
       # its install root as an output -- unlike dethrace's libsdl-org/setup-sdl
       # with add-to-environment, which leaves an SDL3 the shadercross configure
       # can see. Without it the configure fails with "Could not find SDL3".
-      - name: Build SDL_shadercross (Linux/macOS)
-        if: ${{ runner.os != 'Windows' }}
+      # Apple/Windows additionally cross-compile MSL/DXIL; Linux needs SPIR-V only.
+      - name: Build SDL_shadercross (macOS)
+        if: ${{ runner.os == 'macOS' }}
         run: |
           git clone --depth 1 https://github.com/libsdl-org/SDL_shadercross.git
           # The vendored build needs every external/ submodule checked out;
@@ -523,9 +539,8 @@ jobs:
   # AppRun hook stages a per-user data directory and tells the player what
   # to copy there).
   #
-  # This is the only Linux build in the workflow -- the plain Linux matrix
-  # leg was removed in its favour -- and it runs on tags and manual dispatch
-  # only: a dispatch run is how you rehearse it without a tag, its artifacts
+  # This is the Linux release build; the Linux x86_64 matrix leg above is the
+  # compile/ctest gate. It runs on tags and manual dispatch only: a dispatch run is how you rehearse it without a tag, its artifacts
   # come out as AppImage-<arch> either way, and the release job below turns
   # the tag's artifacts into a GitHub Release while a dispatch stops at the
   # artifacts.
