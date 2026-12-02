@@ -11,7 +11,14 @@ extern float gOpponent_nastyness_frigger;
 extern int gMinTimeOpponentRepair;
 extern int gMaxTimeOpponentRepair;
 
-void C2_HOOK_FASTCALL BuildDronePathNodeMesh(br_model* pModel, int pVert_index, int pFace_index, const br_vector3* pPosition, tU32 pMaterial1, tU32 pMaterial2, tU32 pMaterial3);
+void C2_HOOK_FASTCALL BuildDronePathNodeMesh(br_model* pModel, int pVert_index, int pFace_index, const br_vector3* pPosition, br_material* pMaterial1, br_material* pMaterial2, br_material* pMaterial3);
+
+#ifndef CARPOCALYPSE2_MATCHING
+/* Pass 1 of SetInitialCopPositions: resets cop pIndex's AI/car state for race start (see opponent.c). */
+void C2_HOOK_FASTCALL ResetCopForRaceStart(int pIndex);
+/* Pass 2 of SetInitialCopPositions: places cop pIndex's car actor at its start point/vector and clears physics_me. */
+void C2_HOOK_FASTCALL PlaceCopAtStartPoint(int pIndex);
+#endif
 
 // DoNotDprintf
 
