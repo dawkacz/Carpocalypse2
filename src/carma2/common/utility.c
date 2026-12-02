@@ -1754,17 +1754,25 @@ double C2_HOOK_FASTCALL sqr(double pN) {
     return pN * pN;
 }
 
-// FUNCTION: CARMA2_HW 0x00513520
-int C2_HOOK_FASTCALL IRandomBetween(int pA, int pB) {
-    int num;
-
+/* Returns a pseudo-random integer in [0, 0x7fff].
+ * The original game was built against a 16-bit-era C runtime whose rand() returns 0..0x7fff, and every
+ * "random between" helper below scales that range by 2^-15. Other runtimes (glibc, macOS, MSVC UCRT on
+ * 64-bit) have a different RAND_MAX (0x7fffffff on glibc), so unscaled rand() values would land far
+ * outside the requested range. Folding with % 0x8000 keeps the helpers correct for any RAND_MAX >=
+ * 0x7fff (the C minimum) and is the identity when RAND_MAX == 0x7fff, so the original behaviour is
+ * preserved bit-for-bit there. */
+static int C2_HOOK_FASTCALL Rand15(void) {
 #if RAND_MAX == 0x7fff
-    num = (pB + 1 - pA) * rand() / (RAND_MAX + 1) + pA;
-    return num;
+    return rand();
 #else
-    num = (pB + 1 - pA) * (rand() % 0x8000) / (0x7fff + 1) + pA;
-    return num;
+    return rand() % 0x8000;
 #endif
+}
+
+// FUNCTION: CARMA2_HW 0x00513520
+/* Returns a random integer in [pA, pB] (inclusive). */
+int C2_HOOK_FASTCALL IRandomBetween(int pA, int pB) {
+    return (pB + 1 - pA) * Rand15() / 0x8000 + pA;
 }
 
 // FUNCTION: CARMA2_HW 0x00513550
@@ -1781,14 +1789,14 @@ int C2_HOOK_FASTCALL IRandomPosNeg(int pN) {
 }
 
 // FUNCTION: CARMA2_HW 0x005135b0
+/* Returns a random float between pA and pB (pA + u * (pB - pA), u in [0, 1)). */
 float C2_NAKED C2_HOOK_STDCALL FRandomBetween(float pA, float pB) {
 #ifndef CARPOCALYPSE2_MATCHING
 
-#if RAND_MAX == 0x7fff
-    return (float)rand() * (pB - pA) / (float)RAND_MAX + pA;
-#else
-    return (float)(rand() % 0x10000) * (pB - pA) / (float)(0x7fff + 1) + pA;
-#endif
+    /* The original asm multiplies by gMatchFloat_0058b268 (-2^-15) and subtracts from pA, i.e.
+     * pA + rand * (pB - pA) / 32768, so the scale is 2^15 (not RAND_MAX) and pB is never reached
+     * before float rounding. Rand15() makes that hold for any RAND_MAX. */
+    return (float)Rand15() * (pB - pA) / 32768.f + pA;
 #else
     __asm {
             call rand
@@ -8783,9 +8791,11 @@ void C2_HOOK_FASTCALL EnsurePixelmapAllowed(br_pixelmap* pMap, undefined4 pArg2)
 // ===== Ported from bojan1986819 fork =====
 
 // FUNCTION: CARMA2_HW 0x00513720
+/* Rolls a chance: returns 1 when a random 15-bit value scaled by 2^-15 (gFLOAT_0058b26c) is
+ * <= pChance * pScale * 0.001, else 0. Rand15() keeps the scale correct when RAND_MAX != 0x7fff. */
 int C2_HOOK_FASTCALL FUN_00513720(int pChance, float pScale) {
     int scratch = pChance;
-    int random_value = rand();
+    int random_value = Rand15();
     float chance = (float)scratch;
 
     scratch = random_value;
