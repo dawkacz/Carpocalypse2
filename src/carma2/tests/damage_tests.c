@@ -23,7 +23,618 @@
  *   FUN_004f4c70 (the neighbouring face holding a point, FUN_004f0d50 shared).
  * Shared callees (bridged from the asm to the C): SetBitForDetachment, FUN_004ee250, DoDamage,
  * CrushShape* helpers, TooFarToCrush. Those are plain C with reccmp 1.0, or tested here directly.
+ *
+ * Portable (every target, no asm) 64-bit regression tests come first (see the "portable tests" section):
+ * they run the C ports on structures whose pointers sit above 4 GiB, so a 32-bit truncation or an x86
+ * raw-offset walk in crush.c / flap.c / piping.c crashes or mis-indexes there.
  */
+
+/* ===================================================================================================
+ * Portable tests: no asm, no game data, no renderer; built and run on 32- and 64-bit targets alike.
+ * =================================================================================================== */
+#include "crush.h"
+#include "flap.h"
+#include "globvrpb.h"
+#include "piping.h"
+#include "utility.h"
+
+#include <brender/brender.h>
+
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern int gCount_net_crush_reattach_bit_list;
+extern tU32 gPHIL_last_physics_tick;
+
+static int p_failed;
+static const char* p_test;
+
+static void P_ExpectTrue(const char* pWhat, int pCond) {
+    if (!pCond) {
+        printf("FAIL %s: %s\n", p_test, pWhat);
+        p_failed = 1;
+    }
+}
+
+static void P_ExpectInt(const char* pWhat, long pGot, long pWant) {
+    if (pGot != pWant) {
+        printf("FAIL %s: %s: got %ld, want %ld\n", p_test, pWhat, pGot, pWant);
+        p_failed = 1;
+    }
+}
+
+static void P_ExpectPtr(const char* pWhat, const void* pGot, const void* pWant) {
+    if (pGot != pWant) {
+        printf("FAIL %s: %s: got %p, want %p\n", p_test, pWhat, pGot, pWant);
+        p_failed = 1;
+    }
+}
+
+static void P_ExpectNear(const char* pWhat, double pGot, double pWant) {
+    if (!(fabs(pGot - pWant) <= 1e-5)) {
+        printf("FAIL %s: %s: got %g, want %g\n", p_test, pWhat, pGot, pWant);
+        p_failed = 1;
+    }
+}
+
+/* Bump allocator over one big zeroed block. On 64-bit targets the block is retried until it lies above
+ * 4 GiB (big callocs are mmapped high on glibc, macOS and Windows), so a pointer that is truncated to
+ * 32 bits changes value. Blocks that landed low are deliberately leaked so the next try differs. */
+static unsigned char* g_arena;
+static size_t g_arena_used;
+#define P_ARENA_SIZE (4u * 1024u * 1024u)
+
+static int P_IsHigh(const void* pPtr) {
+    return (uint64_t)(uintptr_t)pPtr > 0xffffffffu;
+}
+
+static void P_ArenaReset(void) {
+    int attempt;
+
+    g_arena = NULL;
+    g_arena_used = 0;
+    for (attempt = 0; attempt < 16; attempt++) {
+        g_arena = calloc(1, P_ARENA_SIZE);
+        if (g_arena == NULL || sizeof(void*) == 4 || P_IsHigh(g_arena)) {
+            break;
+        }
+    }
+}
+
+static void* P_Alloc(size_t pSize) {
+    void* result;
+
+    pSize = (pSize + 15u) & ~(size_t)15u;
+    if (g_arena == NULL || g_arena_used + pSize > P_ARENA_SIZE) {
+        printf("FAIL %s: test arena exhausted\n", p_test);
+        p_failed = 1;
+        exit(2);
+    }
+    result = g_arena + g_arena_used;
+    g_arena_used += pSize;
+    return result;
+}
+
+#define P_NEW(type) ((type*)P_Alloc(sizeof(type)))
+
+/* A bit of a car: an actor whose user data points at a model with z bounds, a physics object with a
+ * uid, and detach data in the given state. Returns the bit spec the car lists store. */
+static void P_MakeBit(tCar_bit_spec* pBit, tU8 pUID, int pState, float pMin_z, float pMax_z) {
+    tUser_crush_data* user;
+    br_model* model;
+
+    pBit->field_0x0 = P_NEW(br_actor);
+    pBit->field_0x4 = P_NEW(br_actor);
+    pBit->field_0x8 = P_NEW(tPhysics_object);
+    pBit->field_0x8->uid = pUID;
+    pBit->field_0x8->actor = pBit->field_0x0;
+    pBit->field_0xc = P_NEW(tCar_crush_detach_data);
+    pBit->field_0xc->field_0x28 = pState;
+
+    user = P_NEW(tUser_crush_data);
+    model = P_NEW(br_model);
+    model->bounds.min.v[2] = pMin_z;
+    model->bounds.max.v[2] = pMax_z;
+    user->models[0] = model;
+    pBit->field_0x0->user = user;
+}
+
+static void P_ClearNetLists(void) {
+    gCount_net_crush_detach_list = 0;
+    gCount_net_crush_semi_detach_bit_list = 0;
+    gCount_net_crush_full_detach_bit_list = 0;
+    gCount_net_crush_reattach_bit_list = 0;
+    memset(gNet_crush_detach_list, 0, sizeof(gNet_crush_detach_list));
+    memset(gNet_crush_semi_detach_bit_list, 0, sizeof(gNet_crush_semi_detach_bit_list));
+    memset(gNet_crush_full_detach_bit_list, 0, sizeof(gNet_crush_full_detach_bit_list));
+    memset(gNet_crush_reattach_bit_list, 0, sizeof(gNet_crush_reattach_bit_list));
+}
+
+/* Registers one network player owning a car with an (empty) crush spec. */
+static tCar_spec* P_MakeNetCar(tPlayer_ID pID) {
+    tCar_spec* car = P_NEW(tCar_spec);
+
+    car->car_crush_spec = P_NEW(tCar_crush_spec);
+    memset(gNet_players, 0, sizeof(gNet_players[0]));
+    gNet_players[0].ID = pID;
+    gNet_players[0].car = car;
+    gNumber_of_net_players = 1;
+    return car;
+}
+
+static void P_PutU32(tU8* pMessage, int pOffset, tU32 pValue) {
+    memcpy(pMessage + pOffset, &pValue, sizeof(pValue));
+}
+
+/* Compressed vector components are 16-bit fractions of the [-10, 10] range ExpandVector3 is given. */
+static void P_PutCompressedVector(tU8* pMessage, int pOffset, tU16 pX, tU16 pY, tU16 pZ) {
+    memcpy(pMessage + pOffset, &pX, 2);
+    memcpy(pMessage + pOffset + 2, &pY, 2);
+    memcpy(pMessage + pOffset + 4, &pZ, 2);
+}
+
+/* Original x86 layouts the C ports must keep on 32-bit while using sizeof-based strides on 64-bit. */
+static void test_portable_net_bit_list_layouts(void) {
+    P_ExpectInt("reattach item field_0x0 is a pointer", sizeof(((tCrush_net_reattach_bit_list_item*)0)->field_0x0), sizeof(void*));
+    P_ExpectInt("bit spec actor 0 / 1 / object offsets are sizeof(void*) apart",
+        (long)((const char*)&((tCar_bit_spec*)0)->field_0x8 - (const char*)&((tCar_bit_spec*)0)->field_0x0), 2 * sizeof(void*));
+    if (sizeof(void*) == 4) {
+        P_ExpectInt("x86 sizeof(tCrush_net_reattach_bit_list_item)", sizeof(tCrush_net_reattach_bit_list_item), 0xc);
+        P_ExpectInt("x86 sizeof(tCar_bit_spec)", sizeof(tCar_bit_spec), 0x14);
+    } else {
+        P_ExpectTrue("64-bit tCar_bit_spec is larger than the x86 0x14 stride", sizeof(tCar_bit_spec) > 0x14);
+        P_ExpectTrue("64-bit reattach item is larger than the x86 0xc stride", sizeof(tCrush_net_reattach_bit_list_item) > 0xc);
+    }
+}
+
+/* The enum callbacks return intptr_t so DRActorEnumRecurse never reads garbage upper bits of eax. */
+static void test_portable_enum_callbacks_return_intptr(void) {
+    br_actor_enum_cbfn* find_cb = FindActorByCrushEntryID;
+    br_actor_enum_cbfn* link_cb = LinkCarCrushData;
+    tCar_crush_buffer* buffer;
+    tCar_crush_buffer_entry* entry;
+    tUser_crush_data* user;
+    br_actor* actor;
+    tFind_crush_actor_arg find_arg;
+
+    P_ArenaReset();
+    buffer = P_NEW(tCar_crush_buffer);
+    entry = P_NEW(tCar_crush_buffer_entry);
+    user = P_NEW(tUser_crush_data);
+    actor = P_NEW(br_actor);
+    actor->identifier = "door";
+    actor->user = user;
+    strcpy(entry->actor_name, "door");
+    entry->id = 42;
+    buffer->count_entries = 1;
+    buffer->entries[0] = entry;
+
+    P_ExpectInt("LinkCarCrushData continues the enum", (long)link_cb(actor, buffer), 0);
+    P_ExpectPtr("LinkCarCrushData stored the entry by actor name", user->crush_data, entry);
+
+    find_arg.id = 42;
+    find_arg.actor = NULL;
+    P_ExpectTrue("FindActorByCrushEntryID stops the enum on a hit", find_cb(actor, &find_arg) != 0);
+    P_ExpectPtr("FindActorByCrushEntryID reports the actor", find_arg.actor, actor);
+    find_arg.id = 7;
+    find_arg.actor = NULL;
+    P_ExpectInt("FindActorByCrushEntryID continues on a miss", (long)find_cb(actor, &find_arg), 0);
+    P_ExpectPtr("FindActorByCrushEntryID leaves actor alone on a miss", find_arg.actor, NULL);
+}
+
+/* BendCar's per-bit reach test reads the bit's model bounds through typed fields, not actor + 0x60. */
+static void test_portable_bend_bit_reach(void) {
+    tCar_bit_spec bits[3];
+    float bend_z = 1.0f;
+    float extent = 0.5f;
+    float scaled;
+    float reach;
+
+    P_ArenaReset();
+    /* scaled offset = (1.0 - 0.5) * 0.4 = 0.2 >= 0, so a bit is outside when reach (0.7) < max z. */
+    P_MakeBit(&bits[0], 1, 1, -2.f, 0.3f);
+    P_MakeBit(&bits[1], 2, 1, -2.f, 0.9f);
+    P_MakeBit(&bits[2], 3, 1, -2.f, 0.7f);
+    scaled = (bend_z - extent) * gFloat_00589ae4;
+    reach = scaled + extent;
+    P_ExpectTrue("positive scaled offset in this setup", scaled >= 0.f);
+    P_ExpectInt("bit 0 (max z below reach) is inside", BendCarBitIsOutsideBendReach(&bits[0], bend_z, extent), 0);
+    P_ExpectInt("bit 1 (max z above reach) is outside", BendCarBitIsOutsideBendReach(&bits[1], bend_z, extent), 1);
+    P_ExpectInt("bit 2 (max z just at reach) matches the float compare", BendCarBitIsOutsideBendReach(&bits[2], bend_z, extent), reach < 0.7f);
+
+    /* Negative scaled offset: the test flips to the min z bound. */
+    bend_z = 0.0f;
+    extent = 1.0f;
+    scaled = (bend_z - extent) * gFloat_00589ae4;
+    reach = scaled + extent;
+    P_ExpectTrue("negative scaled offset in this setup", scaled < 0.f);
+    ((tUser_crush_data*)bits[0].field_0x0->user)->models[0]->bounds.min.v[2] = reach + 0.1f;
+    ((tUser_crush_data*)bits[1].field_0x0->user)->models[0]->bounds.min.v[2] = reach - 0.1f;
+    P_ExpectInt("min z above reach is outside the bend", BendCarBitIsOutsideBendReach(&bits[0], bend_z, extent), 0);
+    P_ExpectInt("min z below reach is outside the bend", BendCarBitIsOutsideBendReach(&bits[1], bend_z, extent), 1);
+
+    /* A bit that never got model data always goes through the detach / reattach check. */
+    ((tUser_crush_data*)bits[2].field_0x0->user)->models[0] = NULL;
+    P_ExpectInt("missing model counts as outside", BendCarBitIsOutsideBendReach(&bits[2], bend_z, extent), 1);
+    bits[2].field_0x0->user = NULL;
+    P_ExpectInt("missing user data counts as outside", BendCarBitIsOutsideBendReach(&bits[2], bend_z, extent), 1);
+}
+
+/* BendCar's walk over crush->field_0x274 must advance by sizeof(tCar_bit_spec) (not the x86 five dwords). */
+static void test_portable_bend_walk_uses_typed_stride(void) {
+    tCar_spec* car;
+    tCar_crush_spec* crush;
+    tPhysics_joint* joint;
+    int i;
+    float bend_z = 1.0f;
+    float extent = 0.5f;
+
+    P_ArenaReset();
+    car = P_NEW(tCar_spec);
+    crush = P_NEW(tCar_crush_spec);
+    car->car_crush_spec = crush;
+    crush->field_0x270 = 3;
+
+    joint = (tPhysics_joint*)P_Alloc(sizeof(tPhysics_joint));
+    joint->count_limits = 0; /* "not far enough out to detach" for every bit sent through the check */
+    for (i = 0; i < 3; i++) {
+        P_MakeBit(&crush->field_0x274[i], (tU8)(10 + i), 1, -2.f, (i == 1) ? 0.9f : 0.3f);
+        crush->field_0x274[i].field_0x8->physics_joint1 = joint;
+        /* ReAttachBit returns straight away for an actor without user data, which keeps this test
+         * away from the physics world: bit 1 (the only one outside the bend reach) is sent there. */
+    }
+    crush->field_0x274[1].field_0x0->user = NULL;
+    /* In-reach bits must never be handed to the detach code: a poisoned object pointer would crash it. */
+    crush->field_0x274[0].field_0x8 = (tPhysics_object*)(uintptr_t)(sizeof(void*) == 8 ? 0xdead00000000ull : 0xdead0000u);
+    crush->field_0x274[2].field_0x8 = (tPhysics_object*)(uintptr_t)(sizeof(void*) == 8 ? 0xbeef00000000ull : 0xbeef0000u);
+    P_ExpectInt("bit 1 is the only one outside the reach", BendCarBitIsOutsideBendReach(&crush->field_0x274[1], bend_z, extent), 1);
+    P_ExpectInt("bit 0 is inside the reach", BendCarBitIsOutsideBendReach(&crush->field_0x274[0], bend_z, extent), 0);
+    P_ExpectInt("bit 2 is inside the reach", BendCarBitIsOutsideBendReach(&crush->field_0x274[2], bend_z, extent), 0);
+
+    BendCarDetachOrReattachBits(car, crush, bend_z, extent);
+
+    P_ExpectInt("walk keeps the attached count", crush->field_0x270, 3);
+    P_ExpectInt("walk leaves bit 2's uid", crush->field_0x274[2].field_0x8 != NULL, 1);
+    P_ExpectPtr("bit 0 object untouched", crush->field_0x274[0].field_0x8, (tPhysics_object*)(uintptr_t)(sizeof(void*) == 8 ? 0xdead00000000ull : 0xdead0000u));
+}
+
+/* FindCrushBitActorByUID / FUN_0043d5f0: the semi-detached bit list is indexed by element. */
+static void test_portable_net_bit_matrix_update(void) {
+    tCar_spec* car;
+    tCar_crush_spec* crush;
+    tU8 message[0xc + sizeof(br_matrix34)] __attribute__((aligned(8)));
+    br_matrix34 mat;
+    int i;
+    tNet_mode saved_mode = gNet_mode;
+
+    P_ArenaReset();
+    car = P_MakeNetCar(77);
+    crush = car->car_crush_spec;
+    crush->field_0x2b0 = 3;
+    for (i = 0; i < 3; i++) {
+        P_MakeBit(&crush->field_0x2b4[i], (tU8)(20 + i), 2, -1.f, 1.f);
+    }
+    P_ExpectPtr("uid 22 is the third semi-detached bit",
+        FindCrushBitActorByUID(crush->field_0x2b4, crush->field_0x2b0, 22), crush->field_0x2b4[2].field_0x0);
+    P_ExpectPtr("count limits the search", FindCrushBitActorByUID(crush->field_0x2b4, 2, 22), NULL);
+    P_ExpectPtr("unknown uid", FindCrushBitActorByUID(crush->field_0x2b4, 3, 99), NULL);
+
+    BrMatrix34Identity(&mat);
+    mat.m[3][0] = 1.5f;
+    mat.m[3][1] = -2.5f;
+    mat.m[3][2] = 4.25f;
+    memset(message, 0, sizeof(message));
+    P_PutU32(message, 4, 77);
+    message[8] = 22;
+    memcpy(message + 0xc, &mat, sizeof(mat));
+
+    gNet_mode = eNet_mode_client;
+    FUN_0043d5f0(message);
+    P_ExpectNear("client: third bit's actor got translate x", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][0], 1.5);
+    P_ExpectNear("client: third bit's actor got translate y", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][1], -2.5);
+    P_ExpectNear("client: third bit's actor got translate z", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][2], 4.25);
+    P_ExpectNear("client: other bits untouched", crush->field_0x2b4[1].field_0x0->t.t.mat.m[3][0], 0.0);
+
+    crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][0] = 0.f;
+    gNet_mode = eNet_mode_host;
+    FUN_0043d5f0(message);
+    P_ExpectNear("host ignores the update", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][0], 0.0);
+
+    gNet_mode = eNet_mode_client;
+    message[8] = 99;
+    FUN_0043d5f0(message);
+    P_ExpectNear("unknown uid changes nothing", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][0], 0.0);
+
+    message[8] = 22;
+    P_PutU32(message, 4, 1234);
+    FUN_0043d5f0(message);
+    P_ExpectNear("unknown player changes nothing", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][0], 0.0);
+
+    gNet_mode = saved_mode;
+    gNumber_of_net_players = 0;
+}
+
+/* FUN_0043cd60: a bit's actor is queued for reattachment once, looked up in both detach lists. */
+static void test_portable_net_reattach_queue(void) {
+    tCar_spec* car;
+    tCar_crush_spec* crush;
+    tU8 message[0x10] __attribute__((aligned(8)));
+    int i;
+
+    P_ArenaReset();
+    P_ClearNetLists();
+    car = P_MakeNetCar(5);
+    crush = car->car_crush_spec;
+    crush->field_0x2b0 = 2;
+    crush->field_0x270 = 3;
+    for (i = 0; i < 2; i++) {
+        P_MakeBit(&crush->field_0x2b4[i], (tU8)(30 + i), 2, -1.f, 1.f);
+    }
+    for (i = 0; i < 3; i++) {
+        P_MakeBit(&crush->field_0x274[i], (tU8)(40 + i), 1, -1.f, 1.f);
+    }
+
+    memset(message, 0, sizeof(message));
+    P_PutU32(message, 4, 5);
+    P_PutU32(message, 0xc, 600);
+
+    message[8] = 41; /* second attached bit: needs the typed stride of field_0x274 */
+    FUN_0043cd60(message);
+    P_ExpectInt("one queued", gCount_net_crush_reattach_bit_list, 1);
+    P_ExpectPtr("queued the attached bit's actor", gNet_crush_reattach_bit_list[0].field_0x0, crush->field_0x274[1].field_0x0);
+    P_ExpectPtr("queued for the right car", gNet_crush_reattach_bit_list[0].car, car);
+    P_ExpectInt("reattach tick copied", (long)gNet_crush_reattach_bit_list[0].field_0x8, 600);
+
+    FUN_0043cd60(message);
+    P_ExpectInt("same actor is not queued twice", gCount_net_crush_reattach_bit_list, 1);
+
+    message[8] = 31; /* semi-detached list is searched first */
+    FUN_0043cd60(message);
+    P_ExpectInt("second one queued", gCount_net_crush_reattach_bit_list, 2);
+    P_ExpectPtr("queued the semi-detached bit's actor", gNet_crush_reattach_bit_list[1].field_0x0, crush->field_0x2b4[1].field_0x0);
+
+    message[8] = 99;
+    FUN_0043cd60(message);
+    P_ExpectInt("unknown uid not queued", gCount_net_crush_reattach_bit_list, 2);
+
+    gCount_net_crush_reattach_bit_list = 8;
+    message[8] = 42;
+    FUN_0043cd60(message);
+    P_ExpectInt("full list ignores more", gCount_net_crush_reattach_bit_list, 8);
+
+    P_ClearNetLists();
+    gNumber_of_net_players = 0;
+}
+
+/* UpdateCrushPainList retires due reattach entries: a NULL actor reattaches every loose bit of the car,
+ * a named actor just that bit; entries that are not due yet keep their pointer and move down. */
+static void test_portable_net_reattach_list_tick(void) {
+    tCar_spec* car;
+    tCar_crush_spec* crush;
+    br_actor* kept_actor;
+    tU32 saved_tick = gPHIL_last_physics_tick;
+    int i;
+
+    P_ArenaReset();
+    P_ClearNetLists();
+    car = P_MakeNetCar(9);
+    crush = car->car_crush_spec;
+    crush->field_0x2b0 = 2;
+    crush->field_0x270 = 2;
+    for (i = 0; i < 2; i++) {
+        P_MakeBit(&crush->field_0x2b4[i], (tU8)(50 + i), 2, -1.f, 1.f);
+        P_MakeBit(&crush->field_0x274[i], (tU8)(60 + i), 1, -1.f, 1.f);
+        /* ReAttachBit returns early for an actor without user data: no physics world needed. */
+        crush->field_0x2b4[i].field_0x0->user = NULL;
+        crush->field_0x274[i].field_0x0->user = NULL;
+    }
+    kept_actor = crush->field_0x274[1].field_0x0;
+
+    gPHIL_last_physics_tick = 1000;
+    gCount_net_crush_reattach_bit_list = 3;
+    gNet_crush_reattach_bit_list[0].car = car;
+    gNet_crush_reattach_bit_list[0].field_0x0 = crush->field_0x2b4[1].field_0x0; /* due: one bit */
+    gNet_crush_reattach_bit_list[0].field_0x8 = 999;
+    gNet_crush_reattach_bit_list[1].car = car;
+    gNet_crush_reattach_bit_list[1].field_0x0 = kept_actor; /* not due yet */
+    gNet_crush_reattach_bit_list[1].field_0x8 = 2000;
+    gNet_crush_reattach_bit_list[2].car = car;
+    gNet_crush_reattach_bit_list[2].field_0x0 = NULL; /* due: everything */
+    gNet_crush_reattach_bit_list[2].field_0x8 = 1000;
+
+    UpdateCrushPainList();
+
+    P_ExpectInt("only the entry that is not due remains", gCount_net_crush_reattach_bit_list, 1);
+    P_ExpectPtr("remaining entry keeps its actor", gNet_crush_reattach_bit_list[0].field_0x0, kept_actor);
+    P_ExpectPtr("remaining entry keeps its car", gNet_crush_reattach_bit_list[0].car, car);
+    P_ExpectInt("remaining entry keeps its tick", (long)gNet_crush_reattach_bit_list[0].field_0x8, 2000);
+    P_ExpectInt("NULL entry emptied the semi-detached list", crush->field_0x2b0, 0);
+    P_ExpectInt("NULL entry emptied the attached list", crush->field_0x270, 0);
+
+    gPHIL_last_physics_tick = saved_tick;
+    P_ClearNetLists();
+    gNumber_of_net_players = 0;
+}
+
+/* FUN_0043d900: crush value count read from a typed shape list / crush shape array. */
+static void test_portable_net_crush_value_count(void) {
+    tCar_spec* car;
+    tCar_crush_spec* crush;
+    tPhysics_object* object;
+    tPhysics_shape* shapes[4];
+    int i;
+    static const int points[4] = { 8, 5, 3, 12 };
+
+    P_ArenaReset();
+    car = P_NEW(tCar_spec);
+    crush = P_NEW(tCar_crush_spec);
+    object = P_NEW(tPhysics_object);
+    car->car_crush_spec = crush;
+    car->collision_info = object;
+
+    crush->field_0x4b8 = 0;
+    crush->count_shapes = 2;
+    crush->field_0x4 = (tCar_crush_shape_info*)P_Alloc(2 * sizeof(tCar_crush_shape_info));
+    crush->field_0x4[0].count_points = 4;
+    crush->field_0x4[1].count_points = 6;
+    P_ExpectInt("sum of crush shape points * 6 + 1", FUN_0043d900(car), (4 + 6) * 6 + 1);
+
+    crush->field_0x4b8 = 1;
+    for (i = 0; i < 4; i++) {
+        shapes[i] = P_NEW(tPhysics_shape);
+        shapes[i]->polyhedron.polyhedron.count_points = points[i];
+    }
+    shapes[0]->common.type = kCollisionShapeType_Polyhedron;
+    shapes[1]->common.type = kCollisionShapeType_Box; /* not counted */
+    shapes[2]->common.type = kCollisionShapeType_Wireframe_Polyhedron;
+    shapes[3]->common.type = kCollisionShapeType_Wireframe; /* not counted */
+    for (i = 0; i < 3; i++) {
+        shapes[i]->common.next = shapes[i + 1];
+    }
+    object->shape = shapes[0];
+    P_ExpectInt("polyhedron shapes of the linked list", FUN_0043d900(car), 1 + (1 + 8 * 6) + (1 + 3 * 6));
+    object->shape = NULL;
+    P_ExpectInt("no shapes", FUN_0043d900(car), 1);
+}
+
+/* ReceivedCrushDetach: the found actor is stored as a full pointer in the detach list. */
+static void test_portable_received_crush_detach(void) {
+    tCar_spec* car;
+    br_actor* root;
+    br_actor* child;
+    br_actor* grandchild;
+    tUser_crush_data* user;
+    tCar_crush_buffer_entry* entry;
+    tU8 message[0x20] __attribute__((aligned(8)));
+    int i;
+
+    P_ArenaReset();
+    P_ClearNetLists();
+    car = P_MakeNetCar(3);
+    root = P_NEW(br_actor);
+    child = P_NEW(br_actor);
+    grandchild = P_NEW(br_actor);
+    root->children = child;
+    child->parent = root;
+    child->children = grandchild;
+    grandchild->parent = child;
+    car->car_model_actor = root;
+    user = P_NEW(tUser_crush_data);
+    entry = P_NEW(tCar_crush_buffer_entry);
+    entry->id = 8;
+    user->crush_data = entry;
+    grandchild->user = user;
+
+    memset(message, 0, sizeof(message));
+    P_PutU32(message, 4, 3);
+    message[8] = 8;
+    P_PutU32(message, 0xc, 4321);
+    P_PutCompressedVector(message, 0x10, 0x8000, 0x8000, 0x8000);
+    P_PutCompressedVector(message, 0x16, 0x0000, 0xffff, 0x8000);
+
+    ReceivedCrushDetach(message);
+    P_ExpectInt("one detach queued", gCount_net_crush_detach_list, 1);
+    P_ExpectPtr("stored the found actor as a full pointer", gNet_crush_detach_list[0].actor, grandchild);
+    P_ExpectPtr("stored the car", gNet_crush_detach_list[0].car, car);
+    P_ExpectInt("stored the detach tick", (long)gNet_crush_detach_list[0].field_0x8, 4321);
+    P_ExpectTrue("min corner decompressed to about -10..10", fabs(gNet_crush_detach_list[0].field_0xc.v[0]) < 0.01);
+    P_ExpectTrue("max corner x is the range minimum", gNet_crush_detach_list[0].field_0x18.v[0] < -9.99);
+    P_ExpectTrue("max corner y is the range maximum", gNet_crush_detach_list[0].field_0x18.v[1] > 9.99);
+
+    ReceivedCrushDetach(message);
+    P_ExpectInt("the same actor is not queued twice", gCount_net_crush_detach_list, 1);
+
+    message[8] = 9;
+    ReceivedCrushDetach(message);
+    P_ExpectInt("an entry id with no actor queues nothing", gCount_net_crush_detach_list, 1);
+
+    message[8] = 8;
+    gCount_net_crush_detach_list = (int)(sizeof(gNet_crush_detach_list) / sizeof(gNet_crush_detach_list[0]));
+    for (i = 0; i < gCount_net_crush_detach_list; i++) {
+        gNet_crush_detach_list[i].actor = NULL;
+    }
+    ReceivedCrushDetach(message);
+    P_ExpectInt("a full list takes no more", gCount_net_crush_detach_list, 8);
+
+    P_ClearNetLists();
+    gNumber_of_net_players = 0;
+}
+
+/* ReceivedFullDetachBit: finds the loose bit by uid with a typed walk and queues it. */
+static void test_portable_received_full_detach_bit(void) {
+    tCar_spec* car;
+    tCar_crush_spec* crush;
+    tU8 message[0x30] __attribute__((aligned(8)));
+    int i;
+
+    P_ArenaReset();
+    P_ClearNetLists();
+    car = P_MakeNetCar(11);
+    crush = car->car_crush_spec;
+    crush->field_0x270 = 3;
+    for (i = 0; i < 3; i++) {
+        P_MakeBit(&crush->field_0x274[i], (tU8)(70 + i), 1, -1.f, 1.f);
+    }
+
+    memset(message, 0, sizeof(message));
+    P_PutU32(message, 4, 11);
+    message[8] = 72; /* third bit: its object is two tCar_bit_spec elements in */
+    P_PutU32(message, 0xc, 777);
+
+    ReceivedFullDetachBit(message);
+    P_ExpectInt("one queued", gCount_net_crush_full_detach_bit_list, 1);
+    P_ExpectPtr("queued the third bit's object", gNet_crush_full_detach_bit_list[0].object, crush->field_0x274[2].field_0x8);
+    P_ExpectPtr("queued for the right car", gNet_crush_full_detach_bit_list[0].car, car);
+    P_ExpectInt("stored the detach tick (not written through)", (long)gNet_crush_full_detach_bit_list[0].field_0x8, 777);
+
+    ReceivedFullDetachBit(message);
+    P_ExpectInt("same object is not queued twice", gCount_net_crush_full_detach_bit_list, 1);
+
+    P_ClearNetLists();
+    gNumber_of_net_players = 0;
+}
+
+typedef struct {
+    const char* name;
+    void (*fn)(void);
+} tPortable_test;
+
+static const tPortable_test gPortable_tests[] = {
+    { "portable_net_bit_list_layouts", test_portable_net_bit_list_layouts },
+    { "portable_enum_callbacks_return_intptr", test_portable_enum_callbacks_return_intptr },
+    { "portable_bend_bit_reach", test_portable_bend_bit_reach },
+    { "portable_bend_walk_uses_typed_stride", test_portable_bend_walk_uses_typed_stride },
+    { "portable_net_bit_matrix_update", test_portable_net_bit_matrix_update },
+    { "portable_net_reattach_queue", test_portable_net_reattach_queue },
+    { "portable_net_reattach_list_tick", test_portable_net_reattach_list_tick },
+    { "portable_net_crush_value_count", test_portable_net_crush_value_count },
+    { "portable_received_crush_detach", test_portable_received_crush_detach },
+    { "portable_received_full_detach_bit", test_portable_received_full_detach_bit },
+};
+
+/* Runs the portable tests whose name contains pFilter (all when NULL); returns the failure count and adds
+ * to *pRun the number of tests executed. */
+static int RunPortableTests(const char* pFilter, int* pRun) {
+    int i;
+    int failed = 0;
+
+    for (i = 0; i < (int)(sizeof(gPortable_tests) / sizeof(gPortable_tests[0])); i++) {
+        if (pFilter != NULL && strstr(gPortable_tests[i].name, pFilter) == NULL) {
+            continue;
+        }
+        p_test = gPortable_tests[i].name;
+        p_failed = 0;
+        gPortable_tests[i].fn();
+        printf("%s %s\n", p_failed ? "FAIL" : "ok  ", p_test);
+        failed += p_failed;
+        (*pRun)++;
+    }
+    return failed;
+}
+
 #if defined(_M_IX86)
 
 #include "crush.h"
@@ -2744,14 +3355,17 @@ int main(int argc, char** argv) {
         run++;
     }
     RestoreAll();
+    failed += RunPortableTests(argc > 1 ? argv[1] : NULL, &run);
     printf("%d test(s), %s\n", run, failed ? "some FAILED" : "all passed");
     return failed != 0;
 }
 
 #else
-#include <stdio.h>
-int main(void) {
-    printf("damage tests run the original 32-bit asm: build them with build32\n");
-    return 0;
+int main(int argc, char** argv) {
+    int run = 0;
+    int failed = RunPortableTests(argc > 1 ? argv[1] : NULL, &run);
+
+    printf("%d test(s), %s (differential asm tests need a 32-bit build)\n", run, failed ? "some FAILED" : "all passed");
+    return failed != 0;
 }
 #endif

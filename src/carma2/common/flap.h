@@ -67,6 +67,11 @@ void C2_HOOK_FASTCALL DoFullyDetaching(void);
 void C2_HOOK_FASTCALL BendCar(tCar_spec* pCar, br_angle pAngle_x, br_angle pAngle_y, br_angle pAngle_z, const br_vector3* pArg5, float pArg6, int pArg7);
 int C2_HOOK_FASTCALL BendCarOneForce(tCar_spec* pCar, tCar_crush* pCar_crush);
 
+/* C-only helpers split out of BendCar (not part of the matching build): whether a bit lies outside the
+ * bend's reach along z, and the walk that detaches or reattaches every such bit of pCrush_spec. */
+int BendCarBitIsOutsideBendReach(const tCar_bit_spec* pBit, float pBend_z, float pBend_extent);
+void BendCarDetachOrReattachBits(tCar_spec* pCar, tCar_crush_spec* pCrush_spec, float pBend_z, float pBend_extent);
+
 
 br_angle C2_HOOK_FASTCALL QuantizeAngle(br_angle pAngle, br_angle pMin, br_angle pMax, br_angle pQuant);
 

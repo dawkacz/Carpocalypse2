@@ -201,7 +201,7 @@ extern void C2_HOOK_FASTCALL FUN_004f1030(tPhysics_object* pObject, int pMode, b
 extern void C2_HOOK_FASTCALL FUN_004f5a60(tCar_spec* pCar);
 extern void C2_NORETURN C2_HOOK_CDECL FatalError();
 extern void C2_HOOK_FASTCALL FillInShape(tPhysics_shape* pShape);
-extern int C2_HOOK_CDECL FindActorByCrushEntryID();
+extern intptr_t C2_HOOK_CDECL FindActorByCrushEntryID();
 extern br_material* C2_HOOK_FASTCALL FindMaterial(const char* pName, br_actor* pActor, int pRecursive);
 extern void C2_HOOK_FASTCALL FullyDetachBit(tCar_spec *pCar, tPhysics_object* pObject);
 extern int C2_HOOK_FASTCALL GetALineAndInterpretCommand(FILE* pF, const char** pString_list, int pCount);
@@ -2700,10 +2700,10 @@ int C2_NAKED C2_HOOK_CDECL FUN_00434320(br_actor* pActor, int pArg2) {
         flap->field_0x8 = (tU16)(new_max_angle - new_min_angle);
         if ((tU16)(current_flap_angle - new_min_angle) > (tU16)(new_max_angle - new_min_angle)) {
             if ((tU16)(current_flap_angle - new_max_angle) < 0x7ff8) {
-                PipeSingleFlap((uintptr_t)pActor, (tU16)(new_max_angle - current_flap_angle));
+                PipeSingleFlap(pActor, (tU16)(new_max_angle - current_flap_angle));
                 flap->field_0x4 = flap->field_0x6;
             } else {
-                PipeSingleFlap((uintptr_t)pActor, (tU16)(new_min_angle - current_flap_angle));
+                PipeSingleFlap(pActor, (tU16)(new_min_angle - current_flap_angle));
                 flap->field_0x4 = flap->field_0x2;
             }
         }
@@ -6347,7 +6347,7 @@ void C2_HOOK_FASTCALL LinkCarCrushDatas(br_actor *pActor, tCar_crush_buffer *pBu
 }
 
 // FUNCTION: CARMA2_HW 0x0042a950
-int C2_HOOK_CDECL LinkCarCrushData(br_actor* pActor, void* pData) {
+intptr_t C2_HOOK_CDECL LinkCarCrushData(br_actor* pActor, void* pData) {
     int i;
     tUser_crush_data* user_crush;
     tCar_crush_buffer* car_crush_buffer;
@@ -13297,7 +13297,7 @@ void C2_NAKED C2_HOOK_FASTCALL ReAttachBit(tCar_spec* pCar, br_actor* pParent_ac
         vertex = &parent_model->vertices[flap_data->field_0xc];
         BrMatrix34PostTranslate(&pActor->t.t.mat,
             vertex->p.v[0], vertex->p.v[1], vertex->p.v[2]);
-        PipeSingleFlap((uintptr_t)pActor, (tU16)-flap_data->field_0x4);
+        PipeSingleFlap(pActor, (tU16)-flap_data->field_0x4);
         flap_data->field_0x4 = (tU16)zero;
 
         if (gCount_toggled_doors != 16) {
@@ -13610,7 +13610,7 @@ extern int gCount_car_damage_crush_list;
 
 #pragma auto_inline(off)
 // FUNCTION: CARMA2_HW 0x0043cac0
-int C2_HOOK_CDECL FindActorByCrushEntryID(br_actor* pActor, void* pArg) {
+intptr_t C2_HOOK_CDECL FindActorByCrushEntryID(br_actor* pActor, void* pArg) {
     tFind_crush_actor_arg* arg = pArg;
     tUser_crush_data* user_crush_data;
 
@@ -13640,7 +13640,7 @@ void C2_HOOK_FASTCALL ReceivedCrushReattachBit(tNet_message_chunk_crush_reattach
             /* Indexed by element: the old count * 12 byte stride is the x86 sizeof only (car is a pointer). */
             count = gCount_net_crush_reattach_bit_list;
             gNet_crush_reattach_bit_list[count].car = car;
-            gNet_crush_reattach_bit_list[count].field_0x0 = 0;
+            gNet_crush_reattach_bit_list[count].field_0x0 = NULL;
             bit_index = pContents->field_0x8;
             gCount_net_crush_reattach_bit_list = count + 1;
             gNet_crush_reattach_bit_list[count].field_0x8 = bit_index;
@@ -13726,37 +13726,52 @@ void C2_HOOK_FASTCALL SendDetachedNonCarDataToPlayer(tNet_game_player_info* pRec
 }
 #pragma auto_inline(on)
 
+/**
+ * Finds the actor of the bit whose physics object carries \p pUID in a car's detach list.
+ *
+ * The original walked the list with raw x86 offsets (+0x2b4 + i * 0x14, object at +8, uid at +0x190),
+ * which index garbage once pointers are 8 bytes wide; this walks tCar_bit_spec by element instead.
+ *
+ * @param pBits   first element of a tCar_crush_spec bit list (field_0x274 or field_0x2b4)
+ * @param pCount  number of valid elements in \p pBits
+ * @param pUID    tPhysics_object::uid sent over the network for the bit
+ * @return the matching bit's actor, or NULL when no bit has that uid
+ */
+br_actor* FindCrushBitActorByUID(const tCar_bit_spec* pBits, int pCount, tU8 pUID) {
+    int i;
+
+    for (i = 0; i < pCount; i++) {
+        if (pBits[i].field_0x8->uid == pUID) {
+            return pBits[i].field_0x0;
+        }
+    }
+    return NULL;
+}
+
 #pragma auto_inline(off)
 // FUNCTION: CARMA2_HW 0x0043d5f0
+/**
+ * Network handler: a remote player's semi-detached bit moved, so copy the received transform
+ * (message + 0xc, a br_matrix34) onto that bit's actor. Ignored on the host.
+ *
+ * @param pMessage  message: player id at +4, bit physics-object uid at +8, br_matrix34 at +0xc
+ */
 void C2_HOOK_FASTCALL FUN_0043d5f0(const tU8* pMessage) {
-    int crush;
-    int count;
-    int i;
-    volatile int* actor_field;
+    tCar_spec* car;
+    tCar_crush_spec* crush;
+    br_actor* actor;
 
-    crush = (int)NetCarFromPlayerID(*(const tPlayer_ID*)(pMessage + 4));
-    if (crush != 0) {
-        crush = *(int*)(crush + 0x18d4);
-        if (crush != 0) {
-            count = *(int*)(crush + 0x2b0);
-            i = 0;
-            if (0 < count) {
-                actor_field = (int*)(crush + 0x2bc);
-                while (i < count) {
-                    if (*(tU8*)(*actor_field + 0x190) == pMessage[8]) {
-                        crush = *(int*)(crush + 0x2b4 + i * 0x14);
-                        goto found_actor;
-                    }
-                    i++;
-                    actor_field += 5;
-                }
-            }
-        }
-        crush = 0;
-found_actor:
-        if (crush != 0 && gNet_mode != 2) {
-            BrMatrix34Copy((br_matrix34*)(crush + 0x2c), (br_matrix34*)(pMessage + 0xc));
-        }
+    car = NetCarFromPlayerID(*(const tPlayer_ID*)(pMessage + 4));
+    if (car == NULL) {
+        return;
+    }
+    crush = car->car_crush_spec;
+    actor = NULL;
+    if (crush != NULL) {
+        actor = FindCrushBitActorByUID(crush->field_0x2b4, crush->field_0x2b0, pMessage[8]);
+    }
+    if (actor != NULL && gNet_mode != eNet_mode_host) {
+        BrMatrix34Copy(&actor->t.t.mat, (const br_matrix34*)(pMessage + 0xc));
     }
 }
 #pragma auto_inline(on)
@@ -13829,9 +13844,15 @@ void C2_HOOK_FASTCALL FUN_0043d810(tU8* pMessage) {
 
 #pragma auto_inline(off)
 // FUNCTION: CARMA2_HW 0x0043d900
+/**
+ * Number of crush values (6 per point, plus 1 header) a car sends over the network.
+ *
+ * @param pCar  car whose crush spec / collision shape list is measured
+ * @return value count: 1 + 6 * points of every polyhedron shape, or 1 + 6 * summed crush shape points
+ */
 int C2_HOOK_FASTCALL FUN_0043d900(tCar_spec* pCar) {
     tCar_crush_spec* crush;
-    int* node;
+    tPhysics_shape* shape;
     int i;
     int total;
     int result;
@@ -13839,14 +13860,12 @@ int C2_HOOK_FASTCALL FUN_0043d900(tCar_spec* pCar) {
     crush = pCar->car_crush_spec;
     if (crush->field_0x4b8 != 0) {
         result = 1;
-        node = *(int**)(*(int*)((tU8*)pCar + 8) + 0x20);
-        if (node != NULL) {
-            do {
-                if (node[0] == 1 || node[0] == 3) {
-                    result = result + 1 + node[0xe] * 6;
-                }
-                node = (int*)node[0xd];
-            } while (node != NULL);
+        /* The x86 code read these as node[0] (type), node[0xd] (next) and node[0xe] (point count). */
+        for (shape = pCar->collision_info->shape; shape != NULL; shape = shape->common.next) {
+            if (shape->common.type == kCollisionShapeType_Polyhedron
+                    || shape->common.type == kCollisionShapeType_Wireframe_Polyhedron) {
+                result = result + 1 + shape->polyhedron.polyhedron.count_points * 6;
+            }
         }
         return result;
     }
@@ -13947,7 +13966,7 @@ void C2_NAKED C2_HOOK_FASTCALL UpdateCrushPainList(void) {
             tCar_crush_spec* car_crush = car->car_crush_spec;
             int j;
 
-            if (item->field_0x0 == 0) {
+            if (item->field_0x0 == NULL) {
                 for (j = 0; j < car_crush->field_0x2b0; j++) {
                     ReAttachBit(car, car_crush->field_0x2b4[j].field_0x4, car_crush->field_0x2b4[j].field_0x0, NULL);
                 }
@@ -13960,16 +13979,16 @@ void C2_NAKED C2_HOOK_FASTCALL UpdateCrushPainList(void) {
                 int found = 0;
 
                 for (j = 0; j < car_crush->field_0x2b0; j++) {
-                    if (car_crush->field_0x2b4[j].field_0x0 == (br_actor*)item->field_0x0) {
-                        ReAttachBit(car, car_crush->field_0x2b4[j].field_0x4, (br_actor*)item->field_0x0, NULL);
+                    if (car_crush->field_0x2b4[j].field_0x0 == item->field_0x0) {
+                        ReAttachBit(car, car_crush->field_0x2b4[j].field_0x4, item->field_0x0, NULL);
                         MungeDetachLists(car_crush);
                         found = 1;
                     }
                 }
                 if (!found) {
                     for (j = 0; j < car_crush->field_0x270; j++) {
-                        if (car_crush->field_0x274[j].field_0x0 == (br_actor*)item->field_0x0) {
-                            ReAttachBit(car, car_crush->field_0x274[j].field_0x4, (br_actor*)item->field_0x0, car_crush->field_0x274[j].field_0x8);
+                        if (car_crush->field_0x274[j].field_0x0 == item->field_0x0) {
+                            ReAttachBit(car, car_crush->field_0x274[j].field_0x4, item->field_0x0, car_crush->field_0x274[j].field_0x8);
                             MungeDetachLists(car_crush);
                         }
                     }
@@ -25033,10 +25052,10 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004321d0(tCar_spec* pCar, br_actor* pActor, c
             flap->field_0x8 = (tS16)(new_max_angle - new_min_angle);
             if ((tU16)(flap->field_0x8) < (tU16)(current_flap_angle - (tS16)new_min_angle)) {
                 if ((tU16)(current_flap_angle - (tS16)new_max_angle) < 0x7ff8) {
-                    PipeSingleFlap((uintptr_t)pActor, (tU16)((tS16)new_max_angle - current_flap_angle));
+                    PipeSingleFlap(pActor, (tU16)((tS16)new_max_angle - current_flap_angle));
                     flap->field_0x4 = (tS16)new_max_angle;
                 } else {
-                    PipeSingleFlap((uintptr_t)pActor, (tU16)((tS16)new_min_angle - current_flap_angle));
+                    PipeSingleFlap(pActor, (tU16)((tS16)new_min_angle - current_flap_angle));
                     flap->field_0x4 = (tS16)new_min_angle;
                 }
                 BrMatrix34Translate(&pActor->t.t.mat,
@@ -27042,65 +27061,31 @@ void C2_NAKED C2_HOOK_FASTCALL ReceivedCrush(tU8* pContents) {
 void C2_NAKED C2_HOOK_FASTCALL FUN_0043cd60(void* pParam) {
 #ifndef CARPOCALYPSE2_MATCHING
     tCar_crush_spec* crush;
-    int found;
+    br_actor* found;
     int i;
-    int* piVar4;
     int count;
     tCar_spec* car;
+    tU8 uid;
 
     if (gCount_net_crush_reattach_bit_list != 8) {
         car = NetCarFromPlayerID(*(tPlayer_ID*)((tU8*)pParam + 4));
         if (car != NULL) {
             crush = car->car_crush_spec;
-            found = 0;
+            uid = *((tU8*)pParam + 8);
+            found = NULL;
             if (crush != NULL) {
-                i = 0;
-                if (0 < crush->field_0x2b0) {
-                    piVar4 = (int*)&crush->field_0x2b4[0].field_0x8;
-                    do {
-                        if (*(char*)((tU8*)(*piVar4) + 0x190) == *(char*)((tU8*)pParam + 8)) {
-                            found = (int)crush->field_0x2b4[i].field_0x0;
-                            goto found_first;
-                        }
-                        i++;
-                        piVar4 = piVar4 + 5;
-                    } while (i < crush->field_0x2b0);
+                found = FindCrushBitActorByUID(crush->field_0x2b4, crush->field_0x2b0, uid);
+                if (found == NULL) {
+                    found = FindCrushBitActorByUID(crush->field_0x274, crush->field_0x270, uid);
                 }
             }
-            found = 0;
-found_first:
-            if (found == 0) {
-                found = 0;
-                if (crush != NULL) {
-                    i = 0;
-                    if (0 < crush->field_0x270) {
-                        piVar4 = (int*)&crush->field_0x274[0].field_0x8;
-                        do {
-                            if (*(char*)((tU8*)(*piVar4) + 0x190) == *(char*)((tU8*)pParam + 8)) {
-                                found = (int)crush->field_0x274[i].field_0x0;
-                                goto found_second;
-                            }
-                            i++;
-                            piVar4 = piVar4 + 5;
-                        } while (i < crush->field_0x270);
-                    }
-                }
-                found = 0;
-found_second:
-                if (found == 0) {
+            if (found == NULL) {
+                return;
+            }
+            for (i = 0; i < gCount_net_crush_reattach_bit_list; i++) {
+                if (gNet_crush_reattach_bit_list[i].field_0x0 == found) {
                     return;
                 }
-            }
-            i = 0;
-            if (0 < gCount_net_crush_reattach_bit_list) {
-                piVar4 = (int*)gNet_crush_reattach_bit_list;
-                do {
-                    if (*piVar4 == found) {
-                        return;
-                    }
-                    i++;
-                    piVar4 = piVar4 + 3;
-                } while (i < gCount_net_crush_reattach_bit_list);
             }
             count = gCount_net_crush_reattach_bit_list;
             gNet_crush_reattach_bit_list[count].car = car;
@@ -30212,7 +30197,7 @@ float C2_NAKED C2_HOOK_FASTCALL ComputeCarImpact(register tCar_spec* pCar, regis
                 if (gNet_mode == eNet_mode_host) {
                     found = 0;
                     for (j = 0; j < gCount_net_crush_reattach_bit_list; j++) {
-                        if (gNet_crush_reattach_bit_list[j].field_0x0 == (tU32)pBit->field_0x0) {
+                        if (gNet_crush_reattach_bit_list[j].field_0x0 == pBit->field_0x0) {
                             found = 1;
                             break;
                         }
@@ -32609,7 +32594,7 @@ float C2_NAKED C2_HOOK_FASTCALL ApplySmashTriggerEffect(tSmashable_item_spec* pS
         pArg4, pActor, time, (undefined4)gCount_shrapnel_shower_calls,
         (pActor != NULL) ? &actor_to_world : NULL,
         have_bounds ? &bounds : NULL,
-        &gZero_vector__smash, pArg3, (undefined4)(uintptr_t)pArg6, pArg8);
+        &gZero_vector__smash, pArg3, pArg6, pArg8);
     return pSpec->mode_data.shrapnel.removal_threshold;
 #else
     __asm {

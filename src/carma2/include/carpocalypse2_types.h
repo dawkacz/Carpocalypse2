@@ -4499,7 +4499,7 @@ typedef struct tCrush_net_full_detach_bit_list_item {
 } tCrush_net_full_detach_bit_list_item;
 
 typedef struct tCrush_net_reattach_bit_list_item {
-    undefined4 field_0x0;
+    br_actor* field_0x0; /* bit actor to reattach; NULL = reattach every detached bit of the car */
     tCar_spec* car;
     tU32 field_0x8;
 } tCrush_net_reattach_bit_list_item;
