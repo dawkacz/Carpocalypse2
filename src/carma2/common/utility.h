@@ -18,6 +18,7 @@ extern int C2_HOOK_FASTCALL CheckQuit(void);
 
 extern double C2_HOOK_FASTCALL sqr(double pN);
 
+/* Random integer in [pA, pB] inclusive; correct for any RAND_MAX >= 0x7fff. */
 extern int C2_HOOK_FASTCALL IRandomBetween(int pA, int pB);
 
 extern int C2_HOOK_FASTCALL PercentageChance(int pC);
@@ -26,6 +27,7 @@ extern int C2_HOOK_FASTCALL IRandomPosNeg(int pN);
 
 extern float C2_HOOK_FASTCALL signf(float pValue);
 
+/* Random float in [pA, pB) (pA + u * (pB - pA), u = 15-bit rand / 2^15); correct for any RAND_MAX >= 0x7fff. */
 extern float C2_HOOK_STDCALL FRandomBetween(float pA, float pB);
 
 extern float C2_HOOK_STDCALL FRandomPosNeg(float pN);
@@ -33,6 +35,10 @@ extern float C2_HOOK_STDCALL FRandomPosNeg(float pN);
 extern br_scalar C2_HOOK_STDCALL SRandomBetween(br_scalar pA, br_scalar pB);
 
 extern br_scalar C2_HOOK_STDCALL SRandomPosNeg(br_scalar pN);
+
+/* Chance roll: returns 1 when (15-bit rand / 2^15) <= pChance * pScale * 0.001 (so pChance 1000 with pScale 1 always
+ * succeeds and pChance 0 practically never does), else 0. */
+extern int C2_HOOK_FASTCALL FUN_00513720(int pChance, float pScale);
 
 extern void C2_HOOK_FASTCALL PathCat(char* pDestn_str, const char* pStr_1, const char* pStr_2);
 

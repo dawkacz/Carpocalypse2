@@ -179,9 +179,79 @@ static void test_scalar_and_random_helpers(void) {
         float fr = FRandomBetween(-2.f, 3.f);
         int pn = IRandomPosNeg(4);
         ExpectTrue("IRandomBetween in range", r >= -3 && r <= 5);
-        ExpectTrue("FRandomBetween in range", fr >= -2.f && fr <= 3.f);
+        ExpectTrue("FRandomBetween in range", fr >= -2.f && fr < 3.f);
         ExpectTrue("IRandomPosNeg in range", pn >= -4 && pn <= 4);
     }
+}
+
+/* Regression: the random helpers assume the original's 15-bit rand() (0..0x7fff). On runtimes with a
+ * wider RAND_MAX (glibc: 0x7fffffff) they used to return values far outside [pA, pB]. Invariant: for any
+ * RAND_MAX every helper stays within its documented range, covers the whole range, and is roughly
+ * uniform (so the mean sits at the midpoint). */
+static void test_random_helpers_any_rand_max(void) {
+    enum { N = 20000 };
+    int i;
+    int seen[10] = { 0 };
+    int chance_hits = 0;
+    int always_hits = 0;
+    int never_hits = 0;
+    double f_sum = 0.0;
+    float f_min = 1e9f;
+    float f_max = -1e9f;
+    float s_min = 1e9f;
+    float s_max = -1e9f;
+    float pn_min = 1e9f;
+    float pn_max = -1e9f;
+    float spn_min = 1e9f;
+    float spn_max = -1e9f;
+
+    srand(2024);
+    for (i = 0; i < N; i++) {
+        int ir = IRandomBetween(0, 9);
+        float fr = FRandomBetween(-2.f, 3.f);
+        float sr = (float)SRandomBetween(-2.f, 3.f);
+        float fpn = FRandomPosNeg(4.f);
+        float spn = (float)SRandomPosNeg(4.f);
+
+        ExpectTrue("IRandomBetween(0,9) in range", ir >= 0 && ir <= 9);
+        if (ir >= 0 && ir <= 9) {
+            seen[ir]++;
+        }
+        ExpectTrue("FRandomBetween(-2,3) in [pA,pB)", fr >= -2.f && fr < 3.f);
+        ExpectTrue("SRandomBetween(-2,3) in [pA,pB)", sr >= -2.f && sr < 3.f);
+        ExpectTrue("FRandomPosNeg(4) in [-4,4)", fpn >= -4.f && fpn < 4.f);
+        ExpectTrue("SRandomPosNeg(4) in [-4,4)", spn >= -4.f && spn < 4.f);
+
+        f_sum += fr;
+        f_min = fr < f_min ? fr : f_min;
+        f_max = fr > f_max ? fr : f_max;
+        s_min = sr < s_min ? sr : s_min;
+        s_max = sr > s_max ? sr : s_max;
+        pn_min = fpn < pn_min ? fpn : pn_min;
+        pn_max = fpn > pn_max ? fpn : pn_max;
+        spn_min = spn < spn_min ? spn : spn_min;
+        spn_max = spn > spn_max ? spn : spn_max;
+
+        chance_hits += FUN_00513720(500, 1.f);
+        always_hits += FUN_00513720(1000, 1.f);
+        never_hits += FUN_00513720(0, 1.f);
+    }
+
+    for (i = 0; i < 10; i++) {
+        ExpectTrue("IRandomBetween(0,9) hits every value", seen[i] > N / 20);
+    }
+    ExpectTrue("FRandomBetween reaches near pA", f_min < -1.99f);
+    ExpectTrue("FRandomBetween reaches near pB", f_max > 2.99f);
+    ExpectNear("FRandomBetween mean is the midpoint", f_sum / N, 0.5, 0.1);
+    ExpectTrue("SRandomBetween covers the range", s_min < -1.99f && s_max > 2.99f);
+    ExpectTrue("FRandomPosNeg covers the range", pn_min < -3.9f && pn_max > 3.9f);
+    ExpectTrue("SRandomPosNeg covers the range", spn_min < -3.9f && spn_max > 3.9f);
+
+    /* FUN_00513720 compares rand/2^15 against chance*scale/1000: a 50% chance must hit about half the time,
+     * 100% always, 0% (almost) never. */
+    ExpectTrue("FUN_00513720 50% is about half", chance_hits > N * 45 / 100 && chance_hits < N * 55 / 100);
+    ExpectInt("FUN_00513720 100% always hits", always_hits, N);
+    ExpectTrue("FUN_00513720 0% practically never hits", never_hits <= 3);
 }
 
 static void test_plane_timer_colour_and_actors(void) {
@@ -387,6 +457,7 @@ static const tTest g_tests[] = {
     { "dr_matrix_rotations", test_dr_matrix_rotations },
     { "strings_and_paths", test_strings_and_paths },
     { "scalar_and_random_helpers", test_scalar_and_random_helpers },
+    { "random_helpers_any_rand_max", test_random_helpers_any_rand_max },
     { "plane_timer_colour_and_actors", test_plane_timer_colour_and_actors },
 #if defined(_M_IX86)
     { "asm_fast_trig", test_asm_fast_trig },
