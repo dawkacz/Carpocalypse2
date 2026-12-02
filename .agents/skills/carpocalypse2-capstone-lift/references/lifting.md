@@ -73,3 +73,30 @@ After `fcom` / `fcomp` / `fcompp`, `fnstsw ax` leaves the condition in AH:
 `test ah, 0x41` / `je` is "ST > source". `test ah, 0x40` / `jne` is "equal". Copy the branch sense. An inverted compare here is bug pattern 11.
 
 `call _ftol` truncates st(0) to an int and pops it. A C cast `(int)` matches that; `BrRadianToAngle` does not (bug pattern 17). Copy integer angle constants from the immediate, not from a degree conversion.
+
+Precision: only what the asm stores (`fst` / `fstp` to memory) is a float. A chain of x87 operations
+between stores runs at 80 bits, so write it in `double` and round at the store. Rounding every step to
+float shifts results where values cancel or sit on a truncation edge (bug pattern 18).
+
+## Data the source does not have
+
+Sometimes the code is ported but its data is not: a matching-only `gMatchData_00659270[16]` dummy, or a
+table the C needs. Read it from the exe with pefile and rebuild it as a C initialiser:
+
+```python
+import pefile, struct
+pe = pefile.PE("CARMA2_HW.EXE"); base = pe.OPTIONAL_HEADER.ImageBase
+words = struct.unpack("<75I", pe.get_data(0x659270 - base, 75 * 4))   # sizeof / 4 of the struct
+```
+
+Lay the words over the struct's fields in order (on x86 every int, float and pointer is one word).
+Map pointer-sized values back to names with the `// FUNCTION:` / `// GLOBAL: CARMA2_HW 0x...` markers in
+the source; a pointer into data that has no marker (flicettes, mouse areas) is another table to dump
+the same way. A function pointer with no C name may be a one-instruction thunk: disassemble it
+(`0x4943f0` was just `jmp FadePaletteDown`, ported as `QuitVerifyStart`). Values the code patches at
+run time (the quit screen's `first_opening_flic`) stay in the initialiser at their file value and
+are set by the code as before. `DoVerifyQuit`'s spec in `mainmenu.c` is the worked example.
+
+Constants (`// GLOBAL` floats and doubles) are checked in bulk by
+`carpocalypse2-port-verification/scripts/check_constants.py`.
+

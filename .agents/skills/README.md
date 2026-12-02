@@ -31,16 +31,20 @@ then checked the same way as any other port.
 | `resolve_trace.py` | gameplay-diagnostics | caller addresses in `c2_trace.log` → function names |
 | `src/carma2/tests/physics_tests.c` | gameplay-diagnostics | offline physics behaviour tests and C-vs-asm differential tests (`c2_physics_tests.exe`) |
 | `src/carma2/tests/damage_tests.c` | gameplay-diagnostics | car-damage C ports vs the original asm on the same inputs (`c2_damage_tests.exe`) |
-| `src/carma2/tests/collision_tests.c` | — | raycast, bounds, sphere/face/polyhedron collision, and hull unit tests (`c2_collision_tests.exe`) |
-| `src/carma2/tests/math_util_tests.c` | — | fast trig, matrix rotation, string, path, and utility unit tests (`c2_math_util_tests.exe`) |
+| `src/carma2/tests/collision_tests.c` | port-verification | collision and hull unit tests, plus C-vs-asm benches `asm_collision_leaves` and `asm_hull` (`c2_collision_tests.exe`) |
+| `src/carma2/tests/math_util_tests.c` | port-verification | trig, string, path and utility unit tests, plus the C-vs-asm trig bench `asm_*` (`c2_math_util_tests.exe`) |
 | `src/carma2/tests/car_tests.c` | — | car damage units, suspension, bounds, and APO unit tests (`c2_car_tests.exe`) |
 | `src/carma2/tests/gameplay_tests.c` | — | smashing, shrapnel, and crush helper unit tests (`c2_gameplay_tests.exe`) |
-| `asm_extract.py` | port-verification | original asm of functions into a compilable harness (closure, bridges, jump tables) |
+| `asm_extract.py` | port-verification | original asm of functions into a compilable harness (closure, bridges, jump tables; `--exe` resolves original data addresses) |
+| `src/carma2/tests/regen_asm_*.sh` | port-verification | rebuild each bench's `asm_*.c` from the source (trig, collision, hull, physics leaves, damage) |
+| `naked_status.py` | port-verification | naked functions per file and which C bodies a C-vs-asm bench covers; leaves first |
+| `check_constants.py` | port-verification | every `// GLOBAL` float/double constant vs the bytes in the original exe |
 | `capstone_disasm.py` | capstone-lift | one function of `CARMA2_HW.EXE` as asm, with calls, stack args and jump tables named (`pip install capstone pefile`) |
 | `offsets.py` | port-verification | struct field offsets / sizes as MSVC lays them out (32 or 64-bit) |
 | `scalar_triples.py` | port-verification | finds separate scalar locals used as one vector (a recurring port bug) |
 | `hash_cheat.py` | cheats-and-switches | hash a candidate cheat code |
 
 Builds: `build32` is VS 2019 x86 + Ninja (`cmake --build build32` from a `vcvars32.bat` shell);
-`build64` is VS 18 x64. The scripts assume the 32-bit build. Temporary diagnostic code is marked and
+`build64` is VS 18 x64. The scripts assume the 32-bit build. Both trees build the tests too: run
+`ctest --test-dir build32 --output-on-failure` and the same for `build64` after a change. Temporary diagnostic code is marked and
 removed before a task is reported done.

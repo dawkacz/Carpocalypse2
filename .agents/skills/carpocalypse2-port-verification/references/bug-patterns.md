@@ -92,6 +92,60 @@ exponent; see `LooksLikeFloat` in `damage_tests.c`.
 
 The original often uses exact integers: `0x31c4` (3.5 x 3640, "about 70 degrees"), a step of 3640. `BrDegreeToAngle(70)` is 12743, three units off, so a clamped bend was not the original value and the clamp/snap boundaries moved. Copy angle constants from the asm, not from their meaning in degrees, and convert angles the way the asm does (`(int)(atan2(...) * gDOUBLE_00589ad0)`, a truncation, not `BrRadianToAngle`).
 
+## 18. Float temporaries where the original keeps 80-bit x87 values
+
+VC5 leaves intermediates on the x87 stack (80-bit) and rounds only when it stores to memory. A C port
+that rounds every step to float differs where the maths is sensitive:
+- **Cancellation**: a cross product of nearly parallel edges, `dist^2 - proj^2`. The hull builders got a
+  zero-length normal, fell back to (1, 0, 0) and kept different hull points (fixed with
+  `HullCrossNormalise` in physics.c). `FUN_0045e020` (sphere vs vertex) had contact normals off ~1e-4.
+- **Truncation edges**: a br_angle of 2996.0001 or an `(int)` cast flips one unit when the float input is
+  a hair lower (`InterpolateSingleObject`'s |omega|).
+- **Tie-breaks**: comparing two sums that are equal in exact arithmetic (`FUN_00422030`).
+
+Fix: read which values the asm stores (`fst` / `fstp` to memory, or passes in memory). Keep those
+`float`; make the rest `double` (`(float)(expression in double)` at each store). Making everything
+`double` is not the fix either: values the asm does store become more precise than the original
+(`FUN_0045d920` got worse that way).
+
+## 19. Two struct fields with swapped names
+
+The port named `tPhysics_object` 0x13c `radius_squared` and 0x140 `radius`; the original stores the
+radius at 0x13c and its square at 0x140. Readers ported by offset were right by accident, the writer
+ported by name (`UpdateCollisionObject`) was wrong, so pedestrians avoided objects by r instead of
+r^2. When a value looks "squared vs not", check the writer's asm for *which offset* gets the sqrt, then
+grep every reader by field name and by offset before swapping names.
+
+## 20. A wrong value in a `// GLOBAL` constant
+
+`gUNK_0058a038` held -0.002f; the original has -0.005. reccmp's function scores cannot see it, and a
+differential test linking the same native symbol is wrong on both sides. `scripts/check_constants.py`
+compares all ~570 float/double constants with the exe.
+
+## 21. A typo in one term of a symmetric formula
+
+`DRMatrix34Rotate` wrote `m[0][1] = s*x + t*x*y`; the axis-angle matrix has `s*z` there. Every
+arbitrary-axis rotation was skewed. Formulas built from near-identical terms (rotation matrices,
+cross products, 3x3 inverses) need a differential test, not a read-through.
+
+## 22. Pointers packed into int-sized slots (x64)
+
+A callback context passed as `int[2] = { buffer, filter }` (`FUN_0045a7f0`) and loop guards written as
+`(int)ptr < (int)end` work on x86 and cut pointers on x64 (C4311 warnings). Use `void*` arrays and
+compare pointers directly.
+
 ## Not bugs: the original's own quirks
 
 `matching 1.0` in `reccmp-report/report.json`, for a function that is plain C even in the matching build, means the C is byte-identical to the original. Quirks there are original behaviour, so keep them. Examples: the `j >= i` insert-shift in `AddObjectObjectForce` (it copies the record before the slot), and `&= 0x1` where a flag was meant to be cleared, in `PHILSetObjectProperty`. For a C2_NAKED function, the score only covers the asm. Its C port is unverified until you test it.
+
+Confirmed against the asm (C2_NAKED functions, so by a bench, not by reccmp), keep these too:
+- `PHILGetObjectProperty` returns 0 whenever `gPHIL_enabled` is set.
+- `SphereFaceCollide`, two-sided face hit from behind: flips the normal but not the start distance, so
+  t clamps to 1.
+- `PickBoundsTestRay__raycast` takes the ray direction negated (BRender pick convention);
+  `PickBoundsTestRay__finteray` does not.
+- `CastRayDownThruFaces` casts a unit-length ray, so it only finds faces within reach.
+- `PointSphereCollision` reports only points in the shell r < d < r + 0.002.
+- Collision box/polyhedron normals point *into* the shape (`n.p + d >= 0` inside).
+- `DRstrlwr` upper-cases.
+- `FUN_004b9650` calls `PhysicsError(8)` (exit) for a translation joint in `physics_joint1`.

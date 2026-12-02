@@ -5,7 +5,8 @@ description: >-
   function to C. Use when the user mentions Capstone, disassembling
   CARMA2_HW.EXE or Carma2_SW.exe, a stub with no __asm block, or turning
   binary or asm into C for this port. Also use when a // FUNCTION: CARMA2_HW
-  address has no matching asm in the source.
+  address has no matching asm in the source, or when a table or
+  struct initialiser (e.g. an interface spec) exists only in the exe.
 ---
 
 # Carpocalypse2 Capstone lift (binary to asm to C)

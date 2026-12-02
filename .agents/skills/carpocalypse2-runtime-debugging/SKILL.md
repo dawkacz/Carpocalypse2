@@ -19,6 +19,11 @@ Related skills: `carpocalypse2-gameplay-diagnostics` (the game runs but plays wr
 ## Workflow that works
 
 1. **Build.** `build32` uses VS 2019 x86 + Ninja; `build64` uses VS 18 x64. Run `cmake --build build32` from a shell where `vcvars32.bat` has been called (a two-line .bat is easiest). `LNK1104: cannot open carpocalypse2.exe` means the game is still running: ask the user to close it, and don't kill it yourself.
+   ```bat
+   @call "C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Auxiliary\Build\vcvars32.bat" >nul
+   cd /d "%~dp0" && cmake --build build32 2>&1
+   ```
+   (build64: `C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat`.) Write the .bat with the file-writing tool, not `printf`/`echo` from Git Bash, which turns `\b`, `\r`, `\1` in the paths into control characters. `'vswhere.exe' is not recognized` from vcvars is harmless. The whole tree includes the test executables: after any change run `ctest --test-dir build32 --output-on-failure` and the same for build64 (the C-vs-asm parts are x86-only and compile out of build64).
 2. **The user plays, you read the evidence.** You can't drive the game. Ask the user to reproduce the problem, then:
    - **Crash, already happened:** read the fault offset from the Application event log, then resolve it with `map_lookup.py`:
      ```powershell

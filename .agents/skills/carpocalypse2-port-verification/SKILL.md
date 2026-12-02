@@ -2,11 +2,14 @@
 name: carpocalypse2-port-verification
 description: >-
   Port and verify Carpocalypse2 C code against the original x86 asm (the
-  CARPOCALYPSE2_MATCHING __asm blocks). Use whenever porting a
-  NOT_IMPLEMENTED / asm-only function to C, reviewing a port, chasing a bug
-  that leads into ported code, comparing asm vs C outputs (differential test,
-  in-game shadow hook), checking struct field offsets or 32/64-bit layout,
-  mapping jump tables, or looking up the catalogue of port bug patterns.
+  CARPOCALYPSE2_MATCHING __asm blocks and the original CARMA2_HW.EXE). Use
+  whenever porting a NOT_IMPLEMENTED / asm-only function to C, verifying the
+  C bodies of naked (C2_NAKED) functions or "getting the game to run on C
+  only", writing or extending a C-vs-asm bench, reviewing a port, chasing a
+  bug that leads into ported code, comparing asm vs C outputs (differential
+  test, in-game shadow hook), checking constants or struct field offsets or
+  32/64-bit layout, mapping jump tables, or looking up the catalogue of port
+  bug patterns and the original's quirks.
 ---
 
 # Carpocalypse2 Port Verification
@@ -14,6 +17,12 @@ description: >-
 Related skills: `carpocalypse2-gameplay-diagnostics` (finding *which* function misbehaves from a gameplay symptom), `carpocalypse2-runtime-debugging` (crashes, hangs, `listing.py` / `map_lookup.py`).
 
 Use these scripts when porting functions from `#else __asm { ... }` blocks (`CARPOCALYPSE2_MATCHING`) to C, or when verifying struct layouts and field offsets.
+
+**Where the port stands.** build32 and build64 already compile only C (the asm bodies exist for the
+matching build). What is left: the C bodies of ~1000 naked functions that nothing has compared with
+the original yet (`python .agents/skills/carpocalypse2-port-verification/scripts/naked_status.py`), a
+few unreachable `NOT_IMPLEMENTED()` sites, and data that only the exe has. The original
+`CARMA2_HW.EXE` sits untracked in the repo root: never commit it.
 
 ## Extracting Original Assembly
 
@@ -35,23 +44,27 @@ Use these scripts when porting functions from `#else __asm { ... }` blocks (`CAR
 
 `python .agents/skills/carpocalypse2-port-verification/scripts/check_constants.py` compares every `// GLOBAL` float/double constant with the exe's bytes. reccmp's function scores never see a wrong constant, and the asm in a differential test links the same native symbol, so both sides would be wrong together. It found `gUNK_0058a038 = -0.002f` (original -0.005). Run it after adding constants.
 
-## Bulk C-vs-asm benches (verified naked functions)
+## Bulk C-vs-asm benches (verifying naked C bodies)
 
-A naked function's C body is what the native game runs, but reccmp scores only its asm. These benches run the C next to the extracted asm on thousands of random valid inputs (one "world" struct, snapshot, C, restore into the same memory, asm, compare word by word with float slack only for float-looking words):
+A naked function's C body is what the game runs, but reccmp scores only its asm. The benches run the C
+next to the extracted asm on thousands of random valid "worlds" (snapshot, C, restore into the same
+memory, asm, compare word by word). **How to write one, how to tell a bug from rounding noise from a
+wrong test, and the harness pitfalls are in [references/asm-benches.md](references/asm-benches.md):
+read it before adding a batch.**
 
 | Bench | Regenerate | Functions |
 |---|---|---|
 | `math_util_tests asm_*` | `sh src/carma2/tests/regen_asm_trig.sh` | all 20 naked trig.c functions (fast trig, DRMatrix rotations) |
 | `collision_tests asm_collision_leaves` | `sh src/carma2/tests/regen_asm_collision.sh` | 18 leaf collision routines of finteray.c / raycast.c |
-| `physics_tests asm_physics_leaves` | `sh src/carma2/tests/regen_asm_physics_leaves.sh` | 25 physics.c routines (+ `DRVector3Diminish`): torque/brake, bounds update and merge, levelling, interpolation, regrouping, joint translation/friction/classification, 3x3 inverse, joint axes, solver velocity terms, RQ decomposition + back-substitution, tree flatten/walks, drag, `PHILGetObjectProperty` |
 | `collision_tests asm_hull` | `sh src/carma2/tests/regen_asm_hull.sh` | convex-hull builders: `ConvexHull3D` (+ tetrahedron, add-point, plane builder), vertex reduction `FUN_00422030`, model to hull `FUN_00422400`, budgeted hull `FUN_004222c0` |
+| `physics_tests asm_physics_leaves` | `sh src/carma2/tests/regen_asm_physics_leaves.sh` | 25 physics.c routines (+ `DRVector3Diminish`): torque/brake, bounds update and merge, levelling, interpolation, regrouping, joint translation/friction/classification, 3x3 inverse, joint axes, solver velocity terms, RQ decomposition + back-substitution, tree flatten/walks, drag, `PHILGetObjectProperty` |
 | `damage_tests`, `physics_tests` | see gameplay-diagnostics references | car damage, solver pieces |
 
-Found so far: the hull builders took plane normals from a float cross product, which cancels for nearly parallel edges and fell back to (1,0,0) where the original (80-bit) still found the plane, so car/object collision hulls kept different points (`HullCrossNormalise` in physics.c); `tPhysics_object` had `radius` / `radius_squared` swapped (0x13c is the radius, 0x140 its square; `UpdateCollisionObject` wrote them crossed, so pedestrians avoided objects using r instead of r^2); `DRMatrix34Rotate` used `s*x` for `m[0][1]` (skewed every arbitrary-axis rotation); `FUN_0045e020` rounded x87-register intermediates to float (contact normals off ~1e-4). `FUN_0045d920` keeps a documented ~1e-4 residual (looser tolerance in the bench). When a test disagrees with the C, check the asm before "fixing" the C: several test expectations written from intuition were wrong (inward plane normals, `DRstrlwr` upper-cases, 1-degree trig tables).
-
-Layout: VC5 encoded `[esp]` as `[esp + 0]` (disp8). `asm_extract.py` emits those bytes for `mov [esp], reg` / `mov reg, [esp]` and for padding `lea`s, otherwise a function with a jump table comes out shorter and `ASM_RelocateJumpTables()` returns non-zero (the physics bench fails on that). Precision: where a C port rounds an intermediate to float that the asm keeps on the x87 stack, values on a truncation edge (a `br_angle`, an int cast) can flip; compute it in double like the asm (`InterpolateSingleObject` |omega|).
-
-To add a batch: pick leaf functions (few callees), extract with `--closure --exe`, bridge C-only fastcall callees with `--thunk NAME=N`, declare `CALL_ASM_` prototypes (a float return is still in st(0)), build the world, add `COLL_DIFF`-style comparisons.
+Real port bugs these found (details in `references/bug-patterns.md` 18-22): hull plane normals from a
+float cross product (car/object collision hulls kept different points), `tPhysics_object`
+`radius` / `radius_squared` swapped (pedestrian avoidance distance), a `DRMatrix34Rotate` typo, a wrong
+constant (`gUNK_0058a038`), x87-precision losses in `FUN_0045e020`, `InterpolateSingleObject` and
+`FUN_00422030`. About as many *test* expectations were wrong as code: check the asm first.
 
 ## Functions with no `__asm` block (port-written stubs)
 
@@ -84,9 +97,9 @@ lift it to C with `carpocalypse2-capstone-lift` (`capstone_disasm.py`). A call t
 
 ## Differential test: original asm vs C port
 
-The original exe is missing, but the matching `__asm` blocks are the original code. Run both on the same inputs and compare outputs bit for bit:
+The matching `__asm` blocks are the original code (and the original exe is in the repo root for data and for anything the source lacks). Run both on the same inputs and compare outputs bit for bit. For leaf routines, random valid inputs in a bench (above) are quicker; record real inputs when the function needs whole game state:
 
-1. **Record real inputs.** Add a temporary env-gated dump to the C function, e.g. `C2_DUMP_LCP=path`, that writes its inputs (arguments plus the globals it reads) to a file for the first N calls. Have the user play a race. Don't use random inputs: the original code assumes valid game state and crashes on random data.
+1. **Record real inputs.** Add a temporary env-gated dump to the C function, e.g. `C2_DUMP_LCP=path`, that writes its inputs (arguments plus the globals it reads) to a file for the first N calls. Have the user play a race. Purely random inputs crash code that assumes valid game state; random but *valid* worlds (the benches) are fine.
 2. **Build a harness.** `asm_extract.py <file> <fn> [callees...] -o asm_fn.c` gives `ASM_<fn>`. Write a small driver that loads each recorded input, runs `ASM_<fn>` and the C `<fn>` on copies, and `memcmp`s the outputs (print the first differing field). Link it against `build32`'s libs. Define any matching-only globals the link reports missing.
 3. **Read the result.** 0/N different means the port matches. If some differ, print the first differing call's inputs, and step through the asm listing (`--mode listing`) next to the C.
 4. **Or shadow it in game.** In the C function, save the inputs, run `ASM_<fn>` on a copy, compare, and log mismatches under an env var. This tests the inputs that real play produces. Remove it afterwards.
