@@ -9622,6 +9622,15 @@ tFollow_path_result C2_NAKED C2_HOOK_FASTCALL ProcessFollowPath(tOpponent_spec* 
         }
         return eFPR_OK;
     case ePOC_run:
+#ifndef CARPOCALYPSE2_MATCHING
+        /* port: a projected-route section (>= 20000) past the end of next_sections. NewCalcGetNearPlayerRoute leaves
+         * the list empty when no path section is "near" the car (its position is NaN/inf), and the section lookups
+         * then fall through to the pursuee trail with a NULL pursuee and crash (GetStraight). Report end of path
+         * so the objective recalculates instead. */
+        if (data->section_no >= 20000 && pOpponent_spec->nnext_sections <= data->section_no - 20000) {
+            return eFPR_end_of_path;
+        }
+#endif
         if (data->cheating || pOpponent_spec->cheating != data->cheating) {
             return FollowCheatyPath(pOpponent_spec);
         }
@@ -16080,6 +16089,18 @@ void C2_NAKED C2_HOOK_FASTCALL NewCalcGetNearPlayerRoute(tOpponent_spec* pOppone
     if (pForce || pPursuee->field_0x155c != pOpponent_spec->players_section_when_last_calced_full_path) {
         section = FindNearestGeneralSection(NULL, &pOpponent_spec->car_spec->car_master_actor->t.t.translate.t, &direction, &intersect, &distance);
         if (section < 0) {
+#ifndef CARPOCALYPSE2_MATCHING
+            /* port: the nearest-section search only fails when the car position is not finite; log the car's
+             * physics state to find what blew it up. */
+            {
+                const tPhysics_object* ci = pOpponent_spec->car_spec->collision_info;
+                const br_vector3* p = &pOpponent_spec->car_spec->car_master_actor->t.t.translate.t;
+
+                dr_dprintf("NO-SECTION %s pos=(%g %g %g) v=(%g %g %g) omega=(%g %g %g) M=%g",
+                    pOpponent_spec->car_spec->driver_name, p->v[0], p->v[1], p->v[2],
+                    ci->v.v[0], ci->v.v[1], ci->v.v[2], ci->omega.v[0], ci->omega.v[1], ci->omega.v[2], ci->M);
+            }
+#endif
             PDEnterDebugger("No path section near us. THIS CAN'T HAPPEN!");
             return;
         }

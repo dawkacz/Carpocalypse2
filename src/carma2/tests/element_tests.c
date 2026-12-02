@@ -527,6 +527,28 @@ static void test_x86_offsets_of_named_fields(void) {
 #endif
 }
 
+/* An opponent whose projected route is empty (no path section near the car) must not be driven along section
+ * 20000: the lookups would read a NULL pursuee's trail. ProcessFollowPath reports end of path instead. */
+static void test_follow_path_with_empty_route(void) {
+    static tOpponent_spec opponent;
+    static tCar_spec car;
+    static br_actor actor;
+    tFollow_path_result res;
+
+    memset(&opponent, 0, sizeof(opponent));
+    memset(&car, 0, sizeof(car));
+    memset(&actor, 0, sizeof(actor));
+    car.car_master_actor = &actor;
+    opponent.car_spec = &car;
+    opponent.nnext_sections = 0;
+    opponent.follow_path_data.section_no = 20000;
+    res = ProcessFollowPath(&opponent, ePOC_run, 0, 0, 0);
+    if (res != eFPR_end_of_path) {
+        printf("FAIL follow path with empty route: %d, expected end of path\n", (int)res);
+        g_failed = 1;
+    }
+}
+
 int main(void) {
     test_collectible_index();
     test_skid();
@@ -538,6 +560,7 @@ int main(void) {
     test_replay_apply_car_pos();
     test_replay_check_car_pos();
     test_x86_offsets_of_named_fields();
+    test_follow_path_with_empty_route();
     if (g_failed) {
         printf("element tests failed\n");
         return 1;
