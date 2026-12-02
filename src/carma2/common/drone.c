@@ -3202,14 +3202,11 @@ void C2_NAKED C2_HOOK_FASTCALL ProcessThisDrone(int pIndex) {
 int C2_NAKED C2_HOOK_FASTCALL InitialiseEditModelsEtc(void) {
 #ifndef CARPOCALYPSE2_MATCHING
     int uVar1;
-    tU16* puVar2;
     tS16* psVar6;
     int iVar4;
     int iVar7;
     int iVar8;
-    tU8* iVar5; /* node array base; was int, truncating the pointer on x64 */
     int local_c;
-    int local_8;
     int local_4;
     tU8 bVar3;
     br_material* uVar9; /* were tU32: truncated the materials on x64 */
@@ -3219,6 +3216,9 @@ int C2_NAKED C2_HOOK_FASTCALL InitialiseEditModelsEtc(void) {
     br_material* material2;
     tDrone_path_node* node;
     br_vector3* other_position;
+
+    C2_HOOK_BUG_ON(sizeof(tDrone_path_node) != 0x134);
+    C2_HOOK_BUG_ON(offsetof(tDrone_path_node, count_sections) != 0x12c);
 
     if (gStatic_drone_path_model_actor == NULL) {
         gStatic_drone_path_model_actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
@@ -3253,17 +3253,15 @@ int C2_NAKED C2_HOOK_FASTCALL InitialiseEditModelsEtc(void) {
     iVar7 = gCount_drone_path_nodes * 8;
     iVar8 = gCount_drone_path_nodes * 12;
     if (0 < gCount_drone_path_nodes) {
-        puVar2 = (tU16*)((tU8*)gDrone_path_nodes + 0x12c);
-        iVar4 = gCount_drone_path_nodes;
-        do {
-            uVar1 = *puVar2;
+        /* Index the node array by tDrone_path_node (0x134 bytes, no pointers so identical on x86/x64)
+         * instead of stepping raw 16-bit words from node + 0x12c (count_sections). */
+        for (iVar4 = 0; iVar4 < gCount_drone_path_nodes; iVar4++) {
+            uVar1 = gDrone_path_nodes[iVar4].count_sections;
             if (uVar1 > 0) {
                 iVar7 += uVar1 * 4;
                 iVar8 += uVar1 * 2;
             }
-            puVar2 += 0x9a;
-            iVar4--;
-        } while (iVar4 != 0);
+        }
     }
     if (iVar7 > gStatic_drone_path_model_vertex_capacity || iVar8 > gStatic_drone_path_model_face_capacity) {
         FUN_00452f40(gStatic_drone_path_model, iVar8, iVar7);
@@ -3302,44 +3300,35 @@ int C2_NAKED C2_HOOK_FASTCALL InitialiseEditModelsEtc(void) {
         } while (iVar7 < gCount_drone_path_nodes);
     }
 
-    local_4 = 0;
-    if (0 < gCount_drone_path_nodes) {
-        local_8 = 0;
-        iVar5 = (tU8*)gDrone_path_nodes;
-        do {
-            local_c = 0;
-            node = (tDrone_path_node*)(iVar5 + local_8);
-            psVar6 = (tS16*)((tU8*)node + 0xc);
-            while (1) {
-                bVar3 = node->field_0x12e & 1;
-                if (bVar3 != 0) {
-                    uVar1 = 1;
-                } else {
-                    uVar1 = node->count_sections;
-                }
-                if (local_c >= uVar1) {
-                    break;
-                }
-                if (bVar3 == 0 || *psVar6 >= 0) {
-                    if (bVar3 != 0) {
-                        material1 = gMat_dk_yel;
-                        material2 = gMat_lt_yel;
-                    } else {
-                        material1 = gMat_dk_grn;
-                        material2 = gMat_lt_grn;
-                    }
-                    other_position = &gDrone_path_nodes[*psVar6].position;
-                    MakeAISimpleEditSectionHere(gStatic_drone_path_model, iVar8, iVar4, node, other_position, material1, material2);
-                    iVar8 += 4;
-                    iVar4 += 2;
-                    iVar5 = (tU8*)gDrone_path_nodes;
-                }
-                local_c++;
-                psVar6 += 0x12;
+    /* Second pass: one edit section quad per used section. sections[local_c].node1 replaces the raw
+     * tS16 walk from node + 0xc (stride 0x24). */
+    for (local_4 = 0; local_4 < gCount_drone_path_nodes; local_4++) {
+        node = &gDrone_path_nodes[local_4];
+        for (local_c = 0;; local_c++) {
+            bVar3 = node->field_0x12e & 1;
+            if (bVar3 != 0) {
+                uVar1 = 1;
+            } else {
+                uVar1 = node->count_sections;
             }
-            local_4++;
-            local_8 += 0x134;
-        } while (local_4 < gCount_drone_path_nodes);
+            if (local_c >= uVar1) {
+                break;
+            }
+            psVar6 = &node->sections[local_c].node1;
+            if (bVar3 == 0 || *psVar6 >= 0) {
+                if (bVar3 != 0) {
+                    material1 = gMat_dk_yel;
+                    material2 = gMat_lt_yel;
+                } else {
+                    material1 = gMat_dk_grn;
+                    material2 = gMat_lt_grn;
+                }
+                other_position = &gDrone_path_nodes[*psVar6].position;
+                MakeAISimpleEditSectionHere(gStatic_drone_path_model, iVar8, iVar4, node, other_position, material1, material2);
+                iVar8 += 4;
+                iVar4 += 2;
+            }
+        }
     }
 
     if (iVar8 != 0) {

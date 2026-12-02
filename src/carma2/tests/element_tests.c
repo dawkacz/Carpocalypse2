@@ -5,6 +5,8 @@
 #include "sound.h"
 #include "piping.h"
 #include "globvars.h"
+#include "globvrme.h"
+#include "loading.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -593,6 +595,198 @@ static void test_ai_edit_section_quad(void) {
     expect_int("ai quad leaves other faces", faces[0].vertices[0] | faces[1].vertices[0], 0);
 }
 
+/* BuildDronePathNodeMesh: the three materials are real br_material pointers (the prototype used tU32, which
+ * truncated them above 4 GiB on x64).  Each face pair gets its own material, and the cube's 8 vertices sit at
+ * pPosition with y raised by 0.15 and each axis offset by +/-0.1 according to the corner bit table. */
+static void test_build_drone_path_node_mesh(void) {
+    static const tU8 corner_bits[8] = { 0, 2, 3, 1, 4, 6, 7, 5 };
+    static br_vertex vertices[16];
+    static br_face faces[24];
+    static br_model model;
+    br_vector3 pos;
+    br_material* mat1;
+    br_material* mat2;
+    br_material* mat3;
+    int i;
+    int axis;
+
+    memset(vertices, 0, sizeof(vertices));
+    memset(faces, 0, sizeof(faces));
+    memset(&model, 0, sizeof(model));
+    model.vertices = vertices;
+    model.faces = faces;
+    BrVector3Set(&pos, 10.f, 20.f, 30.f);
+    mat1 = (br_material*)FakePointer(0x1000);
+    mat2 = (br_material*)FakePointer(0x2000);
+    mat3 = (br_material*)FakePointer(0x3000);
+    BuildDronePathNodeMesh(&model, 8, 12, &pos, mat1, mat2, mat3);
+
+    for (i = 0; i < 8; i++) {
+        for (axis = 0; axis < 3; axis++) {
+            float base;
+
+            base = (axis == 1) ? 20.15f : pos.v[axis];
+            expect_near("drone mesh vertex", vertices[8 + i].p.v[axis], base + (((corner_bits[i] >> axis) & 1) ? -0.1f : 0.1f));
+            expect_near("drone mesh leaves other vertices", vertices[i].p.v[axis], 0.f);
+        }
+    }
+    expect_int("drone mesh face 0 material", faces[12].material == mat1, 1);
+    expect_int("drone mesh face 1 material", faces[13].material == mat1, 1);
+    expect_int("drone mesh face 2 material", faces[14].material == mat2, 1);
+    expect_int("drone mesh face 3 material", faces[15].material == mat2, 1);
+    expect_int("drone mesh face 4 material", faces[16].material == mat3, 1);
+    expect_int("drone mesh face 5 material", faces[17].material == mat3, 1);
+    expect_int("drone mesh face 6 material", faces[18].material == mat1, 1);
+    expect_int("drone mesh face 7 material", faces[19].material == mat1, 1);
+    expect_int("drone mesh face 8 material", faces[20].material == mat2, 1);
+    expect_int("drone mesh face 9 material", faces[21].material == mat2, 1);
+    expect_int("drone mesh face 10 material", faces[22].material == mat3, 1);
+    expect_int("drone mesh face 11 material", faces[23].material == mat3, 1);
+    expect_int("drone mesh face 0 vertices", faces[12].vertices[0] * 10000 + faces[12].vertices[1] * 100 + faces[12].vertices[2], 11 * 10000 + 10 * 100 + 9);
+    expect_int("drone mesh face 6 vertices", faces[18].vertices[0] * 10000 + faces[18].vertices[1] * 100 + faces[18].vertices[2], 12 * 10000 + 13 * 100 + 15);
+    expect_int("drone mesh face 11 smoothing", faces[23].smoothing, 0xffff);
+    expect_int("drone mesh leaves other faces", faces[0].material == NULL && faces[11].material == NULL, 1);
+}
+
+/* tDrone_path_node holds no pointers, so its layout is the same on x86 and x64: InitialiseEditModelsEtc indexes
+ * the node array by element (stride 0x134) and reads sections[n].node1 / count_sections instead of raw offsets. */
+static void test_drone_path_node_layout(void) {
+    expect_int("sizeof tDrone_path_node", (int)sizeof(tDrone_path_node), 0x134);
+    expect_int("sizeof tDrone_path_node_section", (int)sizeof(tDrone_path_node_section), 0x24);
+    expect_int("tDrone_path_node.sections", (int)offsetof(tDrone_path_node, sections), 0xc);
+    expect_int("tDrone_path_node_section.node1", (int)offsetof(tDrone_path_node_section, node1), 0);
+    expect_int("tDrone_path_node.count_sections", (int)offsetof(tDrone_path_node, count_sections), 0x12c);
+    expect_int("tDrone_path_node.field_0x12e", (int)offsetof(tDrone_path_node, field_0x12e), 0x12e);
+}
+
+/* SetInitialCopPositions pass 1 (ResetCopForRaceStart) and pass 2 (PlaceCopAtStartPoint) work on named
+ * tOpponent_spec / tCar_spec fields, so cops[i].car_spec stays an intact full-width pointer on x64 (the old raw
+ * tU32 walk truncated it) and the stride is sizeof-based.  Invariants: start point / vector are copied per cop,
+ * opponents[i].nastiness (not cops[i]) receives the nastiness formula, and only the masked flag bits change
+ * (last_cheating_value / pursuing_player_before_freeze survive). */
+static void test_cop_init_named_fields(void) {
+    static tRace_list_spec race_spec;
+    tOpponent_spec* cop;
+    tCar_spec* cars[2];
+    tCar_spec* cars_before[2];
+    br_actor actors[2];
+    tOpponent* old_gOpponents;
+    tOpponent* oppos;
+    int old_viewable;
+    int i;
+    float want_nastiness;
+
+    oppos = calloc(0x63, sizeof(*oppos));
+    old_gOpponents = gOpponents;
+    gOpponents = oppos;
+    old_viewable = gNum_viewable_cars;
+    gNum_viewable_cars = 0;
+    gProgram_state.racing = 1;
+    gProgram_state.skill_level = 2;
+    gCurrent_race.race_spec = &race_spec;
+    race_spec.opponent_nastiness_level = 3.f;
+    gOpponent_nastyness_frigger = 1.5f;
+    gTime_stamp_for_this_munging = 1000;
+    gProgram_state.AI_vehicles.number_of_cops = 2;
+    memset(actors, 0, sizeof(actors));
+    for (i = 0; i < 2; i++) {
+        cars[i] = calloc(1, sizeof(tCar_spec));
+        cars[i]->car_master_actor = &actors[i];
+        cars[i]->last_person_to_hit_us = (tCar_spec*)FakePointer(0x10 + i);
+        cars[i]->last_person_we_hit = (tCar_spec*)FakePointer(0x20 + i);
+        cars[i]->last_collision_time = 77;
+        cars[i]->acc_force = 5.f;
+        cars_before[i] = cars[i];
+        cop = &gProgram_state.AI_vehicles.cops[i];
+        memset(cop, 0, sizeof(*cop));
+        cop->car_spec = cars[i];
+        cop->index = 5;
+        cop->nastiness = 99.f;
+        cop->finished_for_this_race = 1;
+        cop->murder_reported = 1;
+        cop->last_cheating_value = 1;
+        cop->pursuing_player_before_freeze = 1;
+        cop->stun_time_ends = 55;
+        BrVector3Set(&gProgram_state.AI_vehicles.cop_start_points[i], 1.f + i, 2.f + i, 3.f + i);
+        BrVector3Set(&gProgram_state.AI_vehicles.cop_start_vectors[i], 0.f, 0.f, 1.f);
+        memset(&gProgram_state.AI_vehicles.opponents[i], 0, sizeof(gProgram_state.AI_vehicles.opponents[i]));
+        gProgram_state.AI_vehicles.opponents[i].nastiness = -1.f;
+    }
+    want_nastiness = (float)(((3.f - 2.f * -0.5) - -2.25) * (1.0 / 3.0) * 1.5f);
+
+    for (i = 0; i < 2; i++) {
+        ResetCopForRaceStart(i);
+    }
+    for (i = 0; i < 2; i++) {
+        cop = &gProgram_state.AI_vehicles.cops[i];
+        expect_int("cop car_spec pointer intact", cop->car_spec == cars_before[i], 1);
+        expect_int("cop car id", cars[i]->car_ID, 0x300 + i);
+        expect_int("cop index", cop->index, 0x62);
+        expect_int("cop time_last_processed", (int)cop->time_last_processed, 1000);
+        expect_int("cop time_this_objective_started", (int)cop->time_this_objective_started, 1000);
+        expect_int("cop last_moved_ok", (int)cop->last_moved_ok, 1000);
+        expect_int("cop last_in_view", (int)cop->last_in_view, 0);
+        expect_int("cop next_out_of_world_check", (int)cop->next_out_of_world_check, 1500);
+        expect_int("cop visibility check window", cop->next_player_visibility_check >= 6000 && cop->next_player_visibility_check <= 6900, 1);
+        expect_int("cop stun_time_ends is now + 0x0fffffff", (int)cop->stun_time_ends, 1000 + 0x0fffffff);
+        expect_int("cop new_objective_required", cop->new_objective_required, 1);
+        expect_int("cop physics_me", cop->physics_me, 1);
+        expect_int("cop finished_for_this_race cleared", cop->finished_for_this_race, 0);
+        expect_int("cop murder_reported cleared", cop->murder_reported, 0);
+        expect_int("cop last_cheating_value preserved", cop->last_cheating_value, 1);
+        expect_int("cop pursuing_player_before_freeze preserved", cop->pursuing_player_before_freeze, 1);
+        expect_int("cop players_section reset", cop->players_section_when_last_calced_full_path, -1);
+        expect_int("cop nnext_sections", cop->nnext_sections, 0);
+        expect_int("cop current_objective", (int)cop->current_objective, (int)eOOT_none);
+        expect_near("cop start_pos x", cop->start_pos.v[0], 1.f + i);
+        expect_near("cop start_pos z", cop->start_pos.v[2], 3.f + i);
+        expect_near("cop start_direction z", cop->start_direction.v[2], 1.f);
+        expect_near("cop nastiness lands on opponents[i]", gProgram_state.AI_vehicles.opponents[i].nastiness, want_nastiness);
+        expect_near("cops[i].nastiness untouched", cop->nastiness, 99.f);
+        expect_int("cop car last_person_to_hit_us cleared", cars[i]->last_person_to_hit_us == NULL, 1);
+        expect_int("cop car last_person_we_hit cleared", cars[i]->last_person_we_hit == NULL, 1);
+        expect_int("cop car last_collision_time", (int)cars[i]->last_collision_time, 0);
+        expect_int("cop car grudge_raised_recently", cars[i]->grudge_raised_recently, 1);
+        expect_near("cop car acc_force", cars[i]->acc_force, 0.f);
+        expect_int("cop in viewable car list", gViewable_car_list[i] == cars[i], 1);
+    }
+    expect_int("viewable car count", gNum_viewable_cars, 2);
+    expect_int("grudge against player", oppos[0x62].psyche.grudge_against_player, 10);
+
+    for (i = 0; i < 2; i++) {
+        PlaceCopAtStartPoint(i);
+        cop = &gProgram_state.AI_vehicles.cops[i];
+        expect_near("placed cop x", actors[i].t.t.translate.t.v[0], 1.f + i);
+        expect_near("placed cop y", actors[i].t.t.translate.t.v[1], 2.f + i);
+        expect_near("placed cop z", actors[i].t.t.translate.t.v[2], 3.f + i);
+        expect_int("placed cop physics_me cleared", cop->physics_me, 0);
+        expect_int("placed cop keeps new_objective_required", cop->new_objective_required, 1);
+        expect_int("placed cop keeps last_cheating_value", cop->last_cheating_value, 1);
+        expect_int("placed cop car_spec pointer intact", cop->car_spec == cars_before[i], 1);
+    }
+
+    for (i = 0; i < 2; i++) {
+        free(cars[i]);
+    }
+    free(oppos);
+    gOpponents = old_gOpponents;
+    gNum_viewable_cars = old_viewable;
+}
+
+#if defined(_M_IX86)
+/* x86 offsets that the old raw cop-field walk in SetInitialCopPositions relied on (word offsets * 4 from
+ * &cops[i].stun_time_ends): the named fields must still land on the same bytes. */
+static void test_x86_cop_field_offsets(void) {
+    expect_int("sizeof tOpponent_spec", (int)sizeof(tOpponent_spec), 0x1a4);
+    expect_int("tOpponent_spec.car_spec", (int)offsetof(tOpponent_spec, car_spec), 0x8);
+    expect_int("tOpponent_spec.nastiness", (int)offsetof(tOpponent_spec, nastiness), 0xc);
+    expect_int("tOpponent_spec.start_pos", (int)offsetof(tOpponent_spec, start_pos), 0x1c);
+    expect_int("tOpponent_spec.stun_time_ends", (int)offsetof(tOpponent_spec, stun_time_ends), 0x5c);
+    expect_int("tOpponent_spec.players_section", (int)offsetof(tOpponent_spec, players_section_when_last_calced_full_path), 0x78);
+    expect_int("tOpponent_spec.nnext_sections", (int)offsetof(tOpponent_spec, nnext_sections), 0x7c);
+}
+#endif
+
 /* FUN_0045a7f0 (F4 actor-list callback): the context is two real pointers
  * (the original packed them into int[2], which truncates on x64).  Matching
  * .ACT files are added sorted, shown "Capitalised"; POWERUP/CPOINT/TRACKX
@@ -638,6 +832,12 @@ int main(void) {
     test_x86_offsets_of_named_fields();
     test_follow_path_with_empty_route();
     test_ai_edit_section_quad();
+    test_build_drone_path_node_mesh();
+    test_drone_path_node_layout();
+    test_cop_init_named_fields();
+#if defined(_M_IX86)
+    test_x86_cop_field_offsets();
+#endif
     test_actor_list_callback();
     if (g_failed) {
         printf("element tests failed\n");

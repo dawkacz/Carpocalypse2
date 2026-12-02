@@ -1,5 +1,6 @@
 #include "opponent.h"
 
+#include "aiworld.h"
 #include "car.h"
 #include "controls.h"
 
@@ -3900,97 +3901,111 @@ void C2_NAKED C2_HOOK_FASTCALL RebuildActiveCarList(void) {
 #endif
 }
 
+#ifndef CARPOCALYPSE2_MATCHING
+/* Resets the AI / car state of cop pIndex for the start of a race (pass 1 of SetInitialCopPositions).
+ * pIndex: index into gProgram_state.AI_vehicles.cops / cop_start_points / cop_start_vectors.
+ * The x86 original walked raw 32-bit words from &cops[i].stun_time_ends (stride 0x69 words); that
+ * truncated cop->car_spec on 64-bit, so every access now goes through named tOpponent_spec / tCar_spec
+ * fields and the stride is sizeof-based. Split out of SetInitialCopPositions so it is unit-testable
+ * without RematerialiseOpponent's world dependencies. */
+void C2_HOOK_FASTCALL ResetCopForRaceStart(int pIndex) {
+    tU32 time_stamp;
+    tOpponent_spec* cop;
+    tCar_spec* cop_car;
+
+    cop = &gProgram_state.AI_vehicles.cops[pIndex];
+    cop_car = cop->car_spec;
+
+    PossibleService();
+    cop_car->car_ID = pIndex + 0x300;
+    cop->index = 0x62;
+    time_stamp = gTime_stamp_for_this_munging;
+    cop->time_last_processed = time_stamp;
+    cop->time_this_objective_started = time_stamp;
+    cop->last_moved_ok = time_stamp;
+    cop->last_in_view = 0;
+    cop->stun_time_ends = 0;
+    cop->next_player_visibility_check = IRandomBetween(0, 900) + 5000 + gTime_stamp_for_this_munging;
+    cop->next_out_of_world_check = gTime_stamp_for_this_munging + 500;
+    /* Only the bits the original masks are touched: last_cheating_value and
+     * pursuing_player_before_freeze (bits 6 and 7 of the flag word) are preserved. */
+    cop->new_objective_required = 1;
+    cop->finished_for_this_race = 0;
+    cop->knackeredness_detected = 0;
+    cop->physics_me = 1;
+    cop->pursue_from_start = 0;
+    cop->cheating = 0;
+    cop->has_moved_at_some_point = 0;
+    cop->player_in_view_now = 0;
+    cop->acknowledged_piv = 0;
+    cop->murder_reported = 0;
+    cop->players_section_when_last_calced_full_path = -1;
+    cop->nnext_sections = 0;
+    cop->current_objective = (tOpponent_objective_type)0;
+    /* The original stores this into opponents[i].nastiness (not cops[i]): the raw offset it
+     * used, -0xc62 words from stun_time_ends, lands 30 tOpponent_spec entries back. */
+    gProgram_state.AI_vehicles.opponents[pIndex].nastiness = (((gCurrent_race.race_spec->opponent_nastiness_level - (float)gProgram_state.skill_level * gCop_nastiness_skill_adjustment) - gCop_nastiness_bias) * gCop_nastiness_divisor) * gOpponent_nastyness_frigger;
+    cop->start_pos = gProgram_state.AI_vehicles.cop_start_points[pIndex];
+    cop->start_direction = gProgram_state.AI_vehicles.cop_start_vectors[pIndex];
+    cop->pos_last_frame.v[0] = 0.f;
+    cop->pos_last_frame.v[1] = 0.f;
+    cop->pos_last_frame.v[2] = 0.f;
+    gViewable_car_list[gNum_viewable_cars] = cop_car;
+    gNum_viewable_cars++;
+    cop_car->last_person_to_hit_us = NULL;
+    cop_car->last_person_we_hit = NULL;
+    cop_car->last_collision_time = 0;
+    cop_car->field_0x1548 = 0;
+    cop_car->no_of_processes_recording_my_trail = 0;
+    cop_car->grudge_raised_recently = 1;
+    gOpponents[cop->index].psyche.grudge_against_player = 10;
+    cop_car->acc_force = 0.f;
+    cop_car->brake_force = 0.f;
+    cop_car->curvature = 0.f;
+    time_stamp = gTime_stamp_for_this_munging + 0x0fffffff;
+    if (cop->stun_time_ends > time_stamp) {
+        time_stamp = cop->stun_time_ends;
+    }
+    cop->stun_time_ends = time_stamp;
+}
+
+/* Moves cop pIndex's car actor to its start point, points it along its start vector and clears
+ * physics_me so RematerialiseOpponent will switch physics on (pass 2 of SetInitialCopPositions).
+ * The original copied the position as raw words; plain float copies are bit-identical. */
+void C2_HOOK_FASTCALL PlaceCopAtStartPoint(int pIndex) {
+    tOpponent_spec* cop;
+    br_actor* actor;
+
+    cop = &gProgram_state.AI_vehicles.cops[pIndex];
+    actor = cop->car_spec->car_master_actor;
+
+    PossibleService();
+    actor->t.t.translate.t.v[0] = gProgram_state.AI_vehicles.cop_start_points[pIndex].v[0];
+    actor->t.t.translate.t.v[1] = gProgram_state.AI_vehicles.cop_start_points[pIndex].v[1];
+    actor->t.t.translate.t.v[2] = gProgram_state.AI_vehicles.cop_start_points[pIndex].v[2];
+    PointActorAlongThisBloodyVector(actor, &gProgram_state.AI_vehicles.cop_start_vectors[pIndex]);
+    cop->physics_me = 0;
+}
+#endif
+
 // FUNCTION: CARMA2_HW 0x004ae380
 void C2_NAKED C2_HOOK_FASTCALL SetInitialCopPositions(void) {
 #ifndef CARPOCALYPSE2_MATCHING
     int i;
-    tU32 time_stamp;
-    volatile tU32* pCop_fields;
-    volatile tU32* pStart_words;
 
-    i = 0;
     gNumber_of_cops_before_faffage = gProgram_state.AI_vehicles.number_of_cops;
     gDefinite_no_cop_pursuit_speed = 17.8788f;
     gCop_pursuit_speed_value_00691730 = 44.697f;
     gCop_pursuit_speed_percentage_multiplier = 3.7288110256195068359375f;
 
-    /* pCop_fields starts at stun_time_ends; its relative words address the full tOpponent_spec. */
-    if (gProgram_state.AI_vehicles.number_of_cops > 0) {
-        pCop_fields = (volatile tU32*)&gProgram_state.AI_vehicles.cops[0].stun_time_ends;
-        pStart_words = (tU32*)&gProgram_state.AI_vehicles.cop_start_points[0].v[1];
-        do {
-            PossibleService();
-            ((tCar_spec*)pCop_fields[-0x15])->car_ID = i + 0x300;
-            pCop_fields[-0x17] = 0x62;
-            time_stamp = gTime_stamp_for_this_munging;
-            pCop_fields[4] = time_stamp;
-            pCop_fields[5] = time_stamp;
-            pCop_fields[2] = time_stamp;
-            pCop_fields[3] = 0;
-            pCop_fields[0] = 0;
-            pCop_fields[1] = IRandomBetween(0, 900) + 5000 + gTime_stamp_for_this_munging;
-            pCop_fields[-4] = gTime_stamp_for_this_munging + 500;
-            *(volatile tU32*)&pCop_fields[0x15] = (*(volatile tU32*)&pCop_fields[0x15] & 0xfffff7c9) | 8;
-            *(tU16*)&pCop_fields[7] = 0xffff;
-            pCop_fields[8] = 0;
-            *(volatile tU32*)&pCop_fields[0x15] |= 1;
-            pCop_fields[-0x16] = 0;
-            *(volatile tU32*)&pCop_fields[0x15] &= 0xfffff8ff;
-            /* The original pointer walk writes this value into opponents[i].nastiness. */
-            *(volatile float*)&pCop_fields[-0xc62] = (((gCurrent_race.race_spec->opponent_nastiness_level - (float)gProgram_state.skill_level * gCop_nastiness_skill_adjustment) - gCop_nastiness_bias) * gCop_nastiness_divisor) * gOpponent_nastyness_frigger;
-            pCop_fields[-0x10] = pStart_words[-1];
-            pCop_fields[-0xf] = pStart_words[0];
-            pCop_fields[-0xe] = pStart_words[1];
-            pCop_fields[-0xd] = pStart_words[0x1d];
-            pCop_fields[-0xc] = pStart_words[0x1e];
-            pCop_fields[-0xb] = pStart_words[0x1f];
-            pCop_fields[-10] = 0;
-            pCop_fields[-9] = 0;
-            pCop_fields[-8] = 0;
-            gViewable_car_list[gNum_viewable_cars] = (tCar_spec*)pCop_fields[-0x15];
-            gNum_viewable_cars++;
-            ((tCar_spec*)pCop_fields[-0x15])->last_person_to_hit_us = NULL;
-            ((tCar_spec*)pCop_fields[-0x15])->last_person_we_hit = NULL;
-            ((tCar_spec*)pCop_fields[-0x15])->last_collision_time = 0;
-            ((tCar_spec*)pCop_fields[-0x15])->field_0x1548 = 0;
-            ((tCar_spec*)pCop_fields[-0x15])->no_of_processes_recording_my_trail = 0;
-            ((tCar_spec*)pCop_fields[-0x15])->grudge_raised_recently = 1;
-            gOpponents[pCop_fields[-0x17]].psyche.grudge_against_player = 10;
-            ((tCar_spec*)pCop_fields[-0x15])->acc_force = 0.f;
-            ((tCar_spec*)pCop_fields[-0x15])->brake_force = 0.f;
-            ((tCar_spec*)pCop_fields[-0x15])->curvature = 0.f;
-            time_stamp = gTime_stamp_for_this_munging + 0x0fffffff;
-            if (pCop_fields[0] > time_stamp) {
-                time_stamp = pCop_fields[0];
-            }
-            pCop_fields[0] = time_stamp;
-            i++;
-            pStart_words += 3;
-            pCop_fields += 0x69;
-        } while (i < gProgram_state.AI_vehicles.number_of_cops);
+    for (i = 0; i < gProgram_state.AI_vehicles.number_of_cops; i++) {
+        ResetCopForRaceStart(i);
     }
-
-    i = 0;
-    pCop_fields = (volatile tU32*)&gProgram_state.AI_vehicles.cops[0].car_spec;
-    pStart_words = (tU32*)&gProgram_state.AI_vehicles.cop_start_points[0].v[1];
-second_cop_loop:
-    if (i >= *(volatile int*)&gNumber_of_cops_before_faffage) {
-        goto done;
+    for (i = 0; i < gNumber_of_cops_before_faffage; i++) {
+        PlaceCopAtStartPoint(i);
+        RematerialiseOpponent(&gProgram_state.AI_vehicles.cops[i], 0.f);
+        InitCarSkidStuff(gProgram_state.AI_vehicles.cops[i].car_spec);
     }
-    PossibleService();
-    *(tU32*)&((tCar_spec*)pCop_fields[0])->car_master_actor->t.t.translate.t.v[0] = pStart_words[-1];
-    *(tU32*)&((tCar_spec*)pCop_fields[0])->car_master_actor->t.t.translate.t.v[1] = pStart_words[0];
-    *(tU32*)&((tCar_spec*)pCop_fields[0])->car_master_actor->t.t.translate.t.v[2] = pStart_words[1];
-    PointActorAlongThisBloodyVector(((tCar_spec*)pCop_fields[0])->car_master_actor, (br_vector3*)(pStart_words + 0x1d));
-    pCop_fields[0x2a] &= 0xfffffff7;
-    RematerialiseOpponent((tOpponent_spec*)&pCop_fields[-2], 0.f);
-    InitCarSkidStuff((tCar_spec*)pCop_fields[0]);
-    i++;
-    pStart_words += 3;
-    pCop_fields += 0x69;
-    goto second_cop_loop;
-done:
-    return;
 #else
     __asm {
             mov eax, dword ptr [gProgram_state+0x1c24]
