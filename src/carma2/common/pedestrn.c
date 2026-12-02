@@ -147,7 +147,8 @@ void C2_HOOK_FASTCALL ApplyToPedMaterialsBr(void (C2_HOOK_FASTCALL* pCallback)(v
 void C2_HOOK_FASTCALL ApplyToPedMaterialsBone(void (C2_HOOK_FASTCALL* pCallback)(void*));
 void C2_HOOK_FASTCALL ApplyToPedMaterialsFade(void (C2_HOOK_FASTCALL* pCallback)(void*));
 void C2_HOOK_CDECL BrModelUpdate(br_model* pModel, br_uint_16 pFlags);
-void C2_HOOK_FAKE_THISCALL FUN_004d6c10(tPed_character_instance* pCharacter, undefined4 pArg2, char* pX, char* pY, char* pZ);
+void C2_HOOK_FASTCALL FUN_004c8bf0(uintptr_t pId, tU8 pValue_1, char pValue_2, char pValue_3);
+void C2_HOOK_FAKE_THISCALL FUN_004d6c10(tPed_character_instance* pCharacter, br_matrix34* pArg2, char* pX, char* pY, char* pZ);
 void C2_HOOK_FASTCALL DroneNoOp(void);
 void C2_HOOK_FASTCALL AddRepulseLink(tU32 pTime, tCar_spec* pCar, undefined4 pField_0x24, br_vector3* pOrigin, br_vector3* pVictim, float pField_0x18, float pField_0x1c);
 extern int gForceFeedbackAvailable;
@@ -1305,12 +1306,15 @@ int C2_HOOK_FASTCALL GetPedPosition(int pIndex, br_vector3* pPos) {
 // FUNCTION: CARMA2_HW 0x00403eb0
 void C2_HOOK_FASTCALL ClearOutMorphs(void) {
     int* p;
+    int* end;
 
     p = (int*)&gPed_morphs[0].field_0x4;
+    /* Compare as pointers: the original compared 32-bit addresses as ints, which truncates on 64-bit. */
+    end = p + CARPOCALYPSE2_ASIZE(gPed_morphs) * (sizeof(tPed_morph) / sizeof(int));
     do {
         *p = 0;
         p += sizeof(tPed_morph) / sizeof(int);
-    } while ((int)p < (int)&gPed_morphs[20].field_0x4);
+    } while (p < end);
 }
 
 // FUNCTION: CARMA2_HW 0x00403ed0
@@ -2758,7 +2762,7 @@ void C2_HOOK_FASTCALL DisposeAllPedPersonalities(void) {
             *p = NULL;
         }
         p++;
-    } while ((int)p < (int)&gPed_personalities[CARPOCALYPSE2_ASIZE(gPed_personalities)]);
+    } while (p < &gPed_personalities[CARPOCALYPSE2_ASIZE(gPed_personalities)]);
 }
 
 // FUNCTION: CARMA2_HW 0x00407930
@@ -2768,7 +2772,7 @@ tPed_personality* C2_HOOK_FASTCALL FindOrOpenPersonality(const char* pName) {
 
     i = 0;
     ppersonality = gPed_personalities;
-    while ((int)ppersonality < (int)(gPed_personalities + CARPOCALYPSE2_ASIZE(gPed_personalities))) {
+    while (ppersonality < gPed_personalities + CARPOCALYPSE2_ASIZE(gPed_personalities)) {
         if (*ppersonality != NULL) {
             if (strcmp(pName, (*ppersonality)->name) == 0) {
                 return gPed_personalities[i];
@@ -3456,7 +3460,7 @@ int C2_NAKED C2_HOOK_FASTCALL MorphCharacterBonePositions(tPed_character_instanc
 void C2_NAKED C2_HOOK_FASTCALL SetBoner(tPed_character_instance* pPed, br_matrix34* pMat, br_matrix34* pParent_mat, br_matrix34* pArg4, tU8 pAngle_x, tU8 pAngle_y, tU8 pAngle_z, br_vector3* pArg8, br_vector3* pParg9) {
 #ifndef CARPOCALYPSE2_MATCHING
     if (gMutant_speed != 0.0f) {
-        FUN_004d6c10(pPed, (undefined4)pMat, (char*)&pAngle_x, (char*)&pAngle_y, (char*)&pAngle_z);
+        FUN_004d6c10(pPed, pMat, (char*)&pAngle_x, (char*)&pAngle_y, (char*)&pAngle_z);
     }
     MakeRotationMatrix(pMat, pAngle_x, pAngle_y, pAngle_z);
     if (pArg4 != NULL) {
@@ -4254,7 +4258,9 @@ int C2_NAKED C2_HOOK_FASTCALL SetCharacterMove(tPed_character_instance* pPed, in
     if (original_ped_move != NULL) {
         ped_frame = &original_ped_move->frames[(tS16)pPed->field_0x1c];
     } else {
-        ped_frame = (tPed_move_frame*)pArg4;
+        /* The original left whatever was in a register here (it was never a valid frame): the only reader
+         * below also dereferences original_ped_move, so a NULL frame keeps the pointer 64-bit clean. */
+        ped_frame = NULL;
     }
     ResetAnimation(pPed);
     if (pArg4 != 0 && original_ped_move != NULL && pArg6 != 0) {
@@ -7969,7 +7975,7 @@ void C2_NAKED C2_HOOK_FASTCALL ScalePedPersonality(tPed_personality* pPersonalit
                             v->p.v[0] *= s[0];
                             v->p.v[1] *= s[1];
                             v->p.v[2] *= s[2];
-                            v = (br_vertex*)((char*)v + 0x28);
+                            v++;
                         }
                         BrModelUpdate(model, BR_MODU_VERTEX_POSITIONS);
                     }
@@ -9127,8 +9133,10 @@ void C2_HOOK_FASTCALL DeetherealiseCharacter1(void* pCharacter) {
     ((tPhysics_object*)pCharacter)->flags &= ~4;
 }
 
+/* Jitters the three bone angles (pX/pY/pZ, 0..255 byte angles, +-30) of a dead ped that has not been munged yet.
+ * pArg2 is the bone matrix that SetBoner passes in ecx's slot; it is unused here but kept a real pointer. */
 // FUNCTION: CARMA2_HW 0x004d6c10
-void C2_HOOK_FAKE_THISCALL FUN_004d6c10(tPed_character_instance* pCharacter, undefined4 pArg2, char* pX, char* pY, char* pZ) {
+void C2_HOOK_FAKE_THISCALL FUN_004d6c10(tPed_character_instance* pCharacter, br_matrix34* pArg2, char* pX, char* pY, char* pZ) {
     char r;
 
     CARPOCALYPSE2_THISCALL_UNUSED(pArg2);
@@ -9423,7 +9431,7 @@ void C2_NAKED C2_HOOK_FASTCALL LastChanceForPedEffects(void) {
 int C2_HOOK_FASTCALL AddPedToDistanceList(tPedestrian* pPed, tCar_spec* pCar, float pDistance, tU32 pNow, tPedestrian_distances* pList) {
     int result;
 
-    result = (int)pPed->field_0x0c;
+    result = pPed->field_0x0c != NULL;
     if (result != 0 && pPed->field_0x0c->field_0x98 == 0) {
         pList->entries[pList->count].ped = pPed;
         pList->entries[pList->count].distance = pDistance;
@@ -15189,8 +15197,10 @@ float gPed_tumble_factor = 8.0f;
 
 #pragma auto_inline(off)
 #pragma inline_depth(0)
+/* Active-halted handler. pMode is NULL to scan the physics box faces for the steepest floor normal, or the face
+ * to take the normal from (a pointer: it was an int and truncated on x64). */
 // FUNCTION: CARMA2_HW 0x004d1030
-int C2_NAKED C2_HOOK_FASTCALL CBActiveHaltedInternal(tPed_character_instance* pCharacter, tPhysics_object* pPhysics, int pMode) {
+int C2_NAKED C2_HOOK_FASTCALL CBActiveHaltedInternal(tPed_character_instance* pCharacter, tPhysics_object* pPhysics, const tFace_ref* pMode) {
 #ifndef CARPOCALYPSE2_MATCHING
     tU32 current_time;
     tU8 pose;
@@ -15209,7 +15219,7 @@ int C2_NAKED C2_HOOK_FASTCALL CBActiveHaltedInternal(tPed_character_instance* pC
     tPed_cache_006944c0* cache;
     tPed_form* form;
     tPhysics_object* object;
-    tFace_ref* face_arg;
+    const tFace_ref* face_arg;
     float* normal_ptr;
     int head_bone;
     int i;
@@ -15221,7 +15231,7 @@ int C2_NAKED C2_HOOK_FASTCALL CBActiveHaltedInternal(tPed_character_instance* pC
         return 1;
     }
     if (gPipe_halted_ped_status != 0) {
-        PipeSinglePedStatus(pCharacter->ped, (tU32)&pCharacter->field_0xc0 | 0xff, -1, 5, 1,
+        PipeSinglePedStatus(pCharacter->ped, -1, -1, 5, 1,
                 pCharacter->field_0x4, pCharacter->field_0x4,
                 pCharacter->field_0x5, pCharacter->field_0x5,
                 &pCharacter->field_0xc0, &pCharacter->field_0xcc, &pCharacter->field_0x8c);
@@ -15253,7 +15263,7 @@ int C2_NAKED C2_HOOK_FASTCALL CBActiveHaltedInternal(tPed_character_instance* pC
             } while (j != 0);
         }
     } else {
-        face_arg = (tFace_ref*)pMode;
+        face_arg = pMode;
         normal_x = face_arg->normal.v[0];
         normal_y = face_arg->normal.v[1];
         normal_z = face_arg->normal.v[2];
@@ -15350,7 +15360,7 @@ int C2_NAKED C2_HOOK_FASTCALL CBActiveHaltedInternal(tPed_character_instance* pC
         object->flags |= 0x100;
         return 0;
     }
-    PipeSinglePedStatus(pCharacter->ped, (tU32)&pCharacter->field_0xc0 | 0xff, -1, 5, 1,
+    PipeSinglePedStatus(pCharacter->ped, -1, -1, 5, 1,
             pCharacter->field_0x4, pCharacter->field_0x4,
             pCharacter->field_0x5, pCharacter->field_0x5,
             &pCharacter->field_0xc0, &pCharacter->field_0xcc, &pCharacter->field_0x8c);
@@ -17080,10 +17090,7 @@ int C2_NAKED C2_HOOK_FASTCALL CBMoveCompleted(tPed_character_instance* pCharacte
                         SetCharacterAllBonesModel(character,
                                 ((const tPed_anim_seq*)ped->field_0x0c->field_0x1c)->poses[0], 0);
                     } else {
-                        SetCharacterBoneModel(character,
-                                GetCharacterBoneModel(character, bone_index),
-                                ((const tPed_anim_seq*)ped->field_0x0c->field_0x1c)->poses[0], 0);
-                        SetCharacterAllBonesModel(character,
+                        SetCharacterBoneModelAR(character, bone_index,
                                 ((const tPed_anim_seq*)ped->field_0x0c->field_0x1c)->poses[0], 0);
                     }
                 }
@@ -17543,7 +17550,7 @@ void C2_HOOK_FASTCALL CBLoadForm(tPed_form* pPed_form, FILE* pF) {
 }
 
 // FUNCTION: CARMA2_HW 0x004cc940
-void C2_HOOK_FASTCALL CBDisposeForm(undefined4* pArg1) {
+void C2_HOOK_FASTCALL CBDisposeForm(tPed_form* pForm) {
 }
 
 // FUNCTION: CARMA2_HW 0x004cc950
@@ -17613,7 +17620,7 @@ void C2_HOOK_FASTCALL DoBloodSpurt(uintptr_t pArg1, int pArg2, int pArg3, br_vec
             break;
         }
         scale = PositionFragment(fragment->actor, &gPed_spurt_initial_position, 0, pArg4, pArg4, 0, NULL, 0);
-        InitFragmentSpeed(fragment, &gPed_spurt_initial_speed, pArg5, scale, gPed_spurt_min_max_time, pArg2, pArg6, NULL, NULL);
+        InitFragmentSpeed(fragment, &gPed_spurt_initial_speed, pArg5, scale, gPed_spurt_min_max_time, pArg2, pArg6, 0, 0);
     }
     srand(saved_random_seed);
 }
@@ -17639,7 +17646,7 @@ void C2_HOOK_FASTCALL DoBloodSpurtUndo(int pCurrent_time, uintptr_t pOwner, int 
             break;
         }
         scale = PositionFragment(fragment->actor, &gPed_spurt_initial_position, 0, pPosition, pPosition, 0, NULL, 0);
-        InitFragmentSpeed(fragment, &gPed_spurt_initial_speed, pDirection, scale, gPed_spurt_min_max_time, pSpurt_time, pRandom_direction, NULL, NULL);
+        InitFragmentSpeed(fragment, &gPed_spurt_initial_speed, pDirection, scale, gPed_spurt_min_max_time, pSpurt_time, pRandom_direction, 0, 0);
     }
     srand(saved_random_seed);
 
@@ -17784,7 +17791,7 @@ void C2_HOOK_FASTCALL DisposeAllRemaps(void) {
     tPed_remap** remap;
     tPed_remap* the_remap;
 
-    for (remap = gPed_remaps; (int)remap < (int)&gPed_remaps[10]; remap++) {
+    for (remap = gPed_remaps; remap < &gPed_remaps[10]; remap++) {
         the_remap = *remap;
         if (the_remap != NULL) {
             if (the_remap->bones != NULL) {
@@ -17904,7 +17911,7 @@ tPed_remap* C2_HOOK_FASTCALL FindOrOpenRemap(const char* pName) {
     int i;
     tPed_remap** remap;
 
-    for (i = 0, remap = gPed_remaps; (int)remap < (int)&gPed_remaps[10]; remap++, i++) {
+    for (i = 0, remap = gPed_remaps; remap < &gPed_remaps[10]; remap++, i++) {
         if (*remap != NULL && strcmp(pName, (*remap)->name) == 0) {
             return gPed_remaps[i];
         }
@@ -18889,7 +18896,7 @@ C2_NAKED tPed_form* C2_HOOK_FASTCALL SetUpCharacterForm(const char* pName) {
 
                             is_rotate = limit->type == eJoint_limit_universal;
                             /* Maximum angle allowed between above two vectors */
-                            limit->value = FastFloatCos((int) GetAScalar);
+                            limit->value = FastFloatCos((int)GetAScalar(f));
                         }
                         BrVector3Normalise(&limit->child, &limit->child);
                         BrVector3Normalise(&limit->parent, &limit->parent);
@@ -23127,7 +23134,7 @@ int C2_NAKED C2_HOOK_FASTCALL MakeCharacterPhysics(tPed_character_instance* pCha
         }
     }
     if (gPed_67697c->fill_in_object != NULL) {
-        gPed_67697c->fill_in_object((undefined4*)obj, kind + 2);
+        gPed_67697c->fill_in_object(obj, kind + 2);
     }
     return 1;
 #else
@@ -25603,7 +25610,7 @@ int C2_NAKED C2_HOOK_FASTCALL NapalmPedestrianNearCar(tCar_spec* car) {
             }
         }
         if (ped != NULL) {
-            ped->field_0x0c->field_0x98 = ((int)&gNapalm_bolts - (int)bolt) / 0x6c - 1;
+            ped->field_0x0c->field_0x98 = (int)(&gNapalm_bolts[0] - bolt) - 1;
             bolt->field_0x28 = GetTotalTime();
             bolt->field_0x24 = 0;
             bolt->field_0x20 = 1;
@@ -29560,7 +29567,7 @@ void C2_NAKED C2_HOOK_FASTCALL PedScanForObjects(tPedestrian* pPed, tU32 pTime) 
         return;
     }
     pPed->field_0x0c->field_0x18 &= ~4;
-    srand((tU32)pPed);
+    srand((tU32)(uintptr_t)pPed);
     search_distance = SRandomBetween(0.8f, 1.2f) * gPed_scan_distance_scale;
     best_distance = gPedProximity_max_float;
     best_object = NULL;
@@ -29638,7 +29645,7 @@ void C2_NAKED C2_HOOK_FASTCALL PedScanForObjects(tPedestrian* pPed, tU32 pTime) 
                             if (object->flags_0x238 == 16) {
                                 DroneNoOp();
                             }
-                            srand(pTime ^ (tU32)pPed);
+                            srand(pTime ^ (tU32)(uintptr_t)pPed);
                             goto found_target;
                         }
                     }
@@ -29648,7 +29655,7 @@ void C2_NAKED C2_HOOK_FASTCALL PedScanForObjects(tPedestrian* pPed, tU32 pTime) 
         object = PHILGetNextObject(object);
     }
 
-    srand(pTime ^ (tU32)pPed);
+    srand(pTime ^ (tU32)(uintptr_t)pPed);
     if (!gPeds_suicidal || best_distance == gPedProximity_max_float) {
         goto calm_down;
     }
@@ -29745,7 +29752,9 @@ found_target:
                 }
             }
         }
-        move = ((int*)((char*)gPed_move_fsm + 0xc98))[IRandomBetween(0, 8)];
+        /* The original indexes 9 ints starting 0xc98 bytes into the flat table: row 115, column 1 (the rows are 7 ints). */
+        C2_HOOK_BUG_ON(sizeof(gPed_move_fsm[0]) != 7 * sizeof(int));
+        move = ((const int*)gPed_move_fsm + 115 * 7 + 1)[IRandomBetween(0, 8)];
         if (move < 0) {
             move = -move;
             SetPedMove(pPed, move, -1, 0, 1, pTime, 1);
@@ -29785,7 +29794,7 @@ calm_down:
         int model_set;
         int pose;
 
-        move = IRandomBetween(*(int*)((char*)pPed->movement_spec + 8), *(int*)((char*)pPed->movement_spec + 0xc));
+        move = IRandomBetween(pPed->movement_spec->min_walk_speed_factor, pPed->movement_spec->max_walk_speed_factor);
         SetPedMove(pPed, 30, move, 0, 1, pTime, 0);
         if (pPed->hit_points > 0 && pPed->field_0x0c != NULL) {
             ped_cache->field_0x1c = &gCalm_ped_anim_sequence;
@@ -31414,7 +31423,7 @@ void C2_NAKED C2_HOOK_FASTCALL DoGibShower(tU32 pFragment_owner, tU32 pTime, tU3
                             break;
                         }
                         scale = PositionFragment(fragment->actor, &gGiblet_initial_position, 0, pInitial_position, pInitial_velocity, 0, NULL, 0);
-                        InitFragmentSpeed(fragment, &gGiblet_initial_speed, pDirection, scale, gGiblet_min_max_time, saved_time_arg, &gZero_vector__smash, NULL, NULL);
+                        InitFragmentSpeed(fragment, &gGiblet_initial_speed, pDirection, scale, gGiblet_min_max_time, saved_time_arg, &gZero_vector__smash, 0, 0);
                         fragment_index++;
                     } while (fragment_index < fragment_count);
                 }
@@ -31762,7 +31771,7 @@ void C2_NAKED C2_HOOK_FASTCALL DoSpurt(br_matrix34* pTransform, br_vector3* pPos
             break;
         }
         scale = PositionFragment(fragment->actor, &gPed_spurt_initial_position, 0, &world_position, &world_position, 0, NULL, 0);
-        InitFragmentSpeed(fragment, &gPed_spurt_initial_speed, &scaled_random_direction, scale, gPed_spurt_min_max_time, time, &world_direction, NULL, NULL);
+        InitFragmentSpeed(fragment, &gPed_spurt_initial_speed, &scaled_random_direction, scale, gPed_spurt_min_max_time, time, &world_direction, 0, 0);
     }
     srand(saved_random_seed);
     PipeSingleBloodSpurt(gPed_spurt_id, time, saved_random_seed, &world_position, &scaled_random_direction, &world_direction);
