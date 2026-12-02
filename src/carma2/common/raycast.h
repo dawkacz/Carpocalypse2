@@ -121,7 +121,7 @@ int C2_HOOK_FASTCALL FUN_00422fe0(struct tCollision_contact* pCollision_list, fl
 
 int C2_HOOK_FASTCALL FUN_00423ce0(br_vector3* pStart, br_vector3* pEnd, tPhysics_object* pOwner, br_scalar* pSphere, void* pCollision_list, int pCollision_count, br_vector3* pEdge_start, br_vector3* pEdge_end, void* pCollision_data);
 
-int C2_HOOK_FASTCALL FUN_00424140(tPhysics_object* pObject, tPhysics_shape* pBounds_shape, struct tCollision_contact* pCollision_list, int pCollision_count, undefined4 pArg5, tCollision_shape_test_data* pPolyhedron_data, undefined4 pArg7);
+int C2_HOOK_FASTCALL FUN_00424140(tPhysics_object* pObject, tPhysics_shape* pBounds_shape, struct tCollision_contact* pCollision_list, int pCollision_count, int pMax_collisions, tCollision_shape_test_data* pPolyhedron_data, void* pScratch);
 
 int C2_HOOK_FASTCALL FUN_00425630(const br_vector3* param_1, const br_vector3* param_2, const br_vector3* param_3, const br_vector3* param_4, const br_vector3* param_5, const br_vector3* param_6, const br_vector3* param_7, const br_vector3* param_8, struct tCollision_contact* param_9, undefined4 param_10, const tPhysics_object* param_11, const tPhysics_object* param_12);
 

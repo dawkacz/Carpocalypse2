@@ -206,7 +206,7 @@ extern int C2_HOOK_FASTCALL FUN_00422fe0(float* pCollision_list, float* pContact
 extern int C2_HOOK_FASTCALL FUN_004236a0(tPhysics_object* pObject, tPhysics_shape* pShape, void* pCollision_slot, int pCollision_count, int pMax_collisions, tCollision_shape_test_data* pShape_data, void* pScratch, int* pHas_collision);
 extern int C2_HOOK_FASTCALL FUN_00423c00(tPhysics_object* pOwner, br_scalar* pSphere, void* pCollision_list, int pCollision_count, int pUnused5, br_vector3* pEdge_start, br_vector3* pEdge_end, void* pUnused8);
 extern int C2_HOOK_FASTCALL FUN_00423ed0(tPhysics_object* pObject, tPhysics_shape* pShape, void* pCollision_slot, int pCollision_count, int pMax_collisions, tCollision_shape_test_data* pShape_data, void* pScratch);
-extern int C2_HOOK_FASTCALL FUN_00424140(tPhysics_object* pObject, tPhysics_shape* pBounds_shape, tPhysics_shape* pRay_shape, int pCollision_count, undefined4 pArg5, tU8* pPolyhedron_data, undefined4 pArg7);
+extern int C2_HOOK_FASTCALL FUN_00424140(tPhysics_object* pObject, tPhysics_shape* pBounds_shape, void* pCollision_list, int pCollision_count, int pMax_collisions, tCollision_shape_test_data* pPolyhedron_data, void* pScratch);
 extern void C2_HOOK_FASTCALL FUN_0049cb00(tPhysics_object* pObject, br_matrix34* pMatrix, br_matrix34* pParent_matrix);
 extern void C2_HOOK_FASTCALL SphereFaceCollide(tFace_ref* pFace, br_vector3* pStart, br_vector3* pEnd, br_scalar pRadius, void* pUnused_point, br_vector3* pNormal, br_scalar* pT);
 extern char gDouble_00589970[];
@@ -12341,7 +12341,7 @@ int C2_NAKED C2_HOOK_FASTCALL CheckForObjectHierachyTouchingAnotherObject(tPhysi
         obj->box_face_ref = face;
         if (obj->child != NULL || obj->physics_joint1 != NULL || obj->physics_joint2 != NULL) {
             if (obj->field_0x218 == 0) {
-                MoveJointedObject(obj, (undefined4)pList, 0.f);
+                MoveJointedObject(obj, 0, 0.f);
             }
             child = obj->child;
             if (child != NULL) {
@@ -12631,7 +12631,7 @@ void C2_NAKED C2_HOOK_FASTCALL CheckForObjectHierachyTouchingObjectList(tPhysics
             obj->box_face_ref = face;
             if (obj->child != NULL || obj->physics_joint1 != NULL || obj->physics_joint2 != NULL) {
                 if (obj->field_0x218 == 0) {
-                    MoveJointedObject(obj, (undefined4)list_cur, 0.f);
+                    MoveJointedObject(obj, 0, 0.f);
                 }
                 child = obj->child;
                 if (child != NULL) {
@@ -12677,7 +12677,7 @@ void C2_NAKED C2_HOOK_FASTCALL CheckForObjectHierachyTouchingObjectList(tPhysics
                 obj->box_face_ref = face;
                 if (child != NULL || obj->physics_joint1 != NULL || obj->physics_joint2 != NULL) {
                     if (obj->field_0x218 == 0) {
-                        MoveJointedObject(obj, (undefined4)list_cur, 0.f);
+                        MoveJointedObject(obj, 0, 0.f);
                     }
                     child = obj->child;
                     if (child != NULL) {
@@ -13401,7 +13401,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004be0e0(tPhysics_object* pObject, tPhysics_o
     pObject->disable_move_rotate = 0;
     if (pObject->child != NULL || pObject->physics_joint1 != NULL || pObject->physics_joint2 != NULL) {
         if (pObject->field_0x218 == 0) {
-            MoveJointedObject(pObject, (undefined4)pList, 0.f);
+            MoveJointedObject(pObject, 0, 0.f);
         }
         {
             tPhysics_object* child;
@@ -32902,6 +32902,10 @@ void C2_NAKED C2_HOOK_FASTCALL SetUpForce(float* pNormal, float* pScaledVector, 
 // FUNCTION: CARMA2_HW 0x004be550
 C2_NAKED tPhysics_object* C2_HOOK_FASTCALL FUN_004be550(br_vector3* pAngular_delta, br_vector3* pLinear_delta, br_vector3* pAngular_delta_other, br_vector3* pLinear_delta_other, const br_vector3* pImpulse, tPhysics_object* pObject) {
 #ifndef CARPOCALYPSE2_MATCHING
+  /* Each 3-float run the original keeps on its stack and hands to BrMatrix34ApplyV is a real
+   * br_vector3 here. The first port kept them as separate scalars (later packed into a struct to
+   * pin their order) and passed (br_vector3*)&local_30 and (br_vector3*)&local_24[3], reading
+   * past local_30 and past the end of local_24[4]. The Ghidra stack names they replace are noted. */
   float fVar1;
   tPhysics_object* partner;
   tPhysics_joint* joint;
@@ -32909,30 +32913,13 @@ C2_NAKED tPhysics_object* C2_HOOK_FASTCALL FUN_004be550(br_vector3* pAngular_del
   float fVar4;
   float fVar5;
   float fVar6;
+  float local_4;
   int iVar8;
-  struct {
-    float local_48[4];
-    float local_38;
-    float local_34;
-    float local_30;
-    float local_2c;
-    float local_28;
-    float local_24[4];
-    float local_14;
-    float local_10;
-    float local_4;
-    float stack_padding[3];
-  } local_storage;
-#define local_48 local_storage.local_48
-#define local_38 local_storage.local_38
-#define local_34 local_storage.local_34
-#define local_30 local_storage.local_30
-#define local_2c local_storage.local_2c
-#define local_28 local_storage.local_28
-#define local_24 local_storage.local_24
-#define local_14 local_storage.local_14
-#define local_10 local_storage.local_10
-#define local_4 local_storage.local_4
+  br_vector3 angular_sum;   /* local_48[0..2]: angular impulse / transformed delta */
+  br_vector3 arm;           /* local_48[3], local_38, local_34: joint anchor relative to the centre of mass */
+  br_vector3 hinge_out;     /* local_30, local_2c, local_28: hinge rows mapped through quick-hinge mat1 */
+  br_vector3 angular_tmp;   /* local_24[0..2]: hinge-axes combination / transformed delta */
+  br_vector3 hinge_in;      /* local_24[3], local_14, local_10: relative velocity along hinge_axis, axis2, axis3 */
 
   if ((pObject->flags & 0x800) == 0) {
     pAngular_delta->v[0] = pImpulse->v[0] / pObject->I.v[0];
@@ -32951,48 +32938,48 @@ C2_NAKED tPhysics_object* C2_HOOK_FASTCALL FUN_004be550(br_vector3* pAngular_del
   partner = pObject->field_0x1e4->partner;
   if (partner == pObject->field_0x230) {
     joint = pObject->physics_joint1;
-    local_48[3] = joint->field_0x08.v[0] - pObject->cmpos.v[0];
-    local_38 = joint->field_0x08.v[1] - pObject->cmpos.v[1];
-    local_34 = joint->field_0x08.v[2] - pObject->cmpos.v[2];
-    local_24[3] = -((pAngular_delta->v[1] * local_34 - pAngular_delta->v[2] * local_38) * joint->hinge_axis.v[0] +
-                   joint->hinge_axis.v[1] * (pAngular_delta->v[2] * local_48[3] - pAngular_delta->v[0] * local_34) +
-                   joint->hinge_axis.v[2] * (pAngular_delta->v[0] * local_38 - pAngular_delta->v[1] * local_48[3]));
-    local_14 = -(pAngular_delta->v[0] * joint->hinge_axis2.v[0] +
-                pAngular_delta->v[1] * joint->hinge_axis2.v[1] + pAngular_delta->v[2] * joint->hinge_axis2.v[2]);
-    local_10 = -(pAngular_delta->v[0] * joint->hinge_axis3.v[0] +
-                pAngular_delta->v[1] * joint->hinge_axis3.v[1] + pAngular_delta->v[2] * joint->hinge_axis3.v[2]);
-    BrMatrix34ApplyV((br_vector3*)&local_30, (br_vector3*)&local_24[3], &pObject->field_0x1e4->mat1);
-    fVar1 = local_30 / pObject->M;
+    arm.v[0] = joint->field_0x08.v[0] - pObject->cmpos.v[0];
+    arm.v[1] = joint->field_0x08.v[1] - pObject->cmpos.v[1];
+    arm.v[2] = joint->field_0x08.v[2] - pObject->cmpos.v[2];
+    hinge_in.v[0] = -((pAngular_delta->v[1] * arm.v[2] - pAngular_delta->v[2] * arm.v[1]) * joint->hinge_axis.v[0] +
+                     joint->hinge_axis.v[1] * (pAngular_delta->v[2] * arm.v[0] - pAngular_delta->v[0] * arm.v[2]) +
+                     joint->hinge_axis.v[2] * (pAngular_delta->v[0] * arm.v[1] - pAngular_delta->v[1] * arm.v[0]));
+    hinge_in.v[1] = -(pAngular_delta->v[0] * joint->hinge_axis2.v[0] +
+                      pAngular_delta->v[1] * joint->hinge_axis2.v[1] + pAngular_delta->v[2] * joint->hinge_axis2.v[2]);
+    hinge_in.v[2] = -(pAngular_delta->v[0] * joint->hinge_axis3.v[0] +
+                      pAngular_delta->v[1] * joint->hinge_axis3.v[1] + pAngular_delta->v[2] * joint->hinge_axis3.v[2]);
+    BrMatrix34ApplyV(&hinge_out, &hinge_in, &pObject->field_0x1e4->mat1);
+    fVar1 = hinge_out.v[0] / pObject->M;
     pLinear_delta->v[0] = joint->hinge_axis.v[0] * fVar1;
     pLinear_delta->v[1] = joint->hinge_axis.v[1] * fVar1;
     pLinear_delta->v[2] = joint->hinge_axis.v[2] * fVar1;
-    fVar1 = -(local_30 / partner->M);
+    fVar1 = -(hinge_out.v[0] / partner->M);
     pLinear_delta_other->v[0] = joint->parent_bone_axis.v[0] * fVar1;
     pLinear_delta_other->v[1] = joint->parent_bone_axis.v[1] * fVar1;
     pLinear_delta_other->v[2] = joint->parent_bone_axis.v[2] * fVar1;
-    local_24[0] = joint->hinge_axis2.v[0] * local_2c + joint->hinge_axis3.v[0] * local_28;
-    local_24[1] = joint->hinge_axis2.v[1] * local_2c + joint->hinge_axis3.v[1] * local_28;
-    local_24[2] = joint->hinge_axis2.v[2] * local_2c + joint->hinge_axis3.v[2] * local_28;
-    fVar1 = joint->hinge_axis.v[0] * local_30;
-    fVar3 = joint->hinge_axis.v[1] * local_30;
-    fVar4 = joint->hinge_axis.v[2] * local_30;
-    local_4 = local_48[3] * fVar3 - local_38 * fVar1;
-    local_48[1] = (local_34 * fVar1 - local_48[3] * fVar4) + local_24[1];
-    local_48[2] = local_4 + local_24[2];
-    local_48[0] = (local_38 * fVar4 - local_34 * fVar3) + local_24[0];
+    angular_tmp.v[0] = joint->hinge_axis2.v[0] * hinge_out.v[1] + joint->hinge_axis3.v[0] * hinge_out.v[2];
+    angular_tmp.v[1] = joint->hinge_axis2.v[1] * hinge_out.v[1] + joint->hinge_axis3.v[1] * hinge_out.v[2];
+    angular_tmp.v[2] = joint->hinge_axis2.v[2] * hinge_out.v[1] + joint->hinge_axis3.v[2] * hinge_out.v[2];
+    fVar1 = joint->hinge_axis.v[0] * hinge_out.v[0];
+    fVar3 = joint->hinge_axis.v[1] * hinge_out.v[0];
+    fVar4 = joint->hinge_axis.v[2] * hinge_out.v[0];
+    local_4 = arm.v[0] * fVar3 - arm.v[1] * fVar1;
+    angular_sum.v[1] = (arm.v[2] * fVar1 - arm.v[0] * fVar4) + angular_tmp.v[1];
+    angular_sum.v[2] = local_4 + angular_tmp.v[2];
+    angular_sum.v[0] = (arm.v[1] * fVar4 - arm.v[2] * fVar3) + angular_tmp.v[0];
     for (iVar8 = 0; iVar8 < 3; iVar8++) {
-      pAngular_delta->v[iVar8] = local_48[iVar8] / pObject->I.v[iVar8] + pAngular_delta->v[iVar8];
+      pAngular_delta->v[iVar8] = angular_sum.v[iVar8] / pObject->I.v[iVar8] + pAngular_delta->v[iVar8];
     }
-    BrMatrix34ApplyV((br_vector3*)local_48, (br_vector3*)local_24, &pObject->transform_matrix);
-    BrMatrix34TApplyV(pAngular_delta_other, (br_vector3*)local_48, &partner->transform_matrix);
-    fVar1 = joint->parent_bone_axis.v[0] * local_30;
+    BrMatrix34ApplyV(&angular_sum, &angular_tmp, &pObject->transform_matrix);
+    BrMatrix34TApplyV(pAngular_delta_other, &angular_sum, &partner->transform_matrix);
+    fVar1 = joint->parent_bone_axis.v[0] * hinge_out.v[0];
     fVar3 = joint->field_0x14.v[0] - partner->cmpos.v[0];
     fVar4 = joint->field_0x14.v[1] - partner->cmpos.v[1];
     fVar5 = joint->field_0x14.v[2] - partner->cmpos.v[2];
-    fVar6 = joint->parent_bone_axis.v[1] * local_30;
-    local_30 = joint->parent_bone_axis.v[2] * local_30;
-    pAngular_delta_other->v[0] = (fVar4 * local_30 - fVar5 * fVar6) + pAngular_delta_other->v[0];
-    pAngular_delta_other->v[1] = (fVar5 * fVar1 - fVar3 * local_30) + pAngular_delta_other->v[1];
+    fVar6 = joint->parent_bone_axis.v[1] * hinge_out.v[0];
+    hinge_out.v[0] = joint->parent_bone_axis.v[2] * hinge_out.v[0];
+    pAngular_delta_other->v[0] = (fVar4 * hinge_out.v[0] - fVar5 * fVar6) + pAngular_delta_other->v[0];
+    pAngular_delta_other->v[1] = (fVar5 * fVar1 - fVar3 * hinge_out.v[0]) + pAngular_delta_other->v[1];
     pAngular_delta_other->v[2] = (fVar3 * fVar6 - fVar4 * fVar1) + pAngular_delta_other->v[2];
     for (iVar8 = 0; iVar8 < 3; iVar8++) {
       pAngular_delta_other->v[iVar8] = -(pAngular_delta_other->v[iVar8] / partner->I.v[iVar8]);
@@ -33000,52 +32987,52 @@ C2_NAKED tPhysics_object* C2_HOOK_FASTCALL FUN_004be550(br_vector3* pAngular_del
     return partner;
   }
   joint = partner->physics_joint1;
-  local_48[3] = joint->field_0x14.v[0] - pObject->cmpos.v[0];
-  local_38 = joint->field_0x14.v[1] - pObject->cmpos.v[1];
-  local_34 = joint->field_0x14.v[2] - pObject->cmpos.v[2];
-  local_24[3] = (pAngular_delta->v[1] * local_34 - pAngular_delta->v[2] * local_38) * joint->parent_bone_axis.v[0] +
-                joint->parent_bone_axis.v[1] * (pAngular_delta->v[2] * local_48[3] - pAngular_delta->v[0] * local_34) +
-                joint->parent_bone_axis.v[2] * (pAngular_delta->v[0] * local_38 - pAngular_delta->v[1] * local_48[3]);
-  BrMatrix34ApplyV((br_vector3*)local_24, pAngular_delta, &pObject->transform_matrix);
-  BrMatrix34TApplyV((br_vector3*)local_48, (br_vector3*)local_24, &partner->transform_matrix);
-  local_14 = local_48[0] * joint->hinge_axis2.v[0] +
-             local_48[1] * joint->hinge_axis2.v[1] + local_48[2] * joint->hinge_axis2.v[2];
-  local_10 = local_48[0] * joint->hinge_axis3.v[0] +
-             local_48[1] * joint->hinge_axis3.v[1] + local_48[2] * joint->hinge_axis3.v[2];
-  BrMatrix34ApplyV((br_vector3*)&local_30, (br_vector3*)&local_24[3], &partner->field_0x1e4->mat1);
-  fVar1 = local_30 / partner->M;
+  arm.v[0] = joint->field_0x14.v[0] - pObject->cmpos.v[0];
+  arm.v[1] = joint->field_0x14.v[1] - pObject->cmpos.v[1];
+  arm.v[2] = joint->field_0x14.v[2] - pObject->cmpos.v[2];
+  hinge_in.v[0] = (pAngular_delta->v[1] * arm.v[2] - pAngular_delta->v[2] * arm.v[1]) * joint->parent_bone_axis.v[0] +
+                  joint->parent_bone_axis.v[1] * (pAngular_delta->v[2] * arm.v[0] - pAngular_delta->v[0] * arm.v[2]) +
+                  joint->parent_bone_axis.v[2] * (pAngular_delta->v[0] * arm.v[1] - pAngular_delta->v[1] * arm.v[0]);
+  BrMatrix34ApplyV(&angular_tmp, pAngular_delta, &pObject->transform_matrix);
+  BrMatrix34TApplyV(&angular_sum, &angular_tmp, &partner->transform_matrix);
+  hinge_in.v[1] = angular_sum.v[0] * joint->hinge_axis2.v[0] +
+                  angular_sum.v[1] * joint->hinge_axis2.v[1] + angular_sum.v[2] * joint->hinge_axis2.v[2];
+  hinge_in.v[2] = angular_sum.v[0] * joint->hinge_axis3.v[0] +
+                  angular_sum.v[1] * joint->hinge_axis3.v[1] + angular_sum.v[2] * joint->hinge_axis3.v[2];
+  BrMatrix34ApplyV(&hinge_out, &hinge_in, &partner->field_0x1e4->mat1);
+  fVar1 = hinge_out.v[0] / partner->M;
   pLinear_delta_other->v[0] = joint->hinge_axis.v[0] * fVar1;
   pLinear_delta_other->v[1] = joint->hinge_axis.v[1] * fVar1;
   pLinear_delta_other->v[2] = joint->hinge_axis.v[2] * fVar1;
-  fVar1 = -(local_30 / pObject->M);
+  fVar1 = -(hinge_out.v[0] / pObject->M);
   pLinear_delta->v[0] = joint->parent_bone_axis.v[0] * fVar1;
   pLinear_delta->v[1] = joint->parent_bone_axis.v[1] * fVar1;
   pLinear_delta->v[2] = joint->parent_bone_axis.v[2] * fVar1;
-  pAngular_delta_other->v[0] = joint->hinge_axis2.v[0] * local_2c;
-  pAngular_delta_other->v[1] = joint->hinge_axis2.v[1] * local_2c;
-  pAngular_delta_other->v[2] = joint->hinge_axis2.v[2] * local_2c;
-  pAngular_delta_other->v[0] = joint->hinge_axis3.v[0] * local_28 + pAngular_delta_other->v[0];
-  pAngular_delta_other->v[1] = joint->hinge_axis3.v[1] * local_28 + pAngular_delta_other->v[1];
-  pAngular_delta_other->v[2] = joint->hinge_axis3.v[2] * local_28 + pAngular_delta_other->v[2];
-  BrMatrix34ApplyV((br_vector3*)local_48, pAngular_delta_other, &partner->transform_matrix);
-  BrMatrix34TApplyV((br_vector3*)local_24, (br_vector3*)local_48, &pObject->transform_matrix);
-  fVar1 = joint->parent_bone_axis.v[0] * local_30;
-  fVar3 = joint->parent_bone_axis.v[1] * local_30;
-  fVar4 = joint->parent_bone_axis.v[2] * local_30;
-  local_24[0] = (local_38 * fVar4 - local_34 * fVar3) + local_24[0];
-  local_24[1] = (local_34 * fVar1 - local_48[3] * fVar4) + local_24[1];
-  local_24[2] = (local_48[3] * fVar3 - local_38 * fVar1) + local_24[2];
-  local_48[0] = joint->hinge_axis.v[0] * local_30;
+  pAngular_delta_other->v[0] = joint->hinge_axis2.v[0] * hinge_out.v[1];
+  pAngular_delta_other->v[1] = joint->hinge_axis2.v[1] * hinge_out.v[1];
+  pAngular_delta_other->v[2] = joint->hinge_axis2.v[2] * hinge_out.v[1];
+  pAngular_delta_other->v[0] = joint->hinge_axis3.v[0] * hinge_out.v[2] + pAngular_delta_other->v[0];
+  pAngular_delta_other->v[1] = joint->hinge_axis3.v[1] * hinge_out.v[2] + pAngular_delta_other->v[1];
+  pAngular_delta_other->v[2] = joint->hinge_axis3.v[2] * hinge_out.v[2] + pAngular_delta_other->v[2];
+  BrMatrix34ApplyV(&angular_sum, pAngular_delta_other, &partner->transform_matrix);
+  BrMatrix34TApplyV(&angular_tmp, &angular_sum, &pObject->transform_matrix);
+  fVar1 = joint->parent_bone_axis.v[0] * hinge_out.v[0];
+  fVar3 = joint->parent_bone_axis.v[1] * hinge_out.v[0];
+  fVar4 = joint->parent_bone_axis.v[2] * hinge_out.v[0];
+  angular_tmp.v[0] = (arm.v[1] * fVar4 - arm.v[2] * fVar3) + angular_tmp.v[0];
+  angular_tmp.v[1] = (arm.v[2] * fVar1 - arm.v[0] * fVar4) + angular_tmp.v[1];
+  angular_tmp.v[2] = (arm.v[0] * fVar3 - arm.v[1] * fVar1) + angular_tmp.v[2];
+  angular_sum.v[0] = joint->hinge_axis.v[0] * hinge_out.v[0];
   fVar1 = joint->field_0x08.v[0] - partner->cmpos.v[0];
-  local_38 = joint->field_0x08.v[1] - partner->cmpos.v[1];
-  local_34 = joint->field_0x08.v[2] - partner->cmpos.v[2];
-  local_48[1] = joint->hinge_axis.v[1] * local_30;
-  local_48[2] = joint->hinge_axis.v[2] * local_30;
-  pAngular_delta_other->v[0] = (local_38 * local_48[2] - local_34 * local_48[1]) + pAngular_delta_other->v[0];
-  pAngular_delta_other->v[1] = (local_34 * local_48[0] - fVar1 * local_48[2]) + pAngular_delta_other->v[1];
-  pAngular_delta_other->v[2] = (fVar1 * local_48[1] - local_38 * local_48[0]) + pAngular_delta_other->v[2];
+  arm.v[1] = joint->field_0x08.v[1] - partner->cmpos.v[1];
+  arm.v[2] = joint->field_0x08.v[2] - partner->cmpos.v[2];
+  angular_sum.v[1] = joint->hinge_axis.v[1] * hinge_out.v[0];
+  angular_sum.v[2] = joint->hinge_axis.v[2] * hinge_out.v[0];
+  pAngular_delta_other->v[0] = (arm.v[1] * angular_sum.v[2] - arm.v[2] * angular_sum.v[1]) + pAngular_delta_other->v[0];
+  pAngular_delta_other->v[1] = (arm.v[2] * angular_sum.v[0] - fVar1 * angular_sum.v[2]) + pAngular_delta_other->v[1];
+  pAngular_delta_other->v[2] = (fVar1 * angular_sum.v[1] - arm.v[1] * angular_sum.v[0]) + pAngular_delta_other->v[2];
   for (iVar8 = 0; iVar8 < 3; iVar8++) {
-    pAngular_delta->v[iVar8] = pAngular_delta->v[iVar8] - local_24[iVar8] / pObject->I.v[iVar8];
+    pAngular_delta->v[iVar8] = pAngular_delta->v[iVar8] - angular_tmp.v[iVar8] / pObject->I.v[iVar8];
   }
   for (iVar8 = 0; iVar8 < 3; iVar8++) {
     pAngular_delta_other->v[iVar8] = pAngular_delta_other->v[iVar8] / partner->I.v[iVar8];
@@ -33721,17 +33708,6 @@ C2_NAKED tPhysics_object* C2_HOOK_FASTCALL FUN_004be550(br_vector3* pAngular_del
     }
 #endif
 }
-
-#undef local_48
-#undef local_38
-#undef local_34
-#undef local_30
-#undef local_2c
-#undef local_28
-#undef local_24
-#undef local_14
-#undef local_10
-#undef local_4
 
 // FUNCTION: CARMA2_HW 0x004becf0
 C2_NAKED tPhysics_object* C2_HOOK_FASTCALL FUN_004becf0(br_vector3* pAngular_delta, br_vector3* pLinear_delta, br_vector3* pAngular_delta_other, br_vector3* pLinear_delta_other, tPhysics_object* pObject) {
@@ -36133,13 +36109,11 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004b77b0(float* pDestination, tPhysics_joint_
 int C2_NAKED C2_HOOK_FASTCALL FUN_004b9650(tPhysics_object* pObject, tPhysics_object* pParent_context) {
 #ifndef CARPOCALYPSE2_MATCHING
     int result;
-    volatile int pObject_value;
     tPhysics_joint* joint;
     tPhysics_object* child;
     tPhysics_object* child_parent_context;
 
     result = 0;
-    pObject_value = (int)pObject;
     joint = pObject->physics_joint1;
     pObject->field_0x230 = pParent_context;
     pObject->field_0x1e4 = 0;
@@ -36167,8 +36141,10 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004b9650(tPhysics_object* pObject, tPhysics_ob
             result = 5;
             break;
         default:
-            ((void (C2_HOOK_FASTCALL *)(tPhysicsError, const char*))PhysicsError)(8, "");
-            result = pObject_value;
+            /* The original reloads the count from a stale stack slot after this call; PhysicsError
+             * exits, so that value is never seen. The port used to stash pObject as an int there,
+             * which truncates the pointer on 64-bit. */
+            PhysicsError((tPhysicsError)8, "");
             break;
         }
     }
