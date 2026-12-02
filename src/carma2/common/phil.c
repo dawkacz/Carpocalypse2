@@ -5,6 +5,8 @@
 
 #include <brender/brender.h>
 
+#include "c2_string.h"
+
 /* Quaternion APIs used by the packed orientation conversion below. */
 extern br_quat* C2_HOOK_CDECL BrQuatNormalise(br_quat* q, const br_quat* qq);
 extern br_matrix34* C2_HOOK_CDECL BrQuatToMatrix34(br_matrix34* mat, const br_quat* q);

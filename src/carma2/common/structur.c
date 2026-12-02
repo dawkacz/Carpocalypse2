@@ -1679,16 +1679,32 @@ void C2_HOOK_FASTCALL GoingBackToRaceFromInterface(void) {
     }
 }
 
+/*
+ * Wire layout of a type 0x1b ("gameplay") guaranteed chunk, laid over
+ * tNet_message::contents (x86 message+0x18). Offsets 0x4..0x14 of the chunk
+ * correspond to message+0x1c..0x2c in the original.
+ */
+typedef struct {
+    tNet_message_chunk_header header;
+    undefined field_0x2[2];
+    int message;  /* tNet_gameplay_mess */
+    int param_1;
+    int param_2;
+    int param_3;
+    int param_4;
+} tGameplay_wire_chunk;
+
 // FUNCTION: CARMA2_HW 0x0049bcb0
 void C2_HOOK_FASTCALL SendGameplayToHost(tNet_gameplay_mess pMess, int pParam_1, int pParam_2, int pParam_3, int pParam_4) {
     if (gNet_mode == 3) {
         tNet_message* message = NetBuildGuaranteedMessage(0x1b, 0);
+        tGameplay_wire_chunk* chunk = (tGameplay_wire_chunk*)&message->contents;
 
-        *(int *)((tU8 *)message + 0x24) = pParam_2;
-        *(int *)((tU8 *)message + 0x1c) = pMess;
-        *(int *)((tU8 *)message + 0x20) = pParam_1;
-        *(int *)((tU8 *)message + 0x28) = pParam_3;
-        *(int *)((tU8 *)message + 0x2c) = pParam_4;
+        chunk->param_2 = pParam_2;
+        chunk->message = (int)pMess;
+        chunk->param_1 = pParam_1;
+        chunk->param_3 = pParam_3;
+        chunk->param_4 = pParam_4;
         NetGuaranteedSendMessageToHost(gCurrent_net_game, message, 0);
     }
 }

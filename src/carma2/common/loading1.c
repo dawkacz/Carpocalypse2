@@ -2578,11 +2578,16 @@ void C2_HOOK_FASTCALL InitFunkGrooveFlags(void) {
 
 // FUNCTION: CARMA2_HW 0x0044bf20
 void C2_HOOK_FASTCALL FUN_0044bf20(void* pOwner) {
-    br_actor** actor;
+    /* Owner type is not identified (no callers in the port). Only its actor at
+       x86 offset 0x10 is used; this prefix reproduces that offset on 32- and
+       64-bit (4 x 4 bytes keeps the pointer naturally aligned at 0x10). */
+    struct {
+        undefined4 field_0x0[4];
+        br_actor* actor;
+    }* owner = pOwner;
 
-    actor = (br_actor**)((char*)pOwner + 0x10);
-    BrActorRemove(*actor);
-    BrActorFree(*actor);
+    BrActorRemove(owner->actor);
+    BrActorFree(owner->actor);
 }
 
 // FUNCTION: CARMA2_HW 0x0044bf40

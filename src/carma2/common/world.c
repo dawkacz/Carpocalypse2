@@ -5,6 +5,7 @@
 #include "car.h"
 #include "crush.h"
 #include "depth.h"
+#include "displays.h"
 #include "drmem.h"
 #include "errors.h"
 #include "finteray.h"
@@ -14,6 +15,7 @@
 #include "graphics.h"
 #include "input.h"
 #include "loading.h"
+#include "network.h"
 #include "opponent.h"
 #include "pedestrn.h"
 #include "piping.h"
@@ -21,6 +23,7 @@
 #include "replay.h"
 #include "shrapnel.h"
 #include "skidmark.h"
+#include "smash.h"
 #include "smashing.h"
 #include "sound.h"
 #include "spark.h"
@@ -15481,8 +15484,9 @@ intptr_t C2_NAKED C2_HOOK_CDECL DuplicatePowerupActorModel(br_actor* pActor, int
 }
 
 // FUNCTION: CARMA2_HW 0x00507ea0
-intptr_t C2_NAKED C2_HOOK_CDECL FindHighestSpecialActorNumber(br_actor* pActor, int* pHighest) {
+intptr_t C2_NAKED C2_HOOK_CDECL FindHighestSpecialActorNumber(br_actor* pActor, void* pData) {
 #ifndef CARPOCALYPSE2_MATCHING
+    int* pHighest = pData;
     char name[256];
     int number;
 
@@ -15558,7 +15562,9 @@ intptr_t C2_NAKED C2_HOOK_CDECL FindHighestSpecialActorNumber(br_actor* pActor, 
 }
 
 // FUNCTION: CARMA2_HW 0x00507f40
-intptr_t C2_HOOK_CDECL RenameSpecialActor(br_actor* pActor, int pNumber) {
+intptr_t C2_HOOK_CDECL RenameSpecialActor(br_actor* pActor, void* pData) {
+    /* The actor number travels through the enum callback's void* argument. */
+    int pNumber = (int)(intptr_t)pData;
     char actor_name[256];
 
     if (pActor->identifier != NULL) {
@@ -15741,9 +15747,9 @@ void C2_NAKED C2_HOOK_FASTCALL DropActor(int pIndex, int pPowerup) {
         }
         if (gLast_actor->identifier != NULL && gLast_actor->identifier[0] != '@') {
             highest = 0;
-            DRActorEnumRecurse(gUniverse_actor, (br_actor_enum_cbfn*)FindHighestSpecialActorNumber, &highest);
+            DRActorEnumRecurse(gUniverse_actor, FindHighestSpecialActorNumber, &highest);
             gCurrent_dropped_actor_index = current_index;
-            DRActorEnumRecurse(gLast_actor, (br_actor_enum_cbfn*)RenameSpecialActor, (void*)(highest + 1));
+            DRActorEnumRecurse(gLast_actor, RenameSpecialActor, (void*)(intptr_t)(highest + 1));
         }
 
         BrActorAdd(gAdditional_actors, gLast_actor);
@@ -16439,7 +16445,8 @@ done:
 }
 
 // FUNCTION: CARMA2_HW 0x00508e50
-intptr_t C2_HOOK_CDECL MoveModelVertices(br_actor* pActor, br_vector3* pOffset) {
+intptr_t C2_HOOK_CDECL MoveModelVertices(br_actor* pActor, void* pData) {
+    br_vector3* pOffset = pData;
     int i;
 
     if (pActor->model != NULL) {
@@ -17179,26 +17186,24 @@ void C2_NAKED C2_HOOK_CDECL MurderLastActor(void) {
 void C2_NAKED C2_HOOK_FASTCALL FUN_004f0f80(tNet_game_player_info* pArg1) {
 #ifndef CARPOCALYPSE2_MATCHING
     tNet_message* message;
-    tU8 uVar1;
-    tU8 uVar2;
+    tStored_smash* chunk;
+    tU8 saved_size;
+    tU8 saved_type;
     int i;
-    int offset;
 
+    /* The smash chunk is laid over the guaranteed-message body (x86 message+0x18);
+       tStored_smash is exactly the 0x38-byte wire layout of that chunk. */
     message = NetBuildMessage(0x21, 0);
-    uVar1 = *((tU8*)message + 0x18);
-    uVar2 = *((tU8*)message + 0x19);
-    i = 0;
-    if (0 < gCount_host_smashes) {
-        offset = 0;
-        do {
-            memcpy((tU8*)message + 0x18, (tU8*)gNet_host_smashes + offset, 0x38);
-            *((tU8*)message + 0x18) = uVar1;
-            *(tU32*)((tU8*)message + 0x4c) |= 1;
-            *((tU8*)message + 0x19) = uVar2;
-            NetSendMessageToPlayer(gCurrent_net_game, message, *(tPlayer_ID*)((tU8*)pArg1 + 0x24));
-            i++;
-            offset += 0x38;
-        } while (i < gCount_host_smashes);
+    chunk = (tStored_smash*)&message->guaranteed;
+    saved_size = chunk->size;
+    saved_type = chunk->type;
+    for (i = 0; i < gCount_host_smashes; i++) {
+        *chunk = gNet_host_smashes[i];
+        /* The stored copy carries the size/type of the message that recorded it; keep ours. */
+        chunk->size = saved_size;
+        chunk->type = saved_type;
+        chunk->field_0x34 |= 1;
+        NetSendMessageToPlayer(gCurrent_net_game, message, pArg1->ID);
     }
 #else
     __asm {

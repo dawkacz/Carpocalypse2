@@ -2202,7 +2202,7 @@ int C2_NAKED C2_HOOK_FASTCALL StartNetworkGame(tFrontend_spec* pFrontend) {
     {
         tJoinable_game* game;
 
-        for (i = 0, game = gGames_to_join; (int)game < (int)&gGames_to_join[CARPOCALYPSE2_ASIZE(gGames_to_join)]; i++, game++) {
+        for (i = 0, game = gGames_to_join; game < &gGames_to_join[CARPOCALYPSE2_ASIZE(gGames_to_join)]; i++, game++) {
             if (i != selection && game->game != NULL) {
                 NetDisposeGameDetails(game->game);
                 game->game = NULL;
@@ -2284,7 +2284,7 @@ int C2_NAKED C2_HOOK_FASTCALL StartNetworkGame(tFrontend_spec* pFrontend) {
     {
         tJoinable_game* game;
 
-        for (game = gGames_to_join; (int)game < (int)&gGames_to_join[CARPOCALYPSE2_ASIZE(gGames_to_join)]; game++) {
+        for (game = gGames_to_join; game < &gGames_to_join[CARPOCALYPSE2_ASIZE(gGames_to_join)]; game++) {
             game->game = NULL;
         }
     }

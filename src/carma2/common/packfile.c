@@ -319,6 +319,9 @@ int C2_HOOK_FASTCALL PFfclose(FILE* pFile) {
     } else {
         gTwatVfsFiles[(uintptr_t)pFile].start = NULL;
     }
+#ifndef CARPOCALYPSE2_MATCHING
+    return 0;
+#endif
 }
 
 // Windows gets neither this fallback nor the dirent.h it is built on: MSVC

@@ -7,6 +7,7 @@
 #include "network.h"
 #include "structur.h"
 #include "utility.h"
+#include "platform.h"
 
 #include "carpocalypse2_types.h"
 

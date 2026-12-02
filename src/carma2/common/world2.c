@@ -1762,23 +1762,24 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00447ef0(br_model* pModel, tU16 pIndex) {
 
 // FUNCTION: CARMA2_HW 0x00448480
 br_material* C2_HOOK_FASTCALL FUN_00448480(void* pArg1, tU16 pIndex) {
+    br_model* pModel = pArg1; /* a tPMFMCB: pArg1 is the model being processed */
     br_material* material;
+    br_material* old_mat;
     char* dest;
     char* suffix;
-    tU8* entry;
 
-    entry = *(tU8**)(*(tU8**)((tU8*)pArg1 + 0xc) + 8 + pIndex * 0x28);
-    if (((br_material*)entry)->colour_map != NULL) {
-        if (FUN_00447ef0(pArg1, pIndex) != 0) {
+    old_mat = pModel->faces[pIndex].material;
+    if (old_mat->colour_map != NULL) {
+        if (FUN_00447ef0(pModel, pIndex) != 0) {
             suffix = ".road";
-            dest = BrMemAllocate(strlen(suffix) + strlen(*(char**)(entry + 4)) + 1, 0xcf);
-            sprintf(dest, "%s%s", *(char**)(entry + 4), suffix);
+            dest = BrMemAllocate(strlen(suffix) + strlen(old_mat->identifier) + 1, 0xcf);
+            sprintf(dest, "%s%s", old_mat->identifier, suffix);
             material = BrMaterialFind(dest);
             if (material != NULL) {
                 BrMemFree(dest);
             } else {
                 material = BrMaterialAllocate(0);
-                CopyBrMaterial(material, (br_material*)entry);
+                CopyBrMaterial(material, old_mat);
                 material->identifier = dest;
                 BrMaterialAdd(material);
             }

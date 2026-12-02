@@ -4,6 +4,7 @@
 #include <stdio.h>
 
 #include "input.h"
+#include "frontend.h"
 #include "grafdata.h"
 #include "tintedpoly.h"
 #include "utility.h"

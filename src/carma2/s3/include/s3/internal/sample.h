@@ -23,4 +23,7 @@ void* C2_HOOK_FASTCALL S3BufferWav(const char* pPath, tS3_buffer_desc* pBuffer_d
 
 int C2_HOOK_FASTCALL S3PlaySample(tS3_channel* pChannel, tS3_descriptor* pDescriptor);
 
+/* Returns the playback duration in milliseconds of sample pSample_id, or 0 if it has no descriptor; used by the pipe replay code to time sound chunks. */
+int C2_HOOK_FASTCALL FUN_00564e5e(int pSample_id);
+
 #endif /* S3_SAMPLE_H */

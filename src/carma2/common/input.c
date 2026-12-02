@@ -2403,7 +2403,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004835d0(void) {
 key_scan_next_first:
             piVar6--;
             iVar4--;
-        } while ((tS32)piVar6 >= (tS32)gKey_array);
+        } while (piVar6 >= gKey_array);
         if (gEdge_trigger_mode != 0) {
             EdgeTriggeryKey(0, 1);
         }
@@ -2475,7 +2475,7 @@ key_found_first:
 key_scan_next_second:
             piVar6--;
             iVar4--;
-        } while ((tS32)piVar6 >= (tS32)gKey_array);
+        } while (piVar6 >= gKey_array);
         if (gEdge_trigger_mode != 0) {
             EdgeTriggeryKey(0, 1);
         }

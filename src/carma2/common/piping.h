@@ -799,7 +799,7 @@ void C2_HOOK_FASTCALL PipeSinglePHILObject(tPhysics_object* pObject);
 
 void C2_HOOK_FASTCALL AddShrapnelToPipingSession(int pShrapnel_index, const br_vector3* pPos, tU16 pAge, br_material* pMaterial);
 
-void C2_HOOK_FASTCALL AddSmokeColumnToPipingSession(int pIndex, tSmoke_column* pSmoke_column, int pVertex, int pColour);
+void C2_HOOK_FASTCALL AddSmokeColumnToPipingSession(int pIndex, tSmoke_column_core* pCore, int pVertex, int pColour);
 
 void C2_HOOK_FASTCALL PipeSinglePowerupRespawn(br_actor* pActor, int pPowerup_id);
 
