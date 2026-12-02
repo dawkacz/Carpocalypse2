@@ -38,6 +38,14 @@
 #include "piping.h"
 #include "utility.h"
 
+/* 8-byte alignment for wire-message buffers so P_PutU32 / P_PutCompressedVector writes stay aligned;
+ * MSVC has no __attribute__, GCC/Clang accept the attribute at the start of a declaration. */
+#if defined(_MSC_VER)
+#define C2_TEST_ALIGN8 __declspec(align(8))
+#else
+#define C2_TEST_ALIGN8 __attribute__((aligned(8)))
+#endif
+
 #include <brender/brender.h>
 
 #include <math.h>
@@ -305,7 +313,7 @@ static void test_portable_bend_walk_uses_typed_stride(void) {
 static void test_portable_net_bit_matrix_update(void) {
     tCar_spec* car;
     tCar_crush_spec* crush;
-    tU8 message[0xc + sizeof(br_matrix34)] __attribute__((aligned(8)));
+    C2_TEST_ALIGN8 tU8 message[0xc + sizeof(br_matrix34)];
     br_matrix34 mat;
     int i;
     tNet_mode saved_mode = gNet_mode;
@@ -361,7 +369,7 @@ static void test_portable_net_bit_matrix_update(void) {
 static void test_portable_net_reattach_queue(void) {
     tCar_spec* car;
     tCar_crush_spec* crush;
-    tU8 message[0x10] __attribute__((aligned(8)));
+    C2_TEST_ALIGN8 tU8 message[0x10];
     int i;
 
     P_ArenaReset();
@@ -508,7 +516,7 @@ static void test_portable_received_crush_detach(void) {
     br_actor* grandchild;
     tUser_crush_data* user;
     tCar_crush_buffer_entry* entry;
-    tU8 message[0x20] __attribute__((aligned(8)));
+    C2_TEST_ALIGN8 tU8 message[0x20];
     int i;
 
     P_ArenaReset();
@@ -567,7 +575,7 @@ static void test_portable_received_crush_detach(void) {
 static void test_portable_received_full_detach_bit(void) {
     tCar_spec* car;
     tCar_crush_spec* crush;
-    tU8 message[0x30] __attribute__((aligned(8)));
+    C2_TEST_ALIGN8 tU8 message[0x30];
     int i;
 
     P_ArenaReset();
