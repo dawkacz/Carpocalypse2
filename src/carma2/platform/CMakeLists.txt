@@ -200,6 +200,17 @@ if(CARPOCALYPSE2_PLATFORM_SDL3 AND UNIX AND NOT APPLE)
     # The S3 sound layer opens data files with open()/open64() rather than
     # fopen(), so route those through the same case-insensitive resolver too.
     target_link_options(carpocalypse2 PRIVATE "-Wl,--wrap=open" "-Wl,--wrap=open64")
+    # The test executables pull in c2_platform's sdl3_casefix.c through
+    # c2_common, so their __wrap_* symbols need the matching --wrap flags to
+    # resolve __real_fopen/__real_open or the link fails on Linux.
+    foreach(c2_test_target
+            c2_element_tests c2_physics_tests c2_damage_tests c2_collision_tests
+            c2_math_util_tests c2_car_tests c2_gameplay_tests)
+        if(TARGET ${c2_test_target})
+            target_link_options(${c2_test_target} PRIVATE
+                "-Wl,--wrap=fopen" "-Wl,--wrap=open" "-Wl,--wrap=open64")
+        endif()
+    endforeach()
 endif()
 if(CARPOCALYPSE2_MATCHING)
     add_dependencies(carpocalypse2 brender_driver_d3d)
