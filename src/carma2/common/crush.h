@@ -30,13 +30,33 @@ typedef struct tCar_crush_context {
     float force;
 } tCar_crush_context;
 
+/* The 0x78-byte scratch block FUN_00435550 fills in for one bend. On x86 it
+ * lies in tCar_crush_spec at 0x154 (see CRUSH_BEND_BOUNDS); it holds only
+ * 4-byte scalars, so its internal layout is the same at any pointer width.
+ * Distances are in car model space. */
+typedef struct tCrush_bend_bounds {
+    br_bounds3 bounds;          /* 0x00 bounding box of the bent actor hierarchy */
+    br_vector3 pivot;           /* 0x18 bend pivot (pArg6 of FUN_00435550) */
+    br_vector3 origin;          /* 0x24 min x, min y and the z extent limit (pArg7) */
+    br_vector3 size;            /* 0x30 box extent over which the bend is spread */
+    br_angle angle_x;           /* 0x3c rotation about x */
+    br_angle angle_y;           /* 0x3e rotation about y */
+    br_angle angle_z;           /* 0x40 rotation about z */
+    tU16 field_0x42;
+    br_vector3 corner_delta[4]; /* 0x44 how much each corner of the box moves */
+    int mode;                   /* 0x74 non-zero when pivot z < z extent limit (bend direction) */
+} tCrush_bend_bounds;
+
+/* The bend scratch block of a car, which sits in the car's crush spec. */
+#define CRUSH_BEND_BOUNDS(pCrush_spec) ((tCrush_bend_bounds*)&(pCrush_spec)->field_0x154[0])
+
 /* BendCar's stack block. Retail is a car pointer, then the bend matrix, then
  * the crush-values pointer. Those offsets are 0 / 4 / 0x34 only while the
  * car pointer is 4 bytes. */
 typedef struct tCrush_bend_context {
     tCar_spec* car;
     br_matrix34 matrix;
-    float* bounds;
+    tCrush_bend_bounds* bounds;
 } tCrush_bend_context;
 intptr_t C2_HOOK_CDECL FUN_0043b470(br_actor* pActor, tModel_mash_context* pContext);
 int C2_HOOK_CDECL FUN_00434320(br_actor* pActor, int pArg2);
@@ -124,11 +144,11 @@ typedef struct tCrushNetworkTransformContext {
     br_scalar corner_3_x;
     br_scalar corner_3_y;
     br_scalar corner_3_z;
-    float* crush_data;
+    tCrush_bend_bounds* crush_data;
     tCar_spec* car;
 } tCrushNetworkTransformContext;
 
-void C2_HOOK_FASTCALL FUN_0043a150(br_actor* pActor, float* pCrush_data, short pAngle_x, short pAngle_y, short pAngle_z, tCar_spec* pCar);
+void C2_HOOK_FASTCALL FUN_0043a150(br_actor* pActor, tCrush_bend_bounds* pCrush_data, short pAngle_x, short pAngle_y, short pAngle_z, tCar_spec* pCar);
 void C2_HOOK_FASTCALL FUN_0043aa20(void* pThis, void* pArg2);
 
 void C2_HOOK_FASTCALL FUN_0043d810(tU8* pMessage);
@@ -178,13 +198,13 @@ int C2_HOOK_FASTCALL LoadCarCrush(tCar_crush_buffer* pCar_crush_buffer, const ch
 
 void C2_HOOK_FASTCALL LinkCarCrushDatas(br_actor *pActor, tCar_crush_buffer *pBuffer);
 
-int C2_HOOK_CDECL LinkCrushData(br_actor* pActor, void* pData);
+intptr_t C2_HOOK_CDECL LinkCrushData(br_actor* pActor, void* pData);
 
 intptr_t C2_HOOK_CDECL LinkCarCrushData(br_actor* pActor, void* data);
 
-int C2_HOOK_CDECL AllocateUserDetailLevel(br_actor* pActor, void* pData);
+intptr_t C2_HOOK_CDECL AllocateUserDetailLevel(br_actor* pActor, void* pData);
 
-int C2_HOOK_CDECL LinkCrushModel(br_actor* pActor, void* pData);
+intptr_t C2_HOOK_CDECL LinkCrushModel(br_actor* pActor, void* pData);
 
 intptr_t C2_HOOK_CDECL AccumulateSquashVertices(br_actor* actor, void* pData);
 
@@ -311,9 +331,12 @@ void C2_HOOK_FASTCALL DoDamage(tCar_spec *pCar, tDamage_type pDamage_type, int p
 
 void C2_HOOK_FASTCALL ApplyRandomDamageToCar(tCar_spec* pCar, int pMinDamage, int pMaxDamage);
 void C2_HOOK_FASTCALL FUN_00434f60(br_vector3* pVec, void* pArg2);
+
+/* Walks pActor's hierarchy and returns non-zero as soon as the predicate pPredicate(actor, pCar) does. */
+int C2_HOOK_FASTCALL DRActorRecurseWithPredicate(br_actor* pActor, void* pPredicate, tCar_spec* pCar);
 void C2_HOOK_FASTCALL FUN_00435110(tCar_crush_shape_info* pShape, tCrush_bend_context* pContext);
 void C2_HOOK_FASTCALL FUN_00435310(tCar_spec* pCar, void* pTransform_context);
-void C2_HOOK_FASTCALL FUN_00435550(tCar_spec* pCar, br_actor* pActor, br_angle pAngle_x, br_angle pAngle_y, br_angle pAngle_z, const br_vector3* pArg6, float pArg7, float* pArg8);
+void C2_HOOK_FASTCALL FUN_00435550(tCar_spec* pCar, br_actor* pActor, br_angle pAngle_x, br_angle pAngle_y, br_angle pAngle_z, const br_vector3* pArg6, float pArg7, tCrush_bend_bounds* pArg8);
 void C2_HOOK_FASTCALL FUN_00435960(br_model* pModel, const br_vector3* pOffset, tCar_spec** ppCar, br_actor* pActor);
 
 int C2_HOOK_FASTCALL DoCrashEarnings(tCar_spec* pCar1, tCar_spec* pCar2);
@@ -347,7 +370,7 @@ void C2_HOOK_FASTCALL DoCrushing(void);
 void C2_HOOK_FASTCALL FUN_004321d0(tCar_spec* pCar, br_actor* pActor, const br_vector3* pImpact_direction, br_scalar pImpact_distance, tU32 pVertex_index, tU32 pRandom_seed);
 void C2_HOOK_FASTCALL FUN_004ee250(tCar_spec* pCar, tPhysics_object* pCollision_info, br_vector3* pPosition, br_vector3* pOptional_position, br_actor* pActor, tSmashable_item_spec* pArg6, tCar_crush_smashable_part* pSmashable, float pArg8, undefined4 pArg9);
 
-void C2_HOOK_FASTCALL CrushDroneObject(undefined4* pArg1, int pArg2, undefined* pArg3, br_vector3* pArg4);
+void C2_HOOK_FASTCALL CrushDroneObject(tPhysics_object* pObject, int pCount, br_vector3* pPoints, br_vector3* pForce);
 void C2_HOOK_FASTCALL FUN_0042d400(tCar_spec* pCar, int pPoint_count, const br_vector3* pPoints, const br_vector3* pForce, undefined4 pArg5);
 
 void C2_HOOK_FASTCALL DoDroneCrushing(void);

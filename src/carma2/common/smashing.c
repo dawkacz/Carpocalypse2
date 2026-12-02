@@ -1608,7 +1608,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004edbe0(tSmashable_item_spec* param_1, tPhys
               exp->what.smash.field_0x1c = vel;
               exp->what.smash.face = *face;
               exp->what.smash.field_0x88 = smash_type;
-              exp->what.smash.field_0x8c = spec;
+              exp->what.smash.field_0x8c = speed; /* the original stores the shrapnel speed here, not the spec */
               exp->what.smash.field_0x90 = param_2;
               break;
             }
@@ -3517,7 +3517,7 @@ void C2_HOOK_FASTCALL DoDelayedSmash(tDelayed_smash* pDelayed_smash) {
             pDelayed_smash->face.a->identifier[3] = '!';
             BashObject(
                 pDelayed_smash->field_0x90, pDelayed_smash->face.a,
-                (int)(uintptr_t)pDelayed_smash->field_0x8c, &pDelayed_smash->field_0xc,
+                pDelayed_smash->field_0x8c, &pDelayed_smash->field_0xc,
                 &pDelayed_smash->field_0x0, &pDelayed_smash->field_0x1c,
                 1, 0);
             return;
@@ -3526,7 +3526,7 @@ void C2_HOOK_FASTCALL DoDelayedSmash(tDelayed_smash* pDelayed_smash) {
     /* crush.h still declares SmashEnvironment's face argument as undefined4*; it is a tFace_ref*. */
     SmashEnvironment(
         pDelayed_smash->field_0x90, (undefined4*)&pDelayed_smash->face,
-        (int)(uintptr_t)pDelayed_smash->field_0x8c, &pDelayed_smash->field_0xc,
+        pDelayed_smash->field_0x8c, &pDelayed_smash->field_0xc,
         &pDelayed_smash->field_0x0, &pDelayed_smash->field_0x1c,
         1, 0);
 }

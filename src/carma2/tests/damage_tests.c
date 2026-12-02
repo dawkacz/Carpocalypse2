@@ -49,6 +49,7 @@
 #include <brender/brender.h>
 
 #include <math.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -605,6 +606,173 @@ static void test_portable_received_full_detach_bit(void) {
     gNumber_of_net_players = 0;
 }
 
+/* The bend scratch block (tCrush_bend_bounds) replaces float-index / byte-offset access to crush_spec + 0x154.
+ * Invariant: it is 0x78 bytes of pure scalars with the retail member offsets, and it must end before the
+ * first pointer that follows it in tCar_crush_spec (field_0x1cc, which moves on x64). */
+static void test_portable_bend_bounds_layout(void) {
+    tCar_crush_spec* spec;
+
+    P_ArenaReset();
+    spec = P_NEW(tCar_crush_spec);
+    P_ExpectInt("sizeof(tCrush_bend_bounds)", sizeof(tCrush_bend_bounds), 0x78);
+    P_ExpectInt("pivot offset", offsetof(tCrush_bend_bounds, pivot), 0x18);
+    P_ExpectInt("origin offset", offsetof(tCrush_bend_bounds, origin), 0x24);
+    P_ExpectInt("size offset", offsetof(tCrush_bend_bounds, size), 0x30);
+    P_ExpectInt("angle_x offset", offsetof(tCrush_bend_bounds, angle_x), 0x3c);
+    P_ExpectInt("angle_z offset", offsetof(tCrush_bend_bounds, angle_z), 0x40);
+    P_ExpectInt("corner_delta offset", offsetof(tCrush_bend_bounds, corner_delta), 0x44);
+    P_ExpectInt("mode offset", offsetof(tCrush_bend_bounds, mode), 0x74);
+    P_ExpectPtr("CRUSH_BEND_BOUNDS starts at field_0x154", CRUSH_BEND_BOUNDS(spec), &spec->field_0x154[0]);
+    P_ExpectTrue("the bend block ends before field_0x1cc even on x64",
+        offsetof(tCar_crush_spec, field_0x154) + sizeof(tCrush_bend_bounds) <= offsetof(tCar_crush_spec, field_0x1cc));
+    P_ExpectInt("tCrush_bend_context.bounds is a typed pointer", sizeof(((tCrush_bend_context*)0)->bounds), sizeof(void*));
+}
+
+/* Builds a bend context (identity matrix translated by (1, 2, 3)) with a mode 1 curve: points at or behind
+ * the pivot z are moved rigidly, points between the pivot and the origin z are bent by corner_delta[3]. */
+static void P_MakeBendContext(tCrush_bend_context* pContext, tCrush_bend_bounds* pBounds, tCar_spec* pCar) {
+    memset(pBounds, 0, sizeof(*pBounds));
+    pBounds->mode = 1;
+    pBounds->pivot.v[2] = 0.f;
+    pBounds->origin.v[2] = 10.f;
+    pBounds->size.v[0] = 2.f;
+    pBounds->size.v[1] = 2.f;
+    pBounds->size.v[2] = 4.f;
+    pBounds->corner_delta[3].v[0] = 0.5f;
+    pContext->car = pCar;
+    BrMatrix34Translate(&pContext->matrix, 1.f, 2.f, 3.f);
+    pContext->bounds = pBounds;
+}
+
+/* FUN_00434f60 reads the curve through context->bounds (typed), not float indices into a block whose
+ * position depends on the pointer width. */
+static void test_portable_bend_point_typed_bounds(void) {
+    tCrush_bend_bounds* bounds;
+    tCrush_bend_context* context;
+    br_vector3 point;
+
+    P_ArenaReset();
+    bounds = P_NEW(tCrush_bend_bounds);
+    context = P_NEW(tCrush_bend_context);
+    P_ExpectTrue("heap is high on 64-bit", sizeof(void*) == 4 || P_IsHigh(bounds));
+    P_MakeBendContext(context, bounds, NULL);
+
+    BrVector3Set(&point, 0.f, 0.f, -1.f);
+    FUN_00434f60(&point, context);
+    P_ExpectNear("rigid x", point.v[0], 1.0);
+    P_ExpectNear("rigid y", point.v[1], 2.0);
+    P_ExpectNear("rigid z", point.v[2], 2.0);
+
+    /* z_delta = 5 - 10 = -5, z_norm = -5 / 4, x correction = 0.5 * z_norm. */
+    BrVector3Set(&point, 1.f, 1.f, 5.f);
+    FUN_00434f60(&point, context);
+    P_ExpectNear("bent x", point.v[0], 1.0 + 0.5 * -1.25);
+    P_ExpectNear("bent y", point.v[1], 1.0);
+    P_ExpectNear("bent z", point.v[2], 5.0);
+
+    BrVector3Set(&point, 1.f, 1.f, 20.f);
+    FUN_00434f60(&point, context);
+    P_ExpectNear("beyond the origin z is untouched x", point.v[0], 1.0);
+    P_ExpectNear("beyond the origin z is untouched z", point.v[2], 20.0);
+
+    bounds->mode = 0;
+    BrVector3Set(&point, 0.f, 0.f, 1.f);
+    FUN_00434f60(&point, context);
+    P_ExpectNear("mode 0: z at or past the pivot moves rigidly (z)", point.v[2], 4.0);
+}
+
+/* The bend / network callbacks are enum callbacks, so they return intptr_t (not int) like br_actor_enum_cbfn. */
+static void test_portable_crush_link_callbacks_intptr(void) {
+    br_actor_enum_cbfn* data_cb = LinkCrushData;
+    br_actor_enum_cbfn* detail_cb = AllocateUserDetailLevel;
+    br_actor_enum_cbfn* model_cb = LinkCrushModel;
+    br_actor* actor;
+    tCar_spec* car;
+    tUser_crush_data* user;
+
+    P_ArenaReset();
+    P_ExpectInt("LinkCrushData return type is as wide as intptr_t", sizeof(LinkCrushData(NULL, NULL)), sizeof(intptr_t));
+    P_ExpectInt("AllocateUserDetailLevel return type is as wide as intptr_t", sizeof(AllocateUserDetailLevel(NULL, NULL)), sizeof(intptr_t));
+    P_ExpectInt("LinkCrushModel return type is as wide as intptr_t", sizeof(LinkCrushModel(NULL, NULL)), sizeof(intptr_t));
+
+    actor = P_NEW(br_actor);
+    actor->type = BR_ACTOR_NONE;
+    P_ExpectInt("LinkCrushData skips non-model actors and continues the enum", (long)data_cb(actor, NULL), 0);
+    P_ExpectPtr("non-model actor got no user data", actor->user, NULL);
+
+    car = P_NEW(tCar_spec);
+    car->count_detail_levels = 2;
+    user = P_NEW(tUser_crush_data);
+    actor->user = user;
+    P_ExpectInt("AllocateUserDetailLevel with no models continues", (long)detail_cb(actor, car), 0);
+    P_ExpectInt("LinkCrushModel refuses an actor without an identifier", (long)model_cb(actor, NULL), 0);
+}
+
+/* FUN_00430150 builds the interpolated cut vertex in the positive / negative model: vertices are indexed
+ * as br_vertex (x86 stride 0x28, which also holds on x64) and the edge flag byte is cleared once used. */
+extern tU16 gSplit_polyhedron_edge_map[2560];
+extern br_vertex* gSplit_polyhedron_source_vertices;
+extern br_vertex* gSplit_polyhedron_positive_vertices;
+extern br_vertex* gSplit_polyhedron_negative_vertices;
+
+static void test_portable_split_polyhedron_vertex_stride(void) {
+    br_vertex* source;
+    br_vertex* positive;
+    br_vertex* negative;
+    float distances[4] = { 1.f, 0.f, 0.f, -1.f };
+    tU16 out_pos = 0xffff;
+    tU16 out_neg = 0xffff;
+    tU16 again_pos = 0xffff;
+    tU16 again_neg = 0xffff;
+
+    P_ArenaReset();
+    P_ExpectInt("sizeof(br_vertex) is the 0x28 stride of the retail walks", sizeof(br_vertex), 0x28);
+    source = (br_vertex*)P_Alloc(4 * sizeof(br_vertex));
+    positive = (br_vertex*)P_Alloc(3 * sizeof(br_vertex));
+    negative = (br_vertex*)P_Alloc(3 * sizeof(br_vertex));
+    /* Vertex 0 at x = 0 (u = 0) is on the positive side and vertex 3 at x = 10 (u = 1) on the negative side. */
+    source[0].p.v[0] = 0.f;
+    source[0].map.v[0] = 0.f;
+    source[3].p.v[0] = 10.f;
+    source[3].map.v[0] = 1.f;
+    source[0].n.v[0] = 7.f; /* beyond p and map: must not be copied to the new vertex */
+    positive[2].n.v[0] = 3.f;
+    negative[1].n.v[0] = 4.f;
+    gSplit_polyhedron_source_vertices = source;
+    gSplit_polyhedron_positive_vertices = positive;
+    gSplit_polyhedron_negative_vertices = negative;
+
+    memset(gSplit_polyhedron_edge_map, 0, sizeof(gSplit_polyhedron_edge_map));
+    gSplit_polyhedron_edge_map[0] = 0; /* edge (a = 0, b = 3) -> positive slot 2, negative slot 1 */
+    gSplit_polyhedron_edge_map[1] = 3;
+    gSplit_polyhedron_edge_map[2] = 2;
+    gSplit_polyhedron_edge_map[3] = 1;
+    gSplit_polyhedron_edge_map[4] = 1; /* the "vertex still to be built" flag lives in the low byte */
+
+    FUN_00430150(0, 3, &out_pos, &out_neg, distances);
+    P_ExpectInt("positive slot reported", out_pos, 2);
+    P_ExpectInt("negative slot reported", out_neg, 1);
+    P_ExpectInt("flag byte cleared", gSplit_polyhedron_edge_map[4] & 0xff, 0);
+    P_ExpectTrue("cut lies between the two end vertices", positive[2].p.v[0] >= 0.f && positive[2].p.v[0] <= 10.f);
+    P_ExpectNear("position and texture coordinate are interpolated alike", positive[2].map.v[0], positive[2].p.v[0] / 10.0);
+    P_ExpectNear("negative copy of x", negative[1].p.v[0], positive[2].p.v[0]);
+    P_ExpectNear("negative copy of u", negative[1].map.v[0], positive[2].map.v[0]);
+    P_ExpectNear("positive normal untouched", positive[2].n.v[0], 3.0);
+    P_ExpectNear("negative normal untouched", negative[1].n.v[0], 4.0);
+
+    positive[2].p.v[0] = 123.f;
+    FUN_00430150(0, 3, &again_pos, &again_neg, distances);
+    P_ExpectInt("second lookup reports the same slot", again_pos, 2);
+    P_ExpectNear("second lookup does not rebuild the vertex", positive[2].p.v[0], 123.0);
+    memset(gSplit_polyhedron_edge_map, 0, sizeof(gSplit_polyhedron_edge_map));
+}
+
+/* A delayed smash keeps the impulse handed back to SmashEnvironment/BashObject as a float; storing a
+ * pointer in that slot and converting it with (int)(uintptr_t) was wrong on both x86 and x64. */
+static void test_portable_delayed_smash_impulse_is_float(void) {
+    P_ExpectInt("field_0x8c is a float", sizeof(((tDelayed_smash*)0)->field_0x8c), sizeof(float));
+}
+
 typedef struct {
     const char* name;
     void (*fn)(void);
@@ -621,6 +789,11 @@ static const tPortable_test gPortable_tests[] = {
     { "portable_net_crush_value_count", test_portable_net_crush_value_count },
     { "portable_received_crush_detach", test_portable_received_crush_detach },
     { "portable_received_full_detach_bit", test_portable_received_full_detach_bit },
+    { "portable_bend_bounds_layout", test_portable_bend_bounds_layout },
+    { "portable_bend_point_typed_bounds", test_portable_bend_point_typed_bounds },
+    { "portable_crush_link_callbacks_intptr", test_portable_crush_link_callbacks_intptr },
+    { "portable_split_polyhedron_vertex_stride", test_portable_split_polyhedron_vertex_stride },
+    { "portable_delayed_smash_impulse_is_float", test_portable_delayed_smash_impulse_is_float },
 };
 
 /* Runs the portable tests whose name contains pFilter (all when NULL); returns the failure count and adds
@@ -681,16 +854,16 @@ int CALL_ASM_DoFlapping(int pUnused1, int pUnused2);
 int CALL_ASM_DoFullyDetaching(int pUnused1, int pUnused2);
 int CALL_ASM_FullyDetachSnappedBits(tCollision_contact* pContacts, float* pImpulses, int pCount);
 int CALL_ASM_DoBending(int pUnused1, int pUnused2);
-int CALL_ASM_FUN_0041deb0(tCar_spec* pCar, const br_vector3* pPosition, const br_vector3* pImpulse, tCar_spec* pOtherCar, undefined4 pArg5, const br_vector3* pPoints, undefined4 pArg7);
+int CALL_ASM_FUN_0041deb0(tCar_spec* pCar, const br_vector3* pPosition, const br_vector3* pImpulse, tCar_spec* pOtherCar, undefined4 pArg5, const br_vector3* pPoints, br_actor* pActor);
 int CALL_ASM_FUN_0042d400(tCar_spec* pCar, int pPoint_count, const br_vector3* pPoints, const br_vector3* pForce, undefined4 pArg5);
-extern void C2_HOOK_FASTCALL FUN_0041deb0(tCar_spec* pCar, const br_vector3* pPosition, const br_vector3* pImpulse, tCar_spec* pOtherCar, undefined4 pArg5, const br_vector3* pPoints, undefined4 pArg7);
+extern void C2_HOOK_FASTCALL FUN_0041deb0(tCar_spec* pCar, const br_vector3* pPosition, const br_vector3* pImpulse, tCar_spec* pOtherCar, undefined4 pArg5, const br_vector3* pPoints, br_actor* pActor);
 extern void C2_HOOK_FASTCALL FUN_0042d400(tCar_spec* pCar, int pPoint_count, const br_vector3* pPoints, const br_vector3* pForce, undefined4 pArg5);
 int CALL_ASM_FUN_00434f60(br_vector3* pVec, void* pArg2);
 int CALL_ASM_FUN_00435110(tCar_crush_shape_info* shape_info, tCrush_bend_context* context);
 int CALL_ASM_FUN_00435550(tCar_spec* pCar, br_actor* pActor, br_angle pAngle_x, br_angle pAngle_y, br_angle pAngle_z, const br_vector3* pArg6, float pArg7, float* pArg8);
 extern void C2_HOOK_FASTCALL FUN_00434f60(br_vector3* pVec, void* pArg2);
 extern void C2_HOOK_FASTCALL FUN_00435110(tCar_crush_shape_info* shape_info, tCrush_bend_context* context);
-extern void C2_HOOK_FASTCALL FUN_00435550(tCar_spec* pCar, br_actor* pActor, br_angle pAngle_x, br_angle pAngle_y, br_angle pAngle_z, const br_vector3* pArg6, float pArg7, float* pArg8);
+extern void C2_HOOK_FASTCALL FUN_00435550(tCar_spec* pCar, br_actor* pActor, br_angle pAngle_x, br_angle pAngle_y, br_angle pAngle_z, const br_vector3* pArg6, float pArg7, tCrush_bend_bounds* pArg8);
 int CALL_ASM_FUN_0042e2e0(tCar_spec* pCar, float* pPlane, int pFlag);
 int CALL_ASM_FUN_004f39a0(tU8* pContext, tU8* pShape_context, float* pVertex_data, tU8* pClip_flags, const tU8** pCorners, br_material* pMaterial, tU16* pQuad_indices, tS16* pOutput_indices);
 extern const double gDOUBLE_00589a60;
@@ -2464,7 +2637,7 @@ static void BuildBendMaths(void* p) {
 
     memset(w, 0, sizeof(*w));
     w->context.car = &w->car;
-    w->context.bounds = w->bounds;
+    w->context.bounds = (tCrush_bend_bounds*)w->bounds; /* 30 floats (0x78 bytes) of the 32 are the typed block */
     RandRigid(&w->context.matrix);
     for (i = 0; i < 29; i++) {
         w->bounds[i] = FRand(-1.f, 1.f);
@@ -2536,7 +2709,7 @@ static void RunBendSetup(void* p, int pAsm) {
     if (pAsm) {
         CALL_ASM_FUN_00435550(&w->car, &w->actor, w->angles[0], w->angles[1], w->angles[2], &w->pivot, w->pivot_extent, w->bounds);
     } else {
-        FUN_00435550(&w->car, &w->actor, w->angles[0], w->angles[1], w->angles[2], &w->pivot, w->pivot_extent, w->bounds);
+        FUN_00435550(&w->car, &w->actor, w->angles[0], w->angles[1], w->angles[2], &w->pivot, w->pivot_extent, (tCrush_bend_bounds*)w->bounds);
     }
 }
 static void test_bend_setup_matches_original(void) {
