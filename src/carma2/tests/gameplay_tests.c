@@ -4,6 +4,10 @@
 #include "carpocalypse2_macros.h"
 #include "crush.h"
 #include "drmem.h"
+#include "globvars.h"
+#include "globvrpb.h"
+#include "netgame.h"
+#include "network.h"
 #include "oil.h"
 #include "physics.h"
 #include "smash.h"
@@ -322,6 +326,357 @@ static void test_smash_actor_search_callback(void) {
     ExpectInt("count not exceeded", search.count, 20);
 }
 
+/* Allocates a zeroed tCar_spec (6500 bytes on x86; larger on x64, where the pointer members widen). */
+static tCar_spec* NewCar(void) {
+    tCar_spec* car = (tCar_spec*)calloc(1, sizeof(tCar_spec));
+
+    ExpectTrue("allocated car spec", car != NULL);
+    return car;
+}
+
+/* Regression: NetPlayersChanged scrubbed a leaver's car out of the survivors' "who hit whom" links through raw
+ * x86 offsets (+0x1560/0x1564/0xc8/0x13ec/0x13f0). Those are pointers, so on x64 the offsets hit the wrong
+ * fields. Invariant: exactly the five links equal to the removed car are cleared, every other pointer survives
+ * whole (the survivor pointers are > 32 bits on x64 so any truncation would show). */
+static void test_net_clear_car_references(void) {
+    tCar_spec* survivor = NewCar();
+    tCar_spec* removed = NewCar();
+    tCar_spec* third = NewCar();
+
+    if (survivor == NULL || removed == NULL || third == NULL) {
+        return;
+    }
+    survivor->last_person_to_hit_us = removed;
+    survivor->last_person_we_hit = removed;
+    survivor->field_0xc8 = (undefined*)removed;
+    survivor->last_hit_by = removed;
+    survivor->field_0x13f0 = (undefined*)removed;
+    NetClearCarReferencesTo(survivor, removed);
+    ExpectPtr("last_person_to_hit_us cleared", survivor->last_person_to_hit_us, NULL);
+    ExpectPtr("last_person_we_hit cleared", survivor->last_person_we_hit, NULL);
+    ExpectPtr("field_0xc8 cleared", survivor->field_0xc8, NULL);
+    ExpectPtr("last_hit_by cleared", survivor->last_hit_by, NULL);
+    ExpectPtr("field_0x13f0 cleared", survivor->field_0x13f0, NULL);
+
+    survivor->last_person_to_hit_us = third;
+    survivor->last_person_we_hit = third;
+    survivor->field_0xc8 = (undefined*)third;
+    survivor->last_hit_by = third;
+    survivor->field_0x13f0 = (undefined*)third;
+    survivor->collision_info = (tPhysics_object*)HighPointer(3);
+    NetClearCarReferencesTo(survivor, removed);
+    ExpectPtr("link to another car kept (to_hit_us)", survivor->last_person_to_hit_us, third);
+    ExpectPtr("link to another car kept (we_hit)", survivor->last_person_we_hit, third);
+    ExpectPtr("link to another car kept (0xc8)", survivor->field_0xc8, (undefined*)third);
+    ExpectPtr("link to another car kept (hit_by)", survivor->last_hit_by, third);
+    ExpectPtr("link to another car kept (0x13f0)", survivor->field_0x13f0, (undefined*)third);
+    ExpectPtr("unrelated pointer member untouched", survivor->collision_info, HighPointer(3));
+
+    survivor->last_hit_by = removed;
+    NetClearCarReferencesTo(survivor, removed);
+    ExpectPtr("a single matching link is cleared alone", survivor->last_hit_by, NULL);
+    ExpectPtr("its neighbours are untouched", survivor->last_person_we_hit, third);
+    NetClearCarReferencesTo(NULL, removed);
+
+#if UINTPTR_MAX == 0xffffffffu
+    ExpectInt("tCar_spec size", (int)sizeof(tCar_spec), 0x1964);
+    ExpectInt("last_person_to_hit_us offset", (int)offsetof(tCar_spec, last_person_to_hit_us), 0x1560);
+    ExpectInt("last_person_we_hit offset", (int)offsetof(tCar_spec, last_person_we_hit), 0x1564);
+    ExpectInt("field_0xc8 offset", (int)offsetof(tCar_spec, field_0xc8), 0xc8);
+    ExpectInt("last_hit_by offset", (int)offsetof(tCar_spec, last_hit_by), 0x13ec);
+    ExpectInt("field_0x13f0 offset", (int)offsetof(tCar_spec, field_0x13f0), 0x13f0);
+    ExpectInt("invulnerable_no_damage offset", (int)offsetof(tCar_spec, invulnerable_no_damage), 0x1b8);
+    ExpectInt("invulnerable_no_wastage offset", (int)offsetof(tCar_spec, invulnerable_no_wastage), 0x1bc);
+    ExpectInt("power_up_levels offset", (int)offsetof(tCar_spec, power_up_levels), 0x18a8);
+    ExpectInt("power_up_slots offset", (int)offsetof(tCar_spec, power_up_slots), 0x18b4);
+    ExpectInt("tNet_game_player_info size", (int)sizeof(tNet_game_player_info), 0xd4);
+#endif
+    free(survivor);
+    free(removed);
+    free(third);
+}
+
+/* Regression: the player-info record crosses the wire as its 0xd4-byte 32-bit memory image. On x64 sizeof() is
+ * larger, so copying whole structs overran the wire slot and shifted every following record. Invariant: the wire
+ * helpers touch exactly NET_PLAYER_INFO_WIRE_SIZE bytes, carry the id at wire offset 0xd0, never transmit the
+ * pointer members, and a round trip preserves every pointer-free field. */
+static void test_net_player_info_wire(void) {
+    tNet_game_player_info src;
+    tNet_game_player_info dst;
+    tU8 wire[NET_PLAYER_INFO_WIRE_SIZE + 16];
+    tU32 wire_id;
+
+    memset(&src, 0, sizeof(src));
+    src.ID = 0x1234;
+    strcpy(src.player_name, "wire player");
+    src.player_status = (tPlayer_status)3;
+    src.car_index = 17;
+    src.score2 = -42;
+    src.credits = 9000;
+    src.next_car_index = 5;
+    src.field_0xd0 = 0x5a5a;
+    src.car = (tCar_spec*)HighPointer(1);
+    src.field_0xcc = (tNet_message*)HighPointer(2);
+
+    memset(wire, 0xee, sizeof(wire));
+    NetPlayerInfoToWire(wire, &src);
+    ExpectTrue("slot after the record is untouched", wire[NET_PLAYER_INFO_WIRE_SIZE] == 0xee && wire[sizeof(wire) - 1] == 0xee);
+    ExpectTrue("sender's pointer members are never transmitted", memchr(wire, 0x7f, NET_PLAYER_INFO_WIRE_SIZE) == NULL);
+    memcpy(&wire_id, wire + NET_PLAYER_INFO_WIRE_ID_OFFSET, sizeof(wire_id));
+    ExpectInt("id travels at the 32-bit offset 0xd0", (int)wire_id, 0x5a5a);
+
+    memset(&dst, 0xcc, sizeof(dst));
+    NetPlayerInfoFromWire(&dst, wire);
+    ExpectInt("ID round trips", (int)dst.ID, 0x1234);
+    ExpectTrue("name round trips", strcmp(dst.player_name, "wire player") == 0);
+    ExpectInt("status round trips", (int)dst.player_status, 3);
+    ExpectInt("car_index round trips", dst.car_index, 17);
+    ExpectInt("score2 round trips", dst.score2, -42);
+    ExpectInt("credits round trips", dst.credits, 9000);
+    ExpectInt("next_car_index round trips", dst.next_car_index, 5);
+    ExpectInt("field_0xd0 round trips", (int)dst.field_0xd0, 0x5a5a);
+    ExpectPtr("car pointer is rebound locally, not received", dst.car, NULL);
+    ExpectPtr("message stack pointer is not received", dst.field_0xcc, NULL);
+
+#if UINTPTR_MAX == 0xffffffffu
+    ExpectInt("record size is the wire size on x86", (int)sizeof(tNet_game_player_info), NET_PLAYER_INFO_WIRE_SIZE);
+    ExpectInt("car offset", (int)offsetof(tNet_game_player_info, car), 0xc8);
+    ExpectInt("field_0xcc offset", (int)offsetof(tNet_game_player_info, field_0xcc), 0xcc);
+    ExpectInt("field_0xd0 offset", (int)offsetof(tNet_game_player_info, field_0xd0), 0xd0);
+#endif
+}
+
+static tNet_game_details g_test_net_game;
+
+/* Allocates the three message pools exactly as NetInitialise does, minus the platform bring-up. */
+static void NetTestInitMessagePools(void) {
+    int i;
+
+    gMessage_header_size = 0;
+    gMin_messages = (tMin_message*)calloc(200, sizeof(tMin_message));
+    gMid_messages = (tMid_message*)calloc(200, sizeof(tMid_message));
+    gMax_messages = (tMax_message*)calloc(200, sizeof(tMax_message));
+    for (i = 0; i < 200; i++) {
+        ((tNet_message*)&gMin_messages[i])->contents.raw.header.type = eNetMsg_none;
+        ((tNet_message*)&gMid_messages[i])->contents.raw.header.type = eNetMsg_none;
+        ((tNet_message*)&gMax_messages[i])->contents.raw.header.type = eNetMsg_none;
+    }
+    gNext_guarantee = 0;
+}
+
+static void NetTestFreeMessagePools(void) {
+    free(gMin_messages);
+    free(gMid_messages);
+    free(gMax_messages);
+    gMin_messages = NULL;
+    gMid_messages = NULL;
+    gMax_messages = NULL;
+}
+
+/* Returns the guarantee-list slot that holds pMessage, or -1. */
+static int FindGuarantee(const tNet_message* pMessage) {
+    int i;
+
+    for (i = 0; i < gNext_guarantee; i++) {
+        if (gGuarantee_list[i].message == pMessage) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* Regression: the pNotifyFail callback pointer of NetGuaranteedSendMessageToPlayer / ToHost / ToAllPlayers
+ * travelled through 32-bit parameters (and an int cast) and was truncated on x64 before reaching the guarantee
+ * list, so a failed send would call a garbage address. Invariant: the pointer stored with the queued guaranteed
+ * message is bit-identical to the one passed in. */
+static void test_net_guaranteed_send_notify_fail(void) {
+    tNet_message* message;
+    int slot;
+    void* notify = HighPointer(40);
+    tNet_message* stack;
+    int err;
+
+    NetTestInitMessagePools();
+    memset(gNet_players, 0, sizeof(gNet_players));
+    gNumber_of_net_players = 3;
+    gThis_net_player_index = 1;
+    gLocal_net_ID = 0x100;
+    gNet_players[0].ID = 0x200;
+    gNet_players[1].ID = 0x100;
+    gNet_players[2].ID = 0x300;
+    gCurrent_net_game = &g_test_net_game;
+
+    message = NetBuildGuaranteedMessage(eNet_message_chunk_type_5, 0);
+    ExpectTrue("guaranteed message built", message != NULL);
+    if (message == NULL) {
+        NetTestFreeMessagePools();
+        return;
+    }
+    err = NetGuaranteedSendMessageToPlayer(&g_test_net_game, message, 0x300, notify);
+    ExpectInt("send to a known remote player succeeds", err, 0);
+    slot = FindGuarantee(message);
+    ExpectTrue("message queued for resend", slot >= 0);
+    if (slot >= 0) {
+        ExpectPtr("notify-fail pointer kept whole (player)", (void*)gGuarantee_list[slot].NotifyFail, notify);
+        ExpectInt("guarantee targets the player", (int)gGuarantee_list[slot].local_id, 0x300);
+    }
+    stack = gNet_players[2].field_0xcc;
+    ExpectTrue("message stacked for the player", stack != NULL);
+    ExpectInt("unknown player id is refused", NetGuaranteedSendMessageToPlayer(&g_test_net_game, message, 0x999, notify), -1);
+
+    message = NetBuildGuaranteedMessage(eNet_message_chunk_type_5, 0);
+    if (message != NULL) {
+        notify = HighPointer(41);
+        gNet_players[0].ID = 0x200;
+        gCurrent_net_game->host_ID = 0x200;
+        NetGuaranteedSendMessageToHost(&g_test_net_game, message, notify);
+        slot = FindGuarantee(message);
+        ExpectTrue("host message queued", slot >= 0);
+        if (slot >= 0) {
+            ExpectPtr("notify-fail pointer kept whole (host)", (void*)gGuarantee_list[slot].NotifyFail, notify);
+        }
+    }
+
+    message = NetBuildGuaranteedMessage(eNet_message_chunk_type_5, 0);
+    if (message != NULL) {
+        notify = HighPointer(42);
+        NetGuaranteedSendMessageToAllPlayers(&g_test_net_game, message, notify);
+        slot = FindGuarantee(message);
+        ExpectTrue("broadcast message queued", slot >= 0);
+        if (slot >= 0) {
+            ExpectPtr("notify-fail pointer kept whole (all players)", (void*)gGuarantee_list[slot].NotifyFail, notify);
+        }
+    }
+
+    ExpectInt("pool capacity matches sizeof(tMin_message)", NET_MIN_MESSAGE_CAPACITY, (int)sizeof(tMin_message) - 4);
+    ExpectInt("pool capacity matches sizeof(tMid_message)", NET_MID_MESSAGE_CAPACITY, (int)sizeof(tMid_message) - 4);
+    ExpectInt("pool capacity matches sizeof(tMax_message)", NET_MAX_MESSAGE_CAPACITY, (int)sizeof(tMax_message) - 4);
+
+    NetTestFreeMessagePools();
+    gCurrent_net_game = NULL;
+    gNumber_of_net_players = 0;
+}
+
+/* NetPlayersChanged with an unchanged roster: every record the host sends is matched to the known player by id,
+ * the per-player state (including the car pointer) is carried over, and the table is replaced with a copy of the
+ * whole array. Invariant: with sizeof(tNet_game_player_info) differing on x64, record N must still land at
+ * gNet_players[N] and the car pointers must survive untruncated. */
+static void test_net_players_changed_same_roster(void) {
+    tNet_game_player_info incoming[3];
+    int i;
+
+    memset(gNet_players, 0, sizeof(gNet_players));
+    memset(incoming, 0, sizeof(incoming));
+    gCurrent_net_game = &g_test_net_game;
+    g_test_net_game.type = (tNet_game_type)1;
+    gNet_mode = eNet_mode_host;
+    for (i = 0; i < 3; i++) {
+        gNet_players[i].ID = 0x10 + i;
+        gNet_players[i].car = (tCar_spec*)HighPointer(60 + i);
+        gNet_players[i].car_index = 100 + i;
+        gNet_players[i].score2 = 1000 + i;
+        gNet_players[i].credits = 2000 + i;
+        gNet_players[i].wasted = 3 + i;
+        gNet_players[i].next_car_index = 50 + i;
+        gNet_players[i].player_status = (tPlayer_status)(2 + i);
+        incoming[i].ID = 0x10 + i;
+        incoming[i].car_index = -1;
+        incoming[i].score2 = -1;
+        incoming[i].player_status = (tPlayer_status)0;
+        strcpy(incoming[i].player_name, i == 0 ? "a" : i == 1 ? "b" : "c");
+    }
+    gNumber_of_net_players = 3;
+
+    NetPlayersChanged(3, incoming);
+
+    ExpectInt("player count kept", gNumber_of_net_players, 3);
+    for (i = 0; i < 3; i++) {
+        ExpectInt("id in place", (int)gNet_players[i].ID, 0x10 + i);
+        ExpectPtr("car pointer carried over whole", gNet_players[i].car, HighPointer(60 + i));
+        ExpectInt("car_index carried over", gNet_players[i].car_index, 100 + i);
+        ExpectInt("score2 carried over", gNet_players[i].score2, 1000 + i);
+        ExpectInt("credits carried over", gNet_players[i].credits, 2000 + i);
+        ExpectInt("wasted carried over", gNet_players[i].wasted, 3 + i);
+        ExpectInt("next_car_index carried over", gNet_players[i].next_car_index, 50 + i);
+        ExpectInt("status carried over", (int)gNet_players[i].player_status, 2 + i);
+    }
+    ExpectTrue("incoming names copied record by record",
+        strcmp(gNet_players[0].player_name, "a") == 0 && strcmp(gNet_players[1].player_name, "b") == 0 && strcmp(gNet_players[2].player_name, "c") == 0);
+    ExpectInt("service re-enabled on return", gNet_service_disable, 0);
+    memset(gNet_players, 0, sizeof(gNet_players));
+    gNumber_of_net_players = 0;
+    gCurrent_net_game = NULL;
+    gNet_mode = eNet_mode_none;
+}
+
+/* Regression: FUN_00498ab0 copied the compressed physics state to tPhysics_object+0x260/0x294/0x2fc/0x481/0x484/
+ * 0x48c by raw offset. tPhysics_object starts with pointers, so on x64 those offsets land in other fields.
+ * Invariant: the fields are addressed by name and the 0x34-byte run starting at field_0x260 is contiguous up to
+ * field_0x294 on every pointer width; flags 8/2/4 select the optional blocks. */
+static void test_net_car_physics_state_unpack(void) {
+    tCar_spec* car = NewCar();
+    tPhysics_object* phys = (tPhysics_object*)calloc(1, sizeof(tPhysics_object));
+    tU8 src[0x34 + 0xc + 16 + 3 + 8 + 8];
+    tU8* p;
+    float f[4] = { 1.5f, -2.5f, 3.25f, 4.0f };
+    int i;
+
+    ExpectInt("physics state run is 0x34 bytes", (int)(offsetof(tPhysics_object, field_0x294) - offsetof(tPhysics_object, field_0x260)), NET_CAR_PHYS_STATE_SIZE);
+    ExpectInt("flags byte is the 0x32nd byte of the run", (int)(offsetof(tPhysics_object, field_0x292) - offsetof(tPhysics_object, field_0x260)), 0x32);
+    ExpectInt("message_time is the 8th byte of the run", (int)(offsetof(tPhysics_object, message_time) - offsetof(tPhysics_object, field_0x260)), 8);
+    if (car == NULL || phys == NULL) {
+        free(car);
+        free(phys);
+        return;
+    }
+    car->collision_info = phys;
+
+    memset(src, 0, sizeof(src));
+    for (i = 0; i < 0x34; i++) {
+        src[i] = (tU8)(0x40 + i);
+    }
+    src[0x32] = 8 | 2 | 4;
+    p = src + 0x34;
+    p[0] = 0x01; /* network data type 1: 0xc bytes, no continuation */
+    for (i = 1; i < 0xc; i++) {
+        p[i] = (tU8)(0x90 + i);
+    }
+    p += 0xc;
+    memcpy(p, f, sizeof(f));
+    p += sizeof(f);
+    p[0] = 0x77;
+    p[1] = 0x34;
+    p[2] = 0x12;
+    p += 3;
+    for (i = 0; i < 8; i++) {
+        p[i] = (tU8)(0xa0 + i);
+    }
+
+    for (i = 0; i < 4; i++) {
+        phys->field_0x48c[i] = 99.f;
+    }
+    FUN_00498ab0(car, src);
+    ExpectInt("flags byte lands in field_0x292", phys->field_0x292, 8 | 2 | 4);
+    ExpectInt("message_time lands in place", (int)phys->message_time, 0x48 | 0x49 << 8 | 0x4a << 16 | 0x4b << 24);
+    ExpectInt("first run byte lands in field_0x260", *(tU8*)&phys->field_0x260, 0x40);
+    ExpectInt("network data lands in field_0x294", (int)*(tU8*)&phys->field_0x294, 0x01);
+    for (i = 0; i < 4; i++) {
+        ExpectNear("field_0x48c unpacked", phys->field_0x48c[i], f[i], 0.0);
+    }
+    ExpectInt("field_0x481 unpacked", phys->field_0x481, 0x77);
+    ExpectInt("field_0x482 unpacked", phys->field_0x482, 0x1234);
+    ExpectInt("field_0x484 starts the 8-byte vector block", *(tU8*)&phys->field_0x484, 0xa0);
+    ExpectInt("field_0x48a ends the 8-byte vector block", (int)phys->field_0x48a, 0xa6 | 0xa7 << 8);
+
+    src[0x32] = 0;
+    FUN_00498ab0(car, src);
+    for (i = 0; i < 4; i++) {
+        ExpectNear("without flag 8 the 0x48c block is zeroed", phys->field_0x48c[i], 0.0, 0.0);
+    }
+    free(car);
+    free(phys);
+}
+
 typedef struct {
     const char* name;
     void (*fn)(void);
@@ -336,6 +691,11 @@ static const tTest g_tests[] = {
     { "repair_animation_pointers", test_repair_animation_pointers },
     { "oil_spill_material_pointer", test_oil_spill_material_pointer },
     { "smash_actor_search_callback", test_smash_actor_search_callback },
+    { "net_clear_car_references", test_net_clear_car_references },
+    { "net_player_info_wire", test_net_player_info_wire },
+    { "net_guaranteed_send_notify_fail", test_net_guaranteed_send_notify_fail },
+    { "net_players_changed_same_roster", test_net_players_changed_same_roster },
+    { "net_car_physics_state_unpack", test_net_car_physics_state_unpack },
 };
 
 int main(int argc, char** argv) {

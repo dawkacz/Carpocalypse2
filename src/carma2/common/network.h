@@ -372,7 +372,7 @@ extern void C2_HOOK_FASTCALL NetBroadcastContents(tNet_message_chunk* pMessage);
 
 extern int C2_HOOK_FASTCALL NetGuaranteedSendMessageToEverybody(tNet_game_details* pNet_game, tNet_message* pMessage, undefined4 pArg3);
 
-extern int C2_HOOK_FASTCALL NetGuaranteedSendMessageToPlayer(tNet_game_details* pNet_game, tNet_message* pMessage, undefined4 pPlayer, undefined4 pArg4);
+extern int C2_HOOK_FASTCALL NetGuaranteedSendMessageToPlayer(tNet_game_details* pNet_game, tNet_message* pMessage, undefined4 pPlayer, void* pNotifyFail);
 
 void C2_HOOK_FASTCALL NetworkNoOp(void);
 
@@ -381,5 +381,28 @@ int C2_HOOK_FASTCALL FUN_004a64b0(unsigned int pArg);
 extern tNet_message_memory* gMessage_to_free;
 
 extern void C2_HOOK_FASTCALL HaltNetServiceReentrancy(void);
+
+
+/* Size and layout of one tNet_game_player_info record on the wire: the 32-bit memory image (pointer members
+ * `car` and `field_0xcc` occupy 4 bytes each at +0xc8 / +0xcc, then the player id at +0xd0). The in-memory struct
+ * is larger on 64-bit targets, so never use sizeof(tNet_game_player_info) to size or copy a wire record. */
+#define NET_PLAYER_INFO_WIRE_SIZE 0xd4
+#define NET_PLAYER_INFO_WIRE_ID_OFFSET 0xd0
+
+/* Capacity of a pooled network message: sizeof(tMin/Mid/Max_message) minus the 4 bytes the original reserved.
+ * This is a fixed 4, not sizeof(void*): the message sizes are part of the protocol, not of the pointer width. */
+#define NET_MIN_MESSAGE_CAPACITY 0x58
+#define NET_MID_MESSAGE_CAPACITY 0x80
+#define NET_MAX_MESSAGE_CAPACITY 0x200
+
+/* Clears pCar's links (last_person_to_hit_us, last_person_we_hit, field_0xc8, last_hit_by, field_0x13f0) that
+ * point at pRemoved. NULL pCar is a no-op. */
+extern void C2_HOOK_FASTCALL NetClearCarReferencesTo(tCar_spec* pCar, tCar_spec* pRemoved);
+
+/* Serialises pSrc into the NET_PLAYER_INFO_WIRE_SIZE byte wire record pDst (pointer slots written as zero). */
+extern void C2_HOOK_FASTCALL NetPlayerInfoToWire(void* pDst, const tNet_game_player_info* pSrc);
+
+/* Reads a wire record into pDst; pointer members of pDst become NULL. */
+extern void C2_HOOK_FASTCALL NetPlayerInfoFromWire(tNet_game_player_info* pDst, const void* pSrc);
 
 #endif // GUARD_NETWORK_H

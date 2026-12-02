@@ -43,6 +43,8 @@ extern br_matrix34* C2_HOOK_CDECL BrQuatToMatrix34(br_matrix34* mat, const br_qu
 #include "c2_stdlib.h"
 
 #include <brender/brender.h>
+#include <string.h>
+#include "pratcam.h"
 #include "netgame.h"
 
 #include "network.h"
@@ -127,7 +129,7 @@ extern tNon_car_spec* C2_HOOK_FASTCALL DoPullActorFromWorld(br_actor* actor);
 extern void C2_HOOK_FASTCALL ExpandVector3(br_vector3* pDest, const tCompressed_vector3 *pSrc, float pMin, float pMax);
 extern void C2_HOOK_FASTCALL FUN_0042da20(undefined4* pRecipient);
 extern void C2_HOOK_FASTCALL FUN_0043d7d0(tNet_game_player_info* pRecipient);
-extern void C2_HOOK_FASTCALL FUN_00498ab0(void* pArg1, tU8* pSrc);
+extern void C2_HOOK_FASTCALL FUN_00498ab0(tCar_spec* pCar, tU8* pSrc);
 extern void C2_HOOK_FASTCALL FUN_004f0f80(tNet_game_player_info* pRecipient);
 extern int C2_HOOK_FASTCALL GetCompressedCrushVertexDataSize(tU8* pData);
 extern int C2_HOOK_FASTCALL GetNetworkDataSize(tU8* pNet_data);
@@ -175,7 +177,7 @@ extern void C2_HOOK_FASTCALL NetBroadcastContents(tNet_message_chunk* pMessage);
 extern tNet_message* C2_HOOK_FASTCALL NetBuildGuaranteedMessage(tU8 pNet_message_type, int pOption);
 extern tNet_message_chunk* C2_HOOK_FASTCALL NetGetToHostContents(tNet_message_type pType, tU32 pSize_decider);
 extern int C2_HOOK_FASTCALL NetGuaranteedSendMessageToAllPlayers(tNet_game_details* pDetails, tNet_message* pMessage, void* pNotifyFail);
-extern int C2_HOOK_FASTCALL NetGuaranteedSendMessageToPlayer(tNet_game_details* pNet_game, tNet_message* pMessage, undefined4 pPlayer, undefined4 pArg4);
+extern int C2_HOOK_FASTCALL NetGuaranteedSendMessageToPlayer(tNet_game_details* pNet_game, tNet_message* pMessage, undefined4 pPlayer, void* pNotifyFail);
 extern void C2_HOOK_FASTCALL NetSendHeadupToPlayer(const char* pMessage, tPlayer_ID pPlayer_id);
 extern tNet_message_chunk* C2_HOOK_FASTCALL NetStartBroadcastContents(tNet_message_type pType, tU32 pSize_decider);
 extern void C2_HOOK_FASTCALL SendDetachedNonCarData(tNon_car_spec* pNon_car, undefined4 pArg2, tNet_game_player_info* pRecipient);
@@ -1919,12 +1921,14 @@ select_wasted_it:
 void C2_NAKED C2_HOOK_FASTCALL PlayerIsInfected(tNet_game_player_info* pPlayer) {
 #ifndef CARPOCALYPSE2_MATCHING
     int i;
-    int offset;
     int infected_count;
     int winner_index;
-    tPlayer_ID* player_id;
-    int* player_infected;
     char message[256];
+
+    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tCar_spec, invulnerable_no_wastage, 0x1bc);
+    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tCar_spec, invulnerable_no_damage, 0x1b8);
+    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tCar_spec, power_up_levels, 0x18a8);
+    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tCar_spec, power_up_slots, 0x18b4);
 
     if (pPlayer->field_0x80 == 0) {
         DisposeKevStuffCar(pPlayer->car);
@@ -1932,25 +1936,18 @@ void C2_NAKED C2_HOOK_FASTCALL PlayerIsInfected(tNet_game_player_info* pPlayer) 
         pPlayer->car->invulnerable_no_crushage = 1;
         pPlayer->car->invulnerable_no_damage = 1; /* x86 +0x1b8 */
         pPlayer->field_0x80 = 1;
-        offset = 0x18a8;
-        do {
-            offset += 4;
-            *(tU32*)(offset - 4 + (tU8*)pPlayer->car) = *(tU32*)(offset + 8 + (tU8*)pPlayer->car);
-        } while (offset < 0x18b4);
+        /* x86 car+0x18a8..0x18b3 <- car+0x18b4..0x18bf: each power-up level takes the value of its slot */
+        for (i = 0; i < 3; i++) {
+            pPlayer->car->power_up_levels[i] = pPlayer->car->power_up_slots[i];
+        }
         if (gNet_mode == eNet_mode_host) {
             sprintf(message, "%s", GetMiscString(0xba));
             NetSendHeadupToPlayer(message, pPlayer->ID);
-            i = 0;
-            if (0 < gNumber_of_net_players) {
-                player_id = &gNet_players[0].ID;
-                do {
-                    if ((tNet_game_player_info*)(player_id - 9) != pPlayer) {
-                        sprintf(message, "%s %s", pPlayer->player_name, GetMiscString(0xb9));
-                        NetSendHeadupToPlayer(message, *player_id);
-                    }
-                    i++;
-                    player_id += 0x35;
-                } while (i < gNumber_of_net_players);
+            for (i = 0; i < gNumber_of_net_players; i++) {
+                if (&gNet_players[i] != pPlayer) {
+                    sprintf(message, "%s %s", pPlayer->player_name, GetMiscString(0xb9));
+                    NetSendHeadupToPlayer(message, gNet_players[i].ID);
+                }
             }
         }
         pPlayer->score2 = -1 - GetTotalTime();
@@ -1958,17 +1955,11 @@ void C2_NAKED C2_HOOK_FASTCALL PlayerIsInfected(tNet_game_player_info* pPlayer) 
         i = gProgram_state.racing;
         winner_index = 0;
         if (i != 0 && gNet_mode == eNet_mode_host) {
-            i = 0;
-            if (0 < gNumber_of_net_players) {
-                player_infected = &gNet_players[0].field_0x80;
-                do {
-                    if (*player_infected == 0) {
-                        infected_count++;
-                        winner_index = i;
-                    }
-                    i++;
-                    player_infected += 0x35;
-                } while (i < gNumber_of_net_players);
+            for (i = 0; i < gNumber_of_net_players; i++) {
+                if (gNet_players[i].field_0x80 == 0) {
+                    infected_count++;
+                    winner_index = i;
+                }
             }
             if (infected_count <= 1) {
                 DeclareWinner(winner_index);
@@ -2791,45 +2782,44 @@ void C2_NAKED C2_HOOK_FASTCALL ReceivedCarData(tNet_message_chunk_car_data* pCon
 }
 
 // FUNCTION: CARMA2_HW 0x00498ab0
-void C2_NAKED C2_HOOK_FASTCALL FUN_00498ab0(void* pArg1, tU8* pSrc) {
+void C2_NAKED C2_HOOK_FASTCALL FUN_00498ab0(tCar_spec* pCar, tU8* pSrc) {
 #ifndef CARPOCALYPSE2_MATCHING
+    tPhysics_object* phys = pCar->collision_info;
     tU8* data;
-    tU8* base;
     int size;
     int i;
 
-    memcpy(*(tU8**)((tU8*)pArg1 + 8) + 0x260, pSrc, 0x34);
-    data = pSrc + 0x34;
+    /* The compressed physics state occupies the contiguous run field_0x260..field_0x293 of tPhysics_object, whose
+     * start moves on x64 (pointers earlier in the struct), so it is addressed by field name, not by 0x260. */
+    memcpy(&phys->field_0x260, pSrc, NET_CAR_PHYS_STATE_SIZE);
+    data = pSrc + NET_CAR_PHYS_STATE_SIZE;
     size = GetNetworkDataSize(data);
-    memcpy(*(tU8**)((tU8*)pArg1 + 8) + 0x294, data, size);
+    memcpy(&phys->field_0x294, data, size);
     data += size;
-    if ((*(tU8*)(*(tU8**)((tU8*)pArg1 + 8) + 0x292) & 8) != 0) {
-        for (i = 0x48c; i < 0x49c; i += 4) {
-            base = *(tU8**)((tU8*)pArg1 + 8);
-            *(tU32*)(base + i) = *(tU32*)data;
-            data += 4;
+    if ((phys->field_0x292 & 8) != 0) {
+        for (i = 0; i < 4; i++) {
+            memcpy(&phys->field_0x48c[i], data, sizeof(phys->field_0x48c[i]));
+            data += sizeof(phys->field_0x48c[i]);
         }
     } else {
-        for (i = 0x48c; i < 0x49c; i += 4) {
-            base = *(tU8**)((tU8*)pArg1 + 8);
-            *(tU32*)(base + i) = 0;
+        for (i = 0; i < 4; i++) {
+            phys->field_0x48c[i] = 0;
         }
     }
-    if ((*(tU8*)(*(tU8**)((tU8*)pArg1 + 8) + 0x292) & 1) != 0) {
+    if ((phys->field_0x292 & 1) != 0) {
         size = GetCompressedCrushVertexDataSize(data);
-        memcpy(*(tU8**)((tU8*)pArg1 + 8) + 0x2fc, data, size);
+        memcpy(&phys->field_0x2fc, data, size);
         data += size;
     }
-    if ((*(tU8*)(*(tU8**)((tU8*)pArg1 + 8) + 0x292) & 2) != 0) {
-        *(tU8*)(*(tU8**)((tU8*)pArg1 + 8) + 0x481) = *data;
+    if ((phys->field_0x292 & 2) != 0) {
+        phys->field_0x481 = *data;
         data += 1;
-        *(tU16*)(*(tU8**)((tU8*)pArg1 + 8) + 0x482) = *(tU16*)data;
+        memcpy(&phys->field_0x482, data, sizeof(phys->field_0x482));
         data += 2;
     }
-    base = *(tU8**)((tU8*)pArg1 + 8);
-    if ((*(tU8*)(base + 0x292) & 4) != 0) {
-        *(tU32*)(base + 0x484) = *(tU32*)data;
-        *(tU32*)(base + 0x488) = *(tU32*)(data + 4);
+    if ((phys->field_0x292 & 4) != 0) {
+        /* x/y/z (6 bytes, field_0x484) and the 16-bit word that follows it (field_0x48a) */
+        memcpy(&phys->field_0x484, data, 8);
     }
 #else
     __asm {
@@ -5209,7 +5199,7 @@ void C2_NAKED C2_HOOK_FASTCALL SendLocalCarData(tU32 pNext_frame_time) {
         pData += sizeof(tU16);
     }
     if ((flags & 4) != 0) {
-        CompressPlane((tU16*)pData, &gProgram_state.current_car.car_crush_spec->field_0x548.v[0]);
+        CompressPlane((tU16*)pData, (const br_vector4*)&gProgram_state.current_car.car_crush_spec->field_0x548);
     }
 
     if (gProgram_state.current_car.time_to_recover != 0 && gProgram_state.current_car.time_to_recover - 500U < pNext_frame_time) {
@@ -6440,13 +6430,14 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004984c0(tNet_message_chunk_car_reposition* p
 void C2_HOOK_FASTCALL CompressCarDataChunk(tU8* pChunk, int pPlayer_index) {
     tCar_spec* car;
     br_actor* actor;
+    tNet_message_chunk_car_reposition* chunk = (tNet_message_chunk_car_reposition*)pChunk;
 
     car = gNet_players[pPlayer_index].car;
-    CompressVector3((tCompressed_vector3*)(pChunk + 8), &car->car_master_actor->t.t.translate.t, -500.0f, 500.0f);
+    CompressVector3(&chunk->position, &car->car_master_actor->t.t.translate.t, -500.0f, 500.0f);
     actor = car->car_master_actor;
-    *(tS16*)(pChunk + 2) = (tS16)BrRadianToAngle(atan2(actor->t.t.mat.m[2][0], actor->t.t.mat.m[2][2]));
-    *(int*)(pChunk + 4) = gNet_players[pPlayer_index].ID;
-    *(int*)(pChunk + 0x10) = *(int*)&car->repair_time; /* x86 car+0x18a4 */
+    chunk->angle = (br_angle)BrRadianToAngle(atan2(actor->t.t.mat.m[2][0], actor->t.t.mat.m[2][2]));
+    chunk->player_id = gNet_players[pPlayer_index].ID;
+    chunk->repair_time = car->repair_time;
 }
 
 // FUNCTION: CARMA2_HW 0x00499220
@@ -6503,7 +6494,7 @@ void C2_HOOK_FASTCALL FUN_0049bad0(void* pArg1, void* pArg2, int pArg3) {
             KnackerThisCar(NetCarFromPlayerID(*(tPlayer_ID*)((tU8*)pArg2 + 8)));
             return;
         }
-        if (*(int*)((tU8*)gCurrent_net_game + 0x74) >= 3 && *(int*)((tU8*)gCurrent_net_game + 0x74) <= 5) {
+        if (gCurrent_net_game->type >= eNet_game_type_checkpoint && gCurrent_net_game->type <= eNet_game_type_5) {
             switch (iVar1) {
             case 0:
                 Checkpoint(*(int*)((tU8*)pArg1 + 8), 1);
