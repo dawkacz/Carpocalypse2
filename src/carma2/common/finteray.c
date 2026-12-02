@@ -11567,10 +11567,12 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00427fd0(tPhysics_object* pObj1, tPhysics_obje
     tU32 uVar4;
     tU32 uVar5;
     const tU8* pbVar6;
-    float local_58;
     int local_54;
     int local_50;
-    float local_4c;
+    /* ShapeRayCast writes exactly one float through pFactor: these are single out-params
+     * (fraction along the edge, forwards and backwards), never the head of a vector. */
+    float edge_t;
+    float reverse_edge_t;
     br_vector3 local_48;
     br_vector3 local_3c;
     br_vector3 local_30;
@@ -11603,13 +11605,13 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00427fd0(tPhysics_object* pObj1, tPhysics_obje
             if ((pEdge_visibility[pbVar6[1]] & pEdge_visibility[pbVar6[0]]) == 0) {
                 uVar4 = ShapeRayCast(&pVertices[pbVar6[0] * 2],
                     &pVertices[pbVar6[1] * 2], pRayShape,
-                    &local_18, &local_58, &local_30);
+                    &local_18, &edge_t, &local_30);
                 if (uVar4 != 0) {
                     *pCollided = 1;
                     if ((uVar4 & 0x40) == 0) {
                         uVar5 = ShapeRayCast(&pVertices[pbVar6[1] * 2],
                             &pVertices[pbVar6[0] * 2], pRayShape,
-                            &local_48, &local_4c, &local_3c);
+                            &local_48, &reverse_edge_t, &local_3c);
                         if ((uVar5 & 0x40) == 0) {
                             goto LAB_00428440;
                         }
@@ -11617,8 +11619,8 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00427fd0(tPhysics_object* pObj1, tPhysics_obje
                     } else {
                         uVar4 = ShapeRayCast(&pVertices[pbVar6[1] * 2],
                             &pVertices[pbVar6[0] * 2], pRayShape,
-                            &local_18, &local_58, &local_30);
-                        local_58 = gFLOAT_0058996c - local_58;
+                            &local_18, &edge_t, &local_30);
+                        edge_t = gFLOAT_0058996c - edge_t;
                     }
                     if ((uVar4 & 0x40) == 0) {
                         local_30.v[1] = -local_30.v[1];
@@ -11641,9 +11643,9 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00427fd0(tPhysics_object* pObj1, tPhysics_obje
                             fVar2 = local_3c.v[2] * local_30.v[2];
                             GetShapePoint(&local_48, (tPhysics_shape*)pEdgeShape, pbVar6[0]);
                             GetShapePoint(&local_3c, (tPhysics_shape*)pEdgeShape, pbVar6[1]);
-                            local_24.v[0] = local_48.v[0] + local_58 * (local_3c.v[0] - local_48.v[0]);
-                            local_24.v[1] = local_48.v[1] + local_58 * (local_3c.v[1] - local_48.v[1]);
-                            local_24.v[2] = local_48.v[2] + local_58 * (local_3c.v[2] - local_48.v[2]);
+                            local_24.v[0] = local_48.v[0] + edge_t * (local_3c.v[0] - local_48.v[0]);
+                            local_24.v[1] = local_48.v[1] + edge_t * (local_3c.v[1] - local_48.v[1]);
+                            local_24.v[2] = local_48.v[2] + edge_t * (local_3c.v[2] - local_48.v[2]);
                             local_48.v[0] = local_24.v[0] - pObj1->cmpos.v[0];
                             local_48.v[1] = local_24.v[1] - pObj1->cmpos.v[1];
                             local_48.v[2] = local_24.v[2] - pObj1->cmpos.v[2];

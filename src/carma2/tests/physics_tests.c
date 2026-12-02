@@ -788,6 +788,346 @@ static void test_apply_impulse_matches_original(void) {
 #endif
 }
 
+/* ---- FUN_004be550: velocity change of a quick-hinge pair for a unit impulse ---- */
+
+/* Reference for FUN_004be550 written with whole vectors (cross / dot / matrix applies), from the
+ * original's arithmetic at 0x004be550. The port once kept each 3-float run as separate scalars and
+ * passed the first one's address to BrMatrix34ApplyV, which only worked while the compiler kept
+ * them adjacent. Returns the partner, or NULL without a quick hinge. */
+static tPhysics_object* RefHingeImpulse(br_vector3* pAng, br_vector3* pLin, br_vector3* pAng_other, br_vector3* pLin_other,
+    const br_vector3* pImpulse, tPhysics_object* pObject) {
+    tPhysics_object* partner;
+    tPhysics_joint* joint;
+    br_vector3 arm, arm2, in, out, tmp, sum, h, p, c;
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        pAng->v[i] = (pObject->flags & 0x800) ? 0.f : pImpulse->v[i] / pObject->I.v[i];
+    }
+    if (pObject->field_0x1e4 == NULL) {
+        BrVector3Set(pLin, 0.f, 0.f, 0.f);
+        return NULL;
+    }
+    partner = pObject->field_0x1e4->partner;
+    if (partner == pObject->field_0x230) {
+        /* pObject is the hinged child: its own joint, hinge rows mapped through its mat1 */
+        joint = pObject->physics_joint1;
+        BrVector3Sub(&arm, &joint->field_0x08, &pObject->cmpos);
+        BrVector3Cross(&c, pAng, &arm);
+        in.v[0] = -BrVector3Dot(&c, &joint->hinge_axis);
+        in.v[1] = -BrVector3Dot(pAng, &joint->hinge_axis2);
+        in.v[2] = -BrVector3Dot(pAng, &joint->hinge_axis3);
+        BrMatrix34ApplyV(&out, &in, &pObject->field_0x1e4->mat1);
+        BrVector3Scale(pLin, &joint->hinge_axis, out.v[0] / pObject->M);
+        BrVector3Scale(pLin_other, &joint->parent_bone_axis, -(out.v[0] / partner->M));
+        for (i = 0; i < 3; i++) {
+            tmp.v[i] = joint->hinge_axis2.v[i] * out.v[1] + joint->hinge_axis3.v[i] * out.v[2];
+        }
+        BrVector3Scale(&h, &joint->hinge_axis, out.v[0]);
+        BrVector3Cross(&sum, &arm, &h);
+        BrVector3Accumulate(&sum, &tmp);
+        for (i = 0; i < 3; i++) {
+            pAng->v[i] += sum.v[i] / pObject->I.v[i];
+        }
+        BrMatrix34ApplyV(&sum, &tmp, &pObject->transform_matrix);
+        BrMatrix34TApplyV(pAng_other, &sum, &partner->transform_matrix);
+        BrVector3Sub(&arm2, &joint->field_0x14, &partner->cmpos);
+        BrVector3Scale(&p, &joint->parent_bone_axis, out.v[0]);
+        BrVector3Cross(&c, &arm2, &p);
+        BrVector3Accumulate(pAng_other, &c);
+        for (i = 0; i < 3; i++) {
+            pAng_other->v[i] = -(pAng_other->v[i] / partner->I.v[i]);
+        }
+        return partner;
+    }
+    /* pObject is the hinge's parent: the partner's joint, rows through the partner's mat1 */
+    joint = partner->physics_joint1;
+    BrVector3Sub(&arm, &joint->field_0x14, &pObject->cmpos);
+    BrVector3Cross(&c, pAng, &arm);
+    in.v[0] = BrVector3Dot(&c, &joint->parent_bone_axis);
+    BrMatrix34ApplyV(&tmp, pAng, &pObject->transform_matrix);
+    BrMatrix34TApplyV(&sum, &tmp, &partner->transform_matrix);
+    in.v[1] = BrVector3Dot(&sum, &joint->hinge_axis2);
+    in.v[2] = BrVector3Dot(&sum, &joint->hinge_axis3);
+    BrMatrix34ApplyV(&out, &in, &partner->field_0x1e4->mat1);
+    BrVector3Scale(pLin_other, &joint->hinge_axis, out.v[0] / partner->M);
+    BrVector3Scale(pLin, &joint->parent_bone_axis, -(out.v[0] / pObject->M));
+    for (i = 0; i < 3; i++) {
+        pAng_other->v[i] = joint->hinge_axis2.v[i] * out.v[1] + joint->hinge_axis3.v[i] * out.v[2];
+    }
+    BrMatrix34ApplyV(&sum, pAng_other, &partner->transform_matrix);
+    BrMatrix34TApplyV(&tmp, &sum, &pObject->transform_matrix);
+    BrVector3Scale(&p, &joint->parent_bone_axis, out.v[0]);
+    BrVector3Cross(&c, &arm, &p);
+    BrVector3Accumulate(&tmp, &c);
+    BrVector3Scale(&h, &joint->hinge_axis, out.v[0]);
+    BrVector3Sub(&arm2, &joint->field_0x08, &partner->cmpos);
+    BrVector3Cross(&c, &arm2, &h);
+    BrVector3Accumulate(pAng_other, &c);
+    for (i = 0; i < 3; i++) {
+        pAng->v[i] -= tmp.v[i] / pObject->I.v[i];
+        pAng_other->v[i] /= partner->I.v[i];
+    }
+    return partner;
+}
+
+static void RandUnit(br_vector3* v) {
+    BrVector3Set(v, Rand(-1.f, 1.f), Rand(-1.f, 1.f), Rand(-1.f, 1.f));
+    BrVector3Normalise(v, v);
+}
+
+static void RandomJoint(tPhysics_joint* j) {
+    memset(j, 0, sizeof(*j));
+    j->type = eJoint_quick_hinge;
+    BrVector3Set(&j->field_0x08, Rand(-1.f, 1.f), Rand(-1.f, 1.f), Rand(-1.f, 1.f));
+    BrVector3Set(&j->field_0x14, Rand(-1.f, 1.f), Rand(-1.f, 1.f), Rand(-1.f, 1.f));
+    RandUnit(&j->hinge_axis);
+    RandUnit(&j->hinge_axis2);
+    RandUnit(&j->hinge_axis3);
+    RandUnit(&j->parent_bone_axis);
+}
+
+static void RandomHingeMatrix(br_matrix34* m) {
+    int r, c;
+    for (r = 0; r < 4; r++) {
+        for (c = 0; c < 3; c++) {
+            m->m[r][c] = Rand(-2.f, 2.f);
+        }
+    }
+}
+
+/* FUN_004be550 gives the same four velocity deltas and partner as the whole-vector reference, for
+ * both sides of a quick hinge, a body with frozen spin (flag 0x800) and a body without a hinge.
+ * Every 3-float input and output goes through a real br_vector3, on 32- and 64-bit alike. */
+static void test_hinge_impulse_uses_whole_vectors(void) {
+    static tPhysics_object child, parent;
+    static tPhysics_quick_hinge_data hinge[2];
+    static tPhysics_joint joint;
+    int n, bad = 0;
+
+    g_rng = 77;
+    for (n = 0; n < 2000; n++) {
+        br_vector3 impulse;
+        br_vector3 c_ang, c_lin, c_ang_o, c_lin_o;
+        br_vector3 r_ang, r_lin, r_ang_o, r_lin_o;
+        tPhysics_object* subject;
+        tPhysics_object* c_partner;
+        tPhysics_object* r_partner;
+        int side = n % 4;
+
+        RandomBody(&child);
+        RandomBody(&parent);
+        BrVector3Set(&child.cmpos, Rand(-.3f, .3f), Rand(-.3f, .3f), Rand(-.3f, .3f));
+        BrVector3Set(&parent.cmpos, Rand(-.3f, .3f), Rand(-.3f, .3f), Rand(-.3f, .3f));
+        RandomJoint(&joint);
+        memset(hinge, 0, sizeof(hinge));
+        RandomHingeMatrix(&hinge[0].mat1);
+        RandomHingeMatrix(&hinge[1].mat1);
+        hinge[0].active = hinge[1].active = 1;
+        hinge[0].partner = &parent;
+        hinge[1].partner = &child;
+        child.physics_joint1 = &joint;
+        child.field_0x230 = &parent;
+        child.field_0x1e4 = &hinge[0];
+        parent.field_0x1e4 = &hinge[1];
+        subject = side == 1 ? &parent : &child;
+        if (side == 2) {
+            subject->flags |= 0x800;
+        }
+        if (side == 3) {
+            subject->field_0x1e4 = NULL;
+        }
+        BrVector3Set(&impulse, Rand(-2.f, 2.f), Rand(-2.f, 2.f), Rand(-2.f, 2.f));
+
+        /* outputs start poisoned so a component the port forgets to write shows up */
+        BrVector3Set(&c_ang, 1e30f, 1e30f, 1e30f);
+        c_lin = c_ang_o = c_lin_o = c_ang;
+        r_ang = r_lin = r_ang_o = r_lin_o = c_ang;
+        c_partner = FUN_004be550(&c_ang, &c_lin, &c_ang_o, &c_lin_o, &impulse, subject);
+        r_partner = RefHingeImpulse(&r_ang, &r_lin, &r_ang_o, &r_lin_o, &impulse, subject);
+        if (c_partner != r_partner || !SameVec(&c_ang, &r_ang) || !SameVec(&c_lin, &r_lin)
+            || (r_partner != NULL && (!SameVec(&c_ang_o, &r_ang_o) || !SameVec(&c_lin_o, &r_lin_o)))) {
+            if (bad++ < 6) {
+                printf("  case %d side %d partner C %p ref %p\n", n, side, (void*)c_partner, (void*)r_partner);
+                printf("    ang   C (%g %g %g) ref (%g %g %g)\n", c_ang.v[0], c_ang.v[1], c_ang.v[2], r_ang.v[0], r_ang.v[1], r_ang.v[2]);
+                printf("    lin   C (%g %g %g) ref (%g %g %g)\n", c_lin.v[0], c_lin.v[1], c_lin.v[2], r_lin.v[0], r_lin.v[1], r_lin.v[2]);
+                printf("    ang_o C (%g %g %g) ref (%g %g %g)\n", c_ang_o.v[0], c_ang_o.v[1], c_ang_o.v[2], r_ang_o.v[0], r_ang_o.v[1], r_ang_o.v[2]);
+                printf("    lin_o C (%g %g %g) ref (%g %g %g)\n", c_lin_o.v[0], c_lin_o.v[1], c_lin_o.v[2], r_lin_o.v[0], r_lin_o.v[1], r_lin_o.v[2]);
+            }
+        }
+    }
+    ExpectAtMost("cases where FUN_004be550 differs from the whole-vector reference", bad, 0);
+}
+
+/* ---- MoveJointedObject: joint solve + integration of a hinged pair ---- */
+
+typedef struct {
+    tPhysics_object parent;
+    tPhysics_object child;
+    tPhysics_joint joint;
+} tHinged_pair;
+
+/* A parent body with one child on a joint of pType at the parent-space point (0, 0, 1), which is
+ * (0, 0, -0.5) in the child's space. Both start moving and spinning so the solve has work to do. */
+static void BuildHingedPair(tHinged_pair* pPair, tPhysics_joint_type pType) {
+    tPhysics_object* p = &pPair->parent;
+    tPhysics_object* c = &pPair->child;
+    br_actor* p_actor = p->actor;
+    br_actor* c_actor = c->actor;
+
+    memset(p, 0, sizeof(*p));
+    memset(c, 0, sizeof(*c));
+    memset(&pPair->joint, 0, sizeof(pPair->joint));
+    p->actor = p_actor;
+    c->actor = c_actor;
+    p->M = 2.f;
+    BrVector3Set(&p->I, .4f, .5f, .3f);
+    c->M = .5f;
+    BrVector3Set(&c->I, .05f, .06f, .02f);
+    BrMatrix34Translate(&p->actor->t.t.mat, 0.f, 1.f, 0.f);
+    BrMatrix34Translate(&c->actor->t.t.mat, 0.f, 1.f, 1.5f);
+    BrMatrix34Copy(&p->transform_matrix, &p->actor->t.t.mat);
+    BrMatrix34Copy(&c->transform_matrix, &c->actor->t.t.mat);
+    BrVector3Set(&p->v, 1.f, 0.f, .5f);
+    BrVector3Set(&p->omega, 0.f, .8f, 0.f);
+    BrVector3Set(&c->v, -.5f, .3f, 1.f);
+    BrVector3Set(&c->omega, 1.5f, -.4f, .2f);
+    p->rotate_omega = p->omega;
+    c->rotate_omega = c->omega;
+    BrMatrix34TApplyV(&p->velocity_car_space, &p->v, &p->transform_matrix);
+    BrMatrix34TApplyV(&c->velocity_car_space, &c->v, &c->transform_matrix);
+
+    pPair->joint.type = pType;
+    BrVector3Set(&pPair->joint.field_0x08, 0.f, 0.f, -.5f);
+    BrVector3Set(&pPair->joint.field_0x14, 0.f, 0.f, 1.f);
+    BrVector3Set(&pPair->joint.hinge_axis, 1.f, 0.f, 0.f);
+    BrVector3Set(&pPair->joint.hinge_axis2, 0.f, 1.f, 0.f);
+    BrVector3Set(&pPair->joint.hinge_axis3, 0.f, 0.f, 1.f);
+    BrVector3Set(&pPair->joint.parent_bone_axis, 1.f, 0.f, 0.f);
+    p->child = c;
+    c->parent = p;
+    c->physics_joint1 = &pPair->joint;
+}
+
+/* world-space distance between the joint point as the child sees it and as the parent sees it */
+static double AnchorGap(tHinged_pair* pPair) {
+    br_vector3 a, b;
+
+    BrMatrix34ApplyP(&a, &pPair->joint.field_0x08, &pPair->child.actor->t.t.mat);
+    BrMatrix34ApplyP(&b, &pPair->joint.field_0x14, &pPair->parent.actor->t.t.mat);
+    BrVector3Sub(&a, &a, &b);
+    return Len(&a);
+}
+
+static int AllFinite(const tHinged_pair* pPair) {
+    const br_actor* actors[2];
+    const tPhysics_object* objs[2];
+    int i, r, c;
+
+    actors[0] = pPair->parent.actor;
+    actors[1] = pPair->child.actor;
+    objs[0] = &pPair->parent;
+    objs[1] = &pPair->child;
+    for (i = 0; i < 2; i++) {
+        for (r = 0; r < 4; r++) {
+            for (c = 0; c < 3; c++) {
+                if (!isfinite(actors[i]->t.t.mat.m[r][c])) {
+                    return 0;
+                }
+            }
+        }
+        for (c = 0; c < 3; c++) {
+            if (!isfinite(objs[i]->v.v[c]) || !isfinite(objs[i]->omega.v[c])) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+
+/* World velocity of body-space point pPoint: (velocity_car_space + omega x r) rotated to world. */
+static void PointVelocity(br_vector3* pOut, tPhysics_object* pObj, const br_vector3* pPoint) {
+    br_vector3 r, spin, local;
+
+    BrVector3Sub(&r, pPoint, &pObj->cmpos);
+    BrVector3Cross(&spin, &pObj->omega, &r);
+    BrVector3Add(&local, &pObj->velocity_car_space, &spin);
+    BrMatrix34ApplyV(pOut, &local, &pObj->transform_matrix);
+}
+
+/* speed of the joint point on the child relative to the same point on the parent (m/s) */
+static double JointSlip(tHinged_pair* pPair) {
+    br_vector3 a, b;
+
+    PointVelocity(&a, &pPair->child, &pPair->joint.field_0x08);
+    PointVelocity(&b, &pPair->parent, &pPair->joint.field_0x14);
+    BrVector3Sub(&a, &a, &b);
+    return Len(&a);
+}
+
+/* MoveJointedObject ignores its fake-thiscall EDX slot (pArg2): callers used to pass a list pointer
+ * cut to undefined4 there. With pDelta_time 0 it only builds the joint group (rows for the hinge's
+ * 3 position + 2 axis constraints) and leaves the bodies where they are; with a real step it moves
+ * both bodies, applies the solved impulses so the two bodies' velocities agree at the joint point,
+ * and keeps them joined, whatever pArg2 holds. A quick hinge gets real quick-hinge data
+ * in place of FUN_004b9650's -1 placeholders, linking the two bodies to each other. */
+static void test_move_jointed_object_hinge(void) {
+    static tHinged_pair pair_a, pair_b;
+    const int* group; /* physics.c's private tPhysics_group_data: the row count is its first field */
+    br_matrix34 parent_before, child_before;
+
+    pair_a.parent.actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    pair_a.child.actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    pair_b.parent.actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    pair_b.child.actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+
+    ClearPhysicsScratchSpace();
+    BuildHingedPair(&pair_a, eJoint_hinge);
+    parent_before = pair_a.parent.actor->t.t.mat;
+    child_before = pair_a.child.actor->t.t.mat;
+    MoveJointedObject(&pair_a.parent, 0, 0.f);
+    group = (const int*)pair_a.parent.field_0x218;
+    if (group == NULL) {
+        Fail("dt 0 builds the joint group", "field_0x218 is %g, want non-NULL (%g)", 0., 1.);
+        return;
+    }
+    ExpectNear("joint rows for a hinge", *group, 5, 0);
+    ExpectNear("dt 0 leaves the parent in place", memcmp(&parent_before, &pair_a.parent.actor->t.t.mat, sizeof(br_matrix34)) != 0, 0, 0);
+    ExpectNear("dt 0 leaves the child in place", memcmp(&child_before, &pair_a.child.actor->t.t.mat, sizeof(br_matrix34)) != 0, 0, 0);
+
+    /* the same step with two different EDX slots must give bit-identical bodies */
+    ClearPhysicsScratchSpace();
+    BuildHingedPair(&pair_a, eJoint_hinge);
+    ExpectNear("the pair starts with the joint point slipping (m/s)", JointSlip(&pair_a) > 1., 1, 0);
+    MoveJointedObject(&pair_a.parent, 0, TICK_MS / 1000.f);
+    ClearPhysicsScratchSpace();
+    BuildHingedPair(&pair_b, eJoint_hinge);
+    MoveJointedObject(&pair_b.parent, (undefined4)0xa5a5a5a5u, TICK_MS / 1000.f);
+    ExpectNear("bodies stay finite", AllFinite(&pair_a), 1, 0);
+    ExpectNear("the parent moved", memcmp(&parent_before, &pair_a.parent.actor->t.t.mat, sizeof(br_matrix34)) != 0, 1, 0);
+    ExpectNear("parent matrix independent of pArg2",
+        memcmp(&pair_a.parent.actor->t.t.mat, &pair_b.parent.actor->t.t.mat, sizeof(br_matrix34)) != 0, 0, 0);
+    ExpectNear("child matrix independent of pArg2",
+        memcmp(&pair_a.child.actor->t.t.mat, &pair_b.child.actor->t.t.mat, sizeof(br_matrix34)) != 0, 0, 0);
+    ExpectNear("child spin independent of pArg2", memcmp(&pair_a.child.omega, &pair_b.child.omega, sizeof(br_vector3)) != 0, 0, 0);
+    ExpectAtMost("joint point slip after the solve (m/s)", JointSlip(&pair_a), 1e-3);
+    ExpectAtMost("joint point gap after one step (m)", AnchorGap(&pair_a), 1e-3);
+
+    /* quick hinge: dt 0 swaps the -1 placeholders for linked quick-hinge records */
+    ClearPhysicsScratchSpace();
+    BuildHingedPair(&pair_a, eJoint_quick_hinge);
+    MoveJointedObject(&pair_a.parent, 0, 0.f);
+    if (pair_a.child.field_0x1e4 == NULL || pair_a.child.field_0x1e4 == (tPhysics_quick_hinge_data*)(intptr_t)-1
+        || pair_a.parent.field_0x1e4 == NULL || pair_a.parent.field_0x1e4 == (tPhysics_quick_hinge_data*)(intptr_t)-1) {
+        Fail("quick hinge data replaces the placeholders", "child/parent field_0x1e4 still unset (%g, %g)", 0., 0.);
+        return;
+    }
+    ExpectNear("child's quick hinge partner is the parent", pair_a.child.field_0x1e4->partner == &pair_a.parent, 1, 0);
+    ExpectNear("parent's quick hinge partner is the child", pair_a.parent.field_0x1e4->partner == &pair_a.child, 1, 0);
+    ExpectNear("quick hinge pair stays finite", AllFinite(&pair_a), 1, 0);
+}
+
 /* ---- RotateObject: one integration step of the orientation and spin ---- */
 
 #if defined(_M_IX86)
@@ -1476,6 +1816,8 @@ static const tTest g_tests[] = {
     { "ray_hit_normal_is_face_normal", test_ray_hit_normal_is_face_normal },
     { "ray_matches_original", test_ray_matches_original },
     { "apply_impulse_matches_original", test_apply_impulse_matches_original },
+    { "hinge_impulse_uses_whole_vectors", test_hinge_impulse_uses_whole_vectors },
+    { "move_jointed_object_hinge", test_move_jointed_object_hinge },
     { "rotate_matches_original", test_rotate_matches_original },
     { "friction_matches_original", test_friction_matches_original },
     { "free_fall", test_free_fall },

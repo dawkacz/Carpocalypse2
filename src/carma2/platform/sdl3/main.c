@@ -22,9 +22,13 @@
 extern int carpocalypse2_MenuQuitRequested(void);
 extern void carpocalypse2_RequestQuit(void);
 
-#if defined(_WIN32)
+#if defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC)
 /* ASUS GPU Tweak's OSD (GTIII-OSD64-VK.dll) is injected into every window and
- * allocates 100MB on each Vulkan present without freeing it. */
+ * allocates 100MB on each Vulkan present without freeing it.
+ * MSVC x64 only: the name check uses SEH (__try/__except), and the hook
+ * patches LdrLoadDll with an x86-64 absolute jump over a known x64 prologue,
+ * so MinGW, 32-bit, ARM64 and ARM64EC (which also defines _M_X64) Windows
+ * builds leave ntdll alone. */
 typedef long NTSTATUS;
 typedef struct {
     unsigned short Length;
@@ -165,7 +169,7 @@ int main(int argc, char *argv[]) {
     int i;
     char *path;
 
-#if defined(_WIN32)
+#if defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC)
     carpocalypse2_BlockGpuTweakOsd();
 #endif
     signal(SIGINT, carpocalypse2_SignalHandler);

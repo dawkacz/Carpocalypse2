@@ -24,6 +24,8 @@ extern void C2_HOOK_FASTCALL SetCollisionInfoDoNothing(tPhysics_object* pCollisi
 extern int C2_HOOK_FASTCALL TestObjectOverlap(tPhysics_object* pObject1, tPhysics_object* pObject2);
 /* The original's TestObjectOverlapIgnoreCloseRelatives is TestPairOverlap (0x004293c0) here. */
 extern int C2_HOOK_FASTCALL TestPairOverlap(tPhysics_object* pObject1, tPhysics_object* pObject2);
+/* bit i set: shape edge i produced the last FUN_00424140 / FUN_00424270 edge contact */
+extern int gCollision_face_mask__raycast;
 
 static int g_failed;
 static const char* g_test;
@@ -554,6 +556,201 @@ static void test_object_overlap(void) {
     PHILDisable();
 }
 
+/* ---- FUN_00427fd0: edges of one box object cast against another box ---- */
+
+static void MakeBoxShape(tPhysics_shape* pShape, float x0, float y0, float z0, float x1, float y1, float z1) {
+    memset(pShape, 0, sizeof(*pShape));
+    pShape->common.type = kCollisionShapeType_Box;
+    BrVector3Set(&pShape->common.bb.min, x0, y0, z0);
+    BrVector3Set(&pShape->common.bb.max, x1, y1, z1);
+    pShape->common.field_0x1c = pShape->common.bb;
+}
+
+/* Box 1 is [-1, 1]^3 and box 2 covers one of its corners (pCorner_sign +1: the max corner,
+ * -1: the min corner) from 0.8 to 2.8 along each axis. Both bodies sit at the origin unrotated,
+ * so box 1's corners are already in box 2's space. Box 1 moves at pSpeed along pCorner_sign
+ * (1, 1, 1). Returns the contact count; the contacts are written from pForces[0]. */
+static int CornerIntoBox(float pCorner_sign, float pSpeed, const tU8* pVisibility, tPhysics_joint_force* pForces, int* pCollided) {
+    static tPhysics_object obj1, obj2;
+    static tPhysics_shape box1, box2;
+    br_vector3 vertices[16];
+    float normal[3];
+    float lo = pCorner_sign > 0.f ? .8f : -2.8f;
+    int i;
+
+    memset(&obj1, 0, sizeof(obj1));
+    memset(&obj2, 0, sizeof(obj2));
+    BrMatrix34Identity(&obj1.transform_matrix);
+    BrMatrix34Identity(&obj2.transform_matrix);
+    BrVector3Set(&obj1.velocity_car_space, pCorner_sign * pSpeed, pCorner_sign * pSpeed, pCorner_sign * pSpeed);
+    MakeBoxShape(&box1, -1.f, -1.f, -1.f, 1.f, 1.f, 1.f);
+    MakeBoxShape(&box2, lo, lo, lo, lo + 2.f, lo + 2.f, lo + 2.f);
+    /* the caller passes each point twice (start and end of the step); edges use the first */
+    for (i = 0; i < 8; i++) {
+        GetShapePoint(&vertices[2 * i], &box1, i);
+        vertices[2 * i + 1] = vertices[2 * i];
+    }
+    /* points from box 2 towards box 1 */
+    normal[0] = normal[1] = normal[2] = -pCorner_sign * .57735f;
+    *pCollided = 0;
+    return FUN_00427fd0(&obj1, &obj2, &box1, &box2, vertices, (tCollision_contact*)pForces, 0, 0, pVisibility, pCollided, normal);
+}
+
+/* The three edges that run into the covered corner each give one contact where they cross box 2's
+ * face, at the fraction ShapeRayCast reports through its single float out-parameter: from the
+ * outside end (min corner: the forward cast) or from the inside end (max corner: the reverse
+ * cast, 1 - t). Box 1 moving away still marks the pair as touching but adds no contact; edges
+ * masked as hidden on both ends are skipped. */
+static void test_object_edges_into_box(void) {
+    /* AddObjectObjectForce shifts the list from index -1 while inserting at 0, so keep a slot in
+     * front of the contacts it is given. */
+    static tPhysics_joint_force forces[1 + 8];
+    static const tU8 visible[8] = { 0 };
+    tU8 hidden[8];
+    float signs[2] = { 1.f, -1.f };
+    int s, i, count, collided;
+
+    for (s = 0; s < 2; s++) {
+        float corner = signs[s];
+        float face = corner * .8f;
+        int seen[3] = { 0, 0, 0 };
+
+        memset(forces, 0, sizeof(forces));
+        count = CornerIntoBox(corner, 1.f, visible, &forces[1], &collided);
+        ExpectInt(corner > 0.f ? "max corner: edge contacts" : "min corner: edge contacts", count, 3);
+        ExpectInt("edges touching box 2 flag the pair", collided, 1);
+        for (i = 0; i < count && i < 3; i++) {
+            tPhysics_joint_force* f = &forces[1 + i];
+            int axis;
+            /* each contact sits on box 2's face on one axis, at box 1's corner on the other two */
+            for (axis = 0; axis < 3; axis++) {
+                if (fabs(f->point_a.v[axis] - face) < 1e-5) {
+                    seen[axis]++;
+                    ExpectNear("contact other coordinate", f->point_a.v[(axis + 1) % 3], corner, 1e-5);
+                    ExpectNear("contact other coordinate", f->point_a.v[(axis + 2) % 3], corner, 1e-5);
+                    ExpectNear("contact normal points out of box 2's face", f->direction_a.v[axis], -corner, 1e-6);
+                }
+            }
+            ExpectVec3Near("point on box 2 is the same point", &f->point_b, f->point_a.v[0], f->point_a.v[1], f->point_a.v[2], 1e-5);
+            ExpectTrue("contact links the two bodies", f->object_a != NULL && f->object_b != NULL && f->object_a != f->object_b);
+            ExpectInt("contact type", f->type, 6);
+        }
+        ExpectInt("one contact on the x face", seen[0], 1);
+        ExpectInt("one contact on the y face", seen[1], 1);
+        ExpectInt("one contact on the z face", seen[2], 1);
+
+        memset(forces, 0, sizeof(forces));
+        count = CornerIntoBox(corner, -1.f, visible, &forces[1], &collided);
+        ExpectInt("separating: no contacts", count, 0);
+        ExpectInt("separating: still touching", collided, 1);
+
+        /* the covered corner and its three neighbours: every edge into the corner is hidden */
+        memset(hidden, 0, sizeof(hidden));
+        if (corner > 0.f) {
+            hidden[0] = hidden[1] = hidden[2] = hidden[4] = 1;
+        } else {
+            hidden[7] = hidden[3] = hidden[5] = hidden[6] = 1;
+        }
+        memset(forces, 0, sizeof(forces));
+        count = CornerIntoBox(corner, 1.f, hidden, &forces[1], &collided);
+        ExpectInt("hidden edges: no contacts", count, 0);
+        ExpectInt("hidden edges: not touching", collided, 0);
+    }
+}
+
+/* ---- FUN_00424270: one track-face edge against a moving box ---- */
+
+/* A box [-1, 1]^3 that was centred at (3, 0, 0) (transform_matrix) and is now at (1, 0, 0)
+ * (actor), so a track point at (1.5, 0, 0) swept from -1.5 to +0.5 along x in box space. */
+static void SweptBox(tPhysics_object* pObj, br_actor* pActor, tPhysics_shape* pShape, int pDoing_nothing) {
+    memset(pObj, 0, sizeof(*pObj));
+    pObj->actor = pActor;
+    BrMatrix34Translate(&pActor->t.t.mat, 1.f, 0.f, 0.f);
+    BrMatrix34Translate(&pObj->transform_matrix, 3.f, 0.f, 0.f);
+    pObj->field_0xed = (tU8)pDoing_nothing;
+    MakeBoxShape(pShape, -1.f, -1.f, -1.f, 1.f, 1.f, 1.f);
+    /* the reject test reads field_0x1c in world axes: FUN_00424140 shifts it by the actor position */
+    BrVector3Set(&pShape->common.field_0x1c.min, 0.f, -1.f, -1.f);
+    BrVector3Set(&pShape->common.field_0x1c.max, 2.f, 1.f, 1.f);
+}
+
+/* A track point the box sweeps over gives one type-2 contact on the box's -x face at the sweep
+ * fraction ShapeRayCastWithSphere writes through its single br_scalar out-parameter (the same slot
+ * the reject loop uses for the per-axis bound). An edge wholly outside the box's bounds is
+ * rejected before any cast. A box edge sweeping across the track edge gives a type-0 contact and
+ * marks the edge in gCollision_face_mask__raycast, unless the face normal opposes the contact and
+ * the face check's ShapeRayCast (whose factor output is discarded) finds the track edge inside
+ * the box. */
+static void test_track_edge_vs_moving_box(void) {
+    static tPhysics_object obj;
+    static tPhysics_shape shape;
+    static tCollision_shape_test_data shape_data;
+    static tCollision_contact contacts[5];
+    static tPolyhedron_edge_indexes edge = { 0, 1 };
+    br_actor* actor;
+    tFace_ref face;
+    float start[3] = { 1.5f, 0.f, 0.f };
+    float end[3] = { 1.5f, 0.f, 5.f };
+    float far_start[3] = { 10.f, 0.f, 0.f };
+    float far_end[3] = { 10.f, 0.f, 5.f };
+    float cross_start[3] = { 1.5f, 0.f, -.5f };
+    float cross_end[3] = { 1.5f, 0.f, .5f };
+    int count;
+    int variant;
+
+    actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    memset(&face, 0, sizeof(face));
+    BrVector3Set(&face.normal, 0.f, 1.f, 0.f);
+    memset(&shape_data, 0, sizeof(shape_data));
+
+    SweptBox(&obj, actor, &shape, 0);
+    memset(contacts, 0, sizeof(contacts));
+    count = FUN_00424270(start, end, &obj, &shape, contacts, 0, &face, &shape_data);
+    ExpectInt("swept point: contacts", count, 1);
+    ExpectInt("swept point: contact type", contacts[0].type, 2);
+    ExpectNear("swept point: sweep fraction (-1.5 -> 0.5 enters at -1)", contacts[0].impulse, .25, 1e-5);
+    ExpectVec3Near("swept point: contact on the -x face", &contacts[0].r1, -1.f, 0.f, 0.f, 1e-5);
+    ExpectNear("swept point: normal along x", fabs(contacts[0].normal.v[0]), 1., 1e-5);
+    ExpectTrue("swept point: contact owner and face", contacts[0].object1 == &obj && contacts[0].field_0xc == &face);
+
+    SweptBox(&obj, actor, &shape, 0);
+    memset(contacts, 0, sizeof(contacts));
+    count = FUN_00424270(far_start, far_end, &obj, &shape, contacts, 0, &face, &shape_data);
+    ExpectInt("edge outside the bounds: no contacts", count, 0);
+    ExpectNear("edge outside the bounds: list untouched", contacts[0].impulse, 0., 0.);
+
+    /* box edge (points 0-1, box space = world here) sweeping from y = 0.5 to y = -0.5 across the
+     * track edge; field_0xed set so only this edge test runs. Variant 0: face normal along the
+     * contact normal. 1: opposing, track edge outside the box at the start of the step. 2: opposing,
+     * track edge inside the box at the start of the step (transform_matrix moved onto it). */
+    for (variant = 0; variant < 3; variant++) {
+        SweptBox(&obj, actor, &shape, 1);
+        if (variant == 2) {
+            BrMatrix34Translate(&obj.transform_matrix, 1.f, 0.f, 0.f);
+        }
+        memset(&shape_data, 0, sizeof(shape_data));
+        shape_data.edge_count = 1;
+        shape_data.point_count = 2;
+        shape_data.edges = &edge;
+        BrVector3Set(&shape_data.points[0], .5f, .5f, 0.f);
+        BrVector3Set(&shape_data.points[1], 2.5f, .5f, 0.f);
+        BrVector3Set(&shape_data.points[64], .5f, -.5f, 0.f);
+        BrVector3Set(&shape_data.points[65], 2.5f, -.5f, 0.f);
+        BrVector3Set(&face.normal, 0.f, variant == 0 ? 1.f : -1.f, 0.f);
+        memset(contacts, 0, sizeof(contacts));
+        count = FUN_00424270(cross_start, cross_end, &obj, &shape, contacts, 0, &face, &shape_data);
+        if (variant < 2) {
+            ExpectInt("crossing edge: contacts", count, 1);
+            ExpectInt("crossing edge: contact type", contacts[0].type, 0);
+            ExpectNear("crossing edge: sweep fraction", contacts[0].impulse, .5, 1e-5);
+            ExpectVec3Near("crossing edge: normal", &contacts[0].normal, 0.f, 1.f, 0.f, 1e-5);
+            ExpectInt("crossing edge: face mask bit", gCollision_face_mask__raycast & 1, 1);
+        } else {
+            ExpectInt("track edge inside the box: contact suppressed", count, 0);
+        }
+    }
+}
+
 /* ---- C ports vs the original asm (asm_collision.c, x86 only) ----
  * The leaf collision routines are naked functions: reccmp scores their asm,
  * so nothing else checks the C that the game actually runs.  Each case builds
@@ -1022,6 +1219,8 @@ static const tTest g_tests[] = {
     { "matrix_apply_lp_inverse", test_matrix_apply_lp_inverse },
     { "collision_info_do_nothing", test_collision_info_do_nothing },
     { "object_overlap", test_object_overlap },
+    { "object_edges_into_box", test_object_edges_into_box },
+    { "track_edge_vs_moving_box", test_track_edge_vs_moving_box },
 #if defined(_M_IX86)
     { "asm_collision_leaves", test_asm_collision_leaves },
     { "asm_hull", test_asm_hull },
