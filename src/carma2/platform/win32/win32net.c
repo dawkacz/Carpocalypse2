@@ -6,6 +6,7 @@
 #include "globvrpb.h"
 #include "network.h"
 #include "platform.h"
+#include "win95net.h"
 
 #include "c2_string.h"
 
@@ -1468,15 +1469,26 @@ tU32 C2_HOOK_FASTCALL PDNetExtractGameID(tNet_game_details* pDetails) {
            | ((tU8*)pDetails->pd_net_info.addr)[11];
 }
 
+/*
+ * Local player ID: the same 32-bit composition PDNetExtractGameID applies to
+ * bytes 8..11 of a system address, applied to the local IPX address (the low
+ * four bytes of this machine's node number), so it is unique per machine.
+ * pDetails is unused: the ID is always the local one.
+ * The original body at 0x0051a130 was not available to disassemble; this
+ * follows Carmageddon 1's PDNetExtractPlayerID (CARM95 0x00455277), which
+ * returns the packed local address, and the function layout around it.
+ */
 tPlayer_ID C2_HOOK_FASTCALL PDNetExtractPlayerID(tNet_game_details* pDetails) {
+    tPlayer_ID id;
 
     (void)pDetails;
-    /* shortcut: the original (0x0051a130, not recovered) derived the ID from the local address;
-     * a random non-zero one only has to differ between the players of one game */
-    if (gLocal_net_ID == 0) {
-        gLocal_net_ID = (((tPlayer_ID)rand() << 16) ^ (tPlayer_ID)rand() ^ GetTickCount()) | 1;
+    id = 0;
+    if (gPtr_local_address != NULL) {
+        id = PDNetPackAddressBytes((const tU8*)gPtr_local_address + 8);
     }
-    return gLocal_net_ID;
+    dr_dprintf("PDNetExtractPlayerID()");
+    dr_dprintf("...returning %8.8x", id);
+    return id;
 }
 
 // FUNCTION: CARMA2_HW 0x0051a380

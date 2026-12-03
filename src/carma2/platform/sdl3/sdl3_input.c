@@ -2,6 +2,7 @@
 
 #include "sdl3.h"
 
+#include "displays.h"
 #include "globvars.h"
 #include "joystick.h"
 
@@ -356,7 +357,7 @@ int C2_HOOK_FASTCALL PDGetJoy2Y(void) {
     if (g_Count_Joystick_infos < 2) {
         return -1;
     }
-    return (Sint32)g_Joystick_infos[2].axis_motions[SDL_GAMEPAD_AXIS_LEFTY] + 0x10000;
+    return (Sint32)g_Joystick_infos[1].axis_motions[SDL_GAMEPAD_AXIS_LEFTY] + 0x10000;
 }
 
 void C2_HOOK_FASTCALL PDInitJoysticks(void) {
@@ -410,7 +411,50 @@ tButtonJoystickInfo* C2_HOOK_FASTCALL PDGetCurrentJoystickData(void) {
 }
 
 const char* C2_HOOK_FASTCALL GetCurrentJoystickName(void) {
-    return "";
+    const char* name;
+
+    if (gJoystick_index < 0 || gJoystick_index >= g_Count_Joystick_infos) {
+        return "";
+    }
+    name = SDL_GetGamepadNameForID(g_Joystick_infos[gJoystick_index].which);
+    return name != NULL ? name : "";
+}
+
+/*
+ * SDL3 counterpart of SelectNextDInputJoystick (0x00459a70): advances
+ * gJoystick_index to the next attached gamepad (see GetNextJoystickIndex for
+ * the wrap-around rule) and shows "Joystick <index>: <name> <ffb>" in the
+ * headup slot like the DirectInput build. SDL3 gamepads expose no force
+ * feedback here, so the trailing FFB flag is always 0.
+ */
+static void SelectNextSDL3Joystick(void) {
+    char buffer[256];
+
+    if (gJoystick_index < 0 || g_Count_Joystick_infos <= 0) {
+        return;
+    }
+    gJoystick_index = GetNextJoystickIndex(gJoystick_index, g_Count_Joystick_infos);
+    SDL_snprintf(buffer, sizeof(buffer), "Joystick %d: %s %d", gJoystick_index, GetCurrentJoystickName(), 0);
+    NewTextHeadupSlot(4, 0, 3000, -1, buffer);
+}
+
+/*
+ * SDL3 counterpart of FUN_0045c420 (0x0045c420), the middle step of
+ * CycleJoystick: select the next gamepad, then (when it has a per-device
+ * settings block) copy that block's steering/throttle scale and field
+ * 0xd4 into the live joystick globals. PDGetCurrentJoystickData() is NULL on
+ * SDL3 today, so only the selection itself takes effect.
+ */
+void C2_HOOK_FASTCALL FUN_0045c420(void) {
+    tButtonJoystickInfo* info;
+
+    SelectNextSDL3Joystick();
+    info = PDGetCurrentJoystickData();
+    if (info != NULL) {
+        gJoystick_x_steering = info->field_0xd8;
+        gJoystick_y_throttle = info->field_0xdc;
+        gUNK_00595f9c = info->field_0xd4;
+    }
 }
 
 tU32 C2_HOOK_FASTCALL PDGetJoystickButtonStates(void) {
