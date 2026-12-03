@@ -62,7 +62,12 @@ extern void C2_HOOK_FASTCALL ReceivedNonCar(tNet_message_chunk_non_car* pContent
 // ReinitialiseCar
 void C2_HOOK_FASTCALL ReinitialiseCar(tCar_spec* pCar);
 void C2_HOOK_FASTCALL FUN_004984c0(tNet_message_chunk_car_reposition* pContents);
-void C2_HOOK_FASTCALL FUN_00498ab0(void* pArg1, tU8* pSrc);
+/* Bytes of compressed car physics state at the start of a car-data chunk: it fills the contiguous run
+ * tPhysics_object::field_0x260 .. field_0x294 (0x34 bytes, pointer-free and identical on 32-bit and 64-bit). */
+#define NET_CAR_PHYS_STATE_SIZE 0x34
+
+/* Applies a received car-data chunk's compressed physics state (pSrc, wire layout) to pCar->collision_info. */
+void C2_HOOK_FASTCALL FUN_00498ab0(tCar_spec* pCar, tU8* pSrc);
 
 // RepositionPlayer
 
