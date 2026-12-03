@@ -236,12 +236,17 @@ static void test_replay_single_session(void) {
 
 /* Invariant: FindNextChunk walks the recorded sessions from the play pointer, skipping non-matching
  * sessions by their recorded length (header + chunks + owner words + 2-byte trailer), and returns the
- * chunk (owner word first) of the first session of the requested type whose owner matches, or NULL once
- * it reaches the record pointer. */
+ * chunk (owner word first) of the first session of the requested type whose whole uintptr_t owner matches,
+ * or NULL once it reaches the record pointer. Regression: it compared only the low 32 bits of the owner, so
+ * on x64 an owner that differs only in its top half matched (and this test, searching for 0x30, passed only
+ * thanks to that truncation and failed on 32-bit targets). */
 static void test_find_next_chunk(void) {
     extern tPipe_chunk_data* C2_HOOK_FASTCALL FindNextChunk(tPipe_chunk_type pType, uintptr_t pOwner);
     static tU8 local_buffer[15000];
     static tU8 record[0x1000];
+    uintptr_t owner_a = (uintptr_t)C2TestTaggedPointer(0x30);
+    uintptr_t owner_b = (uintptr_t)C2TestTaggedPointer(0x40);
+    uintptr_t owner_c = (uintptr_t)C2TestTaggedPointer(0x50);
     tPipe_chunk_data* found;
     tU8* chunk;
 
@@ -257,31 +262,33 @@ static void test_find_next_chunk(void) {
     gPed_676914 = 0;
     gProgram_state.racing = 1;
 
-    ExpectPtr("empty buffer", FindNextChunk(ePipe_chunk_flap_bits, 0x30), NULL);
+    ExpectPtr("empty buffer", FindNextChunk(ePipe_chunk_flap_bits, owner_a), NULL);
 
-    PipeSingleFlap(C2TestTaggedPointer(0x30), 11);
-    PipeSingleFlap(C2TestTaggedPointer(0x40), 22);
-    PipeSingleFlap(C2TestTaggedPointer(0x50), 33);
+    PipeSingleFlap((void*)owner_a, 11);
+    PipeSingleFlap((void*)owner_b, 22);
+    PipeSingleFlap((void*)owner_c, 33);
 
-    found = FindNextChunk(ePipe_chunk_flap_bits, 0x30);
+    found = FindNextChunk(ePipe_chunk_flap_bits, owner_a);
     ExpectPtr("first session", found, record + sizeof(tPipe_chunk));
-    found = FindNextChunk(ePipe_chunk_flap_bits, 0x40);
+    /* 0x30 is owner_a's low byte (and, on x64, its whole low dword): only the full owner may match. */
+    ExpectPtr("low bits of an owner do not match it", FindNextChunk(ePipe_chunk_flap_bits, 0x30), NULL);
+    found = FindNextChunk(ePipe_chunk_flap_bits, owner_b);
     ExpectInt("second session found", found != NULL, 1);
     if (found != NULL) {
         ExpectInt("second flap angle", ((tPipe_chunk_flap*)found)->field_0x8, 22);
-        ExpectPtr("second owner", (void*)((tPipe_chunk_flap*)found)->field_0x0, C2TestTaggedPointer(0x40));
+        ExpectPtr("second owner", (void*)((tPipe_chunk_flap*)found)->field_0x0, (void*)owner_b);
     }
-    found = FindNextChunk(ePipe_chunk_flap_bits, 0x50);
+    found = FindNextChunk(ePipe_chunk_flap_bits, owner_c);
     ExpectInt("third session found", found != NULL, 1);
     if (found != NULL) {
         ExpectInt("third flap angle", ((tPipe_chunk_flap*)found)->field_0x8, 33);
     }
-    ExpectPtr("unknown owner", FindNextChunk(ePipe_chunk_flap_bits, 0x60), NULL);
-    ExpectPtr("other type", FindNextChunk(ePipe_chunk_car, 0x30), NULL);
+    ExpectPtr("unknown owner", FindNextChunk(ePipe_chunk_flap_bits, (uintptr_t)C2TestTaggedPointer(0x60)), NULL);
+    ExpectPtr("other type", FindNextChunk(ePipe_chunk_car, owner_a), NULL);
 
     chunk = gPipe_record_ptr;
     gPipe_play_ptr = chunk;
-    ExpectPtr("play == record", FindNextChunk(ePipe_chunk_flap_bits, 0x30), NULL);
+    ExpectPtr("play == record", FindNextChunk(ePipe_chunk_flap_bits, owner_a), NULL);
 
     gPipe_buffer_start = NULL;
     gPipe_record_ptr = NULL;

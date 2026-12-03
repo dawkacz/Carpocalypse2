@@ -559,7 +559,13 @@ C2_NAKED tPipe_chunk_data* C2_HOOK_FASTCALL FindNextChunk(tPipe_chunk_type pType
 
             the_chunk = (tPipe_chunk_data*)((tU8*)cur + sizeof(tPipe_chunk));
             for (i = 0; i < cur->count; i++) {
-                    if (the_chunk->count == (tU32)pOwner) {
+                    uintptr_t owner;
+
+                    /* ARAddDataToSession stores the owner as a full uintptr_t, so compare all of it: comparing the
+                     * low 32 bits (the original dword compare) let two x64 owners that differ only in their top
+                     * half match each other. memcpy because subchunks are packed and the owner may be unaligned. */
+                    memcpy(&owner, the_chunk, sizeof(owner));
+                    if (owner == pOwner) {
                         return the_chunk;
                     } else {
                         tPipe_chunk_type chunk_type;
