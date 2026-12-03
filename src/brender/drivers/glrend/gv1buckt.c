@@ -67,7 +67,7 @@ static br_device *BR_CMETHOD(br_geometry_v1_buckets_gl, device)(br_object *self)
     return ((br_geometry_v1_buckets *)self)->device;
 }
 
-static br_size_t BR_CMETHOD_DECL(br_geometry_v1_buckets_gl, space)(br_object *self)
+static br_int_32 BR_CMETHOD_DECL(br_geometry_v1_buckets_gl, space)(br_object *self)
 {
     return sizeof(br_geometry_v1_buckets);
 }

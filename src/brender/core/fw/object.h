@@ -5,7 +5,10 @@
 
 br_error C2_HOOK_CDECL _M_br_object_query(br_object* self, br_uint_32* pvalue, br_token t);
 
-br_error C2_HOOK_CDECL _M_br_object_queryBuffer(br_object* self, br_uint_32* pvalue, br_uint_32* buffer, br_size_t buffer_size, br_token t);
+/* Query token t through self's template, writing the value to *pvalue (the start of a pointer-wide
+ * br_value) and any variable-size payload (strings, lists) into buffer[0, buffer_size). buffer is
+ * untyped because the dispatch tables of every object class share this slot signature. */
+br_error C2_HOOK_CDECL _M_br_object_queryBuffer(br_object* self, br_uint_32* pvalue, void* buffer, br_size_t buffer_size, br_token t);
 
 br_error C2_HOOK_CDECL _M_br_object_queryMany(br_object* self, br_token_value* tv, void* extra, br_size_t extra_size, br_int_32* pcount);
 

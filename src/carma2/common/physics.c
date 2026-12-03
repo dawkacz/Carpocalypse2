@@ -18534,7 +18534,7 @@ extern int C2_NAKED C2_HOOK_FASTCALL CollectJointLimitsIntoBuffer(tPhysics_objec
                     }
                     rec = &pRecords[pCount];
                     rec->depth = (proj_cm - obj_pos) / (actor_pos - obj_pos);
-                    rec->field_0x0c = 0.0f;
+                    rec->field_0x0c = NULL;
                     rec->type = 2;
                     rec->object1 = pObject;
                     rec->object2 = NULL;
@@ -18548,7 +18548,7 @@ extern int C2_NAKED C2_HOOK_FASTCALL CollectJointLimitsIntoBuffer(tPhysics_objec
                 }
                 rec = &pRecords[pCount];
                 rec->depth = (limit_plane - obj_pos) / (actor_pos - obj_pos);
-                rec->field_0x0c = 0.0f;
+                rec->field_0x0c = NULL;
                 rec->type = 2;
                 rec->object1 = pObject;
                 rec->object2 = NULL;
@@ -20837,13 +20837,13 @@ int C2_NAKED C2_HOOK_FASTCALL SetUpQuickHingeData(tPhysics_object** pObject_list
     do {
         if ((obj->flags & 0x10) == 0) {
             old_count = count;
-            count = CollectJointLimitsIntoBuffer(obj, (undefined4*)pBuffer1, count, 0x28);
+            count = CollectJointLimitsIntoBuffer(obj, pBuffer1, count, 0x28);
             child = obj->child;
             if (child != NULL) {
                 for (; child != NULL; child = child->next) {
-                    count = CollectJointLimitsIntoBuffer(child, (undefined4*)pBuffer1, count, 0x28);
+                    count = CollectJointLimitsIntoBuffer(child, pBuffer1, count, 0x28);
                     if (child->child != NULL) {
-                        count = CollectJointLimitsOfTree(child->child, (undefined4*)pBuffer1, count, 0x28);
+                        count = CollectJointLimitsOfTree(child->child, pBuffer1, count, 0x28);
                     }
                 }
             }
@@ -26858,10 +26858,12 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004b8350(tPhysics_object* pObject, tCollision_
     count = 0;
     if (pObject->physics_joint1 != NULL && pObject->physics_joint1->type != eJoint_none && (pObject->flags & 0x400) == 0) {
         other = pObject->field_0x230;
+        /* tPhysics_joint_force is the solver's view of the same contact record
+         * (layout pinned by test_constraint_record_views_share_layout). */
         if (pObject->physics_joint1->type == eJoint_quick_hinge) {
-            CreateJointForce(pObject, other, pContacts, &pObject->physics_joint1->hinge_axis2);
+            CreateJointForce(pObject, other, (tPhysics_joint_force*)pContacts, &pObject->physics_joint1->hinge_axis2);
             pContacts++;
-            CreateJointForce(pObject, other, pContacts, &pObject->physics_joint1->hinge_axis3);
+            CreateJointForce(pObject, other, (tPhysics_joint_force*)pContacts, &pObject->physics_joint1->hinge_axis3);
             pContacts++;
             count = 2;
         } else {
@@ -26873,7 +26875,7 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004b8350(tPhysics_object* pObject, tCollision_
                 local_54[1] = 0.f;
                 local_54[2] = 0.f;
                 *axis_component = 1.f;
-                CreateJointForce(pObject, other, pContacts, (br_vector3*)local_54);
+                CreateJointForce(pObject, other, (tPhysics_joint_force*)pContacts, (br_vector3*)local_54);
                 pContacts++;
                 axis_component++;
                 local_58--;

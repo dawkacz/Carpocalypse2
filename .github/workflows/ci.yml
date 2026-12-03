@@ -53,15 +53,13 @@ jobs:
           #    report's matching build; a second, warning-fatal copy of it
           #    here was red more often than green.
           #
-          # werror stays off on purpose: the tree still trips warnings (gcc
-          # reports seven -- pointer-to-int casts in brender's loader, a
-          # #pragma optimize gcc ignores, a parenthesised comparison, an
-          # unused variable, strncpy truncation in sdl3.c -- and clang made
-          # five more categories hard errors plus a naked function body it
-          # rejected outright; see the Clang block in CMakeLists.txt and
-          # C2_NAKED in c2_hooks.h, which downgrade those so a clang build
-          # exists at all). Turning a leg's werror on is the last step of
-          # clearing its list, not the first.
+          # werror stays off on purpose: the tree still trips style and
+          # lifetime warnings (unused variables, strict aliasing, maybe-
+          # uninitialized, ...). The 64-bit / ABI diagnostics -- pointer <->
+          # int casts, implicit declarations, incompatible pointer and
+          # function-pointer types -- are errors on every leg regardless; see
+          # the "64-bit / ABI gate" in CMakeLists.txt. Turning a leg's werror
+          # on is the last step of clearing its list, not the first.
           - {
               name: "Linux x86_64",
               os: ubuntu-latest,

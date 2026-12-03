@@ -849,13 +849,13 @@ br_error C2_NAKED C2_HOOK_CDECL BrRendererFacilityFind(br_renderer_facility** pr
         abort();
     }
     if (renderer_facility == NULL && destination != NULL) {
-        destination->dispatch->_query((br_object*)destination, &renderer_facility, BRT_RENDERER_FACILITY_O);
+        destination->dispatch->_query((br_object*)destination, (br_uint_32*)&renderer_facility, BRT_RENDERER_FACILITY_O);
     }
     if (renderer_facility == NULL && destination != NULL) {
         ot = NULL;
-        r = destination->dispatch->_query((br_object*)destination, &ot, BRT_OUTPUT_FACILITY_O);
+        r = destination->dispatch->_query((br_object*)destination, (br_uint_32*)&ot, BRT_OUTPUT_FACILITY_O);
         if (r == 0 && ot != NULL) {
-            ot->dispatch->_query((br_object*)ot, &renderer_facility, BRT_RENDERER_FACILITY_O);
+            ot->dispatch->_query((br_object*)ot, (br_uint_32*)&renderer_facility, BRT_RENDERER_FACILITY_O);
         }
     }
     if (scalar_is_valid && renderer_facility == NULL) {
@@ -1079,13 +1079,13 @@ br_error C2_NAKED C2_HOOK_CDECL BrPrimitiveLibraryFind(br_primitive_library** pp
         abort();
     }
     if (primitive_library == NULL && destination != NULL) {
-        destination->dispatch->_query((br_object*)destination, &primitive_library, BRT_PRIMITIVE_LIBRARY_O);
+        destination->dispatch->_query((br_object*)destination, (br_uint_32*)&primitive_library, BRT_PRIMITIVE_LIBRARY_O);
     }
     if (primitive_library == NULL && destination != NULL) {
         ot = NULL;
-        r = destination->dispatch->_query((br_object*)destination, &ot, BRT_OUTPUT_FACILITY_O);
+        r = destination->dispatch->_query((br_object*)destination, (br_uint_32*)&ot, BRT_OUTPUT_FACILITY_O);
         if (r == 0 && ot != NULL) {
-            ot->dispatch->_query((br_object*)ot, &primitive_library, BRT_PRIMITIVE_LIBRARY_O);
+            ot->dispatch->_query((br_object*)ot, (br_uint_32*)&primitive_library, BRT_PRIMITIVE_LIBRARY_O);
         }
     }
     if (scalar_is_valid && primitive_library == NULL) {
@@ -1317,7 +1317,7 @@ br_error C2_NAKED C2_HOOK_CDECL BrGeometryFormatFind(br_geometry** pgf, br_rende
         return 0;
     }
     if (renderer_facility == NULL) {
-        renderer->dispatch->_query((br_object*)renderer, (br_object**)&renderer_facility, BRT_RENDERER_FACILITY_O);
+        renderer->dispatch->_query((br_object*)renderer, (br_uint_32*)&renderer_facility, BRT_RENDERER_FACILITY_O);
     }
     if (renderer_facility != NULL) {
         r = renderer_facility->dispatch->_find((br_object_container*)renderer_facility, (br_object**)&gf, format_type, 0, 0);

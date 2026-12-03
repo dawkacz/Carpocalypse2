@@ -52,7 +52,7 @@ static br_device* BREND_CMETHOD_DECL(BREND_CLASS(br_buffer_stored_), device)(br_
     return ((br_buffer_stored*)self)->device;
 }
 
-static br_size_t BREND_CMETHOD_DECL(BREND_CLASS(br_buffer_stored_), space)(br_object* self) {
+static br_int_32 BREND_CMETHOD_DECL(BREND_CLASS(br_buffer_stored_), space)(br_object* self) {
     return BrResSizeTotal(self);
 }
 

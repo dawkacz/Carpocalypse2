@@ -128,7 +128,7 @@ br_device* BREND_CMETHOD_DECL(BREND_CLASS(br_device_pixelmap_), device)(br_objec
     return ((br_device_pixelmap*)self)->device;
 }
 
-br_size_t BREND_CMETHOD_DECL(BREND_CLASS(br_device_pixelmap_), space)(br_object* self) {
+br_int_32 BREND_CMETHOD_DECL(BREND_CLASS(br_device_pixelmap_), space)(br_object* self) {
     (void)self;
     return sizeof(br_device_pixelmap);
 }

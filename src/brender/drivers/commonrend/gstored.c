@@ -854,8 +854,8 @@ static void BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_stored), free)(br_object*
 }
 #endif
 
-static char* BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_stored), identifier)(br_object* self) {
-    return (char*)((br_geometry_stored*)self)->identifier;
+static const char* BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_stored), identifier)(br_object* self) {
+    return ((br_geometry_stored*)self)->identifier;
 }
 
 static br_device* BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_stored), device)(br_object* self) {

@@ -4918,7 +4918,7 @@ static int C2_HOOK_FASTCALL FinteraySphereFacePoint(tFace_ref* face, const volat
 
 
 // FUNCTION: CARMA2_HW  0x0045dea0
-void C2_NAKED C2_HOOK_FASTCALL StationarySphereEdgeCollide(br_vector3* pEdge_start, br_vector3* pEdge_end, br_vector3* pEdge_direction, br_scalar pEdge_length_squared, br_vector3* pSphere_end, tCollision_shape_sphere_data* pSphere, br_vector3* pPoint, br_vector3* pNormal, br_scalar* pT) {
+void C2_NAKED C2_HOOK_FASTCALL StationarySphereEdgeCollide(const br_vector3* pEdge_start, const br_vector3* pEdge_end, br_vector3* pEdge_direction, br_scalar pEdge_length_squared, const br_vector3* pSphere_end, const tCollision_shape_sphere_data* pSphere, br_vector3* pPoint, br_vector3* pNormal, br_scalar* pT) {
 #ifndef CARPOCALYPSE2_MATCHING
     double x;
     double y;
@@ -5129,7 +5129,7 @@ void C2_NAKED C2_HOOK_FASTCALL StationarySphereEdgeCollide(br_vector3* pEdge_sta
 
 
 // FUNCTION: CARMA2_HW  0x0045e020
-void C2_NAKED C2_HOOK_FASTCALL FUN_0045e020(br_vector3* pVertex, br_vector3* pSphere_start, br_vector3* pSphere_end, br_vector3* pSphere_direction, tCollision_shape_sphere_data* pSphere, br_vector3* pPoint, br_vector3* pNormal, br_scalar* pT) {
+void C2_NAKED C2_HOOK_FASTCALL FUN_0045e020(const br_vector3* pVertex, const br_vector3* pSphere_start, const br_vector3* pSphere_end, const br_vector3* pSphere_direction, const tCollision_shape_sphere_data* pSphere, br_vector3* pPoint, br_vector3* pNormal, br_scalar* pT) {
 #ifndef CARPOCALYPSE2_MATCHING
     /* Precision follows the asm: what it stores to memory is float (the vertex
      * offset, |d|^2, the projection copy, the squared miss distance, t); what it
@@ -6151,7 +6151,7 @@ int C2_NAKED C2_HOOK_FASTCALL LineBoxCollWithSphere(br_vector3* pStart, br_vecto
 
 
 // FUNCTION: CARMA2_HW  0x00460f60
-int C2_NAKED C2_HOOK_FASTCALL LineSphereColl(br_vector3* pStart, br_vector3* pEnd, tCollision_shape_sphere_data* pSphere, br_vector3* pPoint, br_vector3* pNormal, br_scalar* pT) {
+int C2_NAKED C2_HOOK_FASTCALL LineSphereColl(const br_vector3* pStart, const br_vector3* pEnd, tCollision_shape_sphere_data* pSphere, br_vector3* pPoint, br_vector3* pNormal, br_scalar* pT) {
 #ifndef CARPOCALYPSE2_MATCHING
     br_vector3 offset;
     br_vector3 direction;
@@ -6463,7 +6463,7 @@ int C2_NAKED C2_HOOK_FASTCALL LineSphereColl(br_vector3* pStart, br_vector3* pEn
 
 
 // FUNCTION: CARMA2_HW  0x004611b0
-int C2_NAKED C2_HOOK_FASTCALL LineSphereCollWithSphere(br_vector3* pStart, br_vector3* pEnd, tCollision_shape_sphere_data* pSphere, br_vector3* pPoint, br_vector3* pNormal, br_scalar* pT) {
+int C2_NAKED C2_HOOK_FASTCALL LineSphereCollWithSphere(const br_vector3* pStart, const br_vector3* pEnd, tCollision_shape_sphere_data* pSphere, br_vector3* pPoint, br_vector3* pNormal, br_scalar* pT) {
 #ifndef CARPOCALYPSE2_MATCHING
     int result;
     double z;
@@ -9257,7 +9257,7 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004269c0(tPhysics_object* pObject1, tPhysics_o
             normal.v[1] = 0.0f;
             normal.v[2] = 0.0f;
         }
-        pRecord_count = AddObjectObjectForce((float*)pRecords, &hit_position, factor, (br_vector3*)&points[i], &normal, pRecord_count, pObject1, pObject2, 5, NULL, 0.0f);
+        pRecord_count = AddObjectObjectForce(pRecords, &hit_position, factor, (br_vector3*)&points[i], &normal, pRecord_count, pObject1, pObject2, 5, NULL, 0.0f);
     }
 
     switch (pShape2->common.type) {
@@ -9331,7 +9331,7 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004269c0(tPhysics_object* pObject1, tPhysics_o
         local_c.v[1] = local_c.v[1] - local_b.v[1];
         local_c.v[2] = local_c.v[2] - local_b.v[2];
         dot = local_c.v[0] * hit_normal.v[0] + local_c.v[1] * hit_normal.v[1] + local_c.v[2] * hit_normal.v[2];
-        pRecord_count = AddObjectObjectForce((float*)pRecords, &hit_position, factor, &sphere_point, &normal, pRecord_count, pObject2, pObject1, 8, NULL, dot);
+        pRecord_count = AddObjectObjectForce(pRecords, &hit_position, factor, &sphere_point, &normal, pRecord_count, pObject2, pObject1, 8, NULL, dot);
     }
 
     switch (pShape2->common.type) {
@@ -9426,7 +9426,7 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004269c0(tPhysics_object* pObject1, tPhysics_o
         local_c.v[1] = local_c.v[1] - local_b.v[1];
         local_c.v[2] = local_c.v[2] - local_b.v[2];
         dot = local_c.v[0] * hit_normal.v[0] + local_c.v[1] * hit_normal.v[1] + local_c.v[2] * hit_normal.v[2];
-        pRecord_count = AddObjectObjectForce((float*)pRecords, &hit_position, factor, &sphere_point, &normal, pRecord_count, pObject2, pObject1, 8, NULL, dot);
+        pRecord_count = AddObjectObjectForce(pRecords, &hit_position, factor, &sphere_point, &normal, pRecord_count, pObject2, pObject1, 8, NULL, dot);
         if (pRecord_count == 500) {
             BrMatrix34ApplyP(&local_d, &hit_position, &pObject2->transform_matrix);
             BrMatrix34ApplyP(&local_e, &hit_position, &pObject2->actor->t.t.mat);
@@ -12523,7 +12523,7 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004287a0(tPhysics_object* pObject1, tPhysics_o
                         iVar7 = FUN_00424990((float*)((tU8*)edge_starts + iVar9),
                                 (float*)((tU8*)edge_deltas + iVar9),
                                 (float*)((const tU8*)pVertices1 + (tU32)local_12ec[0] * 0x18),
-                                edge_direction.v, vertex_motion.v, edge_motion.v, (float*)&candidate, 0,
+                                edge_direction.v, vertex_motion.v, edge_motion.v, (tCollision_contact*)&candidate, 0,
                                 pObject1, pObject2);
                         if (iVar7 != 0) {
                             bVar5 = edge_indices[iVar9 / 0xc];
@@ -12537,7 +12537,7 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004287a0(tPhysics_object* pObject1, tPhysics_o
                                     (const br_vector3*)((const tU8*)pVertices2 + (tU32)local_12e4[(tU32)bVar5 * 2 + 1] * 0x18),
                                     pShape1, &hit_position, &ray_factor, NULL);
                                 if (iVar7 == 0) {
-                                    pRecord_count = AddObjectObjectForce((float*)pRecords, &candidate.anchor1,
+                                    pRecord_count = AddObjectObjectForce(pRecords, &candidate.anchor1,
                                             *(float*)&candidate.field_0x00, &candidate.anchor2,
                                             &candidate.axis1, pRecord_count, pObject1, pObject2,
                                             6, NULL, 0.0f);

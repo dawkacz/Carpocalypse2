@@ -56,25 +56,37 @@ br_device_clut* BREND_FN(DeviceClut, Allocate)(br_device* dev, char* identifier)
     return self;
 }
 
-static void BREND_CMETHOD_DECL(BREND_CLASS(br_device_clut_), free)(br_device_clut* self) {
+/*
+ * The generic br_object methods below take the br_object* the dispatch table
+ * declares and downcast inside, so the table entries have exactly the slot
+ * types (no function-pointer casts).
+ */
+static void BREND_CMETHOD_DECL(BREND_CLASS(br_device_clut_), free)(br_object* _self) {
+    br_device_clut* self = (br_device_clut*)_self;
+
     ObjectContainerRemove(ObjectDevice(self), (br_object*)self);
 
     BrResFreeNoCallback(self);
 }
 
-static br_token BREND_CMETHOD_DECL(BREND_CLASS(br_device_clut_), type)(br_device_clut* self) {
+static br_token BREND_CMETHOD_DECL(BREND_CLASS(br_device_clut_), type)(br_object* self) {
+    (void)self;
     return BRT_DEVICE_CLUT;
 }
 
-static br_boolean BREND_CMETHOD_DECL(BREND_CLASS(br_device_clut_), isType)(br_device_clut* self, br_token t) {
+static br_boolean BREND_CMETHOD_DECL(BREND_CLASS(br_device_clut_), isType)(br_object* self, br_token t) {
+    (void)self;
     return (t == BRT_DEVICE_CLUT) || (t == BRT_OBJECT);
 }
 
-static br_int_32 BREND_CMETHOD_DECL(BREND_CLASS(br_device_clut_), space)(br_device_clut* self) {
+static br_int_32 BREND_CMETHOD_DECL(BREND_CLASS(br_device_clut_), space)(br_object* self) {
+    (void)self;
     return sizeof(br_device_clut);
 }
 
-static struct br_tv_template* BREND_CMETHOD_DECL(BREND_CLASS(br_device_clut_), queryTemplate)(br_device_clut* self) {
+static struct br_tv_template* BREND_CMETHOD_DECL(BREND_CLASS(br_device_clut_), queryTemplate)(br_object* _self) {
+    br_device_clut* self = (br_device_clut*)_self;
+
     if (self->device->templates.deviceClutTemplate == NULL)
         self->device->templates.deviceClutTemplate = BrTVTemplateAllocate(self->device,
             deviceClutTemplateEntries,

@@ -84,7 +84,7 @@ static br_device* BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_v1_model_), device)
     return ((br_geometry_v1_model*)self)->device;
 }
 
-static br_size_t BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_v1_model_), space)(br_object* self) {
+static br_int_32 BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_v1_model_), space)(br_object* self) {
     (void)self;
     return sizeof(br_geometry_v1_model);
 }
@@ -110,26 +110,25 @@ static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_v1_model_), storedAva
 
 static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_v1_model_),
     storedNew)(struct br_geometry_v1_model* self, struct br_renderer* renderer,
-    struct br_geometry_stored** psg, struct v11model_f* model, br_token type,
+    struct br_geometry_stored** psg, struct v11model* model, br_token type,
     br_token_value* tv) {
     (void)tv;
     ASSERT(type == BRT_TRIANGLE);
 
-    if ((*psg = BREND_FN(GeometryStored, Allocate)(self, "MODEL", renderer, (struct v11model*)model)) == NULL)
+    if ((*psg = BREND_FN(GeometryStored, Allocate)(self, "MODEL", renderer, model)) == NULL)
         return BRE_FAIL;
 
     return BRE_OK;
 }
 
 br_error BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_v1_model_), render)(struct br_geometry_v1_model* self,
-    struct br_renderer* renderer, struct v11model_f* model,
+    struct br_renderer* renderer, struct v11model* model,
     struct br_renderer_state_stored* default_state, br_token type) {
     /*
      * Immediate mode (our 1.2-era core renders updateable models, e.g. crushed cars and
      * pedestrians, straight from the prepared v11 data): upload into a temporary stored
      * geometry, draw it and free it. GL lines use the prepared edge IDs.
      */
-    typedef br_error BR_METHOD stored_render_fn(struct br_geometry_stored*, struct br_renderer*, struct br_renderer_state_stored*);
     struct br_geometry_stored* sg;
     br_error r;
 #if defined(__vita__) && defined(BREND_DRIVER_GL)
@@ -146,13 +145,13 @@ br_error BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_v1_model_), render)(struct b
 #if defined(__vita__) && defined(BREND_DRIVER_GL)
     C2VitaPerfCount(C2VPC_MODELS);
     VPB(C2VP_G_LOOKUP);
-    sg=GLVitaGeometryCacheGet(self,renderer,(struct v11model*)model,type);
+    sg=GLVitaGeometryCacheGet(self,renderer,model,type);
     VPE(C2VP_G_LOOKUP);
     cached=sg!=NULL;
     if (!cached) C2VitaPerfCount(C2VPC_CACHE_MISSES);
     if (!cached)
 #endif
-    if ((sg = BREND_FN(GeometryStored, Allocate)(self, "IMMEDIATE", renderer, (struct v11model*)model)) == NULL)
+    if ((sg = BREND_FN(GeometryStored, Allocate)(self, "IMMEDIATE", renderer, model)) == NULL)
         return BRE_FAIL;
 
 #if defined(BREND_DRIVER_GL)
@@ -163,7 +162,7 @@ br_error BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_v1_model_), render)(struct b
 #endif
 #endif
     VPB(C2VP_G_RENDER);
-    r = ((stored_render_fn*)sg->dispatch->_render)(sg, renderer, default_state);
+    r = sg->dispatch->_render(sg, renderer, default_state);
     VPE(C2VP_G_RENDER);
 #if defined(__vita__) && defined(BREND_DRIVER_GL)
     if (!cached)

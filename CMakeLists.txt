@@ -152,27 +152,63 @@ if(CARPOCALYPSE2_WERROR)
     endif()
 endif()
 
-# clang 15/16 made these errors by default rather than warnings, which means
-# the tree does not compile with clang at all today -- with or without
-# CARPOCALYPSE2_WERROR -- and that is the whole toolchain behind the macOS and
-# Android CI legs. Downgrade them to warnings so those legs build and still
-# report the sites: an implicit declaration of a not-yet-recovered function,
-# callback signatures that disagree on a 64-bit return type, pointer types at
-# car.c call sites, a pointer passed where an unsigned int was declared, and a
-# `return 0;` in a void function the original compiler accepted and the
-# matching build must keep (deleting it would change codegen). gcc already
-# treats all of these as warnings, so its leg keeps CARPOCALYPSE2_WERROR
-# meaningful. Remove entries as the sites are fixed; `-Wno-error` on its own
-# does not downgrade a diagnostic clang makes an error by default, each
-# category has to be named.
-if(CMAKE_C_COMPILER_ID MATCHES "Clang")
-    add_compile_options(
-        -Wno-error=implicit-function-declaration
-        -Wno-error=incompatible-function-pointer-types
-        -Wno-error=incompatible-pointer-types
-        -Wno-error=return-mismatch
-        -Wno-error=int-conversion
-    )
+# 64-bit / ABI gate. These diagnostics always mean a real portability bug in
+# this tree: a pointer squeezed through a 32-bit integer (or an integer
+# widened into a pointer), a call to an undeclared function (whose return
+# value the compiler then truncates to int), or a pointer / callback passed
+# with a type the callee will read with a different layout or return width.
+# They are errors on the SDL3 port (every CI leg: Linux x86_64, Windows x64,
+# Android arm64-v8a / armeabi-v7a), with or without CARPOCALYPSE2_WERROR, so a
+# regression fails CI instead of becoming a crash on a 64-bit target.
+#
+# Not covered, on purpose:
+#  - the matching build (Visual C++ 5, x86 only): it compiles the original
+#    code, where none of these can truncate, and reccmp owns it;
+#  - TODO(win32-gate): the original Win32 platform target (32-bit Windows
+#    only, MinGW / MSVC x86) has no CI leg, so nothing proves its
+#    win32/*.c sources are clean. Extend the condition below once it does.
+#
+# Do not add -w, -fpermissive, a (void*) function cast or a -Wno-error= /
+# -Wno- for any of these to make a build pass; fix the site (see the
+# port-verification skill's bug-pattern catalogue) instead.
+if(NOT CARPOCALYPSE2_MATCHING AND NOT CARPOCALYPSE2_PLATFORM_WIN32)
+    if(MSVC)
+        if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+            # C4311 / C4302 pointer truncation, C4312 int -> larger pointer;
+            # C4013 call to an undeclared function (assumed to return int);
+            # C4047 differing levels of indirection (int <-> pointer);
+            # C4020 / C4029 / C4028 argument count or declaration mismatch;
+            # C4022 / C4024 / C4133 incompatible pointer argument or
+            # assignment; C4113 function-pointer parameter lists differ.
+            add_compile_options(
+                /we4311 /we4302 /we4312
+                /we4013 /we4047
+                /we4020 /we4028 /we4029
+                /we4022 /we4024 /we4133 /we4113
+            )
+        endif()
+    else()
+        add_compile_options(
+            "$<$<COMPILE_LANGUAGE:C>:-Werror=implicit-function-declaration>"
+            "$<$<COMPILE_LANGUAGE:C>:-Werror=incompatible-pointer-types>"
+            "$<$<COMPILE_LANGUAGE:C>:-Werror=int-conversion>"
+            "$<$<COMPILE_LANGUAGE:C>:-Werror=pointer-to-int-cast>"
+            "$<$<COMPILE_LANGUAGE:C>:-Werror=int-to-pointer-cast>"
+            "$<$<COMPILE_LANGUAGE:C>:-Werror=return-type>"
+        )
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+            # gcc reports function-pointer mismatches under
+            # -Wincompatible-pointer-types; clang splits them out. clang's
+            # -Wincompatible-pointer-types also covers dropped const.
+            add_compile_options(
+                "$<$<COMPILE_LANGUAGE:C>:-Werror=incompatible-function-pointer-types>"
+            )
+        else()
+            # Same as clang's discards-qualifiers subgroup, so a gcc-only
+            # change cannot break the clang (Android) legs.
+            add_compile_options("$<$<COMPILE_LANGUAGE:C>:-Werror=discarded-qualifiers>")
+        endif()
+    endif()
 endif()
 
 if(KEEP_ACTIVE_IN_BACKGROUND)

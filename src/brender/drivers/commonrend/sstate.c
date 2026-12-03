@@ -67,7 +67,7 @@ static br_device* BREND_CMETHOD_DECL(BREND_CLASS(br_renderer_state_stored_), dev
     return ((br_renderer_state_stored*)self)->device;
 }
 
-static br_size_t BREND_CMETHOD_DECL(BREND_CLASS(br_renderer_state_stored_), space)(br_object* self) {
+static br_int_32 BREND_CMETHOD_DECL(BREND_CLASS(br_renderer_state_stored_), space)(br_object* self) {
     return sizeof(br_renderer_state_stored);
 }
 

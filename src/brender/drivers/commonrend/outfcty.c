@@ -98,7 +98,7 @@ static br_device* BREND_CMETHOD_DECL(BREND_CLASS(br_output_facility_), device)(b
     return ((br_output_facility*)self)->device;
 }
 
-static br_size_t BREND_CMETHOD_DECL(BREND_CLASS(br_output_facility_), space)(br_object* self) {
+static br_int_32 BREND_CMETHOD_DECL(BREND_CLASS(br_output_facility_), space)(br_object* self) {
     (void)self;
     return sizeof(br_output_facility);
 }

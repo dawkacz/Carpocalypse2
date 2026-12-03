@@ -189,15 +189,18 @@ typedef struct tSave_camera {
     br_angle yaw;
 } tSave_camera;
 
+/* One-bit camera key / mode flags. Unsigned so that storing 1 reads back as
+ * 1 rather than -1 (a signed 1-bit field can only hold 0 and -1); the layout
+ * is the same as the original's. */
 typedef struct {
-    int field_0x0_bit0 : 1;
-    int field_0x0_bit1 : 1;
-    int field_0x0_bit2 : 1;
-    int field_0x0_bit3 : 1;
-    int field_0x0_bit4 : 1;
-    int field_0x0_bit5 : 1;
-    int field_0x0_bit6 : 1;
-    int field_0x0_bit7 : 1;
+    unsigned int field_0x0_bit0 : 1;
+    unsigned int field_0x0_bit1 : 1;
+    unsigned int field_0x0_bit2 : 1;
+    unsigned int field_0x0_bit3 : 1;
+    unsigned int field_0x0_bit4 : 1;
+    unsigned int field_0x0_bit5 : 1;
+    unsigned int field_0x0_bit6 : 1;
+    unsigned int field_0x0_bit7 : 1;
 } tCamera_key_flags;
 
 typedef struct {
@@ -1457,7 +1460,7 @@ typedef struct {
     int loadFlags;
     int* errorCode;
     tLoadDirectoryStructureCBResult* results;
-    int isTiffx : 1;
+    unsigned int isTiffx : 1; /* unsigned: a signed 1-bit field stores 1 as -1 */
 } tLoadDirectoryStructureCBData;
 
 typedef enum tNet_mode {

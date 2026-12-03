@@ -400,7 +400,7 @@ C2_NAKED void* C2_HOOK_CDECL DRStdlibAllocate(br_size_t size, br_uint_8 type) {
             return p;
         }
         if (!gNon_fatal_allocation_errors) {
-            sprintf(s, "%s/%d", gMem_names[type], size);
+            sprintf(s, "%s/%lu", gMem_names[type], (unsigned long)size);
             FatalError(kFatalError_OOM_S, s);
         }
     }
@@ -409,7 +409,7 @@ C2_NAKED void* C2_HOOK_CDECL DRStdlibAllocate(br_size_t size, br_uint_8 type) {
     if (size != 0) {
         p = malloc(size);
         if (p == NULL && !gNon_fatal_allocation_errors) {
-            sprintf(s, "%s/%d", gMem_names[type], size);
+            sprintf(s, "%s/%lu", gMem_names[type], (unsigned long)size);
             FatalError(kFatalError_OOM_S, s);
         }
         return p;

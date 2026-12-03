@@ -297,5 +297,9 @@ if(CARPOCALYPSE2_PLATFORM_WIN32)
 endif()
 
 if(NOT MSVC)
-    target_compile_options(c2_common PRIVATE -fpermissive -w)
+    # The sources keep Visual C++'s #pragma auto_inline / inline_depth /
+    # optimize because the matching build needs them for codegen; gcc and
+    # clang ignore them with one warning each (~340), which buries the
+    # diagnostics that matter.
+    target_compile_options(c2_common PRIVATE -Wno-unknown-pragmas)
 endif()
