@@ -45,6 +45,9 @@ void C2_HOOK_FASTCALL QueueIconGoing(tPowerup* pPowerup, tHeadup_icon* pHeadup_i
 // GotPowerupEarwig
 void C2_HOOK_FASTCALL GotPowerupEarwig(tCar_spec* pCar, int pIndex, int pMessage, int pSelect_inventory);
 
+// Resets the 3D HUD icon material/render style of a newly picked-up powerup (pPowerup->icon_actor must be non-NULL).
+void C2_HOOK_FASTCALL ResetPowerupIconMaterial(tPowerup* pPowerup);
+
 // AutoGoody
 
 // GotPowerup

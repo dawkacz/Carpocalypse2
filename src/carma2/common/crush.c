@@ -32448,6 +32448,12 @@ void C2_HOOK_FASTCALL FUN_004f36c0(const int* pIndices, const float* pPoint, flo
 // FUNCTION: CARMA2_HW 0x004f4e20
 float C2_NAKED C2_HOOK_FASTCALL ApplySmashTriggerEffect(tSmashable_item_spec* pSpec, tPhysics_object* pObject, br_actor* pActor, float pArg3, br_vector3* pArg4, br_vector3* pArg5, br_vector3* pArg6, int* pFlag, int pArg8) {
 #ifndef CARPOCALYPSE2_MATCHING
+    /* Applies one smashable spec's effect to a hit at impulse pArg3 (below the spec's removal threshold: no
+     * effect, returns the threshold). By mode: NoChange fires once per timer reset; Remove hides pActor (and
+     * drops a '&NN' trigger actor out of the world); ReplaceModel swaps the model, with smoke / fire and the
+     * children hidden. When something changed *pFlag is set and the spec's connotations (sounds, side effects,
+     * shrapnel, explosion, award, race variables) run once via SmashItIntoVerySmallPiecesIndeed, for every mode.
+     * Returns the impulse the hit is capped at, or -1 when nothing changed and the object stays solid. */
     br_matrix34 actor_to_world;
     br_vector3 scaled;
     br_bounds3 bounds;
@@ -32496,15 +32502,6 @@ float C2_NAKED C2_HOOK_FASTCALL ApplySmashTriggerEffect(tSmashable_item_spec* pS
                 pActor->t.t.translate.t.v[1] = -1000.f;
                 pObject->transform_matrix.m[3][1] = -1000.f;
             }
-            if (connotations->count_sounds > 0) {
-                DRS3StartSound3D(gXXX_outlet,
-                    connotations->sounds[IRandomBetween(0, connotations->count_sounds - 1)],
-                    &pActor->t.t.translate.t, &gZero_v__car, 1, 255, IRandomBetween(0xe000, 0x12000), 0x10000);
-            }
-            if (pActor->model != NULL && connotations->special_effects.explosion_animation.count_groups != 0) {
-                Explode(&connotations->special_effects.explosion_animation, pActor, &pActor->model->bounds, NULL);
-            }
-            /* shortcut: mode 3 shrapnel shower and side effects, when a removed prop must throw debris */
         }
         pObject->box_face_start = 0;
         pObject->box_face_end = 0;
@@ -32542,11 +32539,10 @@ float C2_NAKED C2_HOOK_FASTCALL ApplySmashTriggerEffect(tSmashable_item_spec* pS
         pObject->box_face_ref = (tU16)(gFace_num__car - 2);
     }
 
-    if (!changed || pSpec->mode == kSmashableMode_Remove) {
-        if (changed) {
-            *pFlag = 1;
-            return pSpec->mode_data.shrapnel.removal_threshold;
-        }
+    /* Nothing changed (an already removed / replaced / recently triggered item): the hit is not a smash and the
+     * object stays solid. Anything that did change, mode 3 (Remove) included, plays the connotation's sounds,
+     * side effects, shrapnel shower, explosion, award and variable changes through the shared call below. */
+    if (!changed) {
         return -1.f;
     }
     *pFlag = 1;
