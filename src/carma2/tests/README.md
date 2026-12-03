@@ -9,10 +9,11 @@ cmake --build <build-dir> --target c2_all_tests
 ctest --test-dir <build-dir> --output-on-failure
 ```
 
-CI runs every suite on Linux x86_64 and Windows x64, again under AddressSanitizer on Linux, and as 32-bit code
-(`gcc -m32`, the `tests-i386` job). A test therefore has to pass with 4-byte and with 8-byte pointers: never let
-it depend on a pointer or owner value being truncated, or on a struct having its x64 size. The C-vs-asm benches
-are not run in CI (see below).
+CI runs every suite on Linux x86_64 and Windows x64, again under AddressSanitizer and UBSan on Linux (a UBSan
+report fails the suite), and as 32-bit code (`gcc -m32`, the `tests-i386` job). A test therefore has to pass
+with 4-byte and with 8-byte pointers: never let it depend on a pointer or owner value being truncated, or on a
+struct having its x64 size. It must not read packed data, such as the replay pipe buffer, through a misaligned
+struct pointer either; copy it out with `memcpy`. The C-vs-asm benches are not run in CI (see below).
 
 ## Suites
 

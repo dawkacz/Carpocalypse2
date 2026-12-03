@@ -248,6 +248,7 @@ static void test_find_next_chunk(void) {
     uintptr_t owner_b = (uintptr_t)C2TestTaggedPointer(0x40);
     uintptr_t owner_c = (uintptr_t)C2TestTaggedPointer(0x50);
     tPipe_chunk_data* found;
+    tPipe_chunk_flap flap;
     tU8* chunk;
 
     memset(record, 0, sizeof(record));
@@ -272,16 +273,20 @@ static void test_find_next_chunk(void) {
     ExpectPtr("first session", found, record + sizeof(tPipe_chunk));
     /* 0x30 is owner_a's low byte (and, on x64, its whole low dword): only the full owner may match. */
     ExpectPtr("low bits of an owner do not match it", FindNextChunk(ePipe_chunk_flap_bits, 0x30), NULL);
+    /* Sessions after the first start 2-byte aligned (each ends with a 2-byte trailer), so the found subchunk is
+     * copied into an aligned tPipe_chunk_flap before its fields are read. */
     found = FindNextChunk(ePipe_chunk_flap_bits, owner_b);
     ExpectInt("second session found", found != NULL, 1);
     if (found != NULL) {
-        ExpectInt("second flap angle", ((tPipe_chunk_flap*)found)->field_0x8, 22);
-        ExpectPtr("second owner", (void*)((tPipe_chunk_flap*)found)->field_0x0, (void*)owner_b);
+        memcpy(&flap, found, sizeof(flap));
+        ExpectInt("second flap angle", flap.field_0x8, 22);
+        ExpectPtr("second owner", (void*)flap.field_0x0, (void*)owner_b);
     }
     found = FindNextChunk(ePipe_chunk_flap_bits, owner_c);
     ExpectInt("third session found", found != NULL, 1);
     if (found != NULL) {
-        ExpectInt("third flap angle", ((tPipe_chunk_flap*)found)->field_0x8, 33);
+        memcpy(&flap, found, sizeof(flap));
+        ExpectInt("third flap angle", flap.field_0x8, 33);
     }
     ExpectPtr("unknown owner", FindNextChunk(ePipe_chunk_flap_bits, (uintptr_t)C2TestTaggedPointer(0x60)), NULL);
     ExpectPtr("other type", FindNextChunk(ePipe_chunk_car, owner_a), NULL);

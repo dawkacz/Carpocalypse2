@@ -226,22 +226,27 @@ jobs:
         run: |
           ctest --test-dir build --output-on-failure
 
-      # The ctest suites again under AddressSanitizer, so a stack/heap overflow in
-      # the ported physics (e.g. DoCollisions' contact buffers, which test_head_on
-      # once overran) fails the build instead of passing by luck of the stack
-      # layout. Test executables only: no game, renderer or shaders are built.
-      # Leak detection is off because the tests intentionally do not free their
-      # worlds.
-      - name: Test under AddressSanitizer (CTest, Linux)
+      # The ctest suites again under AddressSanitizer and UndefinedBehavior-
+      # Sanitizer, so a stack/heap overflow in the ported physics (e.g.
+      # DoCollisions' contact buffers, which test_head_on once overran) or
+      # undefined behaviour (a misaligned load, an out-of-range shift, signed
+      # overflow) fails the build instead of passing by luck of the stack layout
+      # or of x86 tolerating it. -fno-sanitize-recover makes the first UBSan
+      # report abort the test, so it shows up as a failed ctest suite rather
+      # than a line in the log. Test executables only: no game, renderer or
+      # shaders are built. Leak detection is off because the tests intentionally
+      # do not free their worlds.
+      - name: Test under AddressSanitizer + UBSan (CTest, Linux)
         if: ${{ runner.os == 'Linux' }}
         env:
           ASAN_OPTIONS: detect_leaks=0:abort_on_error=0
+          UBSAN_OPTIONS: print_stacktrace=1
         run: |
           cmake -S . -B build-asan -GNinja \
             ${{ matrix.platform.cmake-args }} \
             -DCMAKE_BUILD_TYPE=Debug \
-            -DCMAKE_C_FLAGS="-fsanitize=address -fno-omit-frame-pointer" \
-            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address" \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined" \
             -DCMAKE_PREFIX_PATH="${{ steps.sdl.outputs.prefix }}" \
             -DCARPOCALYPSE2_VENDORED=ON
           cmake --build build-asan --target c2_all_tests

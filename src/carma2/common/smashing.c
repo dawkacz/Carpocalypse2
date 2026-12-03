@@ -4482,6 +4482,8 @@ C2_NAKED         const int* pLifetime_range, tU32 pFragment_owner, br_matrix34* 
         face_data[i * 20 + 0] = pSource_faces[i * 3 + 0];
         face_data[i * 20 + 1] = pSource_faces[i * 3 + 1];
         face_data[i * 20 + 2] = pSource_faces[i * 3 + 2];
+        /* The original's scratch face record keeps the material dword here. Nothing reads it back (each fragment
+         * takes pOwner directly, below), so the 32-bit store does not truncate anything that is used on x64. */
         *(tU32*)&face_data[i * 20 + 4] = (tU32)(uintptr_t)pOwner;
         face_data[i * 20 + 8] = 0;
     }
