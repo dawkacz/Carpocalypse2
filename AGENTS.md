@@ -5,16 +5,25 @@
 Whenever you fix a bug, port a function, or modify game logic, you MUST add or update unit tests to serve as regression tests:
 
 1. **Write a failing test first (when fixing a bug)** or add targeted behavioural/differential tests covering the fixed behaviour and its edge cases.
-2. **Place tests in the matching subsystem suite** under `src/carma2/tests/`:
-   - `physics_tests.c` (`c2_physics_tests`): PHIL rigid-body simulation, forces, gravity, friction, and differential tests for `physics.c`.
-   - `collision_tests.c` (`c2_collision_tests`): raycasts, AABB/sphere/polyhedron/face intersections, bounds, and hull helpers (`finteray.c`, `raycast.c`, `hull.c`, `physics_collision.c`).
-   - `damage_tests.c` (`c2_damage_tests`): car crush, dent, detach, flap, and bend differential tests.
-   - `car_tests.c` (`c2_car_tests`): car damage units, suspension, bounds, and APO upgrades (`car.c`, `apo.c`).
-   - `math_util_tests.c` (`c2_math_util_tests`): fast trig, matrix rotations, string/path/random/actor helpers (`trig.c`, `utility.c`).
-   - `gameplay_tests.c` (`c2_gameplay_tests`): smashing, shrapnel fragments, and crush helpers (`smashing.c`, `crush.c`).
-   - `element_tests.c` (`c2_element_tests`): other subsystem element tests (or add a new executable registered with `add_test()` in `src/carma2/platform/CMakeLists.txt`).
+2. **Place tests in the matching subsystem suite** under `src/carma2/tests/` (one `<name>_tests.c` → `c2_<name>_tests` per subsystem; `src/carma2/tests/README.md` has the details):
+   - `physics_tests.c`: PHIL rigid-body simulation, forces, gravity, friction, and differential tests for `physics.c`.
+   - `collision_tests.c`: raycasts, AABB/sphere/polyhedron/face intersections, bounds, and hull helpers (`finteray.c`, `raycast.c`, `hull.c`, `physics_collision.c`).
+   - `damage_tests.c`: car crush, dent, detach, flap, and bend differential and portable tests (`crush.c`, `crush1.c`, `flap.c`).
+   - `car_tests.c`: car damage units, suspension, bounds, skids, and APO upgrades (`car.c`, `apo.c`).
+   - `ai_tests.c`: opponent pursuit/respawn/routes, drone paths, cops, and navigation arithmetic (`opponent.c`, `oppoproc.c`, `drone.c`).
+   - `pedestrn_tests.c`: pedestrian bones, movement, tables, and callbacks (`pedestrn.c`).
+   - `powerup_spark_tests.c`: powerups, repulse links, sparks, flames, smoke, and splashes (`powerups.c`, `powerup.c`, `spark.c`).
+   - `smash_tests.c`: smash targets, glass, repair animations, and collectibles (`smashing.c`, `smash.c`).
+   - `world_fx_tests.c`: world/actor helpers, oil, depth/sky, explosions, skid marks, lighting, graphics, and frame timing (`world*.c`, `oil.c`, `depth.c`, `explosions.c`, `skidmark.c`, `lighting.c`, `graphics.c`, `mainloop.c`).
+   - `net_tests.c`: network message layouts, guaranteed messages, scores, and player bookkeeping (`network.c`, `netgame.c`, `win95net.c`).
+   - `replay_tests.c`: action-replay pipe chunks, sessions, and replay workers (`piping.c`, `replay*.c`).
+   - `controls_tests.c`: controls and joystick helpers (`controls.c`, `joystick.c`).
+   - `s3_tests.c`: S3 audio engine and sound dispatch (`s3/src/*.c`, `sound.c`).
+   - `math_util_tests.c`: fast trig, matrix rotations, BRender math, and string/path/random helpers (`trig.c`, `utility.c`, BRender core math).
+   - `layout_tests.c`: cross-module struct layout and callback-signature (ABI) checks; a check that belongs to one subsystem goes in that subsystem's suite.
+   Write tests with the shared `test_harness.h` (`C2_TEST`, `Expect*`, `C2_RUN_TESTS`). A new subsystem gets its own suite: one `c2_add_test_suite(<name>)` line in `src/carma2/platform/CMakeLists.txt`.
 3. **Keep tests self-contained and portable**: tests must run via `ctest` without game data, a window, or a renderer, and compile cleanly on both 32-bit and 64-bit targets (guard x86-only inline asm differential tests with `#if defined(_M_IX86)`).
-4. **Verify before finishing**: build and run `ctest --test-dir <build-dir> --output-on-failure` after your final edit.
+4. **Verify before finishing**: build the `c2_all_tests` target and run `ctest --test-dir <build-dir> --output-on-failure` after your final edit.
 
 ## Code Documentation Policy (Default Behavior)
 

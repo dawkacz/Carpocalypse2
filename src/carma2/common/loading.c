@@ -896,7 +896,9 @@ int C2_NAKED C2_HOOK_FASTCALL DRfgetpos(FILE* pFile, fpos_t* pos) {
     if ((uintptr_t)pFile >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
         return fgetpos(pFile, pos);
     }
-    *(br_uint_64*)pos = (br_uint_64)gTwatVfsFiles[(uintptr_t)pFile].pos;
+    /* Through uintptr_t: a direct pointer -> 64-bit cast is a different-size cast on 32-bit targets. DRfsetpos
+     * reads the low pointer-sized bytes back, which is the same value on little-endian x86 and x64. */
+    *(br_uint_64*)pos = (br_uint_64)(uintptr_t)gTwatVfsFiles[(uintptr_t)pFile].pos;
     gTwatVfsFiles[(uintptr_t)pFile].error = 0;
     return 0;
 #else

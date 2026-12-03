@@ -863,6 +863,8 @@ typedef struct tPipe_chunk_data {
     } data;
 } tPipe_chunk_data;
 
+/* Replay session header. Non-matching builds keep every session C2_PIPE_ALIGNMENT-aligned in the pipe
+ * buffer (piping.h), so it is read in place; the original's sessions are only 2-byte aligned. */
 typedef struct tPipe_chunk {
     tPipe_chunk_type type;
     tU32 count;

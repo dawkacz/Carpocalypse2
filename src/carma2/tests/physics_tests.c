@@ -10,6 +10,7 @@
 #include "drmem.h"
 #include "finteray.h"
 #include "physics.h"
+#include "test_harness.h"
 
 #include <brender/brender.h>
 
@@ -28,34 +29,7 @@ extern br_actor* gTrack_actor;
 /* same layout the game passes at startup: 3 x 40000 matrix buffers + scratch */
 static tU8 g_physics_workspace[3 * 40000 + 200000];
 
-static int g_failed;
 static int g_trace;
-static const char* g_test;
-
-static void Fail(const char* what, const char* fmt, double a, double b) {
-    printf("FAIL %s: %s: ", g_test, what);
-    printf(fmt, a, b);
-    printf("\n");
-    g_failed = 1;
-}
-
-/* got <= limit */
-static int ExpectAtMost(const char* what, double got, double limit) {
-    if (!(got <= limit)) {
-        Fail(what, "got %g, want <= %g", got, limit);
-        return 0;
-    }
-    return 1;
-}
-
-static int ExpectNear(const char* what, double got, double want, double tolerance) {
-    if (!(fabs(got - want) <= tolerance)) {
-        Fail(what, "got %g, want %g", got, want);
-        return 0;
-    }
-    return 1;
-}
-
 /* ---- the test world ---- */
 
 static br_material g_ground_material;
@@ -362,7 +336,7 @@ static void test_head_on(void) {
         }
     }
     if (!touched) {
-        Fail("the boxes collide", "box a speed stayed %g (want < %g)", a->v.v[0], 2.9);
+        C2TestFail("the boxes collide: box a speed stayed %g (want < %g)", a->v.v[0], 2.9);
         return;
     }
     ExpectNear("momentum x is kept", a->M * a->v.v[0] + b->M * b->v.v[0], px_before, 0.05);
@@ -634,7 +608,7 @@ static void CarCrash(float va, float vb, float offset) {
         }
     }
     if (!touched) {
-        Fail("the cars collide", "car a speed stayed %g (start %g)", a->v.v[2], va);
+        C2TestFail("the cars collide: car a speed stayed %g (start %g)", a->v.v[2], va);
         return;
     }
     ExpectAtMost("kinetic energy never grows (max / start)", e_max / e_start, 1.05);
@@ -682,7 +656,7 @@ static void LampHit(float pSpeed, float pPole_half_width) {
         }
     }
     if (!touched) {
-        Fail("the car hits the pole", "pole speed stayed %g (car %g)", Len(&pole->v), car->v.v[0]);
+        C2TestFail("the car hits the pole: pole speed stayed %g (car %g)", Len(&pole->v), car->v.v[0]);
         return;
     }
     ExpectAtMost("kinetic energy never grows (max / start)", e_max / e_start, 1.05);
@@ -1089,7 +1063,7 @@ static void test_move_jointed_object_hinge(void) {
     MoveJointedObject(&pair_a.parent, 0, 0.f);
     group = (const int*)pair_a.parent.field_0x218;
     if (group == NULL) {
-        Fail("dt 0 builds the joint group", "field_0x218 is %g, want non-NULL (%g)", 0., 1.);
+        C2TestFail("dt 0 builds the joint group: field_0x218 is %g, want non-NULL (%g)", 0., 1.);
         return;
     }
     ExpectNear("joint rows for a hinge", *group, 5, 0);
@@ -1120,7 +1094,7 @@ static void test_move_jointed_object_hinge(void) {
     MoveJointedObject(&pair_a.parent, 0, 0.f);
     if (pair_a.child.field_0x1e4 == NULL || pair_a.child.field_0x1e4 == (tPhysics_quick_hinge_data*)(intptr_t)-1
         || pair_a.parent.field_0x1e4 == NULL || pair_a.parent.field_0x1e4 == (tPhysics_quick_hinge_data*)(intptr_t)-1) {
-        Fail("quick hinge data replaces the placeholders", "child/parent field_0x1e4 still unset (%g, %g)", 0., 0.);
+        C2TestFail("quick hinge data replaces the placeholders: child/parent field_0x1e4 still unset (%g, %g)", 0., 0.);
         return;
     }
     ExpectNear("child's quick hinge partner is the parent", pair_a.child.field_0x1e4->partner == &pair_a.parent, 1, 0);
@@ -1218,7 +1192,7 @@ static void test_spin_damping_rebuilds_joint_group(void) {
     MoveJointedObject(&pair_a.parent, 0, 0.f);
     group = (tTest_joint_group*)pair_a.parent.field_0x218;
     if (group == NULL || group->count <= 0 || group->count > 40) {
-        Fail("dt 0 builds the joint group", "field_0x218 count %g, want 1..%g", group != NULL ? (double)group->count : -1., 40.);
+        C2TestFail("dt 0 builds the joint group: field_0x218 count %g, want 1..%g", group != NULL ? (double)group->count : -1., 40.);
         return;
     }
     n = group->count;
@@ -1246,7 +1220,7 @@ static void test_spin_damping_rebuilds_joint_group(void) {
     BuildHingedPair(&pair_a, eJoint_quick_hinge);
     MoveJointedObject(&pair_a.parent, 0, 0.f);
     if (pair_a.child.field_0x1e4 == NULL || pair_a.child.field_0x1e4 == (tPhysics_quick_hinge_data*)(intptr_t)-1) {
-        Fail("quick hinge links the pair", "child field_0x1e4 unset (%g, %g)", 0., 0.);
+        C2TestFail("quick hinge links the pair: child field_0x1e4 unset (%g, %g)", 0., 0.);
         return;
     }
     ApplySpinDampingFactor(&pair_a.child, 3.f);
@@ -1267,8 +1241,8 @@ static void test_spin_damping_rebuilds_joint_group(void) {
 
 #if defined(_M_IX86)
 int CALL_ASM_RotateObject(tPhysics_object* pObject, int pUnused_edx, float pDelta_time);
-#endif
 
+/* SameFloatBlock is only used by the x86 C-vs-asm benches. */
 static int SameFloatBlock(const void* c, const void* a, size_t size, const char* what, int report) {
     size_t i;
     int same = 1;
@@ -1295,6 +1269,7 @@ static int SameFloatBlock(const void* c, const void* a, size_t size, const char*
     }
     return same;
 }
+#endif
 
 /* The C RotateObject integrates a spinning body exactly like the original, including car-like
  * uneven inertia and fast spins. */
@@ -1463,7 +1438,7 @@ static void test_sphere_hits_sphere(void) {
         }
     }
     if (!touched) {
-        Fail("spheres collide", "sphere a vx stayed %g (want < %g)", a->v.v[0], 2.9);
+        C2TestFail("spheres collide: sphere a vx stayed %g (want < %g)", a->v.v[0], 2.9);
         return;
     }
     ExpectNear("sphere momentum x is kept", a->M * a->v.v[0] + b->M * b->v.v[0], px_before, 0.05);
@@ -1867,8 +1842,7 @@ static int ComparePhysWorlds(const char* pName, unsigned int pSeed) {
 static void test_asm_physics_leaves(void) {
     /* PHILGetObjectProperty switches through a jump table of original addresses */
     if (ASM_RelocateJumpTables() != 0) {
-        printf("FAIL %s: a jump table in asm_physics_leaves.c is not where the original has it (layout changed)\n", g_test);
-        g_failed = 1;
+        C2TestFail("a jump table in asm_physics_leaves.c is not where the original has it (layout changed)");
         return;
     }
     PHYS_DIFF("PhysicsObjectApplyTorque",
@@ -2259,10 +2233,8 @@ static int ComparePsWorlds(const char* pName, unsigned int pSeed) {
             && fabs(fa - fb) <= 1e-5 + 1e-4 * fabs(fb)) {
             continue;
         }
-        printf("FAIL %s: %s seed %u: solver world byte 0x%x (b at 0x%x, src at 0x%x, table at 0x%x): C 0x%08x (%g), asm 0x%08x (%g)\n",
-            g_test, pName, pSeed, (unsigned)(i * 4), (unsigned)offsetof(tPs_world, b), (unsigned)offsetof(tPs_world, src),
+        C2TestFail("%s seed %u: solver world byte 0x%x (b at 0x%x, src at 0x%x, table at 0x%x): C 0x%08x (%g), asm 0x%08x (%g)", pName, pSeed, (unsigned)(i * 4), (unsigned)offsetof(tPs_world, b), (unsigned)offsetof(tPs_world, src),
             (unsigned)offsetof(tPs_world, table), a[i], fa, b[i], fb);
-        g_failed = 1;
         return 0;
     }
     return 1;
@@ -2544,7 +2516,7 @@ static void test_contact_scratch_bounds(void) {
     int canaries_intact = 1;
 
     if (block == NULL) {
-        Fail("allocate scratch block", "malloc failed (%g, %g)", 0, 0);
+        C2TestFail("allocate scratch block: malloc failed");
         return;
     }
     memset(block, 0xa5, pad + scratch_size + pad);
@@ -2591,57 +2563,47 @@ static void test_contact_scratch_bounds(void) {
     free(block);
 }
 
-typedef struct {
-    const char* name;
-    void (*fn)(void);
-} tTest;
-
-static const tTest g_tests[] = {
-    { "constraint_record_views_share_layout", test_constraint_record_views_share_layout },
-    { "contact_scratch_bounds", test_contact_scratch_bounds },
-    { "ray_hit_normal_is_face_normal", test_ray_hit_normal_is_face_normal },
-    { "ray_matches_original", test_ray_matches_original },
-    { "apply_impulse_matches_original", test_apply_impulse_matches_original },
-    { "hinge_impulse_uses_whole_vectors", test_hinge_impulse_uses_whole_vectors },
-    { "move_jointed_object_hinge", test_move_jointed_object_hinge },
-    { "spin_damping_scales_inertia", test_spin_damping_scales_inertia },
-    { "clamp_spin_scales_inertia", test_clamp_spin_scales_inertia },
-    { "spin_damping_rebuilds_joint_group", test_spin_damping_rebuilds_joint_group },
-    { "rotate_matches_original", test_rotate_matches_original },
-    { "friction_matches_original", test_friction_matches_original },
-    { "free_fall", test_free_fall },
-    { "free_tumble_keeps_energy", test_free_tumble_keeps_energy },
-    { "rest_on_ground", test_rest_on_ground },
-    { "drop_onto_ground", test_drop_onto_ground },
-    { "head_on", test_head_on },
-    { "drive_on_ground", test_drive_on_ground },
-    { "drive_over_bump", test_drive_over_bump },
-    { "car_hits_parked_car", test_car_hits_parked_car },
-    { "cars_head_on_on_ground", test_cars_head_on_on_ground },
-    { "crash_with_cm_offset", test_crash_with_cm_offset },
-    { "car_hits_lamp_post", test_car_hits_lamp_post },
-    { "sphere_drop_and_rest", test_sphere_drop_and_rest },
-    { "sphere_hits_sphere", test_sphere_hits_sphere },
-    { "ramp_slide", test_ramp_slide },
-    { "phil_lifecycle_and_properties", test_phil_lifecycle_and_properties },
-    { "passive_wakes_on_hit", test_passive_wakes_on_hit },
-    { "zero_gravity", test_zero_gravity },
-    { "cull_placement_faces", test_cull_placement_faces },
-    { "physics_scratch_pointer", test_physics_scratch_pointer },
-    { "group_marks", test_group_marks },
+static const tC2_test g_tests[] = {
+    C2_TEST(constraint_record_views_share_layout),
+    C2_TEST(contact_scratch_bounds),
+    C2_TEST(ray_hit_normal_is_face_normal),
+    C2_TEST(ray_matches_original),
+    C2_TEST(apply_impulse_matches_original),
+    C2_TEST(hinge_impulse_uses_whole_vectors),
+    C2_TEST(move_jointed_object_hinge),
+    C2_TEST(spin_damping_scales_inertia),
+    C2_TEST(clamp_spin_scales_inertia),
+    C2_TEST(spin_damping_rebuilds_joint_group),
+    C2_TEST(rotate_matches_original),
+    C2_TEST(friction_matches_original),
+    C2_TEST(free_fall),
+    C2_TEST(free_tumble_keeps_energy),
+    C2_TEST(rest_on_ground),
+    C2_TEST(drop_onto_ground),
+    C2_TEST(head_on),
+    C2_TEST(drive_on_ground),
+    C2_TEST(drive_over_bump),
+    C2_TEST(car_hits_parked_car),
+    C2_TEST(cars_head_on_on_ground),
+    C2_TEST(crash_with_cm_offset),
+    C2_TEST(car_hits_lamp_post),
+    C2_TEST(sphere_drop_and_rest),
+    C2_TEST(sphere_hits_sphere),
+    C2_TEST(ramp_slide),
+    C2_TEST(phil_lifecycle_and_properties),
+    C2_TEST(passive_wakes_on_hit),
+    C2_TEST(zero_gravity),
+    C2_TEST(cull_placement_faces),
+    C2_TEST(physics_scratch_pointer),
+    C2_TEST(group_marks),
 #if defined(_M_IX86)
-    { "asm_physics_leaves", test_asm_physics_leaves },
-    { "asm_physics_batch", test_asm_physics_batch },
-    { "asm_physics_solver", test_asm_physics_solver },
+    C2_TEST(asm_physics_leaves),
+    C2_TEST(asm_physics_batch),
+    C2_TEST(asm_physics_solver),
 #endif
 };
 
 int main(int argc, char** argv) {
-    size_t i;
-    int ran = 0;
-
-    /* unbuffered: a crash in a C-vs-asm bench must not swallow the lines before it */
-    setvbuf(stdout, NULL, _IONBF, 0);
     g_trace = getenv("C2_PHYS_TRACE") != NULL;
     BrV1dbBeginWrapper_Float();
     CreateStainlessClasses();
@@ -2649,18 +2611,5 @@ int main(int argc, char** argv) {
     InitPhysicsWorkspace(g_physics_workspace, (int)sizeof(g_physics_workspace));
     gTrack_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
     g_ground_material.identifier = "TESTGROUND"; /* contact code reads identifier[0] ('!' = special) */
-    for (i = 0; i < sizeof(g_tests) / sizeof(g_tests[0]); i++) {
-        int was_failed = g_failed;
-        if (argc > 1 && strstr(g_tests[i].name, argv[1]) == NULL) {
-            continue;
-        }
-        g_test = g_tests[i].name;
-        g_failed = 0;
-        g_tests[i].fn();
-        printf("%s %s\n", g_failed ? "FAIL" : "ok  ", g_test);
-        g_failed |= was_failed;
-        ran++;
-    }
-    printf("%d test(s), %s\n", ran, g_failed ? "FAILED" : "all passed");
-    return g_failed;
+    return C2_RUN_TESTS("physics", g_tests, argc, argv, NULL);
 }

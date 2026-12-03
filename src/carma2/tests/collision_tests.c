@@ -6,6 +6,7 @@
 #include "hull.h"
 #include "physics.h"
 #include "raycast.h"
+#include "test_harness.h"
 
 #include <brender/brender.h>
 
@@ -27,43 +28,14 @@ extern int C2_HOOK_FASTCALL TestPairOverlap(tPhysics_object* pObject1, tPhysics_
 /* bit i set: shape edge i produced the last FUN_00424140 / FUN_00424270 edge contact */
 extern int gCollision_face_mask__raycast;
 
-static int g_failed;
-static const char* g_test;
-
+/* Unconditionally reports an int mismatch (the caller has already compared). */
 static void FailInt(const char* what, int got, int want) {
-    printf("FAIL %s: %s: got %d, want %d\n", g_test, what, got, want);
-    g_failed = 1;
-}
-
-static void FailFloat(const char* what, double got, double want) {
-    printf("FAIL %s: %s: got %g, want %g\n", g_test, what, got, want);
-    g_failed = 1;
-}
-
-static void ExpectInt(const char* what, int got, int want) {
-    if (got != want) {
-        FailInt(what, got, want);
-    }
-}
-
-static void ExpectTrue(const char* what, int cond) {
-    if (!cond) {
-        printf("FAIL %s: %s: expected true\n", g_test, what);
-        g_failed = 1;
-    }
-}
-
-static void ExpectNear(const char* what, double got, double want, double tol) {
-    if (!(fabs(got - want) <= tol)) {
-        FailFloat(what, got, want);
-    }
+    C2TestFail("%s: got %d, want %d", what, got, want);
 }
 
 static void ExpectVec3Near(const char* what, const br_vector3* got, float wx, float wy, float wz, double tol) {
     if (!(fabs(got->v[0] - wx) <= tol && fabs(got->v[1] - wy) <= tol && fabs(got->v[2] - wz) <= tol)) {
-        printf("FAIL %s: %s: got (%g, %g, %g), want (%g, %g, %g)\n",
-            g_test, what, got->v[0], got->v[1], got->v[2], wx, wy, wz);
-        g_failed = 1;
+        C2TestFail("%s: got (%g, %g, %g), want (%g, %g, %g)", what, got->v[0], got->v[1], got->v[2], wx, wy, wz);
     }
 }
 
@@ -416,22 +388,6 @@ static void test_check_single_face_and_cast_down(void) {
 /* ---- Polyhedron / shape raycast ---- */
 
 static void test_line_poly_coll(void) {
-    /* Unit cube polyhedron [-1, 1]^3 */
-    tCollision_shape_polyhedron shape;
-    br_vector3 planes[6];
-    br_scalar d[6];
-    br_vector3 start, end, pt, normal;
-    br_scalar t;
-    int hit;
-
-    memset(&shape, 0, sizeof(shape));
-    shape.common.type = kCollisionShapeType_Polyhedron;
-    shape.polyhedron.count_planes = 6;
-    shape.polyhedron.planes = (br_vector4*)planes; /* Wait: planes is br_vector4* in struct! */
-    (void)d;
-}
-
-static void test_line_poly_coll_real(void) {
     tCollision_shape_polyhedron shape;
     br_vector4 planes[6] = {
         { {  1.f,  0.f,  0.f, 1.f } },
@@ -1972,62 +1928,39 @@ static void test_asm_contact_builders(void) {
 }
 #endif
 
-typedef struct {
-    const char* name;
-    void (*fn)(void);
-} tTest;
-
-static const tTest g_tests[] = {
-    { "collinear", test_collinear },
-    { "bounds_overlap", test_bounds_overlap },
-    { "test_segment_box", test_test_segment_box },
-    { "pick_bounds_test_ray", test_pick_bounds_test_ray },
-    { "get_new_bounding_box", test_get_new_bounding_box },
-    { "line_box_coll", test_line_box_coll },
-    { "sphere_box_intersection", test_sphere_box_intersection },
-    { "line_sphere_coll", test_line_sphere_coll },
-    { "point_sphere_collision", test_point_sphere_collision },
-    { "sphere_face_collide", test_sphere_face_collide },
-    { "check_single_face_and_cast_down", test_check_single_face_and_cast_down },
-    { "line_poly_coll", test_line_poly_coll_real },
-    { "matrix_apply_lp_inverse", test_matrix_apply_lp_inverse },
-    { "collision_info_do_nothing", test_collision_info_do_nothing },
-    { "object_overlap", test_object_overlap },
-    { "object_edges_into_box", test_object_edges_into_box },
-    { "track_edge_vs_moving_box", test_track_edge_vs_moving_box },
-    { "collect_placement_faces_forwards", test_collect_placement_faces_forwards },
-    { "placement_sphere_normal_in_body_frame", test_placement_sphere_normal_in_body_frame },
-    { "placement_sphere_then_point", test_placement_sphere_then_point },
-    { "placement_sensible_sweeps_from_centre", test_placement_sensible_sweeps_from_centre },
-    { "edge_contact_normal_in_physics_frame", test_edge_contact_normal_in_physics_frame },
-    { "edge_contact_keeps_forward_face", test_edge_contact_keeps_forward_face },
+static const tC2_test g_tests[] = {
+    C2_TEST(collinear),
+    C2_TEST(bounds_overlap),
+    C2_TEST(test_segment_box),
+    C2_TEST(pick_bounds_test_ray),
+    C2_TEST(get_new_bounding_box),
+    C2_TEST(line_box_coll),
+    C2_TEST(sphere_box_intersection),
+    C2_TEST(line_sphere_coll),
+    C2_TEST(point_sphere_collision),
+    C2_TEST(sphere_face_collide),
+    C2_TEST(check_single_face_and_cast_down),
+    C2_TEST(line_poly_coll),
+    C2_TEST(matrix_apply_lp_inverse),
+    C2_TEST(collision_info_do_nothing),
+    C2_TEST(object_overlap),
+    C2_TEST(object_edges_into_box),
+    C2_TEST(track_edge_vs_moving_box),
+    C2_TEST(collect_placement_faces_forwards),
+    C2_TEST(placement_sphere_normal_in_body_frame),
+    C2_TEST(placement_sphere_then_point),
+    C2_TEST(placement_sensible_sweeps_from_centre),
+    C2_TEST(edge_contact_normal_in_physics_frame),
+    C2_TEST(edge_contact_keeps_forward_face),
 #if defined(_M_IX86)
-    { "asm_collision_leaves", test_asm_collision_leaves },
-    { "asm_hull", test_asm_hull },
-    { "asm_contact_builders", test_asm_contact_builders },
+    C2_TEST(asm_collision_leaves),
+    C2_TEST(asm_hull),
+    C2_TEST(asm_contact_builders),
 #endif
 };
 
 int main(int argc, char** argv) {
-    size_t i;
-    int ran = 0;
-    int total_failed = 0;
-
-    /* unbuffered: a crash in a C-vs-asm bench must not swallow the lines before it */
-    setvbuf(stdout, NULL, _IONBF, 0);
     BrV1dbBeginWrapper_Float();
     CreateStainlessClasses();
-    for (i = 0; i < sizeof(g_tests) / sizeof(g_tests[0]); i++) {
-        if (argc > 1 && strstr(g_tests[i].name, argv[1]) == NULL) {
-            continue;
-        }
-        g_test = g_tests[i].name;
-        g_failed = 0;
-        g_tests[i].fn();
-        printf("%s %s\n", g_failed ? "FAIL" : "ok  ", g_test);
-        total_failed |= g_failed;
-        ran++;
-    }
-    printf("%d test(s), %s\n", ran, total_failed ? "FAILED" : "all passed");
-    return total_failed;
+    return C2_RUN_TESTS("collision", g_tests, argc, argv, NULL);
 }

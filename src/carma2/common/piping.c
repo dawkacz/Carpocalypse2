@@ -559,52 +559,21 @@ C2_NAKED tPipe_chunk_data* C2_HOOK_FASTCALL FindNextChunk(tPipe_chunk_type pType
 
             the_chunk = (tPipe_chunk_data*)((tU8*)cur + sizeof(tPipe_chunk));
             for (i = 0; i < cur->count; i++) {
-                    if (the_chunk->count == (tU32)pOwner) {
+                    uintptr_t owner;
+
+                    /* ARAddDataToSession stores the owner as a full uintptr_t, so compare all of it: comparing the
+                     * low 32 bits (the original dword compare) let two x64 owners that differ only in their top
+                     * half match each other. */
+                    memcpy(&owner, the_chunk, sizeof(owner));
+                    if (owner == pOwner) {
                         return the_chunk;
                     } else {
-                        tPipe_chunk_type chunk_type;
-                        tU32 length;
-                        tU32 size;
-
-                        chunk_type = pType;
-                        if (gPipe_callbacks[chunk_type].calc_length != NULL) {
-                            length = gPipe_callbacks[chunk_type].calc_length((tPipe_chunk*)the_chunk);
-                            size = length + gPipe_callbacks[chunk_type].length + sizeof(void*);
-                        } else {
-                            size = gPipe_callbacks[chunk_type].length + sizeof(void*);
-                        }
-                        the_chunk = (tPipe_chunk_data*)((tU8*)the_chunk + size);
+                        the_chunk = (tPipe_chunk_data*)((tU8*)the_chunk + LengthOfChunk(the_chunk, pType));
                     }
                 }
         }
-        {
-            tPipe_chunk* cur_session;
-            tU32 total;
-
-            total = 0;
-            cur_session = cur;
-            for (i = 0; i < cur_session->count; i++) {
-                tPipe_chunk_type chunk_type;
-                tPipe_chunk* the_chunk;
-                tU32 length;
-                tU32 size;
-
-                chunk_type = cur_session->type;
-                the_chunk = (tPipe_chunk*)((tU8*)cur_session + sizeof(tPipe_chunk) + total);
-                if (gPipe_callbacks[chunk_type].calc_length != NULL) {
-                    length = gPipe_callbacks[chunk_type].calc_length(the_chunk);
-                    size = length + gPipe_callbacks[chunk_type].length + sizeof(void*);
-                } else {
-                    size = gPipe_callbacks[chunk_type].length + sizeof(void*);
-                }
-                total += size;
-            }
-            total += 10;
-            if ((total & 1) != 0) {
-                FatalError(0x62);
-            }
-            cur = (tPipe_chunk*)((tU8*)cur + total);
-        }
+        /* LengthOfSession walks the subchunks with the pipe's padded strides (and checks the length is even). */
+        cur = (tPipe_chunk*)((tU8*)cur + LengthOfSession(cur));
         if ((tU8*)cur >= gPipe_buffer_working_end) {
             if (cur == (tPipe_chunk*)gPipe_record_ptr) {
                 return NULL;
@@ -757,7 +726,8 @@ tU32 C2_HOOK_FASTCALL LengthOfSession(tPipe_chunk* pSession) {
         the_chunk = (tPipe_chunk*)((tU8*)pSession + running_total + offsetof(tPipe_chunk, data));
         running_total += LengthOfChunk(the_chunk, pSession->type);
     }
-    running_total += offsetof(tPipe_chunk, data) + sizeof(tU16);
+    /* Header + trailer slot (C2_PIPE_TRAILER_SIZE is sizeof(tU16) in the matching build). */
+    running_total += offsetof(tPipe_chunk, data) + C2_PIPE_TRAILER_SIZE;
     if (running_total & 0x1) {
         FatalError(0x62);
     }
@@ -771,9 +741,12 @@ void C2_NAKED C2_HOOK_FASTCALL EndPipingSession2(int pMunge_reentrancy) {
     if (gPipe_buffer_start == NULL || gPed_676914 || !gProgram_state.racing) {
         return;
     }
-    /* End session with buffer size */
+    /* End session with buffer size: the trailer slot holds the offset of the trailer from the session start
+     * (what MoveSessionPointerBackOne subtracts), zero-padded to C2_PIPE_TRAILER_SIZE so that the next session
+     * starts aligned (see piping.h). */
+    memset(gLocal_buffer + gLocal_buffer_size, 0, C2_PIPE_TRAILER_SIZE);
     *(tS16*)(gLocal_buffer + gLocal_buffer_size) = gLocal_buffer_size;
-    gLocal_buffer_size += sizeof(tS16);
+    gLocal_buffer_size += C2_PIPE_TRAILER_SIZE;
 
     if (((tPipe_chunk*)gLocal_buffer)->count != 0 && gLocal_buffer_size <= 15000) {
         if (gPipe_buffer_phys_end < gPipe_record_ptr + gLocal_buffer_size) {
@@ -990,6 +963,26 @@ void C2_HOOK_FASTCALL ARAddDataToSession(int pType, uintptr_t pOwner, void *pDat
     if (gPipe_buffer_start == NULL || gPed_676914 || !gProgram_state.racing) {
         return;
     }
+#ifndef CARPOCALYPSE2_MATCHING
+    /* The subchunk takes C2_PIPE_PAD(owner + data) bytes, so the next one starts aligned too (see piping.h);
+     * the padding is zeroed so that the buffer contents stay deterministic. The limit leaves room for the
+     * trailer slot that EndPipingSession2 adds. */
+    {
+        int stride = (int)C2_PIPE_PAD(sizeof(uintptr_t) + pSize);
+
+        new_size = gLocal_buffer_size + stride;
+        if ((unsigned int)new_size + C2_PIPE_TRAILER_SIZE <= 15000U) {
+            ((tPipe_chunk*)gLocal_buffer)->count += 1;
+            *((uintptr_t*)gMr_chunky) = pOwner;
+            if (pSize != 0) {
+                memcpy(gMr_chunky + sizeof(uintptr_t), pData, pSize);
+            }
+            memset(gMr_chunky + sizeof(uintptr_t) + pSize, 0, stride - sizeof(uintptr_t) - pSize);
+            gMr_chunky += stride;
+            gLocal_buffer_size = new_size;
+        }
+    }
+#else
     new_size = gLocal_buffer_size + pSize + sizeof(void*);
     if ((unsigned int)new_size < 15000U) {
         ((tPipe_chunk*)gLocal_buffer)->count += 1;
@@ -1001,16 +994,35 @@ void C2_HOOK_FASTCALL ARAddDataToSession(int pType, uintptr_t pOwner, void *pDat
         gMr_chunky += pSize;
         gLocal_buffer_size = new_size;
     }
+#endif
 }
 
+/* Bytes the subchunk at pChunk (owner first) takes in the pipe buffer, i.e. the distance to the next one:
+ * owner + data in the original, padded to C2_PIPE_ALIGNMENT in non-matching builds (see piping.h). */
 // FUNCTION: CARMA2_HW 0x00403720
 int C2_HOOK_FASTCALL LengthOfChunk(void* pChunk, int pType) {
+#ifndef CARPOCALYPSE2_MATCHING
+    return (int)C2_PIPE_PAD(sizeof(uintptr_t) + LengthOfChunkData(pChunk, pType));
+#else
     if (gPipe_callbacks[pType].calc_length != NULL) {
         return gPipe_callbacks[pType].calc_length(pChunk) + gPipe_callbacks[pType].length + sizeof(void*);
     } else {
         return gPipe_callbacks[pType].length + sizeof(void*);
     }
+#endif
 }
+
+#ifndef CARPOCALYPSE2_MATCHING
+/* Data length of the subchunk at pChunk (owner first): what its writer passed to ARAddDataToSession, without
+ * the owner or the alignment padding. pChunk only has to hold the owner and the fixed part of the data,
+ * which is all calc_length reads. */
+int C2_HOOK_FASTCALL LengthOfChunkData(void* pChunk, int pType) {
+    if (gPipe_callbacks[pType].calc_length != NULL) {
+        return gPipe_callbacks[pType].calc_length(pChunk) + (int)gPipe_callbacks[pType].length;
+    }
+    return (int)gPipe_callbacks[pType].length;
+}
+#endif
 
 // FUNCTION: CARMA2_HW 0x00402ab0
 void C2_NAKED C2_HOOK_FASTCALL ARDoSingleSession(int pType, uintptr_t pOwner, void* pData, tU32 pSize) {
@@ -1169,7 +1181,7 @@ void C2_NAKED C2_HOOK_CDECL ARDoSingleVariedSession(int pType, uintptr_t pOwner,
 
         /* ARAddDataToSession writes the owner itself: pass only the data after it (as ARAddVariedDataToSession
          * does). Passing the whole buffer stored the owner twice and shifted every PipeSingle* chunk. */
-        ARAddDataToSession(pType, pOwner, buffer + sizeof(uintptr_t), LengthOfChunk(buffer, pType) - sizeof(void*));
+        ARAddDataToSession(pType, pOwner, buffer + sizeof(uintptr_t), LengthOfChunkData(buffer, pType));
     }
     AREndPipingSession();
 #else
@@ -1395,7 +1407,12 @@ void C2_HOOK_CDECL ARAddVariedDataToSession(int pType, uintptr_t pOwner, int pCo
         va_end(ap);
         *(uintptr_t*)buffer = pOwner;
 
+#ifndef CARPOCALYPSE2_MATCHING
+        /* The data only: LengthOfChunk is the padded stride, which would copy uninitialised bytes. */
+        ARAddDataToSession(pType, pOwner, &buffer[sizeof(uintptr_t)], LengthOfChunkData(buffer, pType));
+#else
         ARAddDataToSession(pType, pOwner, &buffer[sizeof(uintptr_t)], LengthOfChunk(buffer, pType) - sizeof(uintptr_t));
+#endif
     }
 }
 
@@ -2160,9 +2177,6 @@ int C2_NAKED C2_HOOK_FASTCALL ARScanBuffer(tU8** pPtr, tPipe_chunk_type pType, t
     tPipe_chunk* chunk;
     tU8* cur;
     int direction;
-    int total;
-    int len;
-    int i;
 
     for (;;) {
         if (gPipe_play_ptr == gPipe_record_ptr) {
@@ -2181,21 +2195,8 @@ int C2_NAKED C2_HOOK_FASTCALL ARScanBuffer(tU8** pPtr, tPipe_chunk_type pType, t
 
         if (direction) {
             cur = *pPtr;
-            chunk = (tPipe_chunk*)cur;
-            total = 0;
-            for (i = 0; i < chunk->count; i++) {
-                if (gPipe_callbacks[chunk->type].calc_length) {
-                    len = gPipe_callbacks[chunk->type].calc_length((tPipe_chunk*)&chunk->data[total]) + gPipe_callbacks[chunk->type].length + sizeof(void*);
-                } else {
-                    len = gPipe_callbacks[chunk->type].length + sizeof(void*);
-                }
-                total += len;
-            }
-            total += 10;
-            if (total & 1) {
-                FatalError(98);
-            }
-            *pPtr = cur + total;
+            /* Session length with the pipe's padded strides (see piping.h). */
+            *pPtr = cur + LengthOfSession((tPipe_chunk*)cur);
             if (!(*pPtr < gPipe_buffer_working_end) && *pPtr != gPipe_record_ptr) {
                 *pPtr = gPipe_buffer_start;
             }
@@ -2209,26 +2210,14 @@ int C2_NAKED C2_HOOK_FASTCALL ARScanBuffer(tU8** pPtr, tPipe_chunk_type pType, t
             if (*pPtr == gPipe_buffer_start) {
                 *pPtr = gPipe_buffer_working_end;
             }
-            cur = *pPtr - 2;
+            cur = *pPtr - C2_PIPE_TRAILER_SIZE;
             *pPtr = cur - *(tU16*)cur;
         }
 
         cur = *pPtr;
         chunk = (tPipe_chunk*)cur;
-        total = 0;
-        for (i = 0; i < chunk->count; i++) {
-            if (gPipe_callbacks[chunk->type].calc_length) {
-                len = gPipe_callbacks[chunk->type].calc_length((tPipe_chunk*)&chunk->data[total]) + gPipe_callbacks[chunk->type].length + sizeof(void*);
-            } else {
-                len = gPipe_callbacks[chunk->type].length + sizeof(void*);
-            }
-            total += len;
-        }
-        total += 10;
-        if (total & 1) {
-            FatalError(98);
-        }
-        gPipe_buffer_end_marker = cur + total - 2;
+        /* The end marker is the start of the trailer slot: the end of the last subchunk. */
+        gPipe_buffer_end_marker = cur + LengthOfSession(chunk) - C2_PIPE_TRAILER_SIZE;
 
         if (chunk->type == 0) {
             /* Frame-finish time after the session header and the owner (x86 + 0xc). */
@@ -3659,6 +3648,10 @@ void C2_HOOK_FASTCALL ARAdvanceChunkPtr(tPipe_chunk** pChunk_ptr, tPipe_chunk_ty
     } else {
         size += gPipe_callbacks[pType].length;
     }
+#ifndef CARPOCALYPSE2_MATCHING
+    /* Subchunks are padded to the pipe alignment (see piping.h). */
+    size = (tU32)C2_PIPE_PAD(size);
+#endif
     next = (tU8*)*pChunk_ptr + size;
     *pChunk_ptr = (tPipe_chunk*)next;
     if (gPipe_buffer_end_marker == next || (intptr_t)next > (intptr_t)gPipe_buffer_end_marker) {
@@ -3717,7 +3710,8 @@ int C2_HOOK_FASTCALL MoveSessionPointerBackOne(tU8** pPtr) {
     if (*pPtr == gPipe_buffer_start) {
         *pPtr = gPipe_buffer_working_end;
     }
-    *pPtr -= sizeof(tU16);
+    /* The trailer slot ends right before the next session; its tS16 sits at the slot's start. */
+    *pPtr -= C2_PIPE_TRAILER_SIZE;
     *pPtr -= *(tU16*)*pPtr;
     return 0;
 }
@@ -3743,8 +3737,6 @@ void C2_NAKED C2_HOOK_FASTCALL ScanAndPlaySoundsToBe(tPipe_chunk* pSession, tU32
 #ifndef CARPOCALYPSE2_MATCHING
     int iVar3;
     int iVar4;
-    tU32 uVar5;
-    int iVar6;
     tPipe_chunk* piVar7;
     tPipe_chunk* chunk;
     tU32 local_time;
@@ -3768,19 +3760,7 @@ void C2_NAKED C2_HOOK_FASTCALL ScanAndPlaySoundsToBe(tPipe_chunk* pSession, tU32
             }
 
             if (forward) {
-                iVar4 = 0;
-                uVar5 = 0;
-                if (pSession->count > 0) {
-                    do {
-                        iVar3 = LengthOfChunk((tPipe_chunk*)((tU8*)pSession + sizeof(tPipe_chunk) + iVar4), pSession->type);
-                        iVar4 += iVar3;
-                        uVar5++;
-                    } while (uVar5 < pSession->count);
-                }
-                iVar4 += 10;
-                if ((iVar4 & 1) != 0) {
-                    FatalError(0x62);
-                }
+                iVar4 = LengthOfSession(pSession);
                 piVar7 = (tPipe_chunk*)((tU8*)pSession + iVar4);
                 pSession = piVar7;
                 if ((tU8*)pSession >= gPipe_buffer_working_end) {
@@ -3799,32 +3779,12 @@ void C2_NAKED C2_HOOK_FASTCALL ScanAndPlaySoundsToBe(tPipe_chunk* pSession, tU32
                 if ((tU8*)pSession == gPipe_buffer_start) {
                     pSession = (tPipe_chunk*)gPipe_buffer_working_end;
                 }
-                pSession = (tPipe_chunk*)((tU8*)pSession - 2);
+                pSession = (tPipe_chunk*)((tU8*)pSession - C2_PIPE_TRAILER_SIZE);
                 pSession = (tPipe_chunk*)((tU8*)pSession - *(tU16*)pSession);
             }
 
-            iVar3 = 0;
-            uVar5 = 0;
-            if (pSession->count > 0) {
-                do {
-                    tReplay_callback* callback;
-
-                    callback = (tReplay_callback*)gPipe_callbacks + pSession->type;
-                    if (callback->calc_length != NULL) {
-                        iVar6 = callback->calc_length((tPipe_chunk*)((tU8*)pSession + sizeof(tPipe_chunk) + iVar3)) + sizeof(void*) + callback->length;
-                    } else {
-                        /* + the owner, pointer-sized (4 on x86) like LengthOfChunk. */
-                        iVar6 = callback->length + sizeof(void*);
-                    }
-                    iVar3 += iVar6;
-                    uVar5++;
-                } while (uVar5 < pSession->count);
-            }
-            iVar3 += 10;
-            if ((iVar3 & 1) != 0) {
-                FatalError(0x62);
-            }
-            gPipe_buffer_end_marker = (tU8*)pSession + iVar3 - 2;
+            iVar3 = LengthOfSession(pSession);
+            gPipe_buffer_end_marker = (tU8*)pSession + iVar3 - C2_PIPE_TRAILER_SIZE;
             if (pSession->type == 0) {
                 /* Frame-finish time: after the session header and the first chunk's owner (x86 + 0xc). */
                 local_time = *(tU32*)PIPE_CHUNK_DATA((tU8*)pSession + sizeof(tPipe_chunk));
@@ -3842,14 +3802,7 @@ void C2_NAKED C2_HOOK_FASTCALL ScanAndPlaySoundsToBe(tPipe_chunk* pSession, tU32
                         iVar3 += local_time;
                         if ((iVar3 < gPipe_UNK_00676904) || (gPipe_UNK_006768b0 <= iVar3)) {
                             if (gPipe_undo_enabled == 0) {
-                                tU32 size;
-
-                                if (gPipe_callbacks[2].calc_length == NULL) {
-                                    size = gPipe_callbacks[2].length + sizeof(void*);
-                                } else {
-                                    size = gPipe_callbacks[2].calc_length(chunk) + sizeof(void*) + gPipe_callbacks[2].length;
-                                }
-                                piVar7 = (tPipe_chunk*)((tU8*)chunk + size);
+                                piVar7 = (tPipe_chunk*)((tU8*)chunk + LengthOfChunk(chunk, 2));
                                 if ((tU8*)piVar7 == gPipe_buffer_end_marker || (intptr_t)piVar7 > (intptr_t)gPipe_buffer_end_marker) {
                                     piVar7 = chunk;
                                 }
@@ -4154,7 +4107,13 @@ tU32 C2_HOOK_FASTCALL ARGetStartTime(void) {
             return 0;
         }
         if (((tPipe_chunk*)session)->type == 0) {
+#ifndef CARPOCALYPSE2_MATCHING
+            /* Frame-finish time: after the session header and the owner. The x86 offset 12 read half of the
+             * 8-byte owner on x64. */
+            return *(tU32*)PIPE_CHUNK_DATA(session + sizeof(tPipe_chunk));
+#else
             return *(tU32*)(session + 12);
+#endif
         }
     }
 }
@@ -5021,7 +4980,7 @@ replay_outer:
             if ((tU8*)local_34 == gPipe_buffer_start) {
                 piVar9 = (tPipe_chunk*)gPipe_buffer_working_end;
             }
-            piVar9 = (tPipe_chunk*)((tU8*)piVar9 - 2);
+            piVar9 = (tPipe_chunk*)((tU8*)piVar9 - C2_PIPE_TRAILER_SIZE);
             piVar9 = (tPipe_chunk*)((tU8*)piVar9 - *(tU16*)piVar9);
             for (;;) {
                 if ((tU8*)piVar9 == gPipe_buffer_oldest && (tU8*)piVar9 != gPipe_record_ptr) {
@@ -5030,7 +4989,7 @@ replay_outer:
                 if ((tU8*)piVar9 == gPipe_buffer_start) {
                     piVar9 = (tPipe_chunk*)gPipe_buffer_working_end;
                 }
-                piVar9 = (tPipe_chunk*)((tU8*)piVar9 - 2);
+                piVar9 = (tPipe_chunk*)((tU8*)piVar9 - C2_PIPE_TRAILER_SIZE);
                 piVar9 = (tPipe_chunk*)((tU8*)piVar9 - *(tU16*)piVar9);
                 if (piVar9->type == 0) {
                     break;
@@ -5110,7 +5069,7 @@ replay_reset_callbacks:
                     if (iVar6 == 0) {
                         iVar6 = LengthOfSession(local_34);
                         uStack_24 = 0;
-                        gPipe_buffer_end_marker = (tU8*)local_34 + iVar6 - 2;
+                        gPipe_buffer_end_marker = (tU8*)local_34 + iVar6 - C2_PIPE_TRAILER_SIZE;
                         if (local_34->count != 0) {
                             current_chunk = (tPipe_chunk*)((tU8*)local_34 + sizeof(tPipe_chunk));
                             callback = &gPipe_callbacks[local_34->type];
@@ -6445,14 +6404,14 @@ C2_NAKED tPipe_chunk_data* C2_HOOK_FASTCALL FUN_00403800(tPipe_chunk* pSession, 
         if (session_ptr == gPipe_buffer_start) {
             session_ptr = gPipe_buffer_working_end;
         }
-        session_ptr -= sizeof(tU16);
+        session_ptr -= C2_PIPE_TRAILER_SIZE;
         session_ptr -= *(tU16*)session_ptr;
         session_count++;
         if (session_count > gPipe_session_search_limit) {
             return NULL;
         }
         pSession = (tPipe_chunk*)session_ptr;
-        end_marker = session_ptr + LengthOfSession(pSession) - sizeof(tU16);
+        end_marker = session_ptr + LengthOfSession(pSession) - C2_PIPE_TRAILER_SIZE;
         gPipe_buffer_end_marker = end_marker;
         if (pSession->type == pType) {
             chunk_ptr = session_ptr + sizeof(tPipe_chunk);

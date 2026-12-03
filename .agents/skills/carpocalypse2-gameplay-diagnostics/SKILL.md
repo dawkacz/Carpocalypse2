@@ -92,7 +92,8 @@ See [references/physics-tests.md](references/physics-tests.md) for the helpers, 
 behaviour tests and C-vs-asm differential tests, and the pitfalls. For car damage (dents, detaching
 panels, flaps, smashes, damage programs): `src/carma2/tests/damage_tests.c` runs the ported C next to
 the original asm, see [references/damage-tests.md](references/damage-tests.md). For other subsystems, add to
-`src/carma2/tests/element_tests.c`, or build a similar small harness that links `c2_common`.
+the matching suite listed in `src/carma2/tests/README.md` (one `c2_<subsystem>_tests` per subsystem, all on the
+shared `test_harness.h`).
 
 ### 6. Find the function that differs from the original
 

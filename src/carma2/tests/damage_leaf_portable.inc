@@ -1,6 +1,6 @@
 /* Portable (every target, no asm) companions of the leaf benches in damage_leaf_benches.inc.
  *
- * Included by damage_tests.c just before gPortable_tests[], so it can use the P_* helpers. Each test
+ * Included by damage_tests.c just before gPortable_tests[], so it can use the P_Alloc arena and the test_harness.h Expect* helpers. Each test
  * builds its inputs in the P_Alloc arena, which on 64-bit targets sits above 4 GiB: a pointer that a C
  * port truncates to 32 bits, or a struct walked with an x86 raw offset instead of its typed field,
  * mis-reads or crashes here. The expected values are worked out by hand from the original behaviour
@@ -56,23 +56,23 @@ static void test_portable_average_crush_level(void) {
     P_ArenaReset();
     car = P_NEW(tCar_spec);
     P_SetDamage(car, 0, 0, 0, 0);
-    P_ExpectInt("undamaged car is at 100", GetAverageCrushLevel(car), 100);
+    ExpectInt("undamaged car is at 100", GetAverageCrushLevel(car), 100);
     P_SetDamage(car, 40, 0, 0, 0);
-    P_ExpectInt("one part at 40 averages 10", GetAverageCrushLevel(car), 90);
+    ExpectInt("one part at 40 averages 10", GetAverageCrushLevel(car), 90);
     P_SetDamage(car, 75, 75, 75, 75);
-    P_ExpectInt("everything at the 75 threshold floors at 25", GetAverageCrushLevel(car), 25);
+    ExpectInt("everything at the 75 threshold floors at 25", GetAverageCrushLevel(car), 25);
     P_SetDamage(car, 90, 0, 0, 0);
-    P_ExpectInt("engine over 75 decides", GetAverageCrushLevel(car), 10);
+    ExpectInt("engine over 75 decides", GetAverageCrushLevel(car), 10);
     P_SetDamage(car, 0, 80, 0, 0);
-    P_ExpectInt("transmission over 75 decides", GetAverageCrushLevel(car), 20);
+    ExpectInt("transmission over 75 decides", GetAverageCrushLevel(car), 20);
     P_SetDamage(car, 0, 0, 95, 0);
-    P_ExpectInt("driver over 75 decides", GetAverageCrushLevel(car), 5);
+    ExpectInt("driver over 75 decides", GetAverageCrushLevel(car), 5);
     P_SetDamage(car, 0, 0, 0, 100);
-    P_ExpectInt("wheels over 75 decide", GetAverageCrushLevel(car), 0);
+    ExpectInt("wheels over 75 decide", GetAverageCrushLevel(car), 0);
     P_SetDamage(car, 100, 100, 100, 100);
-    P_ExpectInt("a four-way tie falls through to the wheel average", GetAverageCrushLevel(car), 0);
+    ExpectInt("a four-way tie falls through to the wheel average", GetAverageCrushLevel(car), 0);
     car->knackered = 1;
-    P_ExpectInt("a knackered car reports 0", GetAverageCrushLevel(car), 0);
+    ExpectInt("a knackered car reports 0", GetAverageCrushLevel(car), 0);
 }
 
 /* GetCarOverallBoundsMinY: the lowest of the bounds floor (bb1.min.y) and the rear and front axle
@@ -88,11 +88,11 @@ static void test_portable_car_overall_bounds_min_y(void) {
     car->wpos[2].v[1] = 6.9f * 2.f + 0.5f; /* front axle: 2 */
     car->susp_height[1] = 0.5f;
     col->bb1.min.v[1] = 3.f;
-    P_ExpectNear("rear axle is the lowest", GetCarOverallBoundsMinY(car), 1.0);
+    ExpectNear("rear axle is the lowest", GetCarOverallBoundsMinY(car), 1.0, 1e-5);
     car->wpos[2].v[1] = 6.9f * 0.5f + 0.5f;
-    P_ExpectNear("front axle is the lowest", GetCarOverallBoundsMinY(car), 0.5);
+    ExpectNear("front axle is the lowest", GetCarOverallBoundsMinY(car), 0.5, 1e-5);
     col->bb1.min.v[1] = -4.f;
-    P_ExpectNear("the bounds floor is the lowest", GetCarOverallBoundsMinY(car), -4.0);
+    ExpectNear("the bounds floor is the lowest", GetCarOverallBoundsMinY(car), -4.0, 1e-5);
 }
 
 /* SetCarSuspGiveAndHeight: spring/damper constants split between the axles by the centre-of-mass
@@ -121,16 +121,16 @@ static void test_portable_set_car_susp_give_and_height(void) {
 
     SetCarSuspGiveAndHeight(car, 1.f, 1.f, 2.f, 0.f, 0.f);
     give = 0.1f * 6.9f;
-    P_ExpectNear("rear height", car->susp_height[0], 0.25 + give);
-    P_ExpectNear("front height", car->susp_height[1], 0.25 + give);
-    P_ExpectNear("equal shares give equal rear and front spring constants", car->sk[0], car->sk[1]);
-    P_ExpectNear("spring constant = M / 2 * 5 / give", car->sk[0], 2.0 / 2.0 * 5.0 / give);
-    P_ExpectNear("damper = M / 2 * sqrt(5 / give) * damping factor", car->sb[0], 2.0 / 2.0 * sqrt(5.0 / give) * 1.5 * 2.0);
-    P_ExpectNear("bb2.min.y is the axle height", col->bb2.min.v[1], (10.0 - (0.25 + give)) / 6.9);
+    ExpectNear("rear height", car->susp_height[0], 0.25 + give, 1e-5);
+    ExpectNear("front height", car->susp_height[1], 0.25 + give, 1e-5);
+    ExpectNear("equal shares give equal rear and front spring constants", car->sk[0], car->sk[1], 1e-5);
+    ExpectNear("spring constant = M / 2 * 5 / give", car->sk[0], 2.0 / 2.0 * 5.0 / give, 1e-5);
+    ExpectNear("damper = M / 2 * sqrt(5 / give) * damping factor", car->sb[0], 2.0 / 2.0 * sqrt(5.0 / give) * 1.5 * 2.0, 1e-5);
+    ExpectNear("bb2.min.y is the axle height", col->bb2.min.v[1], (10.0 - (0.25 + give)) / 6.9, 1e-5);
 
     SetCarSuspGiveAndHeight(car, 1.f, 1.f, 1.f, 0.5f, 0.f);
-    P_ExpectNear("extra front height", car->susp_height[1], 0.25 + give + 0.5);
-    P_ExpectNear("no extra rear height", car->susp_height[0], 0.25 + give);
+    ExpectNear("extra front height", car->susp_height[1], 0.25 + give + 0.5, 1e-5);
+    ExpectNear("no extra rear height", car->susp_height[0], 0.25 + give, 1e-5);
 }
 
 /* CalcGraphicalWheelStuff: the steering angle in degrees is atan((rear z - front z) *
@@ -154,11 +154,11 @@ static void test_portable_calc_graphical_wheel_stuff(void) {
     car->oldd[2] = 6.9f;
     car->oldd[3] = 0.f;
     CalcGraphicalWheelStuff(car);
-    P_ExpectNear("steering angle of atan(1) is 45 degrees", car->steering_angle, 45.0);
-    P_ExpectNear("rear-left suspension", car->lr_sus_position, 1.0);
-    P_ExpectNear("rear-right suspension", car->rr_sus_position, 1.0);
-    P_ExpectNear("front-left suspension", car->lf_sus_position, 2.0);
-    P_ExpectNear("front-right suspension", car->rf_sus_position, 4.0);
+    ExpectNear("steering angle of atan(1) is 45 degrees", car->steering_angle, 45.0, 1e-5);
+    ExpectNear("rear-left suspension", car->lr_sus_position, 1.0, 1e-5);
+    ExpectNear("rear-right suspension", car->rr_sus_position, 1.0, 1e-5);
+    ExpectNear("front-left suspension", car->lf_sus_position, 2.0, 1e-5);
+    ExpectNear("front-right suspension", car->rf_sus_position, 4.0, 1e-5);
 }
 
 /* ControlCar1-5: the steering models. Each reads the keys and joystick, nudges curvature (and, in
@@ -175,30 +175,30 @@ static void test_portable_control_car1_steering(void) {
 
     car->keys.acc = 1;
     ControlCar1(car, 0, 0.04f);
-    P_ExpectNear("accelerate", car->acc_force, 14.0);
+    ExpectNear("accelerate", car->acc_force, 14.0, 1e-5);
     car->keys.dec = 1;
     ControlCar1(car, 0, 0.04f);
-    P_ExpectNear("brake wins over accelerate", car->acc_force, -14.0);
+    ExpectNear("brake wins over accelerate", car->acc_force, -14.0, 1e-5);
     car->keys.acc = 0;
     car->keys.dec = 0;
     ControlCar1(car, 0, 0.04f);
-    P_ExpectNear("no pedal, no force", car->acc_force, 0.0);
+    ExpectNear("no pedal, no force", car->acc_force, 0.0, 1e-5);
 
     car->keys.left = 1;
     ControlCar1(car, 0, 0.04f);
-    P_ExpectNear("left from straight at rest", car->curvature, 25.0 * 0.04 * (0.05 / 5.0));
+    ExpectNear("left from straight at rest", car->curvature, 25.0 * 0.04 * (0.05 / 5.0), 1e-5);
     car->keys.left = 0;
     car->curvature = 0.f;
     car->keys.right = 1;
     ControlCar1(car, 0, 0.04f);
-    P_ExpectNear("right from straight at rest", car->curvature, -25.0 * 0.04 * (0.05 / 5.0));
+    ExpectNear("right from straight at rest", car->curvature, -25.0 * 0.04 * (0.05 / 5.0), 1e-5);
     car->curvature = 3.f;
     car->keys.right = 0;
     ControlCar1(car, 0, 0.04f);
-    P_ExpectNear("curvature clamps at +maxcurve", car->curvature, 0.5);
+    ExpectNear("curvature clamps at +maxcurve", car->curvature, 0.5, 1e-5);
     car->curvature = -3.f;
     ControlCar1(car, 0, 0.04f);
-    P_ExpectNear("curvature clamps at -maxcurve", car->curvature, -0.5);
+    ExpectNear("curvature clamps at -maxcurve", car->curvature, -0.5, 1e-5);
 }
 
 static void test_portable_control_car2_steering(void) {
@@ -212,20 +212,20 @@ static void test_portable_control_car2_steering(void) {
     car->turn_speed = 0.3f;
 
     ControlCar2(car, 0, 0.04f);
-    P_ExpectNear("no steering key zeroes the turn speed", car->turn_speed, 0.0);
-    P_ExpectNear("and leaves the curvature", car->curvature, 0.0);
+    ExpectNear("no steering key zeroes the turn speed", car->turn_speed, 0.0, 1e-5);
+    ExpectNear("and leaves the curvature", car->curvature, 0.0, 1e-5);
     car->keys.acc = 1;
     ControlCar2(car, 0, 0.04f);
-    P_ExpectNear("accelerate", car->acc_force, 14.0);
+    ExpectNear("accelerate", car->acc_force, 14.0, 1e-5);
     car->keys.dec = 1;
     ControlCar2(car, 0, 0.04f);
-    P_ExpectNear("brake wins over accelerate", car->acc_force, -14.0);
+    ExpectNear("brake wins over accelerate", car->acc_force, -14.0, 1e-5);
     car->keys.left = 1;
     ControlCar2(car, 0, 0.04f);
-    P_ExpectTrue("left from straight turns positive", car->turn_speed > 0.f && car->curvature > 0.f);
+    ExpectTrue("left from straight turns positive", car->turn_speed > 0.f && car->curvature > 0.f);
     car->curvature = 3.f;
     ControlCar2(car, 0, 0.04f);
-    P_ExpectNear("curvature clamps at +maxcurve", car->curvature, 0.5);
+    ExpectNear("curvature clamps at +maxcurve", car->curvature, 0.5, 1e-5);
 }
 
 static void test_portable_control_car3_steering(void) {
@@ -238,14 +238,14 @@ static void test_portable_control_car3_steering(void) {
     car->turn_speed = 0.2f;
 
     ControlCar3(car, 0, 0.04f);
-    P_ExpectNear("no steering key zeroes the turn speed", car->turn_speed, 0.0);
+    ExpectNear("no steering key zeroes the turn speed", car->turn_speed, 0.0, 1e-5);
     car->keys.right = 1;
     ControlCar3(car, 0, 0.04f);
-    P_ExpectTrue("right turns negative", car->turn_speed < 0.f && car->curvature < 0.f);
+    ExpectTrue("right turns negative", car->turn_speed < 0.f && car->curvature < 0.f);
     car->curvature = -3.f;
     ControlCar3(car, 0, 0.04f);
-    P_ExpectNear("curvature clamps at -maxcurve", car->curvature, -0.5);
-    P_ExpectNear("steering never touches the acceleration force", car->acc_force, 0.0);
+    ExpectNear("curvature clamps at -maxcurve", car->curvature, -0.5, 1e-5);
+    ExpectNear("steering never touches the acceleration force", car->acc_force, 0.0, 1e-5);
 }
 
 static void test_portable_control_car4_steering(void) {
@@ -260,19 +260,19 @@ static void test_portable_control_car4_steering(void) {
 
     car->joystick.left = 32768;
     ControlCar4(car, 0, 0.04f);
-    P_ExpectNear("joystick left sets curvature to (stick / 65536)^2 of maxcurve", car->curvature, 0.25 * 0.5);
+    ExpectNear("joystick left sets curvature to (stick / 65536)^2 of maxcurve", car->curvature, 0.25 * 0.5, 1e-5);
     car->joystick.left = -1;
     car->joystick.right = 65535;
     ControlCar4(car, 0, 0.04f);
-    P_ExpectNear("joystick right is the mirror image", car->curvature, -(65535.0 * 65535.0 / 4294967300.0) * 0.5);
+    ExpectNear("joystick right is the mirror image", car->curvature, -(65535.0 * 65535.0 / 4294967300.0) * 0.5, 1e-5);
     car->joystick.right = -1;
     car->keys.left = 1;
     car->curvature = 0.f;
     ControlCar4(car, 0, 0.04f);
-    P_ExpectTrue("left key from straight turns positive", car->curvature > 0.f);
+    ExpectTrue("left key from straight turns positive", car->curvature > 0.f);
     car->keys.left = 0;
     ControlCar4(car, 0, 0.04f);
-    P_ExpectNear("no steering key zeroes the turn speed", car->turn_speed, 0.0);
+    ExpectNear("no steering key zeroes the turn speed", car->turn_speed, 0.0, 1e-5);
 }
 
 static void test_portable_control_car5_steering(void) {
@@ -286,22 +286,22 @@ static void test_portable_control_car5_steering(void) {
     car->curvature = -0.2f;
 
     ControlCar5(car, 0, 0.04f);
-    P_ExpectTrue("with no key a negative curvature relaxes towards zero", car->curvature > -0.2f && car->curvature <= 0.f);
-    P_ExpectInt("the model leaves the left bit set", car->keys.left, 1);
+    ExpectTrue("with no key a negative curvature relaxes towards zero", car->curvature > -0.2f && car->curvature <= 0.f);
+    ExpectInt("the model leaves the left bit set", car->keys.left, 1);
     car->keys.left = 0;
     car->curvature = -0.2f;
     car->keys.holdw = 1;
     ControlCar5(car, 0, 0.04f);
-    P_ExpectNear("holdw keeps the curvature", car->curvature, -0.2);
+    ExpectNear("holdw keeps the curvature", car->curvature, -0.2, 1e-5);
     car->keys.holdw = 0;
     car->keys.left = 0; /* the previous call set it again */
     car->curvature = 0.001f;
     ControlCar5(car, 0, 0.04f);
-    P_ExpectNear("relaxing never overshoots zero", car->curvature, 0.0);
+    ExpectNear("relaxing never overshoots zero", car->curvature, 0.0, 1e-5);
     car->keys.left = 0;
     car->keys.acc = 1;
     ControlCar5(car, 0, 0.04f);
-    P_ExpectNear("accelerate", car->acc_force, 14.0);
+    ExpectNear("accelerate", car->acc_force, 14.0, 1e-5);
 }
 
 /* CalcEngineForce: gear 0 or no revs gives no force; a negative gear without the reverse flag flips
@@ -326,15 +326,15 @@ static void test_portable_calc_engine_force(void) {
 
     CalcEngineForce(car, 0.04f);
     torque = 3000.0 * 3000.0 * -1e-8 - 0.2;
-    P_ExpectNear("brake force starts at the initial brake", car->brake_force, 3.0);
-    P_ExpectNear("braking snaps the revs to the target", car->revs, 1234.0);
-    P_ExpectNear("engine torque with no throttle", car->torque, torque);
-    P_ExpectNear("acceleration force = ratio * torque / gear", car->acc_force, 2.0 * torque / 2.0);
+    ExpectNear("brake force starts at the initial brake", car->brake_force, 3.0, 1e-5);
+    ExpectNear("braking snaps the revs to the target", car->revs, 1234.0, 1e-5);
+    ExpectNear("engine torque with no throttle", car->torque, torque, 1e-5);
+    ExpectNear("acceleration force = ratio * torque / gear", car->acc_force, 2.0 * torque / 2.0, 1e-5);
 
     car->keys.dec = 0;
     car->revs = 3000.f;
     CalcEngineForce(car, 0.04f);
-    P_ExpectNear("no brake key releases the brake", car->brake_force, 0.0);
+    ExpectNear("no brake key releases the brake", car->brake_force, 0.0, 1e-5);
 
     car->gear = -1;
     car->keys.backwards = 0;
@@ -344,15 +344,15 @@ static void test_portable_calc_engine_force(void) {
     car->joystick.dec = -1;
     car->revs = 3000.f;
     CalcEngineForce(car, 0.04f);
-    P_ExpectInt("reverse gear sets the reverse flag", car->keys.backwards, 1);
-    P_ExpectInt("accelerate becomes brake", car->keys.acc, 0);
-    P_ExpectInt("brake becomes accelerate", car->keys.dec, 1);
+    ExpectInt("reverse gear sets the reverse flag", car->keys.backwards, 1);
+    ExpectInt("accelerate becomes brake", car->keys.acc, 0);
+    ExpectInt("brake becomes accelerate", car->keys.dec, 1);
 
     car->gear = 3;
     car->revs = 0.f;
     CalcEngineForce(car, 0.04f);
-    P_ExpectInt("no revs falls back to neutral", car->gear, 0);
-    P_ExpectNear("and gives no force", car->acc_force, 0.0);
+    ExpectInt("no revs falls back to neutral", car->gear, 0);
+    ExpectNear("and gives no force", car->acc_force, 0.0, 1e-5);
 }
 
 /* FindNearestVertex: index of the vertex closest to the point; the first of equally close ones wins
@@ -369,7 +369,7 @@ static void test_portable_find_nearest_vertex(void) {
     point.v[0] = 1.f;
     point.v[1] = 1.f;
     point.v[2] = 1.f;
-    P_ExpectInt("empty model", FindNearestVertex(&point, model), 0);
+    ExpectInt("empty model", FindNearestVertex(&point, model), 0);
 
     model->nvertices = 5;
     vertices[0].p.v[0] = 9.f;
@@ -381,11 +381,11 @@ static void test_portable_find_nearest_vertex(void) {
     vertices[4].p.v[0] = 1.f;
     vertices[4].p.v[1] = 1.f;
     vertices[4].p.v[2] = 1.5f;
-    P_ExpectInt("nearest vertex, first of a tie", FindNearestVertex(&point, model), 3);
+    ExpectInt("nearest vertex, first of a tie", FindNearestVertex(&point, model), 3);
     point.v[0] = 3.f;
     point.v[1] = 0.f;
     point.v[2] = 0.f;
-    P_ExpectInt("first of two equally close vertices", FindNearestVertex(&point, model), 1);
+    ExpectInt("first of two equally close vertices", FindNearestVertex(&point, model), 1);
 }
 
 /* FUN_004f3740 (smash UV solve): pIndices is the leading axis[3] of a tSmash_uv_map, whose plane[4]
@@ -419,9 +419,9 @@ static void test_portable_smash_uv_solve(void) {
     result[0] = result[1] = result[2] = -99.f;
 
     FUN_004f3740(uv->axis, transform, point, result);
-    P_ExpectNear("axis0 coordinate (written at result[2])", result[2], 2.5 - 0.5);
-    P_ExpectNear("axis1 coordinate (written at result[0])", result[0], 3.0 + 1.0);
-    P_ExpectNear("axis2 coordinate from the plane equation", result[1], (4.0 - 3.0 * 2.0 - 1.0 * 4.0) / 2.0);
+    ExpectNear("axis0 coordinate (written at result[2])", result[2], 2.5 - 0.5, 1e-5);
+    ExpectNear("axis1 coordinate (written at result[0])", result[0], 3.0 + 1.0, 1e-5);
+    ExpectNear("axis2 coordinate from the plane equation", result[1], (4.0 - 3.0 * 2.0 - 1.0 * 4.0) / 2.0, 1e-5);
 }
 
 /* SoftnessOfNearestPointCB: lowers the context's distance (and takes the crush entry's softness) when
@@ -447,11 +447,11 @@ static void test_portable_softness_of_nearest_point(void) {
     point = P_NEW(br_vector3);
     context = P_NEW(tSoftnessOfNearestPointCB_Context);
 
-    P_ExpectInt("no user data", (int)SoftnessOfNearestPointCB(actor, point, context), 0);
+    ExpectInt("no user data", (int)SoftnessOfNearestPointCB(actor, point, context), 0);
     actor->user = user;
-    P_ExpectInt("no crush data", (int)SoftnessOfNearestPointCB(actor, point, context), 0);
+    ExpectInt("no crush data", (int)SoftnessOfNearestPointCB(actor, point, context), 0);
     user->crush_data = crush;
-    P_ExpectInt("no model", (int)SoftnessOfNearestPointCB(actor, point, context), 0);
+    ExpectInt("no model", (int)SoftnessOfNearestPointCB(actor, point, context), 0);
     user->models[0] = model;
 
     crush->softness_factor = 0.75f;
@@ -468,15 +468,15 @@ static void test_portable_softness_of_nearest_point(void) {
     context->point = context_point;
     context->distance = 100.f;
     context->softness_factor = 0.f;
-    P_ExpectInt("returns 0", (int)SoftnessOfNearestPointCB(actor, point, context), 0);
-    P_ExpectNear("distance is the squared distance to the nearest vertex", context->distance, 0.25);
-    P_ExpectNear("softness comes from the crush entry", context->softness_factor, 0.75);
+    ExpectInt("returns 0", (int)SoftnessOfNearestPointCB(actor, point, context), 0);
+    ExpectNear("distance is the squared distance to the nearest vertex", context->distance, 0.25, 1e-5);
+    ExpectNear("softness comes from the crush entry", context->softness_factor, 0.75, 1e-5);
 
     context->distance = 0.1f;
     context->softness_factor = 9.f;
     SoftnessOfNearestPointCB(actor, point, context);
-    P_ExpectNear("a vertex that is not nearer leaves the distance", context->distance, 0.1);
-    P_ExpectNear("and the softness", context->softness_factor, 9.0);
+    ExpectNear("a vertex that is not nearer leaves the distance", context->distance, 0.1, 1e-5);
+    ExpectNear("and the softness", context->softness_factor, 9.0, 1e-5);
 
     model->bounds.min.v[0] = model->bounds.min.v[1] = model->bounds.min.v[2] = 0.f;
     model->bounds.max.v[0] = model->bounds.max.v[1] = model->bounds.max.v[2] = 0.f;
@@ -484,8 +484,8 @@ static void test_portable_softness_of_nearest_point(void) {
     vertices[0].p.v[2] = 0.f;
     context->distance = 0.5f;
     SoftnessOfNearestPointCB(actor, point, context);
-    P_ExpectNear("a model whose bounds are too far away is skipped", context->distance, 0.5);
-    P_ExpectNear("and the softness is untouched", context->softness_factor, 9.0);
+    ExpectNear("a model whose bounds are too far away is skipped", context->distance, 0.5, 1e-5);
+    ExpectNear("and the softness is untouched", context->softness_factor, 9.0, 1e-5);
 }
 
 /* RemoveCarFromCrushLists: drops every entry of the car from the seven crush/detach lists, keeping the
@@ -552,18 +552,18 @@ static void test_portable_remove_car_from_crush_lists(void) {
 
     RemoveCarFromCrushLists(a);
 
-    P_ExpectTrue("net detach list", P_ListKept(gNet_crush_detach_list, sizeof(gNet_crush_detach_list[0]), offsetof(tCrush_net_detach_list_item, car), gCount_net_crush_detach_list, b, kept_tags, 2));
-    P_ExpectTrue("net semi detach bit list", P_ListKept(gNet_crush_semi_detach_bit_list, sizeof(gNet_crush_semi_detach_bit_list[0]), offsetof(tCrush_net_semi_detach_bit_list_item, car), gCount_net_crush_semi_detach_bit_list, b, kept_tags, 2));
-    P_ExpectTrue("net full detach bit list", P_ListKept(gNet_crush_full_detach_bit_list, sizeof(gNet_crush_full_detach_bit_list[0]), offsetof(tCrush_net_full_detach_bit_list_item, car), gCount_net_crush_full_detach_bit_list, b, kept_tags, 2));
-    P_ExpectTrue("net reattach bit list", P_ListKept(gNet_crush_reattach_bit_list, sizeof(gNet_crush_reattach_bit_list[0]), offsetof(tCrush_net_reattach_bit_list_item, car), gCount_net_crush_reattach_bit_list, b, kept_tags, 2));
-    P_ExpectTrue("detach list", P_ListKept(gCrush_detach_list, sizeof(gCrush_detach_list[0]), offsetof(tCrush_detach_list_item, car), gCount_crush_detach_list, b, kept_tags, 2));
-    P_ExpectTrue("toggled doors", P_ListKept(gToggled_doors, sizeof(gToggled_doors[0]), offsetof(tToggled_door, car), gCount_toggled_doors, b, kept_tags, 2));
-    P_ExpectTrue("car damage crush list", P_ListKept(gCar_damage_crush_list, sizeof(gCar_damage_crush_list[0]), offsetof(tCar_damge_crush_list_item, car), gCount_car_damage_crush_list, b, kept_tags, 2));
+    ExpectTrue("net detach list", P_ListKept(gNet_crush_detach_list, sizeof(gNet_crush_detach_list[0]), offsetof(tCrush_net_detach_list_item, car), gCount_net_crush_detach_list, b, kept_tags, 2));
+    ExpectTrue("net semi detach bit list", P_ListKept(gNet_crush_semi_detach_bit_list, sizeof(gNet_crush_semi_detach_bit_list[0]), offsetof(tCrush_net_semi_detach_bit_list_item, car), gCount_net_crush_semi_detach_bit_list, b, kept_tags, 2));
+    ExpectTrue("net full detach bit list", P_ListKept(gNet_crush_full_detach_bit_list, sizeof(gNet_crush_full_detach_bit_list[0]), offsetof(tCrush_net_full_detach_bit_list_item, car), gCount_net_crush_full_detach_bit_list, b, kept_tags, 2));
+    ExpectTrue("net reattach bit list", P_ListKept(gNet_crush_reattach_bit_list, sizeof(gNet_crush_reattach_bit_list[0]), offsetof(tCrush_net_reattach_bit_list_item, car), gCount_net_crush_reattach_bit_list, b, kept_tags, 2));
+    ExpectTrue("detach list", P_ListKept(gCrush_detach_list, sizeof(gCrush_detach_list[0]), offsetof(tCrush_detach_list_item, car), gCount_crush_detach_list, b, kept_tags, 2));
+    ExpectTrue("toggled doors", P_ListKept(gToggled_doors, sizeof(gToggled_doors[0]), offsetof(tToggled_door, car), gCount_toggled_doors, b, kept_tags, 2));
+    ExpectTrue("car damage crush list", P_ListKept(gCar_damage_crush_list, sizeof(gCar_damage_crush_list[0]), offsetof(tCar_damge_crush_list_item, car), gCount_car_damage_crush_list, b, kept_tags, 2));
 
     RemoveCarFromCrushLists(b);
-    P_ExpectInt("removing the last car empties the net detach list", gCount_net_crush_detach_list, 0);
-    P_ExpectInt("and the toggled doors", gCount_toggled_doors, 0);
-    P_ExpectInt("and the car damage crush list", gCount_car_damage_crush_list, 0);
+    ExpectInt("removing the last car empties the net detach list", gCount_net_crush_detach_list, 0);
+    ExpectInt("and the toggled doors", gCount_toggled_doors, 0);
+    ExpectInt("and the car damage crush list", gCount_car_damage_crush_list, 0);
     gCount_net_crush_semi_detach_bit_list = 0;
     gCount_net_crush_full_detach_bit_list = 0;
     gCount_net_crush_reattach_bit_list = 0;
@@ -581,26 +581,26 @@ static void test_portable_quantize_within_bounds(void) {
     value = (float*)P_Alloc(sizeof(float));
 
     *value = 3.7f;
-    P_ExpectInt("in range", QuantizeWithinBounds(2.5f, 0.f, 10.f, value), 1);
-    P_ExpectNear("snaps to the nearest multiple of 2.5", *value, 2.5);
+    ExpectInt("in range", QuantizeWithinBounds(2.5f, 0.f, 10.f, value), 1);
+    ExpectNear("snaps to the nearest multiple of 2.5", *value, 2.5, 1e-5);
     *value = 4.f;
-    P_ExpectInt("in range, rounds up", QuantizeWithinBounds(2.5f, 0.f, 10.f, value), 1);
-    P_ExpectNear("snaps up", *value, 5.0);
+    ExpectInt("in range, rounds up", QuantizeWithinBounds(2.5f, 0.f, 10.f, value), 1);
+    ExpectNear("snaps up", *value, 5.0, 1e-5);
     *value = 10.f;
-    P_ExpectInt("the max edge is allowed", QuantizeWithinBounds(2.5f, 0.f, 10.f, value), 1);
-    P_ExpectNear("max stays", *value, 10.0);
+    ExpectInt("the max edge is allowed", QuantizeWithinBounds(2.5f, 0.f, 10.f, value), 1);
+    ExpectNear("max stays", *value, 10.0, 1e-5);
     *value = -10.f;
-    P_ExpectInt("far below the bounds", QuantizeWithinBounds(2.5f, 0.f, 10.f, value), 0);
-    P_ExpectNear("value untouched", *value, -10.0);
+    ExpectInt("far below the bounds", QuantizeWithinBounds(2.5f, 0.f, 10.f, value), 0);
+    ExpectNear("value untouched", *value, -10.0, 1e-5);
     *value = 20.f;
-    P_ExpectInt("far above the bounds", QuantizeWithinBounds(2.5f, 0.f, 10.f, value), 0);
-    P_ExpectNear("value untouched", *value, 20.0);
+    ExpectInt("far above the bounds", QuantizeWithinBounds(2.5f, 0.f, 10.f, value), 0);
+    ExpectNear("value untouched", *value, 20.0, 1e-5);
     *value = -0.3f;
-    P_ExpectInt("just below min still snaps (truncation toward zero)", QuantizeWithinBounds(2.5f, 0.f, 10.f, value), 1);
-    P_ExpectNear("to min", *value, 0.0);
+    ExpectInt("just below min still snaps (truncation toward zero)", QuantizeWithinBounds(2.5f, 0.f, 10.f, value), 1);
+    ExpectNear("to min", *value, 0.0, 1e-5);
     *value = 0.8f;
-    P_ExpectInt("a quantum larger than the range gives one cell", QuantizeWithinBounds(5.f, 0.f, 1.f, value), 1);
-    P_ExpectNear("rounds to the far edge", *value, 1.0);
+    ExpectInt("a quantum larger than the range gives one cell", QuantizeWithinBounds(5.f, 0.f, 1.f, value), 1);
+    ExpectNear("rounds to the far edge", *value, 1.0, 1e-5);
 }
 
 /* ARApplyFlap: adds the angle to the flap's accumulated angle, then rebuilds the flap actor's matrix:
@@ -660,32 +660,32 @@ static void test_portable_ar_apply_flap(void) {
     P_MakeFlap(&set);
 
     ARApplyFlap(set.actor, 0x4000);
-    P_ExpectInt("the angle is accumulated", set.flap->field_0x4, 0x4000);
-    P_ExpectNear("attach point x", set.actor->t.t.mat.m[3][0], 5.0);
-    P_ExpectNear("attach point y", set.actor->t.t.mat.m[3][1], 6.0);
-    P_ExpectNear("attach point z", set.actor->t.t.mat.m[3][2], 7.0);
-    P_ExpectNear("a quarter turn about y: m00", set.actor->t.t.mat.m[0][0], 0.0);
-    P_ExpectNear("a quarter turn about y: m11", set.actor->t.t.mat.m[1][1], 1.0);
-    P_ExpectNear("a quarter turn about y: |m02|", fabs(set.actor->t.t.mat.m[0][2]), 1.0);
+    ExpectInt("the angle is accumulated", set.flap->field_0x4, 0x4000);
+    ExpectNear("attach point x", set.actor->t.t.mat.m[3][0], 5.0, 1e-5);
+    ExpectNear("attach point y", set.actor->t.t.mat.m[3][1], 6.0, 1e-5);
+    ExpectNear("attach point z", set.actor->t.t.mat.m[3][2], 7.0, 1e-5);
+    ExpectNear("a quarter turn about y: m00", set.actor->t.t.mat.m[0][0], 0.0, 1e-5);
+    ExpectNear("a quarter turn about y: m11", set.actor->t.t.mat.m[1][1], 1.0, 1e-5);
+    ExpectNear("a quarter turn about y: |m02|", fabs(set.actor->t.t.mat.m[0][2]), 1.0, 1e-5);
 
     ARApplyFlap(set.actor, 0x4000);
-    P_ExpectInt("the angle keeps accumulating", set.flap->field_0x4, 0x8000);
-    P_ExpectNear("a half turn about y: m00", set.actor->t.t.mat.m[0][0], -1.0);
+    ExpectInt("the angle keeps accumulating", set.flap->field_0x4, 0x8000);
+    ExpectNear("a half turn about y: m00", set.actor->t.t.mat.m[0][0], -1.0, 1e-5);
 
     set.flap->hinge1 = set.flap->hinge0;
     ARApplyFlap(set.actor, 0);
-    P_ExpectNear("a degenerate hinge falls back to the x axis (m00 stays 1)", set.actor->t.t.mat.m[0][0], 1.0);
+    ExpectNear("a degenerate hinge falls back to the x axis (m00 stays 1)", set.actor->t.t.mat.m[0][0], 1.0, 1e-5);
 
     memcpy(&before, &set.actor->t.t.mat, sizeof(before));
     set.crush->flap_data = NULL;
     ARApplyFlap(set.actor, 0x1000);
-    P_ExpectTrue("no flap data leaves the matrix", memcmp(&before, &set.actor->t.t.mat, sizeof(before)) == 0);
+    ExpectTrue("no flap data leaves the matrix", memcmp(&before, &set.actor->t.t.mat, sizeof(before)) == 0);
     set.user->crush_data = NULL;
     ARApplyFlap(set.actor, 0x1000);
-    P_ExpectTrue("no crush data leaves the matrix", memcmp(&before, &set.actor->t.t.mat, sizeof(before)) == 0);
+    ExpectTrue("no crush data leaves the matrix", memcmp(&before, &set.actor->t.t.mat, sizeof(before)) == 0);
     set.actor->user = NULL;
     ARApplyFlap(set.actor, 0x1000);
-    P_ExpectTrue("no user data leaves the matrix", memcmp(&before, &set.actor->t.t.mat, sizeof(before)) == 0);
+    ExpectTrue("no user data leaves the matrix", memcmp(&before, &set.actor->t.t.mat, sizeof(before)) == 0);
 }
 
 /* FUN_00433b90: shifts every vertex so the model's bounds centre lands on pOffset, then marks the model
@@ -712,20 +712,20 @@ static void test_portable_recentre_model(void) {
     offset.v[0] = offset.v[1] = offset.v[2] = 10.f;
 
     FUN_00433b90(model, &offset);
-    P_ExpectNear("vertex 0 x", vertices[0].p.v[0], 9.0);
-    P_ExpectNear("vertex 0 y", vertices[0].p.v[1], 8.0);
-    P_ExpectNear("vertex 0 z", vertices[0].p.v[2], 7.0);
-    P_ExpectNear("vertex 1 x", vertices[1].p.v[0], 11.0);
-    P_ExpectNear("vertex 1 y", vertices[1].p.v[1], 12.0);
-    P_ExpectNear("vertex 1 z", vertices[1].p.v[2], 13.0);
-    P_ExpectInt("the model becomes custom", (model->flags & BR_MODF_CUSTOM) != 0, 1);
-    P_ExpectPtr("with the jit update as callback", (const void*)model->custom, (const void*)JitModelUpdate);
+    ExpectNear("vertex 0 x", vertices[0].p.v[0], 9.0, 1e-5);
+    ExpectNear("vertex 0 y", vertices[0].p.v[1], 8.0, 1e-5);
+    ExpectNear("vertex 0 z", vertices[0].p.v[2], 7.0, 1e-5);
+    ExpectNear("vertex 1 x", vertices[1].p.v[0], 11.0, 1e-5);
+    ExpectNear("vertex 1 y", vertices[1].p.v[1], 12.0, 1e-5);
+    ExpectNear("vertex 1 z", vertices[1].p.v[2], 13.0, 1e-5);
+    ExpectInt("the model becomes custom", (model->flags & BR_MODF_CUSTOM) != 0, 1);
+    ExpectPtr("with the jit update as callback", (const void*)model->custom, (const void*)JitModelUpdate);
 
     model->custom = NULL;
     model->user = changed;
     FUN_00433b90(model, &offset);
-    P_ExpectInt("an already custom model with a user word gets it set", *changed, 1);
-    P_ExpectPtr("and keeps its callback", (const void*)model->custom, NULL);
+    ExpectInt("an already custom model with a user word gets it set", *changed, 1);
+    ExpectPtr("and keeps its callback", (const void*)model->custom, NULL);
 }
 
 /* ComputeSplitEdgeIntersections: the two points where a split plane's +-epsilon offsets cut the edge
@@ -752,14 +752,14 @@ static void test_portable_compute_split_edge_intersections(void) {
     ComputeSplitEdgeIntersections(&out[0], &out[1], &in[0], &in[1], 1.f, -1.f);
     t_pos = (1.0 - eps) / 2.0;
     t_neg = (1.0 + eps) / 2.0;
-    P_ExpectNear("positive cut x", out[0].v[0], 4.0 * t_pos);
-    P_ExpectNear("positive cut y", out[0].v[1], 8.0 * t_pos);
-    P_ExpectNear("positive cut z", out[0].v[2], 12.0 * t_pos);
-    P_ExpectNear("negative cut x", out[1].v[0], 4.0 * t_neg);
-    P_ExpectNear("negative cut y", out[1].v[1], 8.0 * t_neg);
-    P_ExpectNear("negative cut z", out[1].v[2], 12.0 * t_neg);
-    P_ExpectTrue("the positive cut is nearer the positive point", out[0].v[0] < out[1].v[0]);
-    P_ExpectTrue("the offsets are the +- epsilon of the signed distance", gFLOAT_00589aa4 == -gFLOAT_00589aa0);
+    ExpectNear("positive cut x", out[0].v[0], 4.0 * t_pos, 1e-5);
+    ExpectNear("positive cut y", out[0].v[1], 8.0 * t_pos, 1e-5);
+    ExpectNear("positive cut z", out[0].v[2], 12.0 * t_pos, 1e-5);
+    ExpectNear("negative cut x", out[1].v[0], 4.0 * t_neg, 1e-5);
+    ExpectNear("negative cut y", out[1].v[1], 8.0 * t_neg, 1e-5);
+    ExpectNear("negative cut z", out[1].v[2], 12.0 * t_neg, 1e-5);
+    ExpectTrue("the positive cut is nearer the positive point", out[0].v[0] < out[1].v[0]);
+    ExpectTrue("the offsets are the +- epsilon of the signed distance", gFLOAT_00589aa4 == -gFLOAT_00589aa0);
 }
 
 /* MungeSmashEdgeTriggers: once per physics tick, zeroes every track-smashable's trigger time
@@ -784,15 +784,15 @@ static void test_portable_munge_smash_edge_triggers(void) {
     gLast_munge_smash_edge_triggers = 99;
 
     MungeSmashEdgeTriggers(50);
-    P_ExpectInt("an unset trigger stays unset", (long)items[0].field_0x10, 0);
-    P_ExpectInt("a trigger equal to the time is kept", (long)items[1].field_0x10, 50);
-    P_ExpectInt("a stale trigger is cleared", (long)items[2].field_0x10, 0);
-    P_ExpectInt("items past the count are untouched", (long)items[3].field_0x10, 88);
-    P_ExpectInt("the tick is remembered", (long)gLast_munge_smash_edge_triggers, 100);
+    ExpectInt("an unset trigger stays unset", (long)items[0].field_0x10, 0);
+    ExpectInt("a trigger equal to the time is kept", (long)items[1].field_0x10, 50);
+    ExpectInt("a stale trigger is cleared", (long)items[2].field_0x10, 0);
+    ExpectInt("items past the count are untouched", (long)items[3].field_0x10, 88);
+    ExpectInt("the tick is remembered", (long)gLast_munge_smash_edge_triggers, 100);
 
     items[2].field_0x10 = 66;
     MungeSmashEdgeTriggers(50);
-    P_ExpectInt("a second call in the same tick does nothing", (long)items[2].field_0x10, 66);
+    ExpectInt("a second call in the same tick does nothing", (long)items[2].field_0x10, 66);
 
     gTrack_smashable_environment_specs = saved_items;
     gCount_track_smashable_environment_specs = saved_count;
@@ -827,25 +827,25 @@ static void test_portable_fragment_flight(void) {
     dt = 10.0 * 0.001;
 
     FUN_004eff30(fragment, 500, 10.f);
-    P_ExpectNear("x moves along the velocity", actor->t.t.translate.t.v[0], 1.0 + 10.0 * dt / 6.9);
-    P_ExpectNear("y follows the velocity and gravity", actor->t.t.translate.t.v[1], 2.0 + (20.0 * dt - 2.0 * dt * dt * 4.9) / 6.9);
-    P_ExpectNear("z moves along the velocity", actor->t.t.translate.t.v[2], 3.0 - 30.0 * dt / 6.9);
-    P_ExpectNear("gravity lowers the vertical velocity", fragment->v.v[1], 20.0 - dt * 2.0 * 9.8);
-    P_ExpectInt("a fragment still within its time is drawn", actor->render_style, BR_RSTYLE_FACES);
-    P_ExpectNear("no spin keeps the matrix", actor->t.t.mat.m[0][0], 1.0);
+    ExpectNear("x moves along the velocity", actor->t.t.translate.t.v[0], 1.0 + 10.0 * dt / 6.9, 1e-5);
+    ExpectNear("y follows the velocity and gravity", actor->t.t.translate.t.v[1], 2.0 + (20.0 * dt - 2.0 * dt * dt * 4.9) / 6.9, 1e-5);
+    ExpectNear("z moves along the velocity", actor->t.t.translate.t.v[2], 3.0 - 30.0 * dt / 6.9, 1e-5);
+    ExpectNear("gravity lowers the vertical velocity", fragment->v.v[1], 20.0 - dt * 2.0 * 9.8, 1e-5);
+    ExpectInt("a fragment still within its time is drawn", actor->render_style, BR_RSTYLE_FACES);
+    ExpectNear("no spin keeps the matrix", actor->t.t.mat.m[0][0], 1.0, 1e-5);
 
     FUN_004eff30(fragment, 1000, 10.f);
-    P_ExpectInt("an expired fragment is hidden", actor->render_style, BR_RSTYLE_NONE);
+    ExpectInt("an expired fragment is hidden", actor->render_style, BR_RSTYLE_NONE);
 
     fragment->field_0x34 = 1;
     actor->t.t.translate.t.v[0] = 1.f;
     FUN_004eff30(fragment, 500, 10.f);
-    P_ExpectNear("a frozen fragment does not move", actor->t.t.translate.t.v[0], 1.0);
+    ExpectNear("a frozen fragment does not move", actor->t.t.translate.t.v[0], 1.0, 1e-5);
 
     fragment->field_0x34 = 0;
     actor->t.t.translate.t.v[0] = 1.f;
     FUN_004eff30(fragment, 500, 0.f);
-    P_ExpectNear("zero delta time does not move it either", actor->t.t.translate.t.v[0], 1.0);
+    ExpectNear("zero delta time does not move it either", actor->t.t.translate.t.v[0], 1.0, 1e-5);
 
     fragment->v.v[0] = fragment->v.v[1] = fragment->v.v[2] = 0.f;
     fragment->omega.v[1] = (float)(1.5707963267948966 / dt); /* a quarter turn about y this tick */
@@ -854,10 +854,10 @@ static void test_portable_fragment_flight(void) {
     actor->t.t.translate.t.v[2] = 3.f;
     gGravity_multiplier = 0.f;
     FUN_004eff30(fragment, 500, 10.f);
-    P_ExpectNear("spin keeps the translation (x)", actor->t.t.translate.t.v[0], 1.0);
-    P_ExpectNear("spin keeps the translation (y)", actor->t.t.translate.t.v[1], 2.0);
-    P_ExpectNear("spin keeps the translation (z)", actor->t.t.translate.t.v[2], 3.0);
-    P_ExpectTrue("a quarter turn about y rotates the matrix", fabs(actor->t.t.mat.m[0][0]) < 1e-2 && fabs(fabs(actor->t.t.mat.m[0][2]) - 1.0) < 1e-2);
+    ExpectNear("spin keeps the translation (x)", actor->t.t.translate.t.v[0], 1.0, 1e-5);
+    ExpectNear("spin keeps the translation (y)", actor->t.t.translate.t.v[1], 2.0, 1e-5);
+    ExpectNear("spin keeps the translation (z)", actor->t.t.translate.t.v[2], 3.0, 1e-5);
+    ExpectTrue("a quarter turn about y rotates the matrix", fabs(actor->t.t.mat.m[0][0]) < 1e-2 && fabs(fabs(actor->t.t.mat.m[0][2]) - 1.0) < 1e-2);
     gGravity_multiplier = saved_gravity;
 }
 
