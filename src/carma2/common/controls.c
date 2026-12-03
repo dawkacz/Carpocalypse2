@@ -7447,35 +7447,36 @@ void C2_HOOK_FASTCALL PrevPedCam(void) {
 br_vector3 gPredist_point;
 
 // FUNCTION: CARMA2_HW 0x004d62e0
+/* Select the closest pedestrian to `gProgram_state.current_car.pos` within
+ * 1e7 squared units (`0x4b189680`), storing its index in `gSelected_ped` and
+ * setting `gPed_nearness = 1`. */
 void C2_NAKED C2_HOOK_FASTCALL FindNearestPed(void) {
 #ifndef CARPOCALYPSE2_MATCHING
     int count;
     int i;
     int best;
-    tU32 predist;
+    float predist;
     tPedestrian* p;
 
     count = gPed_count;
     if (count == 0) {
         return;
     }
-    i = 0;
-    predist = 0x4b189680;
-    if (i < count) {
-        best = predist;
-        do {
-            float dist;
+    /* 0x4b189680 in IEEE-754 float is 10000000.0f; keep both typed to avoid
+     * strict-aliasing UB while matching the fallback sentinel if none are closer. */
+    predist = 10000000.0f;
+    best = 0x4b189680;
+    for (i = 0; i < count; i += 1) {
+        float dist;
 
-            p = &gPedestrian_array[i];
-            dist = (p->pos.v[0] - gProgram_state.current_car.pos.v[0]) * (p->pos.v[0] - gProgram_state.current_car.pos.v[0])
-                 + (p->pos.v[1] - gProgram_state.current_car.pos.v[1]) * (p->pos.v[1] - gProgram_state.current_car.pos.v[1])
-                 + (p->pos.v[2] - gProgram_state.current_car.pos.v[2]) * (p->pos.v[2] - gProgram_state.current_car.pos.v[2]);
-            if (dist < *(float*)&predist) {
-                *(float*)&predist = dist;
-                best = i;
-            }
-            i += 1;
-        } while (i < count);
+        p = &gPedestrian_array[i];
+        dist = (p->pos.v[0] - gProgram_state.current_car.pos.v[0]) * (p->pos.v[0] - gProgram_state.current_car.pos.v[0])
+             + (p->pos.v[1] - gProgram_state.current_car.pos.v[1]) * (p->pos.v[1] - gProgram_state.current_car.pos.v[1])
+             + (p->pos.v[2] - gProgram_state.current_car.pos.v[2]) * (p->pos.v[2] - gProgram_state.current_car.pos.v[2]);
+        if (dist < predist) {
+            predist = dist;
+            best = i;
+        }
     }
     gSelected_ped = best;
     gPed_nearness = 1;

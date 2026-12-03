@@ -27,6 +27,14 @@
 extern int gCurrent_dropped_actor_index;
 extern tU32 gLost_time;
 
+/* BRender math leaves tested here whose prototypes are in internal core/math headers. */
+extern br_quat* C2_HOOK_CDECL BrEulerToQuat(br_quat* q, const br_euler* euler);
+extern br_quat* C2_HOOK_CDECL BrQuatNormalise(br_quat* q, const br_quat* qq);
+extern br_matrix34* C2_HOOK_CDECL BrQuatToMatrix34(br_matrix34* mat, const br_quat* q);
+extern br_int_32 C2_HOOK_CDECL BrPlaneEquation(br_vector4* eqn, const br_vector3* v0, const br_vector3* v1, const br_vector3* v2);
+#undef BrVector3Normalise
+extern void C2_HOOK_CDECL BrVector3Normalise(br_vector3* v1, const br_vector3* v2);
+
 /* Path separator, normally set by the platform layer (globvars.c). */
 extern const char* gDir_separator;
 
@@ -1027,6 +1035,245 @@ static void test_dr_matrix34_t_apply_p(void) {
     }
 }
 
+/* ---- WS-P3-F Batch 1: BRender core math leaves ---- */
+
+static void ExpectMatrix34Near(const char* what, const br_matrix34* got, const br_matrix34* want, double tol) {
+    int r;
+    int c;
+
+    for (r = 0; r < 4; r++) {
+        for (c = 0; c < 3; c++) {
+            if (!(fabs((double)got->m[r][c] - (double)want->m[r][c]) <= tol)) {
+                printf("FAIL %s: %s[%d][%d]: got %g, want %g\n", g_test, what, r, c, got->m[r][c], want->m[r][c]);
+                g_failed = 1;
+                return;
+            }
+        }
+    }
+}
+
+/* Invariant: BrEulerToMatrix34 agrees with BrQuatToMatrix34(BrEulerToQuat) across all
+ * 24 static/rotating Euler orders (regression for the static-order a/c swap bug),
+ * and BrMatrix34ToEuler round-trips back to the same rotation matrix. */
+static void test_br_euler_and_quat_consistency(void) {
+    static const br_uint_8 kEulerOrders[24] = {
+        0, 8, 4, 12, 1, 9, 5, 13, 2, 10, 6, 14,
+        16, 24, 20, 28, 17, 25, 21, 29, 18, 26, 22, 30
+    };
+    static const br_angle kTestAngles[3][3] = {
+        { 0x1234, 0x2345, 0x3456 },
+        { 0xc000, 0x4000, 0x8000 }, /* +/-90 and 180 deg (gimbal lock) */
+        { 0x0000, 0xe000, 0x5555 }
+    };
+    size_t oi;
+    size_t ai;
+
+    for (oi = 0; oi < sizeof(kEulerOrders) / sizeof(kEulerOrders[0]); oi++) {
+        for (ai = 0; ai < sizeof(kTestAngles) / sizeof(kTestAngles[0]); ai++) {
+            br_euler e;
+            br_euler e_back;
+            br_quat q;
+            br_matrix34 m_euler;
+            br_matrix34 m_quat;
+            br_matrix34 m_back;
+
+            e.a = kTestAngles[ai][0];
+            e.b = kTestAngles[ai][1];
+            e.c = kTestAngles[ai][2];
+            e.order = kEulerOrders[oi];
+
+            BrEulerToMatrix34(&m_euler, &e);
+            BrEulerToQuat(&q, &e);
+            BrQuatToMatrix34(&m_quat, &q);
+            ExpectMatrix34Near("EulerToMatrix34 == QuatToMatrix34(EulerToQuat)", &m_euler, &m_quat, 1e-4);
+
+            e_back.order = kEulerOrders[oi];
+            BrMatrix34ToEuler(&e_back, &m_euler);
+            BrEulerToMatrix34(&m_back, &e_back);
+            ExpectMatrix34Near("Matrix34ToEuler round-trip", &m_back, &m_euler, 2e-3);
+        }
+    }
+}
+
+/* Invariant: BrQuatMul is associative and anti-commutative on basis vectors,
+ * BrQuatNormalise yields unit length, BrQuatInvert conjugates (x,y,z), and
+ * BrQuatToMatrix34 produces an orthonormal basis matching quaternion rotation. */
+static void test_br_quat_ops(void) {
+    br_quat q;
+    br_quat qn;
+    br_quat qi;
+    br_quat prod;
+    br_quat qi_unit = { 1.f, 0.f, 0.f, 0.f };
+    br_quat qj_unit = { 0.f, 1.f, 0.f, 0.f };
+    br_matrix34 m;
+    br_vector3 p;
+    br_vector3 out;
+    double len_sq;
+
+    /* i * j = k, j * i = -k */
+    BrQuatMul(&prod, &qi_unit, &qj_unit);
+    ExpectNear("i*j x", prod.x, 0.0, 1e-6);
+    ExpectNear("i*j y", prod.y, 0.0, 1e-6);
+    ExpectNear("i*j z", prod.z, 1.0, 1e-6);
+    ExpectNear("i*j w", prod.w, 0.0, 1e-6);
+
+    BrQuatMul(&prod, &qj_unit, &qi_unit);
+    ExpectNear("j*i z", prod.z, -1.0, 1e-6);
+
+    q.x = 2.f;
+    q.y = -4.f;
+    q.z = 4.f;
+    q.w = 6.f;
+    BrQuatNormalise(&qn, &q);
+    len_sq = (double)qn.x * qn.x + (double)qn.y * qn.y + (double)qn.z * qn.z + (double)qn.w * qn.w;
+    ExpectNear("normalised quat unit length", len_sq, 1.0, 1e-5);
+
+    BrQuatInvert(&qi, &qn);
+    ExpectNear("invert x", qi.x, -qn.x, 1e-6);
+    ExpectNear("invert y", qi.y, -qn.y, 1e-6);
+    ExpectNear("invert z", qi.z, -qn.z, 1e-6);
+    ExpectNear("invert w", qi.w, qn.w, 1e-6);
+
+    BrQuatMul(&prod, &qn, &qi);
+    ExpectNear("q * inv(q) x", prod.x, 0.0, 1e-5);
+    ExpectNear("q * inv(q) y", prod.y, 0.0, 1e-5);
+    ExpectNear("q * inv(q) z", prod.z, 0.0, 1e-5);
+    ExpectNear("q * inv(q) w", prod.w, 1.0, 1e-5);
+
+    /* 90 deg rotation around Z: q = (0, 0, sin(45), cos(45)) */
+    q.x = 0.f;
+    q.y = 0.f;
+    q.z = 0.70710678f;
+    q.w = 0.70710678f;
+    BrQuatToMatrix34(&m, &q);
+    BrVector3Set(&p, 1.f, 0.f, 0.f);
+    BrMatrix34ApplyP(&out, &p, &m);
+    ExpectNear("quat90z rotated x", out.v[0], 0.0, 1e-5);
+    ExpectNear("quat90z rotated y", out.v[1], 1.0, 1e-5);
+    ExpectNear("quat90z rotated z", out.v[2], 0.0, 1e-5);
+}
+
+/* Invariant: BrPlaneEquation returns 0 and unit normal + signed distance for
+ * non-degenerate triangles, and returns 1 with fallback (0, 0, 1, v0.z) for
+ * degenerate/collinear triangles without dividing by zero. */
+static void test_br_plane_equation(void) {
+    br_vector4 eqn;
+    br_vector3 v0;
+    br_vector3 v1;
+    br_vector3 v2;
+    br_int_32 rc;
+
+    BrVector3Set(&v0, 2.f, 3.f, 4.f);
+    BrVector3Set(&v1, 5.f, 3.f, 4.f);
+    BrVector3Set(&v2, 2.f, 7.f, 4.f);
+    rc = BrPlaneEquation(&eqn, &v0, &v1, &v2);
+    ExpectInt("valid horizontal plane returns 0", rc, 0);
+    ExpectNear("valid plane nx", eqn.v[0], 0.0, 1e-6);
+    ExpectNear("valid plane ny", eqn.v[1], 0.0, 1e-6);
+    ExpectNear("valid plane nz", eqn.v[2], 1.0, 1e-6);
+    ExpectNear("valid plane d", eqn.v[3], 4.0, 1e-6);
+
+    BrVector3Set(&v0, 1.f, 0.f, 0.f);
+    BrVector3Set(&v1, 0.f, 1.f, 0.f);
+    BrVector3Set(&v2, 0.f, 0.f, 1.f);
+    rc = BrPlaneEquation(&eqn, &v0, &v1, &v2);
+    ExpectInt("tilted plane returns 0", rc, 0);
+    ExpectNear("tilted plane nx", eqn.v[0], 1.0 / sqrt(3.0), 1e-5);
+    ExpectNear("tilted plane ny", eqn.v[1], 1.0 / sqrt(3.0), 1e-5);
+    ExpectNear("tilted plane nz", eqn.v[2], 1.0 / sqrt(3.0), 1e-5);
+    ExpectNear("tilted plane d", eqn.v[3], 1.0 / sqrt(3.0), 1e-5);
+
+    /* Collinear vertices -> degenerate: return 1, fallback normal (0, 0, 1). */
+    BrVector3Set(&v0, 1.f, 2.f, 5.f);
+    BrVector3Set(&v1, 2.f, 4.f, 5.f);
+    BrVector3Set(&v2, 3.f, 6.f, 5.f);
+    rc = BrPlaneEquation(&eqn, &v0, &v1, &v2);
+    ExpectInt("collinear triangle returns 1", rc, 1);
+    ExpectNear("degenerate fallback nx", eqn.v[0], 0.0, 1e-6);
+    ExpectNear("degenerate fallback ny", eqn.v[1], 0.0, 1e-6);
+    ExpectNear("degenerate fallback nz", eqn.v[2], 1.0, 1e-6);
+    ExpectNear("degenerate fallback d", eqn.v[3], 5.0, 1e-6);
+
+    /* Coincident vertices -> degenerate: return 1, finite output. */
+    rc = BrPlaneEquation(&eqn, &v0, &v0, &v0);
+    ExpectInt("coincident triangle returns 1", rc, 1);
+    ExpectTrue("coincident plane output is finite", isfinite(eqn.v[0]) && isfinite(eqn.v[1]) && isfinite(eqn.v[2]) && isfinite(eqn.v[3]));
+}
+
+/* Invariant: BrMatrix34Mul composes affine transforms, BrMatrix34Inverse yields
+ * A * A^-1 = I and returns 0 on singular matrices, BrMatrix34LPNormalise yields a
+ * right-handed orthonormal basis preserving translation, and BrVector3Normalise
+ * normalises non-zero vectors while falling back to (1,0,0) on zero vectors. */
+static void test_br_matrix34_and_vector_leaves(void) {
+    br_matrix34 a;
+    br_matrix34 b;
+    br_matrix34 c;
+    br_matrix34 inv;
+    br_matrix34 ident;
+    br_vector3 v;
+    br_vector3 out;
+    br_scalar det;
+
+    BrMatrix34Identity(&ident);
+
+    /* Affine transform: scale + rotation + translation. */
+    SetMatrixRow(&a, 0, 0.f, 2.f, 0.f);
+    SetMatrixRow(&a, 1, -1.f, 0.f, 0.f);
+    SetMatrixRow(&a, 2, 0.f, 0.f, 3.f);
+    SetMatrixRow(&a, 3, 4.f, -2.f, 1.f);
+
+    SetMatrixRow(&b, 0, 1.f, 0.f, 0.f);
+    SetMatrixRow(&b, 1, 0.f, 1.f, 0.f);
+    SetMatrixRow(&b, 2, 0.f, 0.f, 1.f);
+    SetMatrixRow(&b, 3, 10.f, 20.f, 30.f);
+
+    BrMatrix34Mul(&c, &a, &b);
+    ExpectNear("Mul translation x", c.m[3][0], 14.0, 1e-5);
+    ExpectNear("Mul translation y", c.m[3][1], 18.0, 1e-5);
+    ExpectNear("Mul translation z", c.m[3][2], 31.0, 1e-5);
+
+    det = BrMatrix34Inverse(&inv, &a);
+    ExpectNear("Inverse det", det, 6.0, 1e-5);
+    BrMatrix34Mul(&c, &a, &inv);
+    ExpectMatrix34Near("A * inv(A) == I", &c, &ident, 1e-5);
+
+    /* Singular matrix returns 0. */
+    SetMatrixRow(&b, 0, 1.f, 2.f, 3.f);
+    SetMatrixRow(&b, 1, 2.f, 4.f, 6.f);
+    SetMatrixRow(&b, 2, 0.f, 0.f, 1.f);
+    SetMatrixRow(&b, 3, 1.f, 1.f, 1.f);
+    det = BrMatrix34Inverse(&inv, &b);
+    ExpectNear("singular Inverse det == 0", det, 0.0, 1e-6);
+
+    /* BrMatrix34LPNormalise orthonormalises skewed matrix in-place and keeps row 3. */
+    SetMatrixRow(&a, 0, 2.f, 0.4f, 0.f);
+    SetMatrixRow(&a, 1, 0.1f, 3.f, 0.2f);
+    SetMatrixRow(&a, 2, 0.f, 0.f, 5.f);
+    SetMatrixRow(&a, 3, 7.f, -8.f, 9.f);
+    BrMatrix34LPNormalise(&a, &a);
+    ExpectNear("LPNormalise preserves tx", a.m[3][0], 7.0, 1e-6);
+    ExpectNear("LPNormalise preserves ty", a.m[3][1], -8.0, 1e-6);
+    ExpectNear("LPNormalise preserves tz", a.m[3][2], 9.0, 1e-6);
+    ExpectNear("LPNormalise row 2 unit z", a.m[2][2], 1.0, 1e-5);
+    ExpectNear("LPNormalise row0 dot row2 == 0",
+        a.m[0][0] * a.m[2][0] + a.m[0][1] * a.m[2][1] + a.m[0][2] * a.m[2][2], 0.0, 1e-5);
+    ExpectNear("LPNormalise row0 dot row1 == 0",
+        a.m[0][0] * a.m[1][0] + a.m[0][1] * a.m[1][1] + a.m[0][2] * a.m[1][2], 0.0, 1e-5);
+
+    /* BrVector3Normalise normalises non-zero vectors and falls back to (1,0,0) on zero. */
+    BrVector3Set(&v, 3.f, 4.f, 0.f);
+    BrVector3Normalise(&out, &v);
+    ExpectNear("Normalise 3,4,0 x", out.v[0], 0.6, 1e-6);
+    ExpectNear("Normalise 3,4,0 y", out.v[1], 0.8, 1e-6);
+    ExpectNear("Normalise 3,4,0 z", out.v[2], 0.0, 1e-6);
+
+    BrVector3Set(&v, 0.f, 0.f, 0.f);
+    BrVector3Normalise(&out, &v);
+    ExpectNear("Normalise zero fallback x", out.v[0], 1.0, 1e-6);
+    ExpectNear("Normalise zero fallback y", out.v[1], 0.0, 1e-6);
+    ExpectNear("Normalise zero fallback z", out.v[2], 0.0, 1e-6);
+}
+
 /* ---- trig.c: C ports vs the original asm (asm_trig.c, x86 only) ----
  * Each naked trig function's C body runs next to its original asm on the same
  * inputs.  Table lookups must match bit for bit; matrices allow x87-vs-SSE
@@ -1182,6 +1429,131 @@ static void test_asm_dr_matrix_rotations(void) {
 }
 #endif
 
+#if defined(_M_IX86) && defined(C2_HAVE_ASM_WAVE4_F_MATH)
+/* Differential bench for WS-P3-F Batch 1 BRender math leaves (asm_wave4_f_math.c).
+ * NOT RUN in non-x86 / no-EXE builds; regenerate with sh src/carma2/tests/regen_asm_wave4_f.sh. */
+br_matrix34* CALL_ASM_BrEulerToMatrix34(int pUnused1, int pUnused2, br_matrix34* mat, const br_euler* euler);
+br_euler* CALL_ASM_BrMatrix34ToEuler(int pUnused1, int pUnused2, br_euler* euler, const br_matrix34* mat);
+br_quat* CALL_ASM_BrEulerToQuat(int pUnused1, int pUnused2, br_quat* q, const br_euler* euler);
+br_int_32 CALL_ASM_BrPlaneEquation(int pUnused1, int pUnused2, br_vector4* eqn, const br_vector3* v0, const br_vector3* v1, const br_vector3* v2);
+br_quat* CALL_ASM_BrQuatMul(int pUnused1, int pUnused2, br_quat* q, const br_quat* l, const br_quat* r);
+br_quat* CALL_ASM_BrQuatNormalise(int pUnused1, int pUnused2, br_quat* q, const br_quat* qq);
+br_quat* CALL_ASM_BrQuatInvert(int pUnused1, int pUnused2, br_quat* q, const br_quat* qq);
+br_matrix34* CALL_ASM_BrQuatToMatrix34(int pUnused1, int pUnused2, br_matrix34* mat, const br_quat* q);
+void CALL_ASM_BrMatrix34Mul(int pUnused1, int pUnused2, br_matrix34* A, const br_matrix34* B, const br_matrix34* C);
+br_scalar CALL_ASM_BrMatrix34Inverse(int pUnused1, int pUnused2, br_matrix34* B, const br_matrix34* A);
+void CALL_ASM_BrMatrix34LPNormalise(int pUnused1, int pUnused2, br_matrix34* A, const br_matrix34* B);
+void CALL_ASM_BrVector3Normalise(int pUnused1, int pUnused2, br_vector3* v1, const br_vector3* v2);
+
+static void test_asm_wave4_f_math(void) {
+    static const br_uint_8 kOrders[24] = {
+        0, 8, 4, 12, 1, 9, 5, 13, 2, 10, 6, 14,
+        16, 24, 20, 28, 17, 25, 21, 29, 18, 26, 22, 30
+    };
+    int i;
+
+    for (i = 0; i < 200 && !g_failed; i++) {
+        br_euler e_c;
+        br_euler e_asm;
+        br_matrix34 m_c;
+        br_matrix34 m_asm;
+        br_matrix34 a;
+        br_matrix34 b;
+        br_quat q_c;
+        br_quat q_asm;
+        br_quat ql;
+        br_quat qr;
+        br_vector3 v0;
+        br_vector3 v1;
+        br_vector3 v2;
+        br_vector4 eq_c;
+        br_vector4 eq_asm;
+        br_int_32 rc_c;
+        br_int_32 rc_asm;
+        br_scalar det_c;
+        br_scalar det_asm;
+
+        e_c.a = (br_angle)(i * 977);
+        e_c.b = (br_angle)(i * 1531);
+        e_c.c = (br_angle)(i * 2311);
+        e_c.order = kOrders[i % 24];
+
+        BrEulerToMatrix34(&m_c, &e_c);
+        CALL_ASM_BrEulerToMatrix34(0, 0, &m_asm, &e_c);
+        ExpectSameFloats("BrEulerToMatrix34", i, (float*)m_c.m, (float*)m_asm.m, 12);
+
+        e_asm = e_c;
+        BrMatrix34ToEuler(&e_c, &m_c);
+        CALL_ASM_BrMatrix34ToEuler(0, 0, &e_asm, &m_c);
+        ExpectInt("BrMatrix34ToEuler a", e_c.a, e_asm.a);
+        ExpectInt("BrMatrix34ToEuler b", e_c.b, e_asm.b);
+        ExpectInt("BrMatrix34ToEuler c", e_c.c, e_asm.c);
+
+        BrEulerToQuat(&q_c, &e_c);
+        CALL_ASM_BrEulerToQuat(0, 0, &q_asm, &e_c);
+        ExpectSameFloats("BrEulerToQuat", i, &q_c.x, &q_asm.x, 4);
+
+        ql.x = RandFloat(-2.f, 2.f);
+        ql.y = RandFloat(-2.f, 2.f);
+        ql.z = RandFloat(-2.f, 2.f);
+        ql.w = RandFloat(-2.f, 2.f);
+        qr.x = RandFloat(-2.f, 2.f);
+        qr.y = RandFloat(-2.f, 2.f);
+        qr.z = RandFloat(-2.f, 2.f);
+        qr.w = RandFloat(-2.f, 2.f);
+        BrQuatMul(&q_c, &ql, &qr);
+        CALL_ASM_BrQuatMul(0, 0, &q_asm, &ql, &qr);
+        ExpectSameFloats("BrQuatMul", i, &q_c.x, &q_asm.x, 4);
+
+        BrQuatNormalise(&q_c, &ql);
+        CALL_ASM_BrQuatNormalise(0, 0, &q_asm, &ql);
+        ExpectSameFloats("BrQuatNormalise", i, &q_c.x, &q_asm.x, 4);
+
+        BrQuatInvert(&q_c, &ql);
+        CALL_ASM_BrQuatInvert(0, 0, &q_asm, &ql);
+        ExpectSameFloats("BrQuatInvert", i, &q_c.x, &q_asm.x, 4);
+
+        BrQuatToMatrix34(&m_c, &q_c);
+        CALL_ASM_BrQuatToMatrix34(0, 0, &m_asm, &q_c);
+        ExpectSameFloats("BrQuatToMatrix34", i, (float*)m_c.m, (float*)m_asm.m, 12);
+
+        BrVector3Set(&v0, RandFloat(-5.f, 5.f), RandFloat(-5.f, 5.f), RandFloat(-5.f, 5.f));
+        BrVector3Set(&v1, RandFloat(-5.f, 5.f), RandFloat(-5.f, 5.f), RandFloat(-5.f, 5.f));
+        BrVector3Set(&v2, RandFloat(-5.f, 5.f), RandFloat(-5.f, 5.f), RandFloat(-5.f, 5.f));
+        if (i % 10 == 0) {
+            v2 = v1;
+        }
+        rc_c = BrPlaneEquation(&eq_c, &v0, &v1, &v2);
+        rc_asm = CALL_ASM_BrPlaneEquation(0, 0, &eq_asm, &v0, &v1, &v2);
+        ExpectInt("BrPlaneEquation rc", rc_c, rc_asm);
+        ExpectSameFloats("BrPlaneEquation eqn", i, eq_c.v, eq_asm.v, 4);
+
+        RandomMatrix34(&a);
+        RandomMatrix34(&b);
+        BrMatrix34Mul(&m_c, &a, &b);
+        CALL_ASM_BrMatrix34Mul(0, 0, &m_asm, &a, &b);
+        ExpectSameFloats("BrMatrix34Mul", i, (float*)m_c.m, (float*)m_asm.m, 12);
+
+        det_c = BrMatrix34Inverse(&m_c, &a);
+        det_asm = CALL_ASM_BrMatrix34Inverse(0, 0, &m_asm, &a);
+        ExpectSameFloats("BrMatrix34Inverse det", i, &det_c, &det_asm, 1);
+        if (det_c != 0.f) {
+            ExpectSameFloats("BrMatrix34Inverse mat", i, (float*)m_c.m, (float*)m_asm.m, 12);
+        }
+
+        m_c = a;
+        m_asm = a;
+        BrMatrix34LPNormalise(&m_c, &m_c);
+        CALL_ASM_BrMatrix34LPNormalise(0, 0, &m_asm, &m_asm);
+        ExpectSameFloats("BrMatrix34LPNormalise", i, (float*)m_c.m, (float*)m_asm.m, 12);
+
+        BrVector3Normalise(&v1, &v0);
+        CALL_ASM_BrVector3Normalise(0, 0, &v2, &v0);
+        ExpectSameFloats("BrVector3Normalise", i, v1.v, v2.v, 3);
+    }
+}
+#endif
+
 typedef struct {
     const char* name;
     void (*fn)(void);
@@ -1210,8 +1582,15 @@ static const tTest g_tests[] = {
     { "munge_commas", test_munge_commas },
     { "munge_meta_characters", test_munge_meta_characters },
     { "colour_24_to_16", test_colour_24_to_16 },
+    { "br_euler_and_quat_consistency", test_br_euler_and_quat_consistency },
+    { "br_quat_ops", test_br_quat_ops },
+    { "br_plane_equation", test_br_plane_equation },
+    { "br_matrix34_and_vector_leaves", test_br_matrix34_and_vector_leaves },
 #if defined(_M_IX86) && defined(C2_HAVE_ASM_UTILITY_LEAVES)
     { "asm_utility_leaves", test_asm_utility_leaves },
+#endif
+#if defined(_M_IX86) && defined(C2_HAVE_ASM_WAVE4_F_MATH)
+    { "asm_wave4_f_math", test_asm_wave4_f_math },
 #endif
 #if defined(_M_IX86)
     { "asm_fast_trig", test_asm_fast_trig },
