@@ -114,6 +114,9 @@ extern br_pixelmap* C2_HOOK_FASTCALL GenerateDarkenedShadeTable(int pHeight, br_
 
 extern void C2_HOOK_FASTCALL PossibleService(void);
 
+/* pA = R^T (pB - T), where R is pC's 3x3 part and T its translation row: the
+ * inverse of pC for an orthonormal R (parent-space point -> pC's local space).
+ * Products and sums are rounded to double, the result to float. */
 extern void C2_HOOK_FASTCALL DRMatrix34TApplyP(br_vector3* pA, const br_vector3* pB, const br_matrix34* pC);
 
 extern void C2_HOOK_FASTCALL DRPixelmapRectangleCopy(br_pixelmap* dst, br_int_16 dx, br_int_16 dy, br_pixelmap* src, br_int_16 sx, br_int_16 sy, br_uint_16 w, br_uint_16 h);

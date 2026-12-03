@@ -3495,66 +3495,14 @@ void C2_NAKED C2_HOOK_FASTCALL DRMatrix34TApplyP(br_vector3* pA, const br_vector
             nop
             nop
     }
-#elif defined(__GNUC__) && defined(__i386__)
-    __asm__ volatile(
-        ".intel_syntax noprefix\n\t"
-        "fld dword ptr [edx + 4]\n\t"
-        "fld dword ptr [edx + 8]\n\t"
-        "fld dword ptr [edx]\n\t"
-        "fxch st(2)\n\t"
-        "fsub dword ptr [eax + 0x28]\n\t"
-        "fxch st(1)\n\t"
-        "fsub dword ptr [eax + 0x2c]\n\t"
-        "fxch st(2)\n\t"
-        "fsub dword ptr [eax + 0x24]\n\t"
-        "fld dword ptr [eax + 8]\n\t"
-        "fld dword ptr [eax + 4]\n\t"
-        "fmul st(0), st(3)\n\t"
-        "fxch st(1)\n\t"
-        "fmul st(0), st(4)\n\t"
-        "fld st(2)\n\t"
-        "fmul dword ptr [eax]\n\t"
-        "fxch st(1)\n\t"
-        "faddp st(2), st(0)\n\t"
-        "faddp st(1), st(0)\n\t"
-        "fstp dword ptr [ecx]\n\t"
-        "fld dword ptr [eax + 0xc]\n\t"
-        "fld dword ptr [eax + 0x10]\n\t"
-        "fld dword ptr [eax + 0x14]\n\t"
-        "fxch st(2)\n\t"
-        "fmul st(0), st(3)\n\t"
-        "fxch st(1)\n\t"
-        "fmul st(0), st(4)\n\t"
-        "fxch st(2)\n\t"
-        "fmul st(0), st(5)\n\t"
-        "fxch st(2)\n\t"
-        "faddp st(1), st(0)\n\t"
-        "fxch st(1)\n\t"
-        "faddp st(1), st(0)\n\t"
-        "fstp dword ptr [ecx + 4]\n\t"
-        "fld dword ptr [eax + 0x18]\n\t"
-        "fld dword ptr [eax + 0x1c]\n\t"
-        "fld dword ptr [eax + 0x20]\n\t"
-        "fxch st(2)\n\t"
-        "fmul st(0), st(3)\n\t"
-        "fxch st(1)\n\t"
-        "fmul st(0), st(4)\n\t"
-        "fxch st(2)\n\t"
-        "fmul st(0), st(5)\n\t"
-        "fxch st(2)\n\t"
-        "faddp st(1), st(0)\n\t"
-        "fxch st(1)\n\t"
-        "faddp st(1), st(0)\n\t"
-        "fstp dword ptr [ecx + 8]\n\t"
-        "fstp st(0)\n\t"
-        "fxch st(1)\n\t"
-        "fstp st(0)\n\t"
-        "fstp st(0)\n\t"
-        ".att_syntax prefix"
-        :
-        : "a" (pC), "c" (pA), "d" (pB)
-        : "memory", "st", "st(1)", "st(2)", "st(3)", "st(4)", "st(5)");
 #else
+    /* Portable C for every non-matching build, 32- and 64-bit alike: the
+     * compiler picks the FP unit. Same operation order as the asm (row 0 adds
+     * y+z then x, rows 1 and 2 add x+y then z), and each product and partial
+     * sum is rounded to double, which is bit-identical to the original's PC53
+     * x87 except where an intermediate over/underflows double (x87 kept the
+     * extended exponent in registers) and in which NaN survives when two meet
+     * (x87: larger significand; SSE/ARM: first operand). */
     double x = (double)pB->v[0] - pC->m[3][0];
     double y = (double)pB->v[1] - pC->m[3][1];
     double z = (double)pB->v[2] - pC->m[3][2];

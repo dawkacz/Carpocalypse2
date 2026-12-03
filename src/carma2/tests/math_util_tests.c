@@ -5,6 +5,7 @@
 #include "drmem.h"
 #include "globvars.h"
 #include "loading.h"
+#include "oppoproc.h"
 #include "trig.h"
 #include "utility.h"
 #include "world.h"
@@ -12,6 +13,8 @@
 
 #include <brender/brender.h>
 
+#include <float.h>
+#include <limits.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -455,6 +458,153 @@ static void test_net_message_chunk_offsets(void) {
         (int)(offsetof(tNet_message, guaranteed) + offsetof(tStored_smash, field_0x34)), 0x4c);
 }
 
+/* ---- oppoproc.c navigation arithmetic and utility.c DRMatrix34TApplyP ----
+ * These replaced x87 inline asm (fld / fop / fstp under the game's PC53
+ * precision) with portable C. The x87 results for these inputs are known, so
+ * the C must reproduce them on every host. */
+
+static void ExpectBits64(const char* what, double got, uint64_t want) {
+    uint64_t bits;
+
+    memcpy(&bits, &got, sizeof(bits));
+    if (bits != want) {
+        printf("FAIL %s: %s: got %.17g (0x%016llx), want 0x%016llx\n", g_test, what, got,
+            (unsigned long long)bits, (unsigned long long)want);
+        g_failed = 1;
+    }
+}
+
+/* Invariant: each helper is one correctly rounded IEEE double operation (what
+ * PC53 x87 gave), floats widen exactly before subtracting, denormal results
+ * are kept, and IEEE special values come out as on x87. */
+static void test_navigation_arithmetic(void) {
+    volatile double zero = 0.0;
+    float one = 1.f;
+    float tiny = (float)ldexp(1.0, -30);
+    float big = 16777216.f;
+    float half = 0.5f;
+
+    ExpectBits64("FloatDifference(1, 2^-30) is not rounded to float", NavigationFloatDifference(&one, &tiny), 0x3fefffffff800000ull);
+    ExpectNear("FloatDifference(2^24, 0.5)", NavigationFloatDifference(&big, &half), 16777215.5, 0.0);
+    ExpectBits64("Add(0.1, 0.2)", NavigationAdd(0.1, 0.2), 0x3fd3333333333334ull);
+    ExpectBits64("Subtract(0.3, 0.1)", NavigationSubtract(0.3, 0.1), 0x3fc9999999999999ull);
+    ExpectBits64("Multiply(0.1, 3)", NavigationMultiply(0.1, 3.0), 0x3fd3333333333334ull);
+    ExpectBits64("Divide(1, 3)", NavigationDivide(1.0, 3.0), 0x3fd5555555555555ull);
+    ExpectBits64("Sqrt(2)", NavigationSqrt(2.0), 0x3ff6a09e667f3bcdull);
+    ExpectBits64("Sqrt(-0) keeps the sign", NavigationSqrt(-0.0), 0x8000000000000000ull);
+    ExpectTrue("Sqrt(-1) is NaN", NavigationSqrt(-1.0) != NavigationSqrt(-1.0));
+    ExpectTrue("Divide(1, 0) is +inf", NavigationDivide(1.0, zero) > DBL_MAX);
+    ExpectTrue("Divide(-1, 0) is -inf", NavigationDivide(-1.0, zero) < -DBL_MAX);
+    ExpectTrue("Divide(0, 0) is NaN", NavigationDivide(zero, zero) != NavigationDivide(zero, zero));
+    ExpectTrue("Multiply keeps a denormal result", NavigationMultiply(DBL_MIN, 0.5) == DBL_MIN / 2 && DBL_MIN / 2 > 0.0);
+    ExpectTrue("ScalarRound(0.1) is 0.1f", NavigationScalarRound(0.1) == 0.1f);
+#if defined(FLT_EVAL_METHOD) && FLT_EVAL_METHOD == 0
+    /* 1 + 2^-53 + 2^-78 rounds up once at 53 bits (PC53). A 64-bit x87
+     * (Linux i386 PC64) would round twice and give 1.0; this host evaluates in
+     * plain double, so it must match PC53. */
+    ExpectBits64("Add rounds once at 53 bits", NavigationAdd(1.0, ldexp(1.0, -53) + ldexp(1.0, -78)), 0x3ff0000000000001ull);
+#endif
+}
+
+/* Invariant: the comparisons reproduce the fcomp status-word tests (NaN is
+ * "unordered": never greater, always less-or-unordered), and NavigationTruncate
+ * returns the low dword of a 64-bit truncating fistp, which is 0 for NaN, the
+ * infinities and |x| >= 2^63 (the x87 integer indefinite) on every host. */
+static void test_navigation_compare_and_truncate(void) {
+    volatile double zero = 0.0;
+    double nan_value = zero / zero;
+    double inf = 1.0 / zero;
+
+    ExpectInt("OrderedGreater(2, 1)", NavigationOrderedGreater(2.0, 1.0), 1);
+    ExpectInt("OrderedGreater(1, 1)", NavigationOrderedGreater(1.0, 1.0), 0);
+    ExpectInt("OrderedGreater(1, 2)", NavigationOrderedGreater(1.0, 2.0), 0);
+    ExpectInt("OrderedGreater(NaN, 1)", NavigationOrderedGreater(nan_value, 1.0), 0);
+    ExpectInt("OrderedGreater(1, NaN)", NavigationOrderedGreater(1.0, nan_value), 0);
+    ExpectInt("OrderedGreater(0, -0)", NavigationOrderedGreater(0.0, -0.0), 0);
+
+    ExpectInt("LessOrUnordered(1, 2)", NavigationLessOrUnordered(1.0, 2.0), 1);
+    ExpectInt("LessOrUnordered(1, 1)", NavigationLessOrUnordered(1.0, 1.0), 0);
+    ExpectInt("LessOrUnordered(2, 1)", NavigationLessOrUnordered(2.0, 1.0), 0);
+    ExpectInt("LessOrUnordered(NaN, 1)", NavigationLessOrUnordered(nan_value, 1.0), 1);
+    ExpectInt("LessOrUnordered(1, NaN)", NavigationLessOrUnordered(1.0, nan_value), 1);
+    ExpectInt("LessOrUnordered(-0, 0)", NavigationLessOrUnordered(-0.0, 0.0), 0);
+
+    ExpectInt("Truncate(2.9)", NavigationTruncate(2.9), 2);
+    ExpectInt("Truncate(-2.9)", NavigationTruncate(-2.9), -2);
+    ExpectInt("Truncate(-0.5)", NavigationTruncate(-0.5), 0);
+    ExpectInt("Truncate(2^31) wraps", NavigationTruncate(2147483648.0), INT_MIN);
+    ExpectInt("Truncate(2^32 - 1) wraps", NavigationTruncate(4294967295.0), -1);
+    ExpectInt("Truncate(2^40 + 5.75) keeps the low dword", NavigationTruncate(1099511627781.75), 5);
+    ExpectInt("Truncate(2^63 - 1024) keeps the low dword", NavigationTruncate(9223372036854774784.0), -1024);
+    ExpectInt("Truncate(2^63) is indefinite", NavigationTruncate(9223372036854775808.0), 0);
+    ExpectInt("Truncate(-2^63)", NavigationTruncate(-9223372036854775808.0), 0);
+    ExpectInt("Truncate(1e300) is indefinite", NavigationTruncate(1e300), 0);
+    ExpectInt("Truncate(-1e300) is indefinite", NavigationTruncate(-1e300), 0);
+    ExpectInt("Truncate(+inf) is indefinite", NavigationTruncate(inf), 0);
+    ExpectInt("Truncate(-inf) is indefinite", NavigationTruncate(-inf), 0);
+    ExpectInt("Truncate(NaN) is indefinite", NavigationTruncate(nan_value), 0);
+}
+
+static void SetMatrixRow(br_matrix34* pM, int pRow, float pX, float pY, float pZ) {
+    pM->m[pRow][0] = pX;
+    pM->m[pRow][1] = pY;
+    pM->m[pRow][2] = pZ;
+}
+
+/* Invariant: DRMatrix34TApplyP computes R^T (p - T) with the original asm's
+ * summation order (row 0: (y + z) + x, rows 1 and 2: (x + y) + z), and undoes
+ * BrMatrix34ApplyP for an orthonormal matrix. */
+static void test_dr_matrix34_t_apply_p(void) {
+    br_matrix34 m;
+    br_vector3 p;
+    br_vector3 world;
+    br_vector3 local;
+    float c;
+    float s;
+    int a;
+
+    BrMatrix34Identity(&m);
+    SetMatrixRow(&m, 3, 1.f, 2.f, 3.f);
+    BrVector3Set(&p, 5.f, 7.f, 11.f);
+    DRMatrix34TApplyP(&local, &p, &m);
+    ExpectTrue("identity rotation subtracts the translation", local.v[0] == 4.f && local.v[1] == 5.f && local.v[2] == 8.f);
+
+    /* 90 degrees about Y, translated by (10, 0, 0). */
+    SetMatrixRow(&m, 0, 0.f, 0.f, -1.f);
+    SetMatrixRow(&m, 1, 0.f, 1.f, 0.f);
+    SetMatrixRow(&m, 2, 1.f, 0.f, 0.f);
+    SetMatrixRow(&m, 3, 10.f, 0.f, 0.f);
+    BrVector3Set(&p, 10.f, 3.f, 5.f);
+    DRMatrix34TApplyP(&local, &p, &m);
+    ExpectTrue("rotated point", local.v[0] == -5.f && local.v[1] == 3.f && local.v[2] == 0.f);
+
+    /* x + y cancels to 0 in double when x = 1 and y = 2^60, but y + z does not. */
+    SetMatrixRow(&m, 0, 1.f, 1.f, 1.f);
+    SetMatrixRow(&m, 1, 1.f, 1.f, 1.f);
+    SetMatrixRow(&m, 2, 1.f, 1.f, 1.f);
+    SetMatrixRow(&m, 3, 0.f, 0.f, 0.f);
+    BrVector3Set(&p, 1.f, (float)ldexp(1.0, 60), -(float)ldexp(1.0, 60));
+    DRMatrix34TApplyP(&local, &p, &m);
+    ExpectTrue("row 0 sums (y + z) + x", local.v[0] == 1.f);
+    ExpectTrue("row 1 sums (x + y) + z", local.v[1] == 0.f);
+    ExpectTrue("row 2 sums (x + y) + z", local.v[2] == 0.f);
+
+    for (a = 0; a < 360; a += 15) {
+        c = (float)cos(a * 3.14159265358979 / 180.0);
+        s = (float)sin(a * 3.14159265358979 / 180.0);
+        SetMatrixRow(&m, 0, c, 0.f, -s);
+        SetMatrixRow(&m, 1, 0.f, 1.f, 0.f);
+        SetMatrixRow(&m, 2, s, 0.f, c);
+        SetMatrixRow(&m, 3, -4.f, 2.5f, 7.f);
+        BrVector3Set(&p, 1.5f, -2.f, 3.25f);
+        BrMatrix34ApplyP(&world, &p, &m);
+        DRMatrix34TApplyP(&local, &world, &m);
+        ExpectNear("round trip x", local.v[0], p.v[0], 1e-5);
+        ExpectNear("round trip y", local.v[1], p.v[1], 1e-5);
+        ExpectNear("round trip z", local.v[2], p.v[2], 1e-5);
+    }
+}
+
 /* ---- trig.c: C ports vs the original asm (asm_trig.c, x86 only) ----
  * Each naked trig function's C body runs next to its original asm on the same
  * inputs.  Table lookups must match bit for bit; matrices allow x87-vs-SSE
@@ -627,6 +777,9 @@ static const tTest g_tests[] = {
     { "rename_special_actor_number", test_rename_special_actor_number },
     { "road_material_callback", test_road_material_callback },
     { "net_message_chunk_offsets", test_net_message_chunk_offsets },
+    { "navigation_arithmetic", test_navigation_arithmetic },
+    { "navigation_compare_and_truncate", test_navigation_compare_and_truncate },
+    { "dr_matrix34_t_apply_p", test_dr_matrix34_t_apply_p },
 #if defined(_M_IX86)
     { "asm_fast_trig", test_asm_fast_trig },
     { "asm_dr_matrix_rotations", test_asm_dr_matrix_rotations },

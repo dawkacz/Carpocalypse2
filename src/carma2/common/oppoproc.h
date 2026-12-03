@@ -56,15 +56,23 @@ typedef struct tDial_flic_option {
     int selected;
     int flic_frames[5];
 } tDial_flic_option;
+/* Navigation arithmetic: one IEEE double operation each, rounded to double on
+ * return (the original's x87 fld/fop/fstp qword spills under PC53). */
+/* *pA - *pB, both floats widened exactly to double first. */
 double C2_HOOK_CDECL NavigationFloatDifference(const float* pA, const float* pB);
 double C2_HOOK_CDECL NavigationAdd(double pA, double pB);
 double C2_HOOK_CDECL NavigationSubtract(double pA, double pB);
 double C2_HOOK_CDECL NavigationMultiply(double pA, double pB);
 double C2_HOOK_CDECL NavigationDivide(double pA, double pB);
 double C2_HOOK_CDECL NavigationSqrt(double pA);
+/* pA rounded to float through memory (the original's fstp dword spill). */
 float C2_HOOK_CDECL NavigationScalarRound(double pA);
+/* 1 if pA > pB; 0 if less, equal or either operand is NaN. */
 int C2_HOOK_CDECL NavigationOrderedGreater(double pA, double pB);
+/* 1 if pA < pB or either operand is NaN; 0 if greater or equal. */
 int C2_HOOK_CDECL NavigationLessOrUnordered(double pA, double pB);
+/* Low 32 bits of pValue truncated toward zero to 64 bits; 0 for NaN and for
+ * |pValue| >= 2^63 (the low dword of the x87 integer indefinite). */
 int C2_HOOK_CDECL NavigationTruncate(double pValue);
 double C2_HOOK_CDECL NavigationCornerSectionLength(tOpponent_spec* pOpponent_spec, tCorner* pCorner, int pSection);
 

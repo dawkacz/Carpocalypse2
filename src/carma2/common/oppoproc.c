@@ -53,101 +53,57 @@ const br_scalar gFLOAT_0058a694 = 0.3333333432674408f;
 // GLOBAL: CARMA2_HW 0x0058a698
 const br_scalar gFLOAT_0058a698 = 0.7f;
 
+/* Navigation arithmetic helpers.
+ *
+ * The original navigation code did these operations in x87 registers and
+ * spilled each result to a double (fld / fop / fstp qword) under the game's
+ * 53-bit (PC53) precision control. They are portable C here, and the compiler
+ * picks the FP unit (SSE2 on x86/x64, the FPU on ARM). Each result goes through
+ * a volatile double so it is rounded once per operation, as the spill did, and
+ * a multiply is never fused into a following add (FMA) after inlining.
+ *
+ * Departures from the original x87 sequences, all outside normal gameplay
+ * ranges:
+ *  - Precision: IEEE double per operation is bit-identical to PC53 x87 for
+ *    normal results. x87 kept the 15-bit extended exponent until the store,
+ *    so a result that underflows to a double denormal could round twice
+ *    there (once to 53 bits, once on the store) but rounds once here.
+ *  - NaN operands: with two NaN operands x87 returns the one with the larger
+ *    significand, while SSE and ARM return the first operand.
+ *  - Generated NaNs (0/0, sqrt(-1), inf-inf): x86 produces the negative
+ *    "indefinite" QNaN 0xfff8000000000000, ARM64 the positive 0x7ff8000000000000.
+ *  - Denormals are honoured unless the host runs with FTZ/DAZ, which this port
+ *    never enables. */
+
 double C2_HOOK_CDECL NavigationFloatDifference(const float* pA, const float* pB) {
-    double result;
-#if defined(_MSC_VER) && defined(_M_IX86)
-    __asm {
-        mov eax, pA
-        mov edx, pB
-        fld dword ptr [eax]
-        fsub dword ptr [edx]
-        fstp qword ptr [result]
-    }
-#elif defined(__GNUC__) && defined(__i386__)
-    __asm__ volatile ("flds %1; fsubs %2; fstpl %0" : "=m"(result) : "m"(*pA), "m"(*pB) : "st");
-#else
-    result = (double)*pA - (double)*pB;
-#endif
+    /* Both floats widen exactly to double before the subtract, as fld dword did. */
+    volatile double result = (double)*pA - (double)*pB;
     return result;
 }
 
 double C2_HOOK_CDECL NavigationAdd(double pA, double pB) {
-    double result;
-#if defined(_MSC_VER) && defined(_M_IX86)
-    __asm {
-        fld qword ptr [pA]
-        fadd qword ptr [pB]
-        fstp qword ptr [result]
-    }
-#elif defined(__GNUC__) && defined(__i386__)
-    __asm__ volatile ("fldl %1; faddl %2; fstpl %0" : "=m"(result) : "m"(pA), "m"(pB) : "st");
-#else
-    result = pA + pB;
-#endif
+    volatile double result = pA + pB;
     return result;
 }
 
 double C2_HOOK_CDECL NavigationSubtract(double pA, double pB) {
-    double result;
-#if defined(_MSC_VER) && defined(_M_IX86)
-    __asm {
-        fld qword ptr [pA]
-        fsub qword ptr [pB]
-        fstp qword ptr [result]
-    }
-#elif defined(__GNUC__) && defined(__i386__)
-    __asm__ volatile ("fldl %1; fsubl %2; fstpl %0" : "=m"(result) : "m"(pA), "m"(pB) : "st");
-#else
-    result = pA - pB;
-#endif
+    volatile double result = pA - pB;
     return result;
 }
 
 double C2_HOOK_CDECL NavigationMultiply(double pA, double pB) {
-    double result;
-#if defined(_MSC_VER) && defined(_M_IX86)
-    __asm {
-        fld qword ptr [pA]
-        fmul qword ptr [pB]
-        fstp qword ptr [result]
-    }
-#elif defined(__GNUC__) && defined(__i386__)
-    __asm__ volatile ("fldl %1; fmull %2; fstpl %0" : "=m"(result) : "m"(pA), "m"(pB) : "st");
-#else
-    result = pA * pB;
-#endif
+    volatile double result = pA * pB;
     return result;
 }
 
 double C2_HOOK_CDECL NavigationDivide(double pA, double pB) {
-    double result;
-#if defined(_MSC_VER) && defined(_M_IX86)
-    __asm {
-        fld qword ptr [pA]
-        fdiv qword ptr [pB]
-        fstp qword ptr [result]
-    }
-#elif defined(__GNUC__) && defined(__i386__)
-    __asm__ volatile ("fldl %1; fdivl %2; fstpl %0" : "=m"(result) : "m"(pA), "m"(pB) : "st");
-#else
-    result = pA / pB;
-#endif
+    volatile double result = pA / pB;
     return result;
 }
 
 double C2_HOOK_CDECL NavigationSqrt(double pA) {
-    double result;
-#if defined(_MSC_VER) && defined(_M_IX86)
-    __asm {
-        fld qword ptr [pA]
-        fsqrt
-        fstp qword ptr [result]
-    }
-#elif defined(__GNUC__) && defined(__i386__)
-    __asm__ volatile ("fldl %1; fsqrt; fstpl %0" : "=m"(result) : "m"(pA) : "st");
-#else
-    result = sqrt(pA);
-#endif
+    /* sqrt() is correctly rounded in IEEE 754, like fsqrt under PC53. */
+    volatile double result = sqrt(pA);
     return result;
 }
 
@@ -160,61 +116,30 @@ float C2_HOOK_CDECL NavigationScalarRound(double pA) {
     return result.scalar;
 }
 
+/* The original tested fcomp's status word: (C3|C0) clear means "greater". An
+ * unordered compare sets C3, C2 and C0, so NaN on either side gives 0, which
+ * C's > reproduces exactly; no departure. */
 int C2_HOOK_CDECL NavigationOrderedGreater(double pA, double pB) {
-    unsigned short status;
-#if defined(_MSC_VER) && defined(_M_IX86)
-    __asm {
-        fld qword ptr [pA]
-        fcomp qword ptr [pB]
-        fnstsw status
-    }
-#elif defined(__GNUC__) && defined(__i386__)
-    __asm__ volatile ("fldl %1; fcompl %2; fnstsw %0" : "=m"(status) : "m"(pA), "m"(pB) : "st");
-#else
     return pA > pB;
-#endif
-    return (status & 0x4100) == 0;
 }
 
+/* The original tested fcomp's C0 bit, which is set for "less" and for
+ * unordered (either operand NaN). !(a >= b) is that same predicate; no
+ * departure. */
 int C2_HOOK_CDECL NavigationLessOrUnordered(double pA, double pB) {
-    unsigned short status;
-#if defined(_MSC_VER) && defined(_M_IX86)
-    __asm {
-        fld qword ptr [pA]
-        fcomp qword ptr [pB]
-        fnstsw status
-    }
-#elif defined(__GNUC__) && defined(__i386__)
-    __asm__ volatile ("fldl %1; fcompl %2; fnstsw %0" : "=m"(status) : "m"(pA), "m"(pB) : "st");
-#else
-    return pA < pB || pA != pA || pB != pB;
-#endif
-    return (status & 0x100) != 0;
+    return !(pA >= pB);
 }
 
+/* The original truncated with a 64-bit fistp under a round-toward-zero control
+ * word and kept the low dword. For NaN and |value| >= 2^63 fistp stores the
+ * integer indefinite 0x8000000000000000, whose low dword is 0. C leaves those
+ * conversions undefined (x64 also gives the indefinite, ARM64 saturates), so
+ * they are mapped to 0 explicitly; every input then matches the original. */
 int C2_HOOK_CDECL NavigationTruncate(double pValue) {
-    br_int_64 result;
-#if defined(_MSC_VER) && defined(_M_IX86)
-    unsigned short control;
-    unsigned short truncate_control;
-    __asm { fnstcw control }
-    truncate_control = control | 0xc00;
-    __asm {
-        fldcw truncate_control
-        fld qword ptr [pValue]
-        fistp qword ptr [result]
-        fldcw control
+    if (!(fabs(pValue) < 9223372036854775808.0)) {
+        return 0;
     }
-#elif defined(__GNUC__) && defined(__i386__)
-    unsigned short control;
-    unsigned short truncate_control;
-    __asm__ volatile ("fnstcw %0" : "=m"(control));
-    truncate_control = control | 0xc00;
-    __asm__ volatile ("fldcw %1; fldl %2; fistpll %0; fldcw %3" : "=m"(result) : "m"(truncate_control), "m"(pValue), "m"(control) : "st");
-#else
-    result = (br_int_64)pValue;
-#endif
-    return (int)(tU32)result;
+    return (int)(tU32)(br_int_64)pValue;
 }
 
 double C2_HOOK_CDECL NavigationCornerSectionLength(tOpponent_spec* pOpponent_spec, tCorner* pCorner, int pSection) {

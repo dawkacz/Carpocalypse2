@@ -310,27 +310,14 @@ static tU32 C2_HOOK_CDECL SmokeScalarBits(const br_scalar* pValue) {
     return bits;
 }
 
+/* *pScalar - pValue in double: the original's fld qword / fsubr dword / fstp
+ * qword. Portable C instead of x87; IEEE double is bit-identical to the
+ * original's PC53 x87 subtract except that with two NaN operands x87 returns
+ * the one with the larger significand and SSE/ARM return the first, and a NaN
+ * produced here is negative on x86 and positive on ARM64. The volatile store
+ * keeps the single rounding the fstp gave. */
 static double C2_HOOK_CDECL SplashSubtractFromScalar(double pValue, const br_scalar* pScalar) {
-    double result;
-
-#if defined(_MSC_VER) && defined(_M_IX86)
-    __asm {
-        mov ecx, pScalar
-        fld pValue
-        fsubr dword ptr [ecx]
-        fstp result
-    }
-#elif defined(__GNUC__) && defined(__i386__)
-    __asm__ volatile (
-        "fldl %[value]\n\t"
-        "fsubrs %[scalar]\n\t"
-        "fstpl %[result]\n\t"
-        : [result] "=m" (result)
-        : [value] "m" (pValue), [scalar] "m" (*pScalar)
-        : "st", "memory");
-#else
-    result = (double)*pScalar - pValue;
-#endif
+    volatile double result = (double)*pScalar - pValue;
     return result;
 }
 
