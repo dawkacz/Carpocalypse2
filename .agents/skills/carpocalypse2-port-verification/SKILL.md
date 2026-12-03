@@ -39,6 +39,7 @@ few unreachable `NOT_IMPLEMENTED()` sites, and data that only the exe has. The o
   ```
 
 - **`--exe CARMA2_HW.EXE` (needs pefile + capstone):** the asm reaches some data by its *original* absolute address: raw numbers (`mov eax, 0x661938`), operands hidden in `_emit` runs (`dc 0d 18 b2 58 00` = `fmul qword ptr [0x58b218]`), and matching-only `gMatch*_ADDR` symbols, which are dummy arrays in the native build. Without `--exe` the harness silently reads garbage or zeros there. With it, each such address becomes `ORIG_<addr> + 0x800`, the middle of a +/-2 KB copy of the exe's bytes, so tables reached through an interior pointer (`[eax*4 + 0x6610c8]` = sine table - 180 entries) index correctly in both directions. Copies are fine for constants and tables only; a *native* global that the original placed inside a table (e.g. `gTrig_006617d0`) still needs a `sed` to the copy, as in `src/carma2/tests/regen_asm_trig.sh`.
+- **`--orig-from-benches 'src/carma2/tests/asm_*.c'` (no exe needed):** takes the `ORIG_` byte copies from the committed benches instead of the exe. Every window there is a verbatim slice of the exe, so the output is the same, provided each address lies in some harvested window. Any address that doesn't (in 0x580000..0x800000) aborts the run and is listed. `regen_asm_collision.sh` and `regen_asm_physics_leaves.sh` use the exe when it is in the repo root and harvest otherwise. Quote the glob, and `set -f` in shell scripts.
 
 ## Checking constants against the exe
 
@@ -56,15 +57,29 @@ read it before adding a batch.**
 |---|---|---|
 | `math_util_tests asm_*` | `sh src/carma2/tests/regen_asm_trig.sh` | all 20 naked trig.c functions (fast trig, DRMatrix rotations) |
 | `collision_tests asm_collision_leaves` | `sh src/carma2/tests/regen_asm_collision.sh` | 18 leaf collision routines of finteray.c / raycast.c |
+| `collision_tests asm_contact_builders` | same script | 11 contact builders: `FUN_00422fe0` (contact insert/merge), face-list ray casts `FUN_004226d0` / `FUN_004227a0` / `FUN_0041e3f0`, `FillInBounds`, placement culling `FUN_00423320`, edge/face contacts `FUN_004236a0` / `FUN_00423ed0`, sphere sweep `FUN_00423ce0`, edge-edge `FUN_00424990` / `FUN_00425630` |
 | `collision_tests asm_hull` | `sh src/carma2/tests/regen_asm_hull.sh` | convex-hull builders: `ConvexHull3D` (+ tetrahedron, add-point, plane builder), vertex reduction `FUN_00422030`, model to hull `FUN_00422400`, budgeted hull `FUN_004222c0` |
 | `physics_tests asm_physics_leaves` | `sh src/carma2/tests/regen_asm_physics_leaves.sh` | 25 physics.c routines (+ `DRVector3Diminish`): torque/brake, bounds update and merge, levelling, interpolation, regrouping, joint translation/friction/classification, 3x3 inverse, joint axes, solver velocity terms, RQ decomposition + back-substitution, tree flatten/walks, drag, `PHILGetObjectProperty` |
+| `physics_tests asm_physics_batch` | same script | contact correction factors `FUN_004c0430`, `CullPlacementFaces`, `TestPairOverlap`, group marks `FUN_004bddd0`, joint frames `FUN_004b73a0`, the scratch allocator (`Get`/`IncreasePhysicsScratchPointer`) |
+| `physics_tests asm_physics_solver` | same script | the joint solver's row updates `FUN_004c4850`, `FUN_004c4f40`, `FUN_004c5220` (100-wide systems, 1500 seeds) |
 | `damage_tests`, `physics_tests` | see gameplay-diagnostics references | car damage, solver pieces |
+
+**No Windows / MSVC at hand?** `sh .agents/skills/carpocalypse2-port-verification/scripts/clang32_benches.sh [targets]`
+builds and runs the x86 benches on Linux with `clang -m32 -fasm-blocks` (MSVC-style inline asm). It
+needs gcc-multilib and an i386 SDL3 (see the script header). It rewrites a scratch copy of the
+`asm_*.c` for clang's MS-asm dialect, supplies `_ftol` / `_chkstk` / `_CIsqrt`, and sets the x87 to the
+53-bit precision the MSVC CRT starts with. Without that last step, sign tests on near-zero sums differ.
+`asm_damage.c` crashes clang 18, so `c2_damage_tests` is not among the default targets. CI never runs
+the x86 benches. Run them locally (build32 or this script) after touching a benched function.
 
 Real port bugs these found (details in `references/bug-patterns.md` 18-22): hull plane normals from a
 float cross product (car/object collision hulls kept different points), `tPhysics_object`
 `radius` / `radius_squared` swapped (pedestrian avoidance distance), a `DRMatrix34Rotate` typo, a wrong
 constant (`gUNK_0058a038`), x87-precision losses in `FUN_0045e020`, `InterpolateSingleObject` and
-`FUN_00422030`. About as many *test* expectations were wrong as code: check the asm first.
+`FUN_00422030`. Patterns 23-25 add three more: `FUN_004236a0`'s contact normal was taken into the
+actor's frame instead of `transform_matrix`, and when the reverse hit won it named the reverse face
+instead of the forward one; `CullPlacementFaces` had an approximate C body that culled all flat
+ground. About as many *test* expectations were wrong as code: check the asm first.
 
 ## Functions with no `__asm` block (port-written stubs)
 

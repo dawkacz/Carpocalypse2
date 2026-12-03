@@ -145,6 +145,41 @@ class OriginalExe:
         return bytes(out)
 
 
+class HarvestedImage:
+    """Stand-in for CARMA2_HW.EXE built from the `ORIG_<addr>` byte windows that earlier `--exe` runs
+    embedded in the committed asm_*.c files. Only addresses whose first 8 bytes fall inside a harvested
+    window resolve; any other original address is reported (it stays raw, so that asm is not usable
+    until the bench is regenerated with the real exe). Bytes of a window the harvest does not cover
+    are zero, so a table walked further than the harvested span reads zeros here but not with --exe."""
+
+    WINDOW = re.compile(r"static const unsigned char ORIG_([0-9a-f]{8})\[(\d+)\] = \{([0-9,]*)\};")
+
+    def __init__(self, paths):
+        import glob
+        self.bytes, self.missing = {}, set()
+        for pattern in paths:
+            for path in sorted(glob.glob(pattern)):
+                for m in self.WINDOW.finditer(open(path, encoding="latin-1").read()):
+                    va, data = int(m.group(1), 16), [int(b) for b in m.group(3).split(",")]
+                    start = va - len(data) // 2
+                    for k, b in enumerate(data):
+                        old = self.bytes.setdefault(start + k, b)
+                        if old != b:
+                            sys.exit("harvested exe bytes disagree at 0x%x (%s)" % (start + k, path))
+
+    def contains(self, va):
+        # the exe image spans 0x400000..0x800000; anything else is a float bit pattern or a size
+        if not 0x580000 <= va < 0x800000:
+            return False
+        if all(a in self.bytes for a in range(va, va + 8)):
+            return True
+        self.missing.add(va)
+        return False
+
+    def around(self, va):
+        return bytes(self.bytes.get(a, 0) for a in range(va - ORIG_SPAN, va + ORIG_SPAN))
+
+
 def orig_ref(exe, va):
     """Symbol expression standing for original address va: the middle of a copy of the exe's bytes
     there, so the asm can index forwards and backwards from it (tables addressed through an interior
@@ -324,6 +359,10 @@ def main():
     ap.add_argument("--exe", metavar="PATH",
                     help="original CARMA2_HW.EXE: resolve original absolute data addresses (raw numbers, "
                          "_emit-encoded operands, matching-only gMatch*_ADDR symbols) to copies of its bytes")
+    ap.add_argument("--orig-from-benches", metavar="GLOB", action="append",
+                    help="no exe at hand: take original bytes from the ORIG_ windows already embedded in "
+                         "committed benches (e.g. '../tests/asm_*.c'); addresses outside them are listed "
+                         "and left raw. Prefer --exe whenever the exe is available")
     ap.add_argument("--entry", action="append", default=[], metavar="NAME=N",
                     help="generate cdecl `int CALL_ASM_NAME(a1, a2, s1..sN)` that calls ASM_NAME with "
                          "a1/a2 in ECX/EDX and N stack dwords, so C code can call the original asm")
@@ -354,7 +393,12 @@ def main():
     for spec in a.raw:
         addr, name = spec.split("=")
         globals_by_addr[int(addr, 16)] = name
-    exe = OriginalExe(a.exe) if a.exe and a.mode == "harness" else None
+    exe = None
+    if a.mode == "harness":
+        if a.exe:
+            exe = OriginalExe(a.exe)
+        elif a.orig_from_benches:
+            exe = HarvestedImage(a.orig_from_benches)
     tnames = [t.split("=")[0] for t in a.thunk]
     thunked = re.compile(r"(\b(?:call|offset)\s+)(%s)\b" % "|".join(map(re.escape, tnames))) if tnames else None
     bodies, external_calls = [], set()
@@ -401,6 +445,9 @@ def main():
     open(a.output, "w", encoding="latin-1", newline="\r\n").write("\n".join(out) + "\n")
 
     print("wrote %s: %d functions, %d data symbols" % (a.output, len(names), len(data)))
+    if isinstance(exe, HarvestedImage) and exe.missing:
+        sys.exit("error: original addresses not in any harvested window (left raw; regenerate with --exe): "
+                 + ", ".join("0x%x" % v for v in sorted(exe.missing)))
     if external_calls and a.mode == "harness":
         print("calls to functions not extracted (check their calling convention): " + ", ".join(sorted(external_calls)))
 

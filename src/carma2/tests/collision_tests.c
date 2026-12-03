@@ -948,6 +948,95 @@ static void test_placement_sensible_sweeps_from_centre(void) {
     ExpectInt("no sweep, no point contacts", CollectPlacementFaces(&obj, contacts, 0), 0);
 }
 
+/* ---- FUN_004236a0 (0x004236a0): a box's world-space edges cast through the gathered track faces ---- */
+
+/* One edge, points[0] -> points[1] (world space), of a box body whose physics transform is pFrom
+ * and whose actor is at pTo. The faces are gFace_list__car[0..pFace_count), single-sided "ROAD".
+ * Returns FUN_004236a0's contact count; pData keeps the point flags it sets. */
+static int EdgeThroughFaces(tPhysics_object* pObj, br_actor* pActor, const br_matrix34* pFrom, const br_matrix34* pTo,
+    float y0, float y1, int pFace_count, tCollision_contact* pContacts, tCollision_shape_test_data* pData) {
+    static tPhysics_shape box;
+    static tPolyhedron_edge_indexes edge = { 0, 1 };
+    int has_collision = 0;
+
+    MakeBoxShape(&box, -1.f, -1.f, -1.f, 1.f, 1.f, 1.f);
+    memset(pObj, 0, sizeof(*pObj));
+    pObj->actor = pActor;
+    pObj->shape = &box;
+    pObj->transform_matrix = *pFrom;
+    pActor->t.t.mat = *pTo;
+    pObj->box_face_start = 0;
+    pObj->box_face_end = pFace_count;
+    memset(pData, 0, sizeof(*pData));
+    BrVector3Set(&pData->points[0], 0.f, y0, 0.f);
+    BrVector3Set(&pData->points[1], 0.f, y1, 0.f);
+    pData->point_count = 2;
+    pData->edge_count = 1;
+    pData->edges = &edge;
+    memset(pContacts, 0, 4 * sizeof(*pContacts));
+    return FUN_004236a0(pObj, &box, pContacts, 0, 4, pData, NULL, &has_collision);
+}
+
+/* Invariant (L00423aa6..L00423bb9): the contact normal is the face normal in the frame of the
+ * body's transform_matrix (esi = &transform_matrix is reused for the second TApplyV), whatever
+ * the actor's orientation. The port used the actor matrix. Here the body is turned 90 degrees
+ * about z at the start of the step (world up = body +x) and 60 degrees at its end. */
+static void test_edge_contact_normal_in_physics_frame(void) {
+    static tPhysics_object obj;
+    static tCollision_contact contacts[4];
+    static tCollision_shape_test_data data;
+    br_actor* actor;
+    br_matrix34 rot, from, to;
+    int count;
+
+    actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    g_place_material.identifier = g_place_identifier;
+    MakeFace(&gFace_list__car[0], -50.f, 0.f, 50.f, 50.f, 0.f, 50.f, 0.f, 0.f, -50.f, &g_place_material);
+    BrMatrix34RotateZ(&rot, BR_ANGLE_DEG(90));
+    Translated(&from, &rot, 0.f, 1.3f, 0.f);
+    BrMatrix34RotateZ(&rot, BR_ANGLE_DEG(60));
+    Translated(&to, &rot, 0.f, .9f, 0.f);
+    /* down through the ground at y 0; the reverse cast meets the face's back and misses */
+    count = EdgeThroughFaces(&obj, actor, &from, &to, .5f, -.5f, 1, contacts, &data);
+    ExpectInt("one edge contact", count, 1);
+    ExpectInt("point-face contact type", contacts[0].type, 1);
+    ExpectTrue("contact owner and face", contacts[0].object1 == &obj && contacts[0].field_0xc == &gFace_list__car[0]);
+    /* BR_ANGLE_DEG is 16-bit fixed point, so the turns are not exact: 1e-3 */
+    ExpectVec3Near("normal: world up in the transform_matrix frame (+x)", &contacts[0].normal, 1.f, 0.f, 0.f, 1e-3);
+    ExpectVec3Near("contact point: the hit in the transform_matrix frame", &contacts[0].r1, -1.3f, 0.f, 0.f, 1e-3);
+    ExpectInt("the edge's end point is flagged", data.point_flags[1], 1);
+    ExpectInt("its start point is not", data.point_flags[0], 0);
+}
+
+/* Invariant (L00423a18..L00423a6b): when both casts of an edge hit and the reverse hit wins
+ * (its normal faces the body's centre more), the contact takes the reverse hit and normal but
+ * still names the forward cast's face: the asm stores only the first cast's face. The port named
+ * the reverse face. The edge runs from y 1 to y -1 between an up-facing face at y 0.5 and a
+ * down-facing one at y -0.5, with the centre of mass below both. */
+static void test_edge_contact_keeps_forward_face(void) {
+    static tPhysics_object obj;
+    static tCollision_contact contacts[4];
+    static tCollision_shape_test_data data;
+    br_actor* actor;
+    br_matrix34 rot, from, to;
+    int count;
+
+    actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    g_place_material.identifier = g_place_identifier;
+    MakeFace(&gFace_list__car[0], -50.f, .5f, 50.f, 50.f, .5f, 50.f, 0.f, .5f, -50.f, &g_place_material);
+    MakeFace(&gFace_list__car[1], -50.f, -.5f, 50.f, 0.f, -.5f, -50.f, 50.f, -.5f, 50.f, &g_place_material);
+    BrMatrix34Identity(&rot);
+    Translated(&from, &rot, 0.f, -3.f, 0.f);
+    Translated(&to, &rot, 0.f, -2.8f, 0.f);
+    count = EdgeThroughFaces(&obj, actor, &from, &to, 1.f, -1.f, 2, contacts, &data);
+    ExpectInt("one edge contact", count, 1);
+    ExpectTrue("contact names the forward cast's face", contacts[0].field_0xc == &gFace_list__car[0]);
+    ExpectVec3Near("normal: the reverse hit's (down)", &contacts[0].normal, 0.f, -1.f, 0.f, 1e-5);
+    ExpectVec3Near("contact point: the reverse hit in the body frame", &contacts[0].r1, 0.f, 2.5f, 0.f, 1e-5);
+    ExpectInt("the edge's start point is flagged", data.point_flags[0], 1);
+    ExpectInt("its end point is not", data.point_flags[1], 0);
+}
+
 /* ---- C ports vs the original asm (asm_collision.c, x86 only) ----
  * The leaf collision routines are naked functions: reccmp scores their asm,
  * so nothing else checks the C that the game actually runs.  Each case builds
@@ -1395,6 +1484,494 @@ static void test_asm_hull(void) {
 }
 #endif
 
+/* ---- contact builders: C ports vs the original asm (asm_collision.c, x86 only) ----
+ * The routines one level above the leaves: contact-list insertion (FUN_00422fe0),
+ * nearest hit in a face list (FUN_004226d0 / FUN_004227a0), tBounds fill, the
+ * edge-vs-moving-edge contact (FUN_00424990 and its fallback FUN_00425630), the
+ * car-box face cull (FUN_00423320), and the sphere-edge / point / edge contacts
+ * against the car's box faces (FUN_00423ce0, FUN_00423ed0, FUN_004236a0).
+ * gFace_list__car, gINT_00679434 and the flags the routines read are globals: they
+ * live in the world and are loaded before / saved after each side, so both sides
+ * start from the same state and their writes are compared.
+ * RayCastThruFaceList and RayCastInBox have no asm body (C-only, thunked): both
+ * sides share the C, so they are not themselves covered here.
+ * Regenerate the asm: sh src/carma2/tests/regen_asm_collision.sh */
+#if defined(_M_IX86)
+int CALL_ASM_FUN_00422fe0(tCollision_contact* pCollision_list, float* pContact_pos, float pT, float* pNormal, undefined4 pUnk5, int pCollision_count, tPhysics_object* pOwner, int pType, void* pCollision_data, float* pOptional_normal);
+int CALL_ASM_FUN_004226d0(const br_vector3* pRay_pos, const br_vector3* pRay_dir, br_vector3* pHit_normal, br_scalar* pDistance, br_vector3* pHit_position, tFace_ref* pFaces, int pFace_count);
+int CALL_ASM_FUN_004227a0(br_vector3* pRay_pos, br_vector3* pRay_dir, br_vector3* pHit_normal, br_scalar* pBest_t, br_vector3* pHit_pos, tFace_ref** pFaces, int pFace_count);
+int CALL_ASM_FillInBounds(tBounds* pBounds);
+int CALL_ASM_FUN_00425630(const br_vector3* p1, const br_vector3* p2, const br_vector3* p3, const br_vector3* p4, const br_vector3* p5, const br_vector3* p6, const br_vector3* p7, const br_vector3* p8, tCollision_contact* p9, undefined4 p10, const tPhysics_object* p11, const tPhysics_object* p12);
+int CALL_ASM_FUN_00423320(tPhysics_object* pObject, tPhysics_shape* pShape, br_matrix34* pMatrix);
+int CALL_ASM_FUN_00423ce0(br_vector3* pStart, br_vector3* pEnd, tPhysics_object* pOwner, br_scalar* pSphere, void* pCollision_list, int pCollision_count, br_vector3* pEdge_start, br_vector3* pEdge_end, void* pCollision_data);
+int CALL_ASM_FUN_00423ed0(tPhysics_object* pObject, tPhysics_shape* pShape, void* pCollision_slot, int pCollision_count, int pMax_collisions, tCollision_shape_test_data* pShape_data, void* pScratch);
+int CALL_ASM_FUN_004236a0(tPhysics_object* pObject, tPhysics_shape* pShape, void* pCollision_slot, int pCollision_count, int pMax_collisions, tCollision_shape_test_data* pShape_data, void* pScratch, int* pHas_collision);
+int CALL_ASM_FUN_00424990(float* p1, float* p2, float* p3, float* p4, float* p5, float* p6, tCollision_contact* p7, undefined4 p8, tPhysics_object* p9, tPhysics_object* p10);
+int CALL_ASM_FUN_0041e3f0(br_vector3* pRay_pos, br_vector3* pRay_dir, br_vector3* pHit_pos, br_scalar* pT, void* pRay_context);
+
+extern tFace_ref gFace_list__car[300];
+extern int gINT_00679434;
+
+#define CB_CAR_FACES 12 /* gFace_list__car[0..CB_CAR_FACES) is part of the world */
+
+/* Everything one contact-builder call can read or write. */
+typedef struct {
+    tPhysics_object obj;      /* the owner / car */
+    tPhysics_object obj2;     /* the other body (FUN_00425630 / FUN_00424990 with two bodies) */
+    br_actor actor;
+    br_actor actor2;
+    float joint_raw[32];      /* obj.physics_joint2: tPhysics_joint has a flexible array */
+    tCollision_contact contacts[6];
+    tCollision_shape_test_data shape_data;
+    tPolyhedron_edge_indexes edges[16];
+    tPhysics_shape shape;
+    tFace_ref faces[8];       /* a free face list (FUN_004226d0 / FUN_004227a0) */
+    tFace_ref* face_ptrs[8];
+    tFace_ref car_faces[CB_CAR_FACES]; /* loaded into / saved from gFace_list__car */
+    br_material material[4];
+    char identifier[4][8];
+    tBounds bounds;
+    br_matrix34 bounds_mat;
+    br_matrix34 part_mat;
+    void* ray_context[3];     /* FUN_0041e3f0 reads the object at +8 */
+    br_vector3 v[12];
+    br_vector3 e[8];          /* FUN_00425630's arguments: edges that touch at the end of the step */
+    br_vector3 out[4];
+    float sphere[5];          /* tCollision_shape_sphere_data: radius, centre, radius^2 */
+    float t[4];
+    int globals[4];           /* gINT_00679434, gUNK_006793d0, gSensible_place_collect_active, gPling_materials */
+    int has_collision;
+    int ret;
+} tCb_world;
+
+static tCb_world g_cbw;
+static tCb_world g_cbw_snapshot;
+static tCb_world g_cbw_c;
+
+/* Loads the globals the routines read from the world (before each side). */
+static void CbLoadGlobals(void) {
+    memcpy(gFace_list__car, g_cbw.car_faces, sizeof(g_cbw.car_faces));
+    gINT_00679434 = g_cbw.globals[0];
+    gUNK_006793d0 = g_cbw.globals[1];
+    gSensible_place_collect_active = g_cbw.globals[2];
+    gPling_materials = g_cbw.globals[3];
+}
+
+/* Saves what the routines wrote to globals into the world (after each side). */
+static void CbSaveGlobals(void) {
+    memcpy(g_cbw.car_faces, gFace_list__car, sizeof(g_cbw.car_faces));
+    g_cbw.globals[0] = gINT_00679434;
+    g_cbw.globals[1] = gUNK_006793d0;
+    g_cbw.globals[2] = gSensible_place_collect_active;
+    g_cbw.globals[3] = gPling_materials;
+}
+
+/* A random rigid transform: Gram-Schmidt rows of random vectors, translation in +/- pRange. */
+static void CbRandRigid(br_matrix34* pM, float pRange) {
+    br_vector3 a;
+    br_vector3 b;
+    br_vector3 c;
+    float d;
+
+    do {
+        CollRandVec(&a, 1.f);
+    } while (BrVector3LengthSquared(&a) < 0.05f);
+    BrVector3Normalise(&a, &a);
+    do {
+        CollRandVec(&b, 1.f);
+        d = BrVector3Dot(&a, &b);
+        b.v[0] -= d * a.v[0];
+        b.v[1] -= d * a.v[1];
+        b.v[2] -= d * a.v[2];
+    } while (BrVector3LengthSquared(&b) < 0.05f);
+    BrVector3Normalise(&b, &b);
+    BrVector3Cross(&c, &a, &b);
+    BrVector3Copy((br_vector3*)pM->m[0], &a);
+    BrVector3Copy((br_vector3*)pM->m[1], &b);
+    BrVector3Copy((br_vector3*)pM->m[2], &c);
+    CollRandVec((br_vector3*)pM->m[3], pRange);
+}
+
+/* A triangle around pCentre (size pSize) with its unit normal and plane distance. */
+static void CbRandFace(tFace_ref* pFace, const br_vector3* pCentre, float pSize, br_material* pMaterial) {
+    br_vector3 e1;
+    br_vector3 e2;
+    int i;
+
+    memset(pFace, 0, sizeof(*pFace));
+    do {
+        for (i = 0; i < 3; i++) {
+            CollRandVec(&pFace->v[i], pSize);
+            BrVector3Accumulate(&pFace->v[i], pCentre);
+        }
+        BrVector3Sub(&e1, &pFace->v[1], &pFace->v[0]);
+        BrVector3Sub(&e2, &pFace->v[2], &pFace->v[0]);
+        BrVector3Cross(&pFace->normal, &e1, &e2);
+    } while (BrVector3LengthSquared(&pFace->normal) < 0.01f);
+    BrVector3Normalise(&pFace->normal, &pFace->normal);
+    pFace->d = BrVector3Dot(&pFace->normal, &pFace->v[0]);
+    /* face.a stays NULL: the port's ActorIsPowerup skip in CheckSingleFace is a deliberate addition */
+    pFace->material = pMaterial;
+}
+
+/* A random but valid world: two bodies with rigid transforms and actors, a joint,
+ * a partly filled contact list, faces (free and car-box) crossing the space the
+ * rays and edges sweep, a shape test buffer with points, ray ends and edges, an
+ * edge pair built to cross at a chosen time (FUN_00424990), and a swept sphere. */
+static void BuildCbWorld(unsigned int pSeed) {
+    tCb_world* w = &g_cbw;
+    static const char* ids[] = { "ROAD", "!WALL", ">GATE", "3MUD" };
+    br_vector3 centre;
+    br_vector3 x;
+    br_vector3 d;
+    float t0;
+    float u0;
+    float s0;
+    int i;
+
+    memset(w, 0, sizeof(*w));
+    g_coll_rng = pSeed * 2654435761u + 7u;
+    for (i = 0; i < 4; i++) {
+        strcpy(w->identifier[i], ids[(i + pSeed) % 4]);
+        w->material[i].identifier = w->identifier[i];
+        w->material[i].flags = (i & 1) ? BR_MATF_TWO_SIDED : 0;
+    }
+    CbRandRigid(&w->obj.transform_matrix, 1.f);
+    CbRandRigid(&w->actor.t.t.mat, 1.f);
+    if (pSeed % 4 == 0) {
+        w->actor.t.t.mat = w->obj.transform_matrix; /* at rest: actor == object */
+    }
+    CbRandRigid(&w->obj2.transform_matrix, 2.f);
+    CbRandRigid(&w->actor2.t.t.mat, 2.f);
+    w->obj.actor = &w->actor;
+    w->obj2.actor = &w->actor2;
+    CollRandVec(&w->obj.cmpos, 0.2f);
+    for (i = 0; i < 3; i++) {
+        w->obj.bb1.min.v[i] = CollRand(-1.f, -0.2f);
+        w->obj.bb1.max.v[i] = CollRand(0.2f, 1.f);
+    }
+    w->obj.parent = (pSeed % 3 == 0) ? &w->obj2 : NULL;
+    if (pSeed % 5 != 1) {
+        tPhysics_joint* joint = (tPhysics_joint*)w->joint_raw;
+        joint->type = (pSeed / 5) % 3;
+        CollRandVec(&joint->field_0x08, 0.5f);
+        w->obj.physics_joint2 = joint;
+    }
+
+    /* contacts: some filled, impulses (= contact times) sorted or not */
+    for (i = 0; i < 6; i++) {
+        w->contacts[i].impulse = CollRand(0.f, 1.2f);
+        CollRandVec(&w->contacts[i].r1, 1.f);
+        CollRandVec(&w->contacts[i].normal, 1.f);
+        BrVector3Normalise(&w->contacts[i].normal, &w->contacts[i].normal);
+        w->contacts[i].type = i;
+    }
+    if (pSeed & 8) {
+        w->contacts[0].impulse = 1.5f; /* FUN_00425630 / FUN_00424990 need a later best time */
+    }
+
+    /* free faces and car box faces, crossing the unit-ish box around the origin */
+    for (i = 0; i < 8; i++) {
+        CollRandVec(&centre, 0.8f);
+        CbRandFace(&w->faces[i], &centre, 2.f, (pSeed % 11 == 4) ? NULL : &w->material[(i + pSeed / 3) % 4]);
+        w->face_ptrs[i] = &w->faces[(i * 3 + pSeed) % 8];
+    }
+    for (i = 0; i < CB_CAR_FACES; i++) {
+        CollRandVec(&centre, 1.f);
+        CbRandFace(&w->car_faces[i], &centre, 2.f, &w->material[(i + pSeed) % 4]);
+        w->car_faces[i].flags = (i % 5 == 4) ? 0x80 : 0;
+    }
+    w->obj.box_face_start = (tU16)(pSeed % 3);
+    w->obj.box_face_end = (tU16)(w->obj.box_face_start + (pSeed / 3) % (CB_CAR_FACES - 2));
+
+    /* shape test data: points[i] -> points[64 + i] rays, edges between points */
+    w->shape_data.point_count = (tU16)(1 + pSeed % 10);
+    w->shape_data.edge_count = (tU16)(pSeed % 14);
+    w->shape_data.edges = w->edges;
+    for (i = 0; i < 16; i++) {
+        CollRandVec(&w->shape_data.points[i], 1.2f);
+        CollRandVec(&d, 1.f);
+        BrVector3Add(&w->shape_data.points[64 + i], &w->shape_data.points[i], &d);
+        w->shape_data.point_flags[i] = (i % 7 == 6);
+        w->edges[i].index1 = (tU8)(i % 10);
+        w->edges[i].index2 = (tU8)((i * 3 + 1 + pSeed) % 10);
+    }
+    w->shape.common.type = (pSeed % 6 == 5) ? kCollisionShapeType_Sphere : kCollisionShapeType_Box;
+    for (i = 0; i < 3; i++) {
+        w->shape.common.bb.min.v[i] = CollRand(-0.8f, -0.1f);
+        w->shape.common.bb.max.v[i] = CollRand(0.1f, 0.8f);
+    }
+    CbRandRigid(&w->part_mat, 0.3f);
+
+    /* tBounds for FillInBounds: any affine matrix */
+    for (i = 0; i < 12; i++) {
+        ((float*)w->bounds_mat.m)[i] = CollRand(-2.f, 2.f);
+    }
+    w->bounds.mat = &w->bounds_mat;
+    for (i = 0; i < 3; i++) {
+        w->bounds.original_bounds.min.v[i] = CollRand(-2.f, 0.f);
+        w->bounds.original_bounds.max.v[i] = w->bounds.original_bounds.min.v[i] + CollRand(0.1f, 3.f);
+    }
+
+    /* v[0..1]: a ray / sphere sweep; v[2..3]: an edge near it; v[4]: insertion point near a contact */
+    CollRandVec(&w->v[0], 1.5f);
+    CollRandVec(&d, 1.5f);
+    BrVector3Add(&w->v[1], &w->v[0], &d);
+    CollRandVec(&w->v[2], 1.5f);
+    CollRandVec(&w->v[3], 1.5f);
+    BrVector3Add(&w->v[4], &w->contacts[pSeed % 4].r1, &w->obj.cmpos);
+    if (pSeed & 16) {
+        CollRandVec(&d, 0.05f);
+        BrVector3Accumulate(&w->v[4], &d); /* near an existing contact: the duplicate checks */
+    } else {
+        CollRandVec(&w->v[4], 1.f);
+    }
+    CollRandVec(&w->v[5], 1.f);
+    BrVector3Normalise(&w->v[5], &w->v[5]);
+    if (pSeed & 32) {
+        BrVector3Copy(&w->v[5], &w->contacts[pSeed % 4].normal);
+    }
+    BrVector3Sub(&w->v[11], &w->v[1], &w->v[0]); /* ray direction for the face-list casts */
+
+    /* v[6..9] (FUN_00424990 p1..p6 = v[6], v[7], v[8], v[9], v[10], out[3]): edge A = p1 + u p2;
+     * edge B at time t = (p3 + t p5) + s (p4 + t p6), built to cross A at t0. */
+    CollRandVec(&w->v[6], 1.f);
+    CollRandVec(&w->v[7], 1.5f);
+    t0 = CollRand(0.f, 1.f);
+    u0 = CollRand(0.f, 1.f);
+    s0 = CollRand(0.f, 1.f);
+    x.v[0] = w->v[6].v[0] + u0 * w->v[7].v[0];
+    x.v[1] = w->v[6].v[1] + u0 * w->v[7].v[1];
+    x.v[2] = w->v[6].v[2] + u0 * w->v[7].v[2];
+    CollRandVec(&d, 1.5f);
+    CollRandVec(&w->v[10], 1.f);
+    CollRandVec(&w->out[3], (pSeed & 64) ? 0.3f : 0.f);
+    for (i = 0; i < 3; i++) {
+        w->v[9].v[i] = d.v[i] - t0 * w->out[3].v[i];
+        w->v[8].v[i] = x.v[i] - s0 * d.v[i] - t0 * w->v[10].v[i];
+    }
+
+    /* e[2..7]: the same kind of edge pair, crossing at the end of the step (t = 1), which is
+     * FUN_00425630's case (FUN_00424990's fallback); e[0] = p4 x p2, e[1] = p6 x p2 as there.
+     * Every fifth world edge B is lifted past the coplanarity gate so it rejects the pair. */
+    CollRandVec(&w->e[2], 1.f);
+    CollRandVec(&w->e[3], 1.5f);
+    u0 = CollRand(0.f, 1.f);
+    s0 = CollRand(-0.1f, 1.1f);
+    CollRandVec(&d, 1.5f);
+    CollRandVec(&w->e[6], 1.f);
+    CollRandVec(&w->e[7], 0.3f);
+    for (i = 0; i < 3; i++) {
+        x.v[i] = w->e[2].v[i] + u0 * w->e[3].v[i];
+        w->e[5].v[i] = d.v[i] - w->e[7].v[i];
+        w->e[4].v[i] = x.v[i] - s0 * d.v[i] - w->e[6].v[i];
+    }
+    /* Off the plane by a margin both sides agree on: touching exactly leaves the final normal flip
+     * (sign of dir . normal, which the 0.002 coplanarity gate bounds) to rounding noise. */
+    BrVector3Cross(&x, &w->e[3], &d);
+    BrVector3Normalise(&x, &x);
+    u0 = (pSeed % 5 == 2) ? 0.004f : CollRand(3e-4f, 1.5e-3f);
+    BrVector3Scale(&x, &x, (pSeed & 32) ? -u0 : u0);
+    BrVector3Accumulate(&w->e[4], &x);
+    BrVector3Cross(&w->e[0], &w->e[5], &w->e[3]);
+    BrVector3Cross(&w->e[1], &w->e[7], &w->e[3]);
+
+    w->sphere[0] = CollRand(0.1f, 1.f);
+    CollRandVec((br_vector3*)&w->sphere[1], 0.3f);
+    w->sphere[4] = w->sphere[0] * w->sphere[0];
+    w->ray_context[2] = &w->obj;
+    w->globals[0] = 7;
+    w->globals[1] = (pSeed / 7) & 1;
+    w->globals[2] = (pSeed / 13) & 1;
+    w->globals[3] = (pSeed / 17) & 1;
+    for (i = 0; i < 4; i++) {
+        w->t[i] = 100.f;
+    }
+}
+
+/* Which tCb_world field a byte offset falls in, for failure messages. */
+static const char* CbWorldField(size_t pOffset, size_t* pField_offset) {
+    static const struct { size_t offset; const char* name; } fields[] = {
+        { offsetof(tCb_world, obj), "obj" }, { offsetof(tCb_world, obj2), "obj2" },
+        { offsetof(tCb_world, actor), "actor" }, { offsetof(tCb_world, actor2), "actor2" },
+        { offsetof(tCb_world, joint_raw), "joint" }, { offsetof(tCb_world, contacts), "contacts" },
+        { offsetof(tCb_world, shape_data), "shape_data" }, { offsetof(tCb_world, edges), "edges" },
+        { offsetof(tCb_world, shape), "shape" }, { offsetof(tCb_world, faces), "faces" },
+        { offsetof(tCb_world, face_ptrs), "face_ptrs" }, { offsetof(tCb_world, car_faces), "car_faces" },
+        { offsetof(tCb_world, material), "material" }, { offsetof(tCb_world, identifier), "identifier" },
+        { offsetof(tCb_world, bounds), "bounds" }, { offsetof(tCb_world, bounds_mat), "bounds_mat" },
+        { offsetof(tCb_world, part_mat), "part_mat" }, { offsetof(tCb_world, ray_context), "ray_context" },
+        { offsetof(tCb_world, v), "v" }, { offsetof(tCb_world, e), "e" }, { offsetof(tCb_world, out), "out" },
+        { offsetof(tCb_world, sphere), "sphere" }, { offsetof(tCb_world, t), "t" },
+        { offsetof(tCb_world, globals), "globals" }, { offsetof(tCb_world, has_collision), "has_collision" },
+        { offsetof(tCb_world, ret), "ret" },
+    };
+    size_t i;
+
+    for (i = sizeof(fields) / sizeof(fields[0]); i-- > 0;) {
+        if (pOffset >= fields[i].offset) {
+            *pField_offset = pOffset - fields[i].offset;
+            return fields[i].name;
+        }
+    }
+    *pField_offset = pOffset;
+    return "?";
+}
+
+/* Same rule as CompareCollWorlds: equal words, or plausible floats within tolerance. */
+static int CompareCbWorlds(const char* pName, unsigned int pSeed) {
+    const unsigned int* a = (const unsigned int*)&g_cbw_c;
+    const unsigned int* b = (const unsigned int*)&g_cbw;
+    size_t i;
+
+    if (getenv("C2_TRACE") != NULL && memcmp(a, b, sizeof(tCb_world)) != 0) {
+        int shown = 0;
+        for (i = 0; i < sizeof(tCb_world) / 4 && shown < 24; i++) {
+            size_t field_offset_;
+            if (a[i] != b[i]) {
+                const char* field_ = CbWorldField(i * 4, &field_offset_);
+                printf("     %s seed %u %s+0x%x: C 0x%08x asm 0x%08x\n", pName, pSeed, field_, (unsigned)field_offset_, a[i], b[i]);
+                shown++;
+            }
+        }
+    }
+    for (i = 0; i < sizeof(tCb_world) / 4; i++) {
+        float fa;
+        float fb;
+
+        if (a[i] == b[i]) {
+            continue;
+        }
+        memcpy(&fa, &a[i], 4);
+        memcpy(&fb, &b[i], 4);
+        if (LooksLikeFloatWord(a[i]) && LooksLikeFloatWord(b[i])
+            && fabs(fa - fb) <= 1e-5 + g_coll_rel_tol * fabs(fb)) {
+            continue;
+        }
+        {
+            size_t field_offset_;
+            const char* field_ = CbWorldField(i * 4, &field_offset_);
+            printf("FAIL %s: %s seed %u: %s+0x%x: C 0x%08x (%g), asm 0x%08x (%g)\n", g_test, pName, pSeed,
+                field_, (unsigned)field_offset_, a[i], fa, b[i], fb);
+            printf("     ret C %d asm %d\n", g_cbw_c.ret, g_cbw.ret);
+        }
+        g_failed = 1;
+        return 0;
+    }
+    return 1;
+}
+
+static int g_cb_hits; /* worlds where the routine returned non-zero / changed something, per routine */
+static int g_cb_skipped; /* worlds the routine's skip predicate excluded */
+
+/* Edge pair v[6..10], out[3] (FUN_00424990's p1..p6) near tangency: the time-of-impact quadratic
+ * a t^2 + b t + c has |b^2 - 4ac| within 1e-4 of b^2. There t ~ sqrt(discriminant) is so badly
+ * conditioned that one ulp on a float input moves it as far as the C (float temporaries) and the
+ * asm (53-bit x87 temporaries) drift apart, so neither result is more right than the other. */
+static int CbNearTangentEdges(const tCb_world* pW) {
+    const float* p1 = pW->v[6].v;
+    const float* p2 = pW->v[7].v;
+    const float* p3 = pW->v[8].v;
+    const float* p4 = pW->v[9].v;
+    const float* p5 = pW->v[10].v;
+    const float* p6 = pW->out[3].v;
+    double c1[3], c2[3], a, b, c, bb, ac4;
+    int i;
+
+    c1[0] = (double)p2[2] * p4[1] - (double)p4[2] * p2[1];
+    c1[1] = (double)p4[2] * p2[0] - (double)p2[2] * p4[0];
+    c1[2] = (double)p2[1] * p4[0] - (double)p4[1] * p2[0];
+    c2[0] = (double)p2[2] * p6[1] - (double)p2[1] * p6[2];
+    c2[1] = (double)p6[2] * p2[0] - (double)p2[2] * p6[0];
+    c2[2] = (double)p2[1] * p6[0] - (double)p6[1] * p2[0];
+    a = b = c = 0.;
+    for (i = 0; i < 3; i++) {
+        a += c2[i] * p5[i];
+        b += c1[i] * p5[i] + c2[i] * (p3[i] - (double)p1[i]);
+        c += c1[i] * (p3[i] - (double)p1[i]);
+    }
+    bb = b * b;
+    ac4 = 4. * a * c;
+    return fabs(bb - ac4) <= 1e-4 * (fabs(bb) > fabs(ac4) ? fabs(bb) : fabs(ac4));
+}
+
+#define CB_DIFF(NAME, C_CALL, ASM_CALL) CB_DIFF_SKIP(NAME, 0, C_CALL, ASM_CALL)
+
+/* Runs C_CALL and ASM_CALL on the same 3000 random worlds (w = the world) and compares the
+ * results word by word; worlds for which SKIP (an expression of w) is true are not run. */
+#define CB_DIFF_SKIP(NAME, SKIP, C_CALL, ASM_CALL)                \
+    do {                                                          \
+        unsigned int seed_;                                       \
+        int bad_ = 0;                                             \
+        g_cb_hits = 0;                                            \
+        g_cb_skipped = 0;                                         \
+        for (seed_ = 1; seed_ <= 3000 && bad_ < 3; seed_++) {     \
+            tCb_world* w = &g_cbw;                                \
+            BuildCbWorld(seed_);                                  \
+            if (SKIP) {                                           \
+                g_cb_skipped++;                                   \
+                continue;                                         \
+            }                                                     \
+            g_cbw_snapshot = g_cbw;                               \
+            CbLoadGlobals();                                      \
+            C_CALL;                                               \
+            CbSaveGlobals();                                      \
+            g_cbw_c = g_cbw;                                      \
+            g_cbw = g_cbw_snapshot;                               \
+            w = &g_cbw;                                           \
+            CbLoadGlobals();                                      \
+            ASM_CALL;                                             \
+            CbSaveGlobals();                                      \
+            if (memcmp(&g_cbw, &g_cbw_snapshot, sizeof(g_cbw)) != 0) { \
+                g_cb_hits++;                                      \
+            }                                                     \
+            if (!CompareCbWorlds(NAME, seed_)) {                  \
+                bad_++;                                           \
+            }                                                     \
+        }                                                         \
+        if (getenv("C2_TRACE") != NULL) {                         \
+            printf("  %-14s %d/3000 worlds changed, %d skipped\n", NAME, g_cb_hits, g_cb_skipped); \
+        }                                                         \
+    } while (0)
+
+/* The contact builders: C port and original asm agree on 3000 random worlds each. */
+static void test_asm_contact_builders(void) {
+    CB_DIFF("FUN_00422fe0",
+        w->ret = FUN_00422fe0(w->contacts, w->v[4].v, w->t[0] * 0.01f * (float)(seed_ % 7) / 7.f, w->v[5].v, 0, (int)(seed_ % 5), &w->obj, 1 + (int)(seed_ % 5), &w->faces[0], (seed_ & 4) ? w->v[3].v : NULL),
+        w->ret = CALL_ASM_FUN_00422fe0(w->contacts, w->v[4].v, w->t[0] * 0.01f * (float)(seed_ % 7) / 7.f, w->v[5].v, 0, (int)(seed_ % 5), &w->obj, 1 + (int)(seed_ % 5), &w->faces[0], (seed_ & 4) ? w->v[3].v : NULL));
+    CB_DIFF("FUN_004226d0",
+        w->ret = (int)(intptr_t)FUN_004226d0(&w->v[0], &w->v[11], &w->out[0], &w->t[0], &w->out[1], w->faces, 1 + (int)(seed_ % 8)),
+        w->ret = CALL_ASM_FUN_004226d0(&w->v[0], &w->v[11], &w->out[0], &w->t[0], &w->out[1], w->faces, 1 + (int)(seed_ % 8)));
+    CB_DIFF("FUN_004227a0",
+        w->ret = (int)(intptr_t)FUN_004227a0(&w->v[0], &w->v[11], &w->out[0], &w->t[0], &w->out[1], w->face_ptrs, 1 + (int)(seed_ % 8)),
+        w->ret = CALL_ASM_FUN_004227a0(&w->v[0], &w->v[11], &w->out[0], &w->t[0], &w->out[1], w->face_ptrs, 1 + (int)(seed_ % 8)));
+    CB_DIFF("FillInBounds",
+        FillInBounds(&w->bounds),
+        CALL_ASM_FillInBounds(&w->bounds));
+    CB_DIFF("FUN_00425630",
+        w->ret = FUN_00425630(&w->e[0], &w->e[1], &w->e[2], &w->e[3], &w->e[4], &w->e[5], &w->e[6], &w->e[7], &w->contacts[0], 0, &w->obj, (seed_ & 1) ? &w->obj2 : NULL),
+        w->ret = CALL_ASM_FUN_00425630(&w->e[0], &w->e[1], &w->e[2], &w->e[3], &w->e[4], &w->e[5], &w->e[6], &w->e[7], &w->contacts[0], 0, &w->obj, (seed_ & 1) ? &w->obj2 : NULL));
+    CB_DIFF_SKIP("FUN_00424990", CbNearTangentEdges(w),
+        w->ret = FUN_00424990(w->v[6].v, w->v[7].v, w->v[8].v, w->v[9].v, w->v[10].v, w->out[3].v, &w->contacts[0], 0, &w->obj, (seed_ & 1) ? &w->obj2 : NULL),
+        w->ret = CALL_ASM_FUN_00424990(w->v[6].v, w->v[7].v, w->v[8].v, w->v[9].v, w->v[10].v, w->out[3].v, &w->contacts[0], 0, &w->obj, (seed_ & 1) ? &w->obj2 : NULL));
+    CB_DIFF("FUN_00423320",
+        w->ret = FUN_00423320(&w->obj, &w->shape, &w->part_mat),
+        w->ret = CALL_ASM_FUN_00423320(&w->obj, &w->shape, &w->part_mat));
+    CB_DIFF("FUN_00423ce0",
+        w->ret = FUN_00423ce0(&w->v[0], &w->v[1], &w->obj, w->sphere, w->contacts, (int)(seed_ % 5), &w->v[2], &w->v[3], &w->faces[1]),
+        w->ret = CALL_ASM_FUN_00423ce0(&w->v[0], &w->v[1], &w->obj, w->sphere, w->contacts, (int)(seed_ % 5), &w->v[2], &w->v[3], &w->faces[1]));
+    CB_DIFF("FUN_00423ed0",
+        w->ret = FUN_00423ed0(&w->obj, &w->shape, w->contacts, (int)(seed_ % 4), 3 + (int)(seed_ % 3), &w->shape_data, NULL),
+        w->ret = CALL_ASM_FUN_00423ed0(&w->obj, &w->shape, w->contacts, (int)(seed_ % 4), 3 + (int)(seed_ % 3), &w->shape_data, NULL));
+    CB_DIFF("FUN_004236a0",
+        w->ret = FUN_004236a0(&w->obj, &w->shape, w->contacts, (int)(seed_ % 4), 4, &w->shape_data, NULL, &w->has_collision),
+        w->ret = CALL_ASM_FUN_004236a0(&w->obj, &w->shape, w->contacts, (int)(seed_ % 4), 4, &w->shape_data, NULL, &w->has_collision));
+    CB_DIFF("FUN_0041e3f0",
+        FUN_0041e3f0(&w->v[0], &w->v[11], &w->out[0], &w->t[0], w->ray_context),
+        CALL_ASM_FUN_0041e3f0(&w->v[0], &w->v[11], &w->out[0], &w->t[0], w->ray_context));
+}
+#endif
+
 typedef struct {
     const char* name;
     void (*fn)(void);
@@ -1422,9 +1999,12 @@ static const tTest g_tests[] = {
     { "placement_sphere_normal_in_body_frame", test_placement_sphere_normal_in_body_frame },
     { "placement_sphere_then_point", test_placement_sphere_then_point },
     { "placement_sensible_sweeps_from_centre", test_placement_sensible_sweeps_from_centre },
+    { "edge_contact_normal_in_physics_frame", test_edge_contact_normal_in_physics_frame },
+    { "edge_contact_keeps_forward_face", test_edge_contact_keeps_forward_face },
 #if defined(_M_IX86)
     { "asm_collision_leaves", test_asm_collision_leaves },
     { "asm_hull", test_asm_hull },
+    { "asm_contact_builders", test_asm_contact_builders },
 #endif
 };
 

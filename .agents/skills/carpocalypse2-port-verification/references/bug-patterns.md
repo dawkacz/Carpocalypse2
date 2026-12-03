@@ -134,6 +134,30 @@ A callback context passed as `int[2] = { buffer, filter }` (`FUN_0045a7f0`) and 
 `(int)ptr < (int)end` work on x86 and cut pointers on x64 (C4311 warnings). Use `void*` arrays and
 compare pointers directly.
 
+## 23. Actor matrix where the original uses transform_matrix (start vs end of the step)
+
+`tPhysics_object` holds two frames: `transform_matrix` (start of the step) and
+`actor->t.t.mat` (end of the step). Contact builders move points between them, and swapping
+one for the other only shows when the body turns within the step. `FUN_004236a0` took the
+contact normal into the actor's frame. The asm keeps `esi = &transform_matrix` (`lea esi,
+[ebx + 0x8c]`) for both TApplyV calls. Follow the register that holds the matrix pointer
+through the whole function, not just the first call.
+
+## 24. A choice made twice that the original makes once
+
+When both casts of an edge hit, `FUN_004236a0` takes the reverse hit's point and normal but
+names the forward cast's face, because only the first cast's result is stored to the face slot.
+The port picked the face along with the hit. When the C chooses among several results, check
+which of them the asm actually updates on each branch.
+
+## 25. A second copy of a function given its own approximate C body
+
+The original has one function at an address, but the source has two `__asm` copies of it under
+different names: `CullPlacementFaces` (physics.c) and `FUN_00423320` (raycast.c), or
+`CollectPlacementFaces` and `FUN_004228b0`. One copy got a faithful port and the other an
+approximation. `CullPlacementFaces`' slab test culled every flat face. Look for identical
+`L00xxxxxx` label addresses in two functions and have the extra copy forward to the verified one.
+
 ## Not bugs: the original's own quirks
 
 `matching 1.0` in `reccmp-report/report.json`, for a function that is plain C even in the matching build, means the C is byte-identical to the original. Quirks there are original behaviour, so keep them. Examples: the `j >= i` insert-shift in `AddObjectObjectForce` (it copies the record before the slot), and `&= 0x1` where a flag was meant to be cleared, in `PHILSetObjectProperty`. For a C2_NAKED function, the score only covers the asm. Its C port is unverified until you test it.
@@ -149,3 +173,8 @@ Confirmed against the asm (C2_NAKED functions, so by a bench, not by reccmp), ke
 - Collision box/polyhedron normals point *into* the shape (`n.p + d >= 0` inside).
 - `DRstrlwr` upper-cases.
 - `FUN_004b9650` calls `PhysicsError(8)` (exit) for a translation joint in `physics_joint1`.
+- `FUN_00423320` / `CullPlacementFaces`: the per-axis vertex test sets 0x80 on a face beside the box,
+  but the keep path clears it again (`and dl, 0x7f`), so every face whose plane crosses the box is kept.
+  On that path it also dereferences `face->material->identifier` with no NULL check.
+- `FUN_004bddd0` reads `pObject2->parent` before its `pObject2 == NULL` branch, so that branch is dead
+  (and a NULL argument crashes).
