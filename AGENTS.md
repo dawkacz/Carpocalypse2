@@ -17,7 +17,8 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `world_fx_tests.c`: world/actor helpers, oil, depth/sky, explosions, skid marks, lighting, graphics, and frame timing (`world*.c`, `oil.c`, `depth.c`, `explosions.c`, `skidmark.c`, `lighting.c`, `graphics.c`, `mainloop.c`).
    - `net_tests.c`: network message layouts, guaranteed messages, scores, and player bookkeeping (`network.c`, `netgame.c`, `win95net.c`).
    - `replay_tests.c`: action-replay pipe chunks, sessions, and replay workers (`piping.c`, `replay*.c`).
-   - `controls_tests.c`: controls and joystick helpers (`controls.c`, `joystick.c`).
+   - `controls_tests.c`: controls, key polling, and joystick helpers (`controls.c`, `input.c`, `joystick.c`).
+   - `hud_tests.c`: headups, cockpit hands, fonts, graf data, 2D pixelmap copies/fades, shadow clip planes, and frame timers (`displays.c`, `font.c`, `grafdata.c`, `graphics.c`/`graphics2.c` 2D leaves, `timer.c`).
    - `s3_tests.c`: S3 audio engine and sound dispatch (`s3/src/*.c`, `sound.c`).
    - `math_util_tests.c`: fast trig, matrix rotations, BRender math, and string/path/random helpers (`trig.c`, `utility.c`, BRender core math).
    - `brender_v1db_tests.c`: BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`).

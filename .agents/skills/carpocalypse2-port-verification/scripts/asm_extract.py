@@ -262,9 +262,11 @@ def decode_emits(lines, fn, exe):
                   "check ASM_RelocateJumpTables() returns 0 (same-length rewrites keep the layout)" % fn, file=sys.stderr)
         ind = re.match(r"\s*", run[0]).group(0)
         for x in insns:
+            # a --raw mapping wins here too: it is how a caller names an address the harvest lacks
             text = re.sub(r"0x([0-9a-f]{6,8})(?=\])",
-                          lambda m: orig_ref(exe, int(m.group(1), 16)) if exe.contains(int(m.group(1), 16))
-                          else m.group(0), x.op_str)
+                          lambda m: RAW_MAP.get(int(m.group(1), 16)) or (
+                              orig_ref(exe, int(m.group(1), 16)) if exe.contains(int(m.group(1), 16))
+                              else m.group(0)), x.op_str)
             out.append("%s%s %s" % (ind, x.mnemonic, text))
     return out
 

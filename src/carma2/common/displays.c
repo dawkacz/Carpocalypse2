@@ -1653,6 +1653,8 @@ tOpponent_Status C2_NAKED C2_HOOK_FASTCALL GetOpponentStatus(tCar_spec* pCar) {
     if (opponent->follow_path_data.struggle_time != 0 && opponent->current_objective /* x86 +0xbc */ != eOOT_get_near_player) {
         return eOpponent_status_Confused;
     }
+    /* The original's jump table (0x4af744): get_near_player falls into the default "trying to get to you"
+     * and only the frozen objective reports "frozen". */
     switch (opponent->current_objective) {
         case eOOT_complete_race:
             return eOpponent_status_Racing;
@@ -1660,7 +1662,7 @@ tOpponent_Status C2_NAKED C2_HOOK_FASTCALL GetOpponentStatus(tCar_spec* pCar) {
             return eOpponent_status_Trying_to_kill_you;
         case eOOT_run_away:
             return eOpponent_status_Running_away;
-        case eOOT_get_near_player:
+        case eOOT_frozen:
             return eOpponent_status_Frozen;
         default:
             return eOpponent_status_Trying_to_get_to_you;
@@ -7479,8 +7481,10 @@ void C2_NAKED C2_HOOK_FASTCALL DrawCockpitHands(void) {
         return;
     }
 
-    i = (int)floor((double)(gProgram_state.current_car.number_of_hands_images
-        * (gFLOAT_00589d7c - gProgram_state.current_car.steering_angle * gFLOAT_00589d78))
+    /* All in double, as the original keeps the whole expression on the x87 stack: in float, steering 5.0 with
+     * 4 images gives 1 - 0.5 = 0.5 (index 1) where the original's 1 - 0.50000000745 picks index 0. */
+    i = (int)floor((double)gProgram_state.current_car.number_of_hands_images
+        * ((double)gFLOAT_00589d7c - (double)gProgram_state.current_car.steering_angle * (double)gFLOAT_00589d78)
         * gDOUBLE_00589d80);
     if (i < 0) {
         i = 0;

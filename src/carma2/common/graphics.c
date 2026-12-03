@@ -6864,9 +6864,12 @@ void C2_NAKED C2_HOOK_FASTCALL DR16BitPixelmapRotatedAndFeatheredCopy(br_matrix2
     int dy;
     int dx;
     tU16 *ptr_write;
-    float src_f_x;
-    float src_f_y;
+    double src_f_x;
+    double src_f_y;
 
+    /* INTENTIONAL DEPARTURE: the original checks neither the pointers nor the bounds below; the port skips
+     * rows, columns and samples that fall outside a pixelmap instead of reading or writing past it. In range
+     * (as for the in-game mini map) the result is the original's. */
     if (pSrc == NULL || pDest == NULL || pSrc->pixels == NULL || pDest->pixels == NULL) {
         return;
     }
@@ -6877,15 +6880,17 @@ void C2_NAKED C2_HOOK_FASTCALL DR16BitPixelmapRotatedAndFeatheredCopy(br_matrix2
     height_half = (float)pSrc_height * 0.5;
     base_x = -(pMat->m[0][0] * (float)width_div_2);
     base_y = -(pMat->m[1][0] * (float)width_div_2);
+    /* The source position walks in double: the original keeps src_f_x / src_f_y on the x87 stack (53-bit)
+     * for a whole row, and a float walk truncates to a different source pixel near integer boundaries. */
     for (dy = -height_div_2; dy < height_div_2; dy++) {
         int dest_y = pDest_y + dy + height_div_2;
-        float dyf = (float)dy;
+        double dyf = (double)dy;
         if (dest_y < 0 || dest_y >= pDest->height) {
             continue;
         }
-        src_f_x = base_x - pMat->m[0][1] * dyf + src_x0;
+        src_f_x = (double)base_x - (double)pMat->m[0][1] * dyf + (double)src_x0;
         ptr_write = (tU16*)((tU8*)pDest->pixels + dest_y * pDest->row_bytes) + pDest_x;
-        src_f_y = pMat->m[1][1] * dyf - base_y + height_half + src_y0;
+        src_f_y = (double)pMat->m[1][1] * dyf - (double)base_y + (double)height_half + (double)src_y0;
         for (dx = -width_div_2; dx < width_div_2; dx++, ptr_write++) {
             int dest_x = pDest_x + (dx + width_div_2);
             int sx = width_div_2 + (int)src_f_x;
@@ -7062,8 +7067,8 @@ void C2_NAKED C2_HOOK_FASTCALL DRPixelmapRotatedAndFeatheredCopy(br_matrix23* pM
     int dx_bit0;
     int dy_bit1;
     tU8 src_pix;
-    float src_f_x;
-    float src_f_y;
+    double src_f_x;
+    double src_f_y;
     tU8* ptr_write;
     int dy;
     int dx;
@@ -7091,10 +7096,12 @@ void C2_NAKED C2_HOOK_FASTCALL DRPixelmapRotatedAndFeatheredCopy(br_matrix23* pM
         xbase = -(pMat->m[0][0] * (float)width_div_2);
         ybase = -(pMat->m[1][0] * (float)width_div_2);
 
+        /* The source position walks in double, as on the original's x87 stack (see
+         * DR16BitPixelmapRotatedAndFeatheredCopy); only the per-copy terms above are rounded to float. */
         for (dy = -height_div_2; dy < height_div_2; dy++) {
             ptr_write = (tU8*)pDest->pixels + (pDest_y + dy + height_div_2) * pDest->row_bytes + pDest_x;
-            src_f_x = xbase - pMat->m[0][1] * (float)dy + f_src_x;
-            src_f_y = pMat->m[1][1] * (float)dy - ybase + height_half + f_src_y;
+            src_f_x = (double)xbase - (double)pMat->m[0][1] * (double)dy + (double)f_src_x;
+            src_f_y = (double)pMat->m[1][1] * (double)dy - (double)ybase + (double)height_half + (double)f_src_y;
             for (dx = -width_div_2; dx < width_div_2; dx++, ptr_write++) {
                 src_y = (int)src_f_y;
                 src_x = (int)src_f_x;
