@@ -3804,7 +3804,9 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004236a0(tPhysics_object* pObject, tPhysics_sh
                         pShape_data->point_flags[edge->index1] = 1;
                         hit = &reverse_hit;
                         normal = &reverse_normal;
-                        hit_face = reverse_face;
+                        /* The original keeps the forward cast's face here: only the first cast's
+                         * result is stored to its face slot ([esp+0x3c]); the reverse one is not. */
+                        hit_face = forward_face;
                     }
                 } else {
                     continue;
@@ -3821,7 +3823,9 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004236a0(tPhysics_object* pObject, tPhysics_sh
             + (hit->v[1] - world_hit.v[1]) * normal->v[1]
             + (hit->v[2] - world_hit.v[2]) * normal->v[2];
         if (gFLOAT_00589978 < center_distance) {
-            BrMatrix34TApplyV(&world_normal, normal, &pObject->actor->t.t.mat);
+            /* Into the body frame of the object's physics transform (esi = &transform_matrix in the
+             * asm), not of its actor: the two differ while the object moves within a step. */
+            BrMatrix34TApplyV(&world_normal, normal, &pObject->transform_matrix);
             pCollision_count = FUN_00422fe0((tCollision_contact*)pCollision_slot, (float*)&object_local_hit, gFLOAT_00589978,
                     (float*)&world_normal, *(undefined4*)&center_distance, pCollision_count, pObject, 1, hit_face, NULL);
         }
