@@ -236,6 +236,10 @@ if(NOT CARPOCALYPSE2_MATCHING)
     add_executable(c2_powerup_spark_tests ../tests/powerup_spark_tests.c ../tests/asm_powerups_spark.c)
     target_link_libraries(c2_powerup_spark_tests PRIVATE c2_common BRender::BRender)
     add_test(NAME powerup_spark_tests COMMAND c2_powerup_spark_tests)
+    # Wave 4 Batch 2: world / oil / FX leaves (oil.c, world*.c, depth.c, skidmark.c, lighting.c, ...)
+    add_executable(c2_world_fx_tests ../tests/world_fx_tests.c)
+    target_link_libraries(c2_world_fx_tests PRIVATE c2_common BRender::BRender)
+    add_test(NAME world_fx_tests COMMAND c2_world_fx_tests)
 endif()
 if(CARPOCALYPSE2_PLATFORM_SDL3 AND UNIX AND NOT APPLE)
     # Interpose fopen() with a case-insensitive resolver; the game requests its
@@ -253,7 +257,7 @@ if(CARPOCALYPSE2_PLATFORM_SDL3 AND UNIX AND NOT APPLE)
     foreach(c2_test_target
             c2_element_tests c2_physics_tests c2_damage_tests c2_collision_tests
             c2_math_util_tests c2_car_tests c2_gameplay_tests c2_pedestrn_tests
-            c2_ai_tests c2_powerup_spark_tests c2_s3_tests)
+            c2_ai_tests c2_powerup_spark_tests c2_world_fx_tests c2_s3_tests)
         if(TARGET ${c2_test_target})
             target_link_options(${c2_test_target} PRIVATE
                 "-Wl,--wrap=fopen" "-Wl,--wrap=open" "-Wl,--wrap=open64")
