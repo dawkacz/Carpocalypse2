@@ -12,6 +12,7 @@
 #include "spark.h"
 #include "world.h"
 #include "carpocalypse2_macros.h"
+#include "test_harness.h"
 
 #include <brender/brender.h>
 
@@ -23,30 +24,6 @@
 #include <string.h>
 
 extern char* gMisc_strings[300];
-
-static int g_failed;
-static const char* g_test;
-
-static void ExpectInt(const char* what, int got, int want) {
-    if (got != want) {
-        printf("FAIL %s: %s: got %d, want %d\n", g_test, what, got, want);
-        g_failed = 1;
-    }
-}
-
-static void ExpectTrue(const char* what, int cond) {
-    if (!cond) {
-        printf("FAIL %s: %s: expected true\n", g_test, what);
-        g_failed = 1;
-    }
-}
-
-static void ExpectNear(const char* what, double got, double want, double tol) {
-    if (!(fabs(got - want) <= tol)) {
-        printf("FAIL %s: %s: got %g, want %g\n", g_test, what, got, want);
-        g_failed = 1;
-    }
-}
 
 static void test_damage_unit_clamping(void) {
     tCar_spec car;
@@ -496,48 +473,27 @@ static void test_camera_key_flags_store_one(void) {
     ExpectInt("size unchanged", (int)sizeof(tCamera_key_flags), 4);
 }
 
-typedef struct {
-    const char* name;
-    void (*fn)(void);
-} tTest;
-
-static const tTest g_tests[] = {
-    { "damage_unit_clamping", test_damage_unit_clamping },
-    { "car_bounds_and_suspension", test_car_bounds_and_suspension },
-    { "improve_ps_powerup", test_improve_ps_powerup },
-    { "master_car_funks", test_master_car_funks },
-    { "record_replay_splash", test_record_replay_splash },
-    { "dispose_flame", test_dispose_flame },
-    { "material_callback_signatures", test_material_callback_signatures },
-    { "car_field_0x195c_is_pointer", test_car_field_0x195c_is_pointer },
-    { "add_repulse_link_stores_victim_pointer", test_add_repulse_link_stores_victim_pointer },
-    { "car_hit_accepts_actor_pointer", test_car_hit_accepts_actor_pointer },
-    { "net_message_powerup_chunk_layout", test_net_message_powerup_chunk_layout },
-    { "net_message_shrapnel_non_car_layout", test_net_message_shrapnel_non_car_layout },
-    { "replay_powerup_respawn_worker", test_replay_powerup_respawn_worker },
-    { "world_callback_signatures", test_world_callback_signatures },
-    { "camera_key_flags_store_one", test_camera_key_flags_store_one },
-    { "restore_car_pixelmaps", test_restore_car_pixelmaps },
+static const tC2_test g_tests[] = {
+    C2_TEST(damage_unit_clamping),
+    C2_TEST(car_bounds_and_suspension),
+    C2_TEST(improve_ps_powerup),
+    C2_TEST(master_car_funks),
+    C2_TEST(record_replay_splash),
+    C2_TEST(dispose_flame),
+    C2_TEST(material_callback_signatures),
+    C2_TEST(car_field_0x195c_is_pointer),
+    C2_TEST(add_repulse_link_stores_victim_pointer),
+    C2_TEST(car_hit_accepts_actor_pointer),
+    C2_TEST(net_message_powerup_chunk_layout),
+    C2_TEST(net_message_shrapnel_non_car_layout),
+    C2_TEST(replay_powerup_respawn_worker),
+    C2_TEST(world_callback_signatures),
+    C2_TEST(camera_key_flags_store_one),
+    C2_TEST(restore_car_pixelmaps),
 };
 
 int main(int argc, char** argv) {
-    size_t i;
-    int ran = 0;
-    int total_failed = 0;
-
     BrV1dbBeginWrapper_Float();
     CreateStainlessClasses();
-    for (i = 0; i < sizeof(g_tests) / sizeof(g_tests[0]); i++) {
-        if (argc > 1 && strstr(g_tests[i].name, argv[1]) == NULL) {
-            continue;
-        }
-        g_test = g_tests[i].name;
-        g_failed = 0;
-        g_tests[i].fn();
-        printf("%s %s\n", g_failed ? "FAIL" : "ok  ", g_test);
-        total_failed |= g_failed;
-        ran++;
-    }
-    printf("%d test(s), %s\n", ran, total_failed ? "FAILED" : "all passed");
-    return total_failed;
+    return C2_RUN_TESTS("car", g_tests, argc, argv, NULL);
 }

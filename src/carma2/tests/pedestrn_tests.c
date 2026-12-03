@@ -9,6 +9,7 @@
 
 #include "globvars.h"
 #include "physics.h"
+#include "test_harness.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -19,32 +20,6 @@
 
 extern float gPed_cos_table[256];
 extern float gPed_sin_table[256];
-
-static int g_failed;
-static const char* g_test = "";
-
-static void ExpectInt(const char* pName, int pGot, int pWant) {
-    if (pGot != pWant) {
-        printf("FAIL %s: %s: got %d, want %d\n", g_test, pName, pGot, pWant);
-        g_failed = 1;
-    }
-}
-
-static void ExpectPtr(const char* pName, const void* pGot, const void* pWant) {
-    if (pGot != pWant) {
-        printf("FAIL %s: %s: got %p, want %p\n", g_test, pName, pGot, pWant);
-        g_failed = 1;
-    }
-}
-
-static void ExpectNear(const char* pName, double pGot, double pWant, double pTolerance) {
-    if (!(fabs(pGot - pWant) <= pTolerance)) {
-        printf("FAIL %s: %s: got %g, want %g\n", g_test, pName, pGot, pWant);
-        g_failed = 1;
-    }
-}
-
-#define EXPECT_TRUE(NAME, COND) ExpectInt(NAME, (COND) ? 1 : 0, 1)
 
 /* ---- the synthetic world ---- */
 
@@ -300,7 +275,6 @@ static void BuildPedWorld(unsigned int pSeed) {
 static void test_get_character_move_id_plus_one(void) {
     unsigned int seed;
 
-    g_test = "GetCharacterMoveIdPlusOne";
     for (seed = 1; seed <= 50; seed++) {
         BuildPedWorld(seed);
         g_pw.ret = GetCharacterMoveIdPlusOne(&g_pw.character);
@@ -316,7 +290,6 @@ static void test_drop_point_onto_plane(void) {
     br_vector3 dest;
     unsigned int seed;
 
-    g_test = "DropPointOntoPlane";
     DropPointOntoPlane(&point, &normal, &dest);
     ExpectNear("x kept", dest.v[0], 3.f, 1e-6);
     ExpectNear("y removed", dest.v[1], 0.f, 1e-6);
@@ -343,7 +316,6 @@ static void test_orientation_changed(void) {
     br_matrix34 a;
     br_matrix34 b;
 
-    g_test = "OrientationChanged";
     memset(&a, 0, sizeof(a));
     a.m[0][0] = 1.f;
     a.m[1][1] = 1.f;
@@ -365,7 +337,6 @@ static void test_set_character_bone_model(void) {
     tPedWorld* w = &g_pw;
     br_model* before;
 
-    g_test = "SetCharacterBoneModel";
     BuildPedWorld(7);
     w->character.field_0x4 = 1;
     w->bones[2].models[3].models[1] = &w->models[2][3][1];
@@ -395,7 +366,6 @@ static void test_make_rotation_matrix(void) {
     int i;
     int j;
 
-    g_test = "MakeRotationMatrix";
     FillPedTrigTables();
     memset(&m, 0x55, sizeof(m));
     MakeRotationMatrix(&m, 0, 0, 0);
@@ -432,21 +402,19 @@ static void test_orthogonal_vectors(void) {
     br_vector3 parallel = { { 2.f, 4.f, 6.f } };
     br_vector3 d;
 
-    g_test = "OrthogonalVector";
     OrthogonalVector(&d, &a, &b);
-    ExpectNear("cross x", d.v[0], -3., 1e-5);
-    ExpectNear("cross y", d.v[1], 6., 1e-5);
-    ExpectNear("cross z", d.v[2], -3., 1e-5);
+    ExpectNear("OrthogonalVector cross x", d.v[0], -3., 1e-5);
+    ExpectNear("OrthogonalVector cross y", d.v[1], 6., 1e-5);
+    ExpectNear("OrthogonalVector cross z", d.v[2], -3., 1e-5);
     OrthogonalVector(&d, &a, &parallel);
-    EXPECT_TRUE("fallback non-zero", fabsf(d.v[0]) + fabsf(d.v[1]) + fabsf(d.v[2]) > 0.1f);
-    ExpectNear("fallback perpendicular", d.v[0] * a.v[0] + d.v[1] * a.v[1] + d.v[2] * a.v[2], 0., 1e-5);
+    ExpectTrue("OrthogonalVector fallback non-zero", fabsf(d.v[0]) + fabsf(d.v[1]) + fabsf(d.v[2]) > 0.1f);
+    ExpectNear("OrthogonalVector fallback perpendicular", d.v[0] * a.v[0] + d.v[1] * a.v[1] + d.v[2] * a.v[2], 0., 1e-5);
 
-    g_test = "DRVector3SafeCross";
     DRVector3SafeCross(&d, &a, &b);
-    ExpectNear("cross x", d.v[0], -3., 1e-5);
+    ExpectNear("DRVector3SafeCross cross x", d.v[0], -3., 1e-5);
     DRVector3SafeCross(&d, &a, &parallel);
-    EXPECT_TRUE("fallback non-zero", fabsf(d.v[0]) + fabsf(d.v[1]) + fabsf(d.v[2]) > 0.1f);
-    ExpectNear("fallback perpendicular", d.v[0] * a.v[0] + d.v[1] * a.v[1] + d.v[2] * a.v[2], 0., 1e-5);
+    ExpectTrue("DRVector3SafeCross fallback non-zero", fabsf(d.v[0]) + fabsf(d.v[1]) + fabsf(d.v[2]) > 0.1f);
+    ExpectNear("DRVector3SafeCross fallback perpendicular", d.v[0] * a.v[0] + d.v[1] * a.v[1] + d.v[2] * a.v[2], 0., 1e-5);
 }
 
 /* Invariant: AssertRootObjectsMatrix copies the 3x3 rotation of the root collision object's actor into its
@@ -458,7 +426,6 @@ static void test_assert_root_objects_matrix(void) {
     unsigned int seed;
     int i;
 
-    g_test = "AssertRootObjectsMatrix";
     for (seed = 1; seed <= 50; seed++) {
         float trans[3];
 
@@ -474,7 +441,7 @@ static void test_assert_root_objects_matrix(void) {
         for (i = 0; i < 9; i++) {
             ExpectNear("rotation copied", ((float*)&obj->transform_matrix)[i], ((float*)&obj->actor->t.t.mat)[i], 0.);
         }
-        EXPECT_TRUE("dirty flag", (obj->flags & 0x100) != 0);
+        ExpectTrue("dirty flag", (obj->flags & 0x100) != 0);
         ExpectNear("translation kept", ((float*)&obj->transform_matrix)[9], trans[0], 0.);
     }
 }
@@ -485,27 +452,25 @@ static void test_scale_model(void) {
     br_vertex before[PW_VERTICES];
     int i;
 
-    g_test = "ScaleModel";
     BuildPedWorld(3);
     w->model_a.nvertices = PW_VERTICES;
     memcpy(before, w->vertices_a, sizeof(before));
     ScaleModel(&w->model_a, 0, 2.5f);
     for (i = 0; i < PW_VERTICES; i++) {
-        ExpectNear("x", w->vertices_a[i].p.v[0], before[i].p.v[0] * 2.5, 1e-4);
-        ExpectNear("y", w->vertices_a[i].p.v[1], before[i].p.v[1] * 2.5, 1e-4);
-        ExpectNear("z", w->vertices_a[i].p.v[2], before[i].p.v[2] * 2.5, 1e-4);
+        ExpectNear("ScaleModel x", w->vertices_a[i].p.v[0], before[i].p.v[0] * 2.5, 1e-4);
+        ExpectNear("ScaleModel y", w->vertices_a[i].p.v[1], before[i].p.v[1] * 2.5, 1e-4);
+        ExpectNear("ScaleModel z", w->vertices_a[i].p.v[2], before[i].p.v[2] * 2.5, 1e-4);
     }
 
-    g_test = "ScaleModelXYZ";
     memcpy(before, w->vertices_b, sizeof(before));
     w->model_b.nvertices = 3;
     ScaleModelXYZ(&w->model_b, 0, 2.f, -1.f, 0.5f);
     for (i = 0; i < 3; i++) {
-        ExpectNear("x", w->vertices_b[i].p.v[0], before[i].p.v[0] * 2., 1e-4);
-        ExpectNear("y", w->vertices_b[i].p.v[1], -before[i].p.v[1], 1e-4);
-        ExpectNear("z", w->vertices_b[i].p.v[2], before[i].p.v[2] * 0.5, 1e-4);
+        ExpectNear("ScaleModelXYZ x", w->vertices_b[i].p.v[0], before[i].p.v[0] * 2., 1e-4);
+        ExpectNear("ScaleModelXYZ y", w->vertices_b[i].p.v[1], -before[i].p.v[1], 1e-4);
+        ExpectNear("ScaleModelXYZ z", w->vertices_b[i].p.v[2], before[i].p.v[2] * 0.5, 1e-4);
     }
-    ExpectNear("vertex beyond nvertices untouched", w->vertices_b[3].p.v[0], before[3].p.v[0], 0.);
+    ExpectNear("ScaleModelXYZ vertex beyond nvertices untouched", w->vertices_b[3].p.v[0], before[3].p.v[0], 0.);
 }
 
 /* Invariant: with identity powerup remaps ScalePedPersonality multiplies every vertex of the bone's models, the
@@ -522,7 +487,6 @@ static void test_scale_ped_personality(void) {
     float grounding_before;
     int i;
 
-    g_test = "ScalePedPersonality";
     BuildPedWorld(9);
     for (i = 0; i < PW_BONES; i++) {
         w->remaps[i].powerup_axis[0] = ePed_remap_axis_positive_x;
@@ -578,7 +542,6 @@ static void test_set_boner(void) {
     br_vector3 attach = { { 4.f, 5.f, 6.f } };
     int i;
 
-    g_test = "SetBoner";
     BuildPedWorld(5);
     memset(&identity, 0, sizeof(identity));
     identity.m[0][0] = identity.m[1][1] = identity.m[2][2] = 1.f;
@@ -624,7 +587,6 @@ static void test_set_character_bone_positions(void) {
     float root_pos[3];
     int i;
 
-    g_test = "SetCharacterBonePositions";
     BuildPedWorld(21);
     for (i = 0; i < PW_BONES; i++) {
         w->form_bones[i].indices[0] = (tS8)(i == 0 ? -1 : 0);
@@ -671,7 +633,6 @@ static void test_set_character_bone_positions(void) {
 static void test_set_character_direction(void) {
     unsigned int seed;
 
-    g_test = "SetCharacterDirection";
     for (seed = 1; seed <= 200; seed++) {
         tPedWorld* w = &g_pw;
         br_vector3 up;
@@ -716,7 +677,6 @@ static void test_morph_character_bone_positions(void) {
     tPedWorld* w = &g_pw;
     float before;
 
-    g_test = "MorphCharacterBonePositions";
     BuildPedWorld(33);
     w->character.field_0x7 = 1;
     w->character.field_0x4 = 0;
@@ -789,9 +749,7 @@ static int ComparePedWorlds(const char* pName, unsigned int pSeed) {
         if (LooksLikeFloatWord(a[i]) && LooksLikeFloatWord(b[i]) && fabs(fa - fb) <= g_ped_abs_tol + g_ped_rel_tol * fabs(fb)) {
             continue;
         }
-        printf("FAIL %s: %s seed %u: world word %u (+0x%x): C 0x%08x (%g), asm 0x%08x (%g); ret C %d asm %d\n", g_test,
-            pName, pSeed, (unsigned)i, (unsigned)(i * 4), a[i], fa, b[i], fb, g_pw_c.ret, g_pw.ret);
-        g_failed = 1;
+        C2TestFail("%s seed %u: world word %u (+0x%x): C 0x%08x (%g), asm 0x%08x (%g); ret C %d asm %d", pName, pSeed, (unsigned)i, (unsigned)(i * 4), a[i], fa, b[i], fb, g_pw_c.ret, g_pw.ret);
         if (getenv("C2_TEST_VERBOSE") != NULL) {
             /* List every further differing word to help locate the field that diverges. */
             size_t j;
@@ -906,7 +864,6 @@ static void TweakBoneWorld(tPedWorld* w, unsigned int pSeed) {
 }
 
 static void test_asm_pedestrn(void) {
-    g_test = "asm_pedestrn";
     PED_DIFF("GetCharacterMoveIdPlusOne", (void)0,
         w->ret = GetCharacterMoveIdPlusOne(&w->character),
         w->ret = CALL_ASM_GetCharacterMoveIdPlusOne(&w->character));
@@ -964,27 +921,25 @@ static void test_asm_pedestrn(void) {
 }
 #endif
 
-int main(void) {
-    /* Unbuffered so that a crash inside a bench still shows which test it was. */
-    setvbuf(stdout, NULL, _IONBF, 0);
-    test_get_character_move_id_plus_one();
-    test_drop_point_onto_plane();
-    test_orientation_changed();
-    test_set_character_bone_model();
-    test_make_rotation_matrix();
-    test_orthogonal_vectors();
-    test_assert_root_objects_matrix();
-    test_scale_model();
-    test_scale_ped_personality();
-    test_set_boner();
-    test_set_character_bone_positions();
-    test_morph_character_bone_positions();
-    test_set_character_direction();
+static const tC2_test g_tests[] = {
+    C2_TEST(get_character_move_id_plus_one),
+    C2_TEST(drop_point_onto_plane),
+    C2_TEST(orientation_changed),
+    C2_TEST(set_character_bone_model),
+    C2_TEST(make_rotation_matrix),
+    C2_TEST(orthogonal_vectors),
+    C2_TEST(assert_root_objects_matrix),
+    C2_TEST(scale_model),
+    C2_TEST(scale_ped_personality),
+    C2_TEST(set_boner),
+    C2_TEST(set_character_bone_positions),
+    C2_TEST(morph_character_bone_positions),
+    C2_TEST(set_character_direction),
 #if defined(_M_IX86)
-    test_asm_pedestrn();
+    C2_TEST(asm_pedestrn),
 #endif
-    if (!g_failed) {
-        printf("pedestrn_tests: all passed\n");
-    }
-    return g_failed;
+};
+
+int main(int argc, char** argv) {
+    return C2_RUN_TESTS("pedestrn", g_tests, argc, argv, NULL);
 }

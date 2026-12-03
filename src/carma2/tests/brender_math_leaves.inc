@@ -106,8 +106,7 @@ static void BmExpectMatrix4Near(const char* what, const br_matrix4* got, const b
     for (r = 0; r < 4; r++) {
         for (c = 0; c < 4; c++) {
             if (!(fabs((double)got->m[r][c] - (double)want->m[r][c]) <= tol)) {
-                printf("FAIL %s: %s[%d][%d]: got %g, want %g\n", g_test, what, r, c, got->m[r][c], want->m[r][c]);
-                g_failed = 1;
+                C2TestFail("%s[%d][%d]: got %g, want %g", what, r, c, got->m[r][c], want->m[r][c]);
                 return;
             }
         }
@@ -843,8 +842,7 @@ static void BmExpectSame(const char* what, int pCase, const float* pC, const flo
             continue;
         }
         if (!(fabs((double)pC[i] - (double)pAsm[i]) <= pTol * (fabs((double)pAsm[i]) > 1. ? fabs((double)pAsm[i]) : 1.))) {
-            printf("FAIL %s: %s case %d: element %d: C %.9g, asm %.9g\n", g_test, what, pCase, i, pC[i], pAsm[i]);
-            g_failed = 1;
+            C2TestFail("%s case %d: element %d: C %.9g, asm %.9g", what, pCase, i, pC[i], pAsm[i]);
         }
     }
 }
@@ -859,8 +857,7 @@ static void BmExpectSameDot(const char* what, int pCase, float pC, float pAsm, c
         mag += fabs((double)pA[i] * (double)pB[i]);
     }
     if (!g_failed && !(fabs((double)pC - (double)pAsm) <= 4. * 1.1920929e-7 * mag)) {
-        printf("FAIL %s: %s case %d: C %.9g, asm %.9g\n", g_test, what, pCase, pC, pAsm);
-        g_failed = 1;
+        C2TestFail("%s case %d: C %.9g, asm %.9g", what, pCase, pC, pAsm);
     }
 }
 
@@ -882,8 +879,7 @@ static void BmExpectSameApply(const char* what, int pCase, const float* pC, cons
     tol = 4. * 1.1920929e-7 * (1. + in_sum * m_max);
     for (i = 0; i < pCount && !g_failed; i++) {
         if (!(fabs((double)pC[i] - (double)pAsm[i]) <= tol)) {
-            printf("FAIL %s: %s case %d: element %d: C %.9g, asm %.9g\n", g_test, what, pCase, i, pC[i], pAsm[i]);
-            g_failed = 1;
+            C2TestFail("%s case %d: element %d: C %.9g, asm %.9g", what, pCase, i, pC[i], pAsm[i]);
         }
     }
 }
@@ -892,8 +888,7 @@ static void BmExpectSameApply(const char* what, int pCase, const float* pC, cons
  * same matrix on both sides) and floats with pTol. */
 static void BmExpectSameTransform(const char* what, int pCase, const br_transform* pC, const br_transform* pAsm, double pTol) {
     if (pC->type != pAsm->type) {
-        printf("FAIL %s: %s case %d: type C %d, asm %d\n", g_test, what, pCase, pC->type, pAsm->type);
-        g_failed = 1;
+        C2TestFail("%s case %d: type C %d, asm %d", what, pCase, pC->type, pAsm->type);
         return;
     }
     if (pC->type == BR_TRANSFORM_EULER) {

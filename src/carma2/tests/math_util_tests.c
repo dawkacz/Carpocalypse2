@@ -12,6 +12,7 @@
 #include "utility.h"
 #include "world.h"
 #include "world2.h"
+#include "test_harness.h"
 
 #include <brender/brender.h>
 
@@ -37,37 +38,6 @@ extern void C2_HOOK_CDECL BrVector3Normalise(br_vector3* v1, const br_vector3* v
 
 /* Path separator, normally set by the platform layer (globvars.c). */
 extern const char* gDir_separator;
-
-static int g_failed;
-static const char* g_test;
-
-static void ExpectInt(const char* what, int got, int want) {
-    if (got != want) {
-        printf("FAIL %s: %s: got %d, want %d\n", g_test, what, got, want);
-        g_failed = 1;
-    }
-}
-
-static void ExpectTrue(const char* what, int cond) {
-    if (!cond) {
-        printf("FAIL %s: %s: expected true\n", g_test, what);
-        g_failed = 1;
-    }
-}
-
-static void ExpectStr(const char* what, const char* got, const char* want) {
-    if (strcmp(got, want) != 0) {
-        printf("FAIL %s: %s: got \"%s\", want \"%s\"\n", g_test, what, got, want);
-        g_failed = 1;
-    }
-}
-
-static void ExpectNear(const char* what, double got, double want, double tol) {
-    if (!(fabs(got - want) <= tol)) {
-        printf("FAIL %s: %s: got %g, want %g\n", g_test, what, got, want);
-        g_failed = 1;
-    }
-}
 
 /* ---- trig.c ---- */
 
@@ -898,9 +868,8 @@ static void ExpectBits64(const char* what, double got, uint64_t want) {
 
     memcpy(&bits, &got, sizeof(bits));
     if (bits != want) {
-        printf("FAIL %s: %s: got %.17g (0x%016llx), want 0x%016llx\n", g_test, what, got,
+        C2TestFail("%s: got %.17g (0x%016llx), want 0x%016llx", what, got,
             (unsigned long long)bits, (unsigned long long)want);
-        g_failed = 1;
     }
 }
 
@@ -1044,8 +1013,7 @@ static void ExpectMatrix34Near(const char* what, const br_matrix34* got, const b
     for (r = 0; r < 4; r++) {
         for (c = 0; c < 3; c++) {
             if (!(fabs((double)got->m[r][c] - (double)want->m[r][c]) <= tol)) {
-                printf("FAIL %s: %s[%d][%d]: got %g, want %g\n", g_test, what, r, c, got->m[r][c], want->m[r][c]);
-                g_failed = 1;
+                C2TestFail("%s[%d][%d]: got %g, want %g", what, r, c, got->m[r][c], want->m[r][c]);
                 return;
             }
         }
@@ -1318,8 +1286,7 @@ static void ExpectSameFloats(const char* what, int pCase, const float* pC, const
 
     for (i = 0; i < pCount; i++) {
         if (!(fabs(pC[i] - pAsm[i]) <= 1e-6 + 1e-6 * fabs(pAsm[i]))) {
-            printf("FAIL %s: %s case %d: element %d: C %.9g, asm %.9g\n", g_test, what, pCase, i, pC[i], pAsm[i]);
-            g_failed = 1;
+            C2TestFail("%s case %d: element %d: C %.9g, asm %.9g", what, pCase, i, pC[i], pAsm[i]);
             return;
         }
     }
@@ -1328,8 +1295,7 @@ static void ExpectSameFloats(const char* what, int pCase, const float* pC, const
 /* Table lookups must agree bit for bit (two NaNs count as equal). */
 static void ExpectSameBits(const char* what, int pInput, float pC, float pAsm) {
     if (memcmp(&pC, &pAsm, sizeof(float)) != 0 && !(pC != pC && pAsm != pAsm)) {
-        printf("FAIL %s: %s(%d): C %.9g, asm %.9g\n", g_test, what, pInput, pC, pAsm);
-        g_failed = 1;
+        C2TestFail("%s(%d): C %.9g, asm %.9g", what, pInput, pC, pAsm);
     }
 }
 
@@ -1556,79 +1522,58 @@ static void test_asm_wave4_f_math(void) {
 }
 #endif
 
-typedef struct {
-    const char* name;
-    void (*fn)(void);
-} tTest;
-
-static const tTest g_tests[] = {
-    { "fast_trig_degrees", test_fast_trig_degrees },
-    { "fast_trig_angles_and_inverse", test_fast_trig_angles_and_inverse },
-    { "dr_matrix_rotations", test_dr_matrix_rotations },
-    { "strings_and_paths", test_strings_and_paths },
-    { "scalar_and_random_helpers", test_scalar_and_random_helpers },
-    { "random_helpers_any_rand_max", test_random_helpers_any_rand_max },
-    { "plane_timer_colour_and_actors", test_plane_timer_colour_and_actors },
-    { "world_enum_callbacks", test_world_enum_callbacks },
-    { "rename_special_actor_number", test_rename_special_actor_number },
-    { "road_material_callback", test_road_material_callback },
-    { "net_message_chunk_offsets", test_net_message_chunk_offsets },
-    { "navigation_arithmetic", test_navigation_arithmetic },
-    { "navigation_compare_and_truncate", test_navigation_compare_and_truncate },
-    { "dr_matrix34_t_apply_p", test_dr_matrix34_t_apply_p },
-    { "dr_scalar_to_u16", test_dr_scalar_to_u16 },
-    { "compress_expand_matrix34", test_compress_expand_matrix34 },
-    { "plane_and_face_distance", test_plane_and_face_distance },
-    { "get_total_time", test_get_total_time },
-    { "find_exception_in_list", test_find_exception_in_list },
-    { "munge_commas", test_munge_commas },
-    { "munge_meta_characters", test_munge_meta_characters },
-    { "colour_24_to_16", test_colour_24_to_16 },
-    { "br_euler_and_quat_consistency", test_br_euler_and_quat_consistency },
-    { "br_quat_ops", test_br_quat_ops },
-    { "br_plane_equation", test_br_plane_equation },
-    { "br_matrix34_and_vector_leaves", test_br_matrix34_and_vector_leaves },
-    { "br_quat_slerp", test_br_quat_slerp },
-    { "br_matrix34_to_quat", test_br_matrix34_to_quat },
-    { "br_matrix34_rotate_and_inverse", test_br_matrix34_rotate_and_inverse },
-    { "br_matrix34_apply_family", test_br_matrix34_apply_family },
-    { "br_matrix4_leaves", test_br_matrix4_leaves },
-    { "br_matrix23_leaves", test_br_matrix23_leaves },
-    { "br_vector_leaves", test_br_vector_leaves },
-    { "br_transform_leaves", test_br_transform_leaves },
+static const tC2_test g_tests[] = {
+    C2_TEST(fast_trig_degrees),
+    C2_TEST(fast_trig_angles_and_inverse),
+    C2_TEST(dr_matrix_rotations),
+    C2_TEST(strings_and_paths),
+    C2_TEST(scalar_and_random_helpers),
+    C2_TEST(random_helpers_any_rand_max),
+    C2_TEST(plane_timer_colour_and_actors),
+    C2_TEST(world_enum_callbacks),
+    C2_TEST(rename_special_actor_number),
+    C2_TEST(road_material_callback),
+    C2_TEST(net_message_chunk_offsets),
+    C2_TEST(navigation_arithmetic),
+    C2_TEST(navigation_compare_and_truncate),
+    C2_TEST(dr_matrix34_t_apply_p),
+    C2_TEST(dr_scalar_to_u16),
+    C2_TEST(compress_expand_matrix34),
+    C2_TEST(plane_and_face_distance),
+    C2_TEST(get_total_time),
+    C2_TEST(find_exception_in_list),
+    C2_TEST(munge_commas),
+    C2_TEST(munge_meta_characters),
+    C2_TEST(colour_24_to_16),
+    C2_TEST(br_euler_and_quat_consistency),
+    C2_TEST(br_quat_ops),
+    C2_TEST(br_plane_equation),
+    C2_TEST(br_matrix34_and_vector_leaves),
+    C2_TEST(br_quat_slerp),
+    C2_TEST(br_matrix34_to_quat),
+    C2_TEST(br_matrix34_rotate_and_inverse),
+    C2_TEST(br_matrix34_apply_family),
+    C2_TEST(br_matrix4_leaves),
+    C2_TEST(br_matrix23_leaves),
+    C2_TEST(br_vector_leaves),
+    C2_TEST(br_transform_leaves),
 #if defined(_M_IX86)
-    { "asm_brender_math", test_asm_brender_math },
+    C2_TEST(asm_brender_math),
 #endif
 #if defined(_M_IX86) && defined(C2_HAVE_ASM_UTILITY_LEAVES)
-    { "asm_utility_leaves", test_asm_utility_leaves },
+    C2_TEST(asm_utility_leaves),
 #endif
 #if defined(_M_IX86) && defined(C2_HAVE_ASM_WAVE4_F_MATH)
-    { "asm_wave4_f_math", test_asm_wave4_f_math },
+    C2_TEST(asm_wave4_f_math),
 #endif
 #if defined(_M_IX86)
-    { "asm_fast_trig", test_asm_fast_trig },
-    { "asm_dr_matrix_rotations", test_asm_dr_matrix_rotations },
+    C2_TEST(asm_fast_trig),
+    C2_TEST(asm_dr_matrix_rotations),
 #endif
 };
 
 int main(int argc, char** argv) {
-    size_t i;
-    int ran = 0;
-    int total_failed = 0;
-
     BrV1dbBeginWrapper_Float();
     CreateStainlessClasses();
-    for (i = 0; i < sizeof(g_tests) / sizeof(g_tests[0]); i++) {
-        if (argc > 1 && strstr(g_tests[i].name, argv[1]) == NULL) {
-            continue;
-        }
-        g_test = g_tests[i].name;
-        g_failed = 0;
-        g_tests[i].fn();
-        printf("%s %s\n", g_failed ? "FAIL" : "ok  ", g_test);
-        total_failed |= g_failed;
-        ran++;
-    }
-    printf("%d test(s), %s\n", ran, total_failed ? "FAILED" : "all passed");
-    return total_failed;
+    return C2_RUN_TESTS("math_util", g_tests, argc, argv, NULL);
 }

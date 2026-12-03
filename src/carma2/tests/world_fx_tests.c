@@ -18,6 +18,7 @@
 #include "trig.h"
 #include "world.h"
 #include "world2.h"
+#include "test_harness.h"
 
 #include <brender/brender.h>
 
@@ -38,37 +39,6 @@ extern br_model* gAdditional_models[1000];
 extern int gNumber_of_additional_models;
 extern intptr_t C2_HOOK_CDECL DuplicatePowerupActorModel(br_actor* pActor, int* pHighest);
 extern intptr_t C2_HOOK_CDECL RemoveAdditionalActorModel(br_actor* pActor, void* pArg);
-
-static int g_failed;
-static const char* g_test;
-
-static void ExpectInt(const char* what, int got, int want) {
-    if (got != want) {
-        printf("FAIL %s: %s: got %d, want %d\n", g_test, what, got, want);
-        g_failed = 1;
-    }
-}
-
-static void ExpectTrue(const char* what, int cond) {
-    if (!cond) {
-        printf("FAIL %s: %s: expected true\n", g_test, what);
-        g_failed = 1;
-    }
-}
-
-static void ExpectNear(const char* what, double got, double want, double tol) {
-    if (!(fabs(got - want) <= tol)) {
-        printf("FAIL %s: %s: got %.9g, want %.9g\n", g_test, what, got, want);
-        g_failed = 1;
-    }
-}
-
-static void ExpectPtr(const char* what, const void* got, const void* want) {
-    if (got != want) {
-        printf("FAIL %s: %s: got %p, want %p\n", g_test, what, got, want);
-        g_failed = 1;
-    }
-}
 
 /* Makes GetTotalTime() return pTime: outside replay/net mode it is gFrame_period + gLast_tick_count - gLost_time. */
 static void SetTotalTime(tU32 pTime) {
@@ -1053,52 +1023,31 @@ static void test_update_frame_period_replay(void) {
     gOld_camera_time = saved_old_camera;
 }
 
-typedef struct {
-    const char* name;
-    void (*fn)(void);
-} tTest;
-
-static const tTest g_tests[] = {
-    { "queue_oil_spill2_slot_selection", test_queue_oil_spill2_slot_selection },
-    { "oil_remove_cars_slicks_and_details", test_oil_remove_cars_slicks_and_details },
-    { "oil_height_and_initial_stuff", test_oil_height_and_initial_stuff },
-    { "oil_spill_ray_direction", test_oil_spill_ray_direction },
-    { "process_oil_spills_growth_and_freeze", test_process_oil_spills_growth_and_freeze },
-    { "get_oil_friction_factors", test_get_oil_friction_factors },
-    { "add_proximities", test_add_proximities },
-    { "funk_pixelmap_mask", test_funk_pixelmap_mask },
-    { "control_bound_funk_groove_plus", test_control_bound_funk_groove_plus },
-    { "find_highest_special_actor_number", test_find_highest_special_actor_number },
-    { "recenter_actor_models", test_recenter_actor_models },
-    { "duplicate_powerup_actor_model", test_duplicate_powerup_actor_model },
-    { "remove_additional_actor_model", test_remove_additional_actor_model },
-    { "face_is_road_like", test_face_is_road_like },
-    { "do_wobble_camera", test_do_wobble_camera },
-    { "munge_sky_vs", test_munge_sky_vs },
-    { "reset_explosions", test_reset_explosions },
-    { "stretch_mark", test_stretch_mark },
-    { "smoothificate_materials", test_smoothificate_materials },
-    { "queue_wasted_message", test_queue_wasted_message },
-    { "update_frame_period_replay", test_update_frame_period_replay },
+static const tC2_test g_tests[] = {
+    C2_TEST(queue_oil_spill2_slot_selection),
+    C2_TEST(oil_remove_cars_slicks_and_details),
+    C2_TEST(oil_height_and_initial_stuff),
+    C2_TEST(oil_spill_ray_direction),
+    C2_TEST(process_oil_spills_growth_and_freeze),
+    C2_TEST(get_oil_friction_factors),
+    C2_TEST(add_proximities),
+    C2_TEST(funk_pixelmap_mask),
+    C2_TEST(control_bound_funk_groove_plus),
+    C2_TEST(find_highest_special_actor_number),
+    C2_TEST(recenter_actor_models),
+    C2_TEST(duplicate_powerup_actor_model),
+    C2_TEST(remove_additional_actor_model),
+    C2_TEST(face_is_road_like),
+    C2_TEST(do_wobble_camera),
+    C2_TEST(munge_sky_vs),
+    C2_TEST(reset_explosions),
+    C2_TEST(stretch_mark),
+    C2_TEST(smoothificate_materials),
+    C2_TEST(queue_wasted_message),
+    C2_TEST(update_frame_period_replay),
 };
 
 int main(int argc, char** argv) {
-    size_t i;
-    int ran = 0;
-    int total_failed = 0;
-
     BrV1dbBeginWrapper_Float();
-    for (i = 0; i < sizeof(g_tests) / sizeof(g_tests[0]); i++) {
-        if (argc > 1 && strstr(g_tests[i].name, argv[1]) == NULL) {
-            continue;
-        }
-        g_test = g_tests[i].name;
-        g_failed = 0;
-        g_tests[i].fn();
-        printf("%s %s\n", g_failed ? "FAIL" : "ok  ", g_test);
-        total_failed |= g_failed;
-        ran++;
-    }
-    printf("%d test(s), %s\n", ran, total_failed ? "FAILED" : "all passed");
-    return total_failed;
+    return C2_RUN_TESTS("world_fx", g_tests, argc, argv, NULL);
 }

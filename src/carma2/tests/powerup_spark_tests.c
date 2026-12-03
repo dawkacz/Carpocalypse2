@@ -51,6 +51,7 @@
 #include "powerups.h"
 #include "spark.h"
 #include "utility.h"
+#include "test_harness.h"
 
 #include <brender/brender.h>
 
@@ -79,37 +80,6 @@ typedef char c2_assert_powerup_respawn_offset[offsetof(tNet_game_details, option
 
 extern tU8* gRace_powerup_respawn_bools;
 
-static int g_failed;
-static const char* g_test;
-static int g_cases;
-
-/* ========================================================================================== */
-/* Expectation helpers                                                                          */
-/* ========================================================================================== */
-
-/* Records a failure (and prints it) when pGot != pWant. */
-static void ExpectInt(const char* pWhat, long pGot, long pWant) {
-    if (pGot != pWant) {
-        printf("FAIL %s: %s: got %ld, want %ld\n", g_test, pWhat, pGot, pWant);
-        g_failed = 1;
-    }
-}
-
-/* Records a failure when pGot differs from pWant by more than pTol (absolute). */
-static void ExpectNear(const char* pWhat, double pGot, double pWant, double pTol) {
-    if (!(fabs(pGot - pWant) <= pTol)) {
-        printf("FAIL %s: %s: got %g, want %g\n", g_test, pWhat, pGot, pWant);
-        g_failed = 1;
-    }
-}
-
-/* Records a failure when pCond is false. */
-static void ExpectTrue(const char* pWhat, int pCond) {
-    if (!pCond) {
-        printf("FAIL %s: %s\n", g_test, pWhat);
-        g_failed = 1;
-    }
-}
 
 /* ========================================================================================== */
 /* Random numbers for the world builders (deterministic, independent of rand())                  */
@@ -1301,40 +1271,40 @@ static void test_portable_do_smoke_column(void) {
 
 /* ========================================================================================== */
 
-static const struct {
-    const char* name;
-    void (*fn)(void);
-} g_tests[] = {
-    { "asm_may_queue_powerup_respawn", test_asm_may_queue_powerup_respawn },
-    { "asm_remove_repulse_links_for_car", test_asm_remove_repulse_links_for_car },
-    { "asm_add_repulse_link", test_asm_add_repulse_link },
-    { "asm_gain_apo_potential", test_asm_gain_apo_potential },
-    { "asm_is_on_non_car_half", test_asm_is_on_non_car_half },
-    { "asm_set_material_prelit_cb", test_asm_set_material_prelit_cb },
-    { "asm_record_replay_splash", test_asm_record_replay_splash },
-    { "asm_get_velocities_from_matrices", test_asm_get_velocities_from_matrices },
-    { "asm_dr_matrix34_rotate", test_asm_dr_matrix34_rotate },
-    { "asm_adjust_smoke_column", test_asm_adjust_smoke_column },
-    { "asm_do_smoke_column", test_asm_do_smoke_column },
-    { "portable_add_repulse_link", test_portable_add_repulse_link },
-    { "portable_remove_repulse_links", test_portable_remove_repulse_links },
-    { "portable_may_queue_powerup_respawn", test_portable_may_queue_powerup_respawn },
-    { "portable_gain_apo_potential", test_portable_gain_apo_potential },
-    { "portable_is_on_non_car_half", test_portable_is_on_non_car_half },
-    { "portable_set_material_prelit", test_portable_set_material_prelit },
-    { "portable_record_replay_splash", test_portable_record_replay_splash },
-    { "portable_get_velocities", test_portable_get_velocities },
-    { "portable_dr_matrix34_rotate", test_portable_dr_matrix34_rotate },
-    { "portable_adjust_smoke_column", test_portable_adjust_smoke_column },
-    { "portable_do_smoke_column", test_portable_do_smoke_column },
+static const tC2_test g_tests[] = {
+    C2_TEST(asm_may_queue_powerup_respawn),
+    C2_TEST(asm_remove_repulse_links_for_car),
+    C2_TEST(asm_add_repulse_link),
+    C2_TEST(asm_gain_apo_potential),
+    C2_TEST(asm_is_on_non_car_half),
+    C2_TEST(asm_set_material_prelit_cb),
+    C2_TEST(asm_record_replay_splash),
+    C2_TEST(asm_get_velocities_from_matrices),
+    C2_TEST(asm_dr_matrix34_rotate),
+    C2_TEST(asm_adjust_smoke_column),
+    C2_TEST(asm_do_smoke_column),
+    C2_TEST(portable_add_repulse_link),
+    C2_TEST(portable_remove_repulse_links),
+    C2_TEST(portable_may_queue_powerup_respawn),
+    C2_TEST(portable_gain_apo_potential),
+    C2_TEST(portable_is_on_non_car_half),
+    C2_TEST(portable_set_material_prelit),
+    C2_TEST(portable_record_replay_splash),
+    C2_TEST(portable_get_velocities),
+    C2_TEST(portable_dr_matrix34_rotate),
+    C2_TEST(portable_adjust_smoke_column),
+    C2_TEST(portable_do_smoke_column),
 };
 
-int main(int argc, char** argv) {
-    size_t i;
-    int run = 0;
-    int failed = 0;
+/* Each test gets its own fixed seed, whatever ran before it. */
+static void ReseedForTest(size_t pIndex) {
+    g_seed = 0x2545f491u + (unsigned int)pIndex * 7919u;
+}
 
-    setvbuf(stdout, NULL, _IONBF, 0);
+int main(int argc, char** argv) {
+    static const tC2_test_hooks hooks = { ReseedForTest };
+    int result;
+
     BrV1dbBeginWrapper_Float();
     CreateStainlessClasses();
     g_world = calloc(1, sizeof(tPSWorld));
@@ -1342,22 +1312,9 @@ int main(int argc, char** argv) {
     g_result_c = calloc(1, sizeof(tPSWorld));
     printf("differential benches run %s\n", PS_BENCH_MODE);
 
-    for (i = 0; i < sizeof(g_tests) / sizeof(g_tests[0]); i++) {
-        if (argc > 1 && strstr(g_tests[i].name, argv[1]) == NULL) {
-            continue;
-        }
-        g_test = g_tests[i].name;
-        g_seed = 0x2545f491u + (unsigned int)i * 7919u;
-        g_failed = 0;
-        g_cases = 0;
-        g_tests[i].fn();
-        printf("%s %s (%d cases)\n", g_failed ? "FAIL" : "ok  ", g_test, g_cases);
-        failed += g_failed;
-        run++;
-    }
-    printf("%d test(s), %s\n", run, failed ? "some FAILED" : "all passed");
+    result = C2_RUN_TESTS("powerup_spark", g_tests, argc, argv, &hooks);
     free(g_world);
     free(g_snapshot);
     free(g_result_c);
-    return failed != 0;
+    return result;
 }

@@ -46,6 +46,7 @@
 #include "opponent.h"
 #include "oppoproc.h"
 #include "utility.h"
+#include "test_harness.h"
 
 #include <brender/brender.h>
 
@@ -63,37 +64,6 @@ extern tDrone_path_node* gDrone_path_nodes;
 extern tDrone_form gDrone_forms[64];
 extern tU32 gFrame_period_for_this_munging;
 
-static int g_failed;
-static const char* g_test;
-static int g_cases;
-
-/* ========================================================================================== */
-/* Expectation helpers                                                                          */
-/* ========================================================================================== */
-
-/* Records a failure (and prints it) when pGot != pWant. */
-static void ExpectInt(const char* pWhat, long pGot, long pWant) {
-    if (pGot != pWant) {
-        printf("FAIL %s: %s: got %ld, want %ld\n", g_test, pWhat, pGot, pWant);
-        g_failed = 1;
-    }
-}
-
-/* Records a failure when pGot differs from pWant by more than pTol (absolute). */
-static void ExpectNear(const char* pWhat, double pGot, double pWant, double pTol) {
-    if (!(fabs(pGot - pWant) <= pTol)) {
-        printf("FAIL %s: %s: got %g, want %g\n", g_test, pWhat, pGot, pWant);
-        g_failed = 1;
-    }
-}
-
-/* Records a failure when pCond is false. */
-static void ExpectTrue(const char* pWhat, int pCond) {
-    if (!pCond) {
-        printf("FAIL %s: %s\n", g_test, pWhat);
-        g_failed = 1;
-    }
-}
 
 /* ========================================================================================== */
 /* Random numbers for the world builders (deterministic, independent of rand())                  */
@@ -1277,42 +1247,41 @@ static void test_portable_drone_paths(void) {
 
 /* ========================================================================================== */
 
-static const struct {
-    const char* name;
-    void (*fn)(void);
-    int diff;
-} g_tests[] = {
-    { "asm_calc_negative_x_vector", test_asm_calc_negative_x_vector, 1 },
-    { "asm_section_node_points", test_asm_section_node_points, 1 },
-    { "asm_top_up_random_route", test_asm_top_up_random_route, 1 },
-    { "asm_get_straight", test_asm_get_straight, 1 },
-    { "asm_calc_corners", test_asm_calc_corners, 1 },
-    { "asm_calc_socs", test_asm_calc_socs, 1 },
-    { "asm_set_max_speed_from_socs", test_asm_set_max_speed_from_socs, 1 },
-    { "asm_find_nearest_general_section", test_asm_find_nearest_general_section, 1 },
-    { "asm_calc_render_bounds_centre", test_asm_calc_render_bounds_centre, 1 },
-    { "asm_preprocess_drone_paths", test_asm_preprocess_drone_paths, 1 },
-    { "asm_make_ai_simple_edit_section", test_asm_make_ai_simple_edit_section, 1 },
-    { "asm_init_drone_spec", test_asm_init_drone_spec, 1 },
-    { "asm_advance_drone_section", test_asm_advance_drone_section, 1 },
-    { "portable_negative_x_vector", test_portable_negative_x_vector, 0 },
-    { "portable_section_node_points", test_portable_section_node_points, 0 },
-    { "portable_top_up_random_route", test_portable_top_up_random_route, 0 },
-    { "portable_top_up_respects_one_way_and_cheat_only", test_portable_top_up_respects_one_way_and_cheat_only, 0 },
-    { "portable_get_straight_merges_collinear", test_portable_get_straight_merges_collinear, 0 },
-    { "portable_calc_corners_turn_direction", test_portable_calc_corners_turn_direction, 0 },
-    { "portable_corner_speed_limit", test_portable_corner_speed_limit, 0 },
-    { "portable_find_nearest_general_section", test_portable_find_nearest_general_section, 0 },
-    { "portable_render_bounds_centre", test_portable_render_bounds_centre, 0 },
-    { "portable_drone_paths", test_portable_drone_paths, 0 },
+static const tC2_test g_tests[] = {
+    C2_TEST(asm_calc_negative_x_vector),
+    C2_TEST(asm_section_node_points),
+    C2_TEST(asm_top_up_random_route),
+    C2_TEST(asm_get_straight),
+    C2_TEST(asm_calc_corners),
+    C2_TEST(asm_calc_socs),
+    C2_TEST(asm_set_max_speed_from_socs),
+    C2_TEST(asm_find_nearest_general_section),
+    C2_TEST(asm_calc_render_bounds_centre),
+    C2_TEST(asm_preprocess_drone_paths),
+    C2_TEST(asm_make_ai_simple_edit_section),
+    C2_TEST(asm_init_drone_spec),
+    C2_TEST(asm_advance_drone_section),
+    C2_TEST(portable_negative_x_vector),
+    C2_TEST(portable_section_node_points),
+    C2_TEST(portable_top_up_random_route),
+    C2_TEST(portable_top_up_respects_one_way_and_cheat_only),
+    C2_TEST(portable_get_straight_merges_collinear),
+    C2_TEST(portable_calc_corners_turn_direction),
+    C2_TEST(portable_corner_speed_limit),
+    C2_TEST(portable_find_nearest_general_section),
+    C2_TEST(portable_render_bounds_centre),
+    C2_TEST(portable_drone_paths),
 };
 
-int main(int argc, char** argv) {
-    size_t i;
-    int run = 0;
-    int failed = 0;
+/* Each test gets its own fixed seed, whatever ran before it. */
+static void ReseedForTest(size_t pIndex) {
+    g_seed = 0x2545f491u + (unsigned int)pIndex * 7919u;
+}
 
-    setvbuf(stdout, NULL, _IONBF, 0);
+int main(int argc, char** argv) {
+    static const tC2_test_hooks hooks = { ReseedForTest };
+    int result;
+
     BrV1dbBeginWrapper_Float();
     CreateStainlessClasses();
     g_world = calloc(1, sizeof(tAIWorld));
@@ -1321,22 +1290,9 @@ int main(int argc, char** argv) {
     memcpy(g_forms_backup, gDrone_forms, sizeof(g_forms_backup));
     printf("differential benches run %s\n", AI_BENCH_MODE);
 
-    for (i = 0; i < sizeof(g_tests) / sizeof(g_tests[0]); i++) {
-        if (argc > 1 && strstr(g_tests[i].name, argv[1]) == NULL) {
-            continue;
-        }
-        g_test = g_tests[i].name;
-        g_seed = 0x2545f491u + (unsigned int)i * 7919u;
-        g_failed = 0;
-        g_cases = 0;
-        g_tests[i].fn();
-        printf("%s %s (%d cases)\n", g_failed ? "FAIL" : "ok  ", g_test, g_cases);
-        failed += g_failed;
-        run++;
-    }
-    printf("%d test(s), %s\n", run, failed ? "some FAILED" : "all passed");
+    result = C2_RUN_TESTS("ai", g_tests, argc, argv, &hooks);
     free(g_world);
     free(g_snapshot);
     free(g_result_c);
-    return failed != 0;
+    return result;
 }

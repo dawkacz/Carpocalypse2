@@ -18,6 +18,7 @@
 #include "carpocalypse2_macros.h"
 #include "powerup.h"
 #include "world.h"
+#include "test_harness.h"
 
 #include <s3/s3.h>
 
@@ -45,29 +46,6 @@ extern float gOppo_pursuit_trail_distance;
 extern float gOppo_pursuit_velocity_scale;
 extern br_scalar gFloat_005896d4;
 extern const br_scalar gFloat_00589800;
-
-static int g_failed;
-
-static void expect_int(const char* name, int got, int want) {
-    if (got != want) {
-        printf("FAIL %s: got %d, want %d\n", name, got, want);
-        g_failed = 1;
-    }
-}
-
-static void expect_near(const char* name, float got, float want) {
-    float d;
-
-    d = got - want;
-    if (d < 0.f) {
-        d = -d;
-    }
-    if (d > 0.0001f) {
-        printf("FAIL %s: got %f, want %f\n", name, got, want);
-        g_failed = 1;
-    }
-}
-
 static br_actor* ActorNamed(const char* identifier) {
     br_actor* actor;
 
@@ -88,20 +66,20 @@ static void test_collectible_index(void) {
     pickup[1] = (char)0xa3;
     memcpy(pickup + 2, "680005.ACT", 11);
     placed = ActorNamed(pickup);
-    expect_int("pickup 68", ActorCollectibleIndex(placed), 68);
+    ExpectInt("pickup 68", ActorCollectibleIndex(placed), 68);
 
     child = ActorNamed(NULL);
     child->parent = placed;
-    expect_int("pickup on parent", ActorCollectibleIndex(child), 68);
+    ExpectInt("pickup on parent", ActorCollectibleIndex(child), 68);
 
     pickup[2] = '9';
     pickup[3] = '9';
-    expect_int("index past the table", ActorCollectibleIndex(placed), -1);
+    ExpectInt("index past the table", ActorCollectibleIndex(placed), -1);
 
     memcpy(model, "&68POWERUP1.ACT", 16);
     ordinary = ActorNamed(model);
-    expect_int("model file is not a placed pickup", ActorCollectibleIndex(ordinary), -1);
-    expect_int("null actor", ActorCollectibleIndex(NULL), -1);
+    ExpectInt("model file is not a placed pickup", ActorCollectibleIndex(ordinary), -1);
+    ExpectInt("null actor", ActorCollectibleIndex(NULL), -1);
 
     free(child);
     free(placed);
@@ -131,7 +109,7 @@ static void test_skid(void) {
     face->normal.v[1] = 1.f;
     faces[0] = NULL;
     ConditionallyNoteSkid(car, faces, 0);
-    expect_int("null face records nothing", car->new_skidding, 0);
+    ExpectInt("null face records nothing", car->new_skidding, 0);
 
     memset(&material, 0, sizeof(material));
     memset(&map, 0, sizeof(map));
@@ -140,26 +118,26 @@ static void test_skid(void) {
     face->material = &material;
     faces[0] = face;
     ConditionallyNoteSkid(car, faces, 0);
-    expect_int("alpha map is not a skid", car->new_skidding, 0);
+    ExpectInt("alpha map is not a skid", car->new_skidding, 0);
 
     material.colour_map = NULL;
     material.identifier = "XXXXX|XXXXX";
     ConditionallyNoteSkid(car, faces, 0);
-    expect_int("smashable material is not a skid", car->new_skidding, 0);
+    ExpectInt("smashable material is not a skid", car->new_skidding, 0);
 
     material.identifier = "ROAD";
     ConditionallyNoteSkid(car, faces, 0);
-    expect_int("grounded wheel sets skid bit 0", car->new_skidding, 1);
+    ExpectInt("grounded wheel sets skid bit 0", car->new_skidding, 1);
     scale = gFloat_005896d4;
     want_x = (1.f - gFloat_00589800) * scale;
     want_z = 2.f * scale;
-    expect_near("skid x", car->special_start[0].v[0], want_x);
-    expect_near("skid dropped onto the face", car->special_start[0].v[1], 0.f);
-    expect_near("skid z", car->special_start[0].v[2], want_z);
+    ExpectNear("skid x", car->special_start[0].v[0], want_x, 1e-4);
+    ExpectNear("skid dropped onto the face", car->special_start[0].v[1], 0.f, 1e-4);
+    ExpectNear("skid z", car->special_start[0].v[2], want_z, 1e-4);
 
     car->wpos[0].v[0] = 50.f;
     ConditionallyNoteSkid(car, faces, 0);
-    expect_near("second note keeps the first point", car->special_start[0].v[0], want_x);
+    ExpectNear("second note keeps the first point", car->special_start[0].v[0], want_x, 1e-4);
 
     free(face);
     free(collision);
@@ -175,10 +153,10 @@ static void test_pursue_start(void) {
     memcpy(car->driver_name, "Test", 5);
     opponent->car_spec = car;
     ProcessPursueAndTwat(opponent, ePOC_start);
-    expect_int("chase starts undecided", opponent->pursue_car_data.state, ePCS_what_now);
-    expect_int("direct line has one section", opponent->pursue_car_data.direct_line_nodes[0].number_of_sections, 1);
-    expect_int("direct line section id", opponent->pursue_car_data.direct_line_nodes[0].sections[0], 10000);
-    expect_near("direct line width", opponent->pursue_car_data.direct_line_section.width, 0.5f);
+    ExpectInt("chase starts undecided", opponent->pursue_car_data.state, ePCS_what_now);
+    ExpectInt("direct line has one section", opponent->pursue_car_data.direct_line_nodes[0].number_of_sections, 1);
+    ExpectInt("direct line section id", opponent->pursue_car_data.direct_line_nodes[0].sections[0], 10000);
+    ExpectNear("direct line width", opponent->pursue_car_data.direct_line_section.width, 0.5f, 1e-4);
     free(car);
     free(opponent);
 }
@@ -194,13 +172,13 @@ static void test_pursue_visibility_classification(void) {
     float cheat = gOppo_pursuit_cheat_distance;
     float sight = gOppo_pursuit_sight_distance;
 
-    expect_int("cheater in range casts a ray", ClassifyPursueeVisibility(1, 0, cheat - 1.f, 5000, 0), ePVC_cheat_ray);
-    expect_int("cheater in range ignores in-view", ClassifyPursueeVisibility(1, 1, cheat - 1.f, 5000, 0), ePVC_cheat_ray);
-    expect_int("cheater out of range has lost", ClassifyPursueeVisibility(1, 1, cheat + 1.f, 5000, 0), ePVC_lost);
-    expect_int("in view is seen at any distance", ClassifyPursueeVisibility(0, 1, sight + 100.f, 5000, 9000), ePVC_seen);
-    expect_int("due recheck in sight range casts a ray", ClassifyPursueeVisibility(0, 0, sight - 1.f, 5000, 4999), ePVC_sight_ray);
-    expect_int("recheck not yet due", ClassifyPursueeVisibility(0, 0, sight - 1.f, 5000, 5000), ePVC_unchanged);
-    expect_int("due recheck but beyond sight range", ClassifyPursueeVisibility(0, 0, sight + 1.f, 5000, 0), ePVC_unchanged);
+    ExpectInt("cheater in range casts a ray", ClassifyPursueeVisibility(1, 0, cheat - 1.f, 5000, 0), ePVC_cheat_ray);
+    ExpectInt("cheater in range ignores in-view", ClassifyPursueeVisibility(1, 1, cheat - 1.f, 5000, 0), ePVC_cheat_ray);
+    ExpectInt("cheater out of range has lost", ClassifyPursueeVisibility(1, 1, cheat + 1.f, 5000, 0), ePVC_lost);
+    ExpectInt("in view is seen at any distance", ClassifyPursueeVisibility(0, 1, sight + 100.f, 5000, 9000), ePVC_seen);
+    ExpectInt("due recheck in sight range casts a ray", ClassifyPursueeVisibility(0, 0, sight - 1.f, 5000, 4999), ePVC_sight_ray);
+    ExpectInt("recheck not yet due", ClassifyPursueeVisibility(0, 0, sight - 1.f, 5000, 5000), ePVC_unchanged);
+    ExpectInt("due recheck but beyond sight range", ClassifyPursueeVisibility(0, 0, sight + 1.f, 5000, 0), ePVC_unchanged);
 }
 
 /* Invariant: only a clear ray (or an in-view sighting) refreshes the last-seen time; a blocked ray from the
@@ -212,59 +190,59 @@ static void test_pursue_visibility_apply(void) {
     data.time_pursuee_last_visible = 1234;
     data.time_of_next_visibility_check = 77;
     ApplyPursueeVisibility(&data, ePVC_unchanged, 1, 5000);
-    expect_int("unchanged keeps sighting", (int)data.time_pursuee_last_visible, 1234);
-    expect_int("unchanged keeps recheck time", (int)data.time_of_next_visibility_check, 77);
+    ExpectInt("unchanged keeps sighting", (int)data.time_pursuee_last_visible, 1234);
+    ExpectInt("unchanged keeps recheck time", (int)data.time_of_next_visibility_check, 77);
 
     ApplyPursueeVisibility(&data, ePVC_lost, 1, 5000);
-    expect_int("lost clears sighting", (int)data.time_pursuee_last_visible, 0);
+    ExpectInt("lost clears sighting", (int)data.time_pursuee_last_visible, 0);
 
     ApplyPursueeVisibility(&data, ePVC_cheat_ray, 1, 5000);
-    expect_int("clear cheat ray refreshes sighting", (int)data.time_pursuee_last_visible, 5000);
+    ExpectInt("clear cheat ray refreshes sighting", (int)data.time_pursuee_last_visible, 5000);
     ApplyPursueeVisibility(&data, ePVC_cheat_ray, 0, 6000);
-    expect_int("blocked cheat ray clears sighting", (int)data.time_pursuee_last_visible, 0);
+    ExpectInt("blocked cheat ray clears sighting", (int)data.time_pursuee_last_visible, 0);
 
     ApplyPursueeVisibility(&data, ePVC_seen, 0, 7000);
-    expect_int("in view refreshes sighting", (int)data.time_pursuee_last_visible, 7000);
-    expect_int("in view schedules the next ray", (int)data.time_of_next_visibility_check, 7900);
+    ExpectInt("in view refreshes sighting", (int)data.time_pursuee_last_visible, 7000);
+    ExpectInt("in view schedules the next ray", (int)data.time_of_next_visibility_check, 7900);
 
     ApplyPursueeVisibility(&data, ePVC_sight_ray, 0, 8000);
-    expect_int("blocked sight ray keeps sighting", (int)data.time_pursuee_last_visible, 7000);
-    expect_int("blocked sight ray keeps recheck time", (int)data.time_of_next_visibility_check, 7900);
+    ExpectInt("blocked sight ray keeps sighting", (int)data.time_pursuee_last_visible, 7000);
+    ExpectInt("blocked sight ray keeps recheck time", (int)data.time_of_next_visibility_check, 7900);
     ApplyPursueeVisibility(&data, ePVC_sight_ray, 1, 8000);
-    expect_int("clear sight ray refreshes sighting", (int)data.time_pursuee_last_visible, 8000);
-    expect_int("clear sight ray schedules the next ray", (int)data.time_of_next_visibility_check, 8900);
+    ExpectInt("clear sight ray refreshes sighting", (int)data.time_pursuee_last_visible, 8000);
+    ExpectInt("clear sight ray schedules the next ray", (int)data.time_of_next_visibility_check, 8900);
 }
 
 /* Invariant: within 3000 ms of the last sighting the pursuer chases by line of sight (starting it if needed);
  * after that it follows the pursuee's trail, gives up if the trail has fewer than 2 nodes, and never restarts a
  * state it is already in. */
 static void test_pursue_sight_action(void) {
-    expect_int("seen recently, trail state: switch to sight", ChoosePursueSightAction(5000, 4000, ePCS_following_trail, 10), ePSA_start_line_of_sight);
-    expect_int("seen recently, undecided: start sight", ChoosePursueSightAction(5000, 4000, ePCS_what_now, 0), ePSA_start_line_of_sight);
-    expect_int("seen recently, already sight", ChoosePursueSightAction(5000, 4000, ePCS_following_line_of_sight, 10), ePSA_keep_state);
-    expect_int("sight memory edge (3000 ms) has expired", ChoosePursueSightAction(7000, 4000, ePCS_following_line_of_sight, 10), ePSA_start_trail);
-    expect_int("just inside sight memory", ChoosePursueSightAction(6999, 4000, ePCS_following_trail, 10), ePSA_start_line_of_sight);
-    expect_int("lost, long trail: follow trail", ChoosePursueSightAction(9000, 4000, ePCS_following_line_of_sight, 2), ePSA_start_trail);
-    expect_int("lost, already on trail", ChoosePursueSightAction(9000, 4000, ePCS_following_trail, 2), ePSA_keep_state);
-    expect_int("lost, one-node trail: give up", ChoosePursueSightAction(9000, 4000, ePCS_following_line_of_sight, 1), ePSA_give_up);
-    expect_int("lost, empty trail on trail state: give up", ChoosePursueSightAction(9000, 4000, ePCS_following_trail, 0), ePSA_give_up);
-    expect_int("never seen: lost from time zero", ChoosePursueSightAction(3000, 0, ePCS_what_now, 5), ePSA_start_trail);
+    ExpectInt("seen recently, trail state: switch to sight", ChoosePursueSightAction(5000, 4000, ePCS_following_trail, 10), ePSA_start_line_of_sight);
+    ExpectInt("seen recently, undecided: start sight", ChoosePursueSightAction(5000, 4000, ePCS_what_now, 0), ePSA_start_line_of_sight);
+    ExpectInt("seen recently, already sight", ChoosePursueSightAction(5000, 4000, ePCS_following_line_of_sight, 10), ePSA_keep_state);
+    ExpectInt("sight memory edge (3000 ms) has expired", ChoosePursueSightAction(7000, 4000, ePCS_following_line_of_sight, 10), ePSA_start_trail);
+    ExpectInt("just inside sight memory", ChoosePursueSightAction(6999, 4000, ePCS_following_trail, 10), ePSA_start_line_of_sight);
+    ExpectInt("lost, long trail: follow trail", ChoosePursueSightAction(9000, 4000, ePCS_following_line_of_sight, 2), ePSA_start_trail);
+    ExpectInt("lost, already on trail", ChoosePursueSightAction(9000, 4000, ePCS_following_trail, 2), ePSA_keep_state);
+    ExpectInt("lost, one-node trail: give up", ChoosePursueSightAction(9000, 4000, ePCS_following_line_of_sight, 1), ePSA_give_up);
+    ExpectInt("lost, empty trail on trail state: give up", ChoosePursueSightAction(9000, 4000, ePCS_following_trail, 0), ePSA_give_up);
+    ExpectInt("never seen: lost from time zero", ChoosePursueSightAction(3000, 0, ePCS_what_now, 5), ePSA_start_trail);
 }
 
 /* Invariant: the trail is only re-planned when it shifted; trail sections count down from the head, so a section
  * above the base (15000) is shifted by one and anything at or below it has to be found again. A section is usable
  * when found (not -1) and no further than the trail distance. */
 static void test_pursue_trail_step(void) {
-    expect_int("no shift: carry on", ChoosePursueTrailStep(0, 15010), ePTS_follow_as_is);
-    expect_int("no shift, base section: carry on", ChoosePursueTrailStep(0, 15000), ePTS_follow_as_is);
-    expect_int("shift above base: decrement", ChoosePursueTrailStep(1, 15001), ePTS_shift_section);
-    expect_int("shift at base: look up again", ChoosePursueTrailStep(1, 15000), ePTS_refind_section);
-    expect_int("shift below base: look up again", ChoosePursueTrailStep(3, 14999), ePTS_refind_section);
+    ExpectInt("no shift: carry on", ChoosePursueTrailStep(0, 15010), ePTS_follow_as_is);
+    ExpectInt("no shift, base section: carry on", ChoosePursueTrailStep(0, 15000), ePTS_follow_as_is);
+    ExpectInt("shift above base: decrement", ChoosePursueTrailStep(1, 15001), ePTS_shift_section);
+    ExpectInt("shift at base: look up again", ChoosePursueTrailStep(1, 15000), ePTS_refind_section);
+    ExpectInt("shift below base: look up again", ChoosePursueTrailStep(3, 14999), ePTS_refind_section);
 
-    expect_int("no section is unusable", PursueTrailSectionUsable(-1, 0.f), 0);
-    expect_int("near section is usable", PursueTrailSectionUsable(15003, gOppo_pursuit_trail_distance - 1.f), 1);
-    expect_int("section at the limit is usable", PursueTrailSectionUsable(15003, gOppo_pursuit_trail_distance), 1);
-    expect_int("far section is unusable", PursueTrailSectionUsable(15003, gOppo_pursuit_trail_distance + 1.f), 0);
+    ExpectInt("no section is unusable", PursueTrailSectionUsable(-1, 0.f), 0);
+    ExpectInt("near section is usable", PursueTrailSectionUsable(15003, gOppo_pursuit_trail_distance - 1.f), 1);
+    ExpectInt("section at the limit is usable", PursueTrailSectionUsable(15003, gOppo_pursuit_trail_distance), 1);
+    ExpectInt("far section is unusable", PursueTrailSectionUsable(15003, gOppo_pursuit_trail_distance + 1.f), 0);
 }
 
 /* Invariant (end to end): a pursuer that has the pursuee in view while still undecided / on the trail is moved
@@ -305,9 +283,9 @@ static void test_pursue_run_switches_to_line_of_sight(void) {
     opponent.pursue_car_data.pursuee = &pursuee;
     opponent.pursue_car_data.state = ePCS_following_trail;
     ProcessPursueAndTwat(&opponent, ePOC_run);
-    expect_int("in-view pursuee puts the chase on line of sight", opponent.pursue_car_data.state, ePCS_following_line_of_sight);
-    expect_int("sighting recorded", (int)opponent.pursue_car_data.time_pursuee_last_visible, 100000);
-    expect_int("next ray scheduled", (int)opponent.pursue_car_data.time_of_next_visibility_check, 100900);
+    ExpectInt("in-view pursuee puts the chase on line of sight", opponent.pursue_car_data.state, ePCS_following_line_of_sight);
+    ExpectInt("sighting recorded", (int)opponent.pursue_car_data.time_pursuee_last_visible, 100000);
+    ExpectInt("next ray scheduled", (int)opponent.pursue_car_data.time_of_next_visibility_check, 100900);
     gTime_stamp_for_this_munging = saved_time;
 }
 
@@ -334,8 +312,7 @@ static void test_respawn_heading(void) {
         d = fabs((double)rebuilt.m[2][0] - facing.m[2][0]) + fabs((double)rebuilt.m[2][2] - facing.m[2][2]);
         sprintf(name, "respawn heading %d reproduces facing", (int)i);
         if (d > 0.002) {
-            printf("FAIL %s: error %f\n", name, d);
-            g_failed = 1;
+            C2TestFail("%s: error %f", name, d);
         }
     }
 }
@@ -354,39 +331,39 @@ static void test_respawn_nudge_sequence(void) {
         char name[40];
 
         sprintf(name, "attempt %d does not move", a);
-        expect_int(name, GetOpponentRespawnNudge(a, &facing, &delta), 1);
-        expect_near(name, delta.v[0], 0.f);
-        expect_near(name, delta.v[1], 0.f);
-        expect_near(name, delta.v[2], 0.f);
+        ExpectInt(name, GetOpponentRespawnNudge(a, &facing, &delta), 1);
+        ExpectNear(name, delta.v[0], 0.f, 1e-4);
+        ExpectNear(name, delta.v[1], 0.f, 1e-4);
+        ExpectNear(name, delta.v[2], 0.f, 1e-4);
     }
     GetOpponentRespawnNudge(4, &facing, &delta);
-    expect_near("attempt 4 backs up x", delta.v[0], 0.f);
-    expect_near("attempt 4 backs up z", delta.v[2], -back);
+    ExpectNear("attempt 4 backs up x", delta.v[0], 0.f, 1e-4);
+    ExpectNear("attempt 4 backs up z", delta.v[2], -back, 1e-4);
     GetOpponentRespawnNudge(5, &facing, &delta);
-    expect_near("attempt 5 moves forward", delta.v[2], back);
+    ExpectNear("attempt 5 moves forward", delta.v[2], back, 1e-4);
     GetOpponentRespawnNudge(8, &facing, &delta);
-    expect_near("attempt 8 backs up twice as far", delta.v[2], -2.f * back);
+    ExpectNear("attempt 8 backs up twice as far", delta.v[2], -2.f * back, 1e-4);
     GetOpponentRespawnNudge(6, &facing, &delta);
-    expect_near("attempt 6 sidesteps (-x for +z facing)", delta.v[0], -0.1f);
-    expect_near("attempt 6 stays level", delta.v[1], 0.f);
-    expect_near("attempt 6 does not go forward", delta.v[2], 0.f);
+    ExpectNear("attempt 6 sidesteps (-x for +z facing)", delta.v[0], -0.1f, 1e-4);
+    ExpectNear("attempt 6 stays level", delta.v[1], 0.f, 1e-4);
+    ExpectNear("attempt 6 does not go forward", delta.v[2], 0.f, 1e-4);
     GetOpponentRespawnNudge(7, &facing, &delta);
-    expect_near("attempt 7 sidesteps the other way", delta.v[0], 0.1f);
+    ExpectNear("attempt 7 sidesteps the other way", delta.v[0], 0.1f, 1e-4);
     GetOpponentRespawnNudge(20, &facing, &delta);
-    expect_near("attempt 20 backs up five steps", delta.v[2], -5.f * back);
+    ExpectNear("attempt 20 backs up five steps", delta.v[2], -5.f * back, 1e-4);
 
-    expect_int("attempt 21 lifts", GetOpponentRespawnNudge(21, &facing, &delta), 1);
-    expect_near("attempt 21 lift", delta.v[1], 2.f);
-    expect_near("attempt 21 no sideways move", delta.v[0], 0.f);
-    expect_int("attempt 22 lifts", GetOpponentRespawnNudge(22, &facing, &delta), 1);
-    expect_near("attempt 22 lift", delta.v[1], 4.f);
-    expect_int("attempt 23 gives up", GetOpponentRespawnNudge(23, &facing, &delta), 0);
-    expect_int("attempt 99 gives up", GetOpponentRespawnNudge(99, &facing, &delta), 0);
+    ExpectInt("attempt 21 lifts", GetOpponentRespawnNudge(21, &facing, &delta), 1);
+    ExpectNear("attempt 21 lift", delta.v[1], 2.f, 1e-4);
+    ExpectNear("attempt 21 no sideways move", delta.v[0], 0.f, 1e-4);
+    ExpectInt("attempt 22 lifts", GetOpponentRespawnNudge(22, &facing, &delta), 1);
+    ExpectNear("attempt 22 lift", delta.v[1], 4.f, 1e-4);
+    ExpectInt("attempt 23 gives up", GetOpponentRespawnNudge(23, &facing, &delta), 0);
+    ExpectInt("attempt 99 gives up", GetOpponentRespawnNudge(99, &facing, &delta), 0);
 
     BrVector3Set(&degenerate, 0.f, 0.f, 0.f);
     GetOpponentRespawnNudge(4, &degenerate, &delta);
-    expect_near("zero facing falls back to +x", delta.v[0], back);
-    expect_near("zero facing fallback is level", delta.v[2], 0.f);
+    ExpectNear("zero facing falls back to +x", delta.v[0], back, 1e-4);
+    ExpectNear("zero facing fallback is level", delta.v[2], 0.f, 1e-4);
 }
 
 /* Invariant: MassageOpponentPosition shifts the actor by the nudge along its own z row and reports 0 (leaving
@@ -397,16 +374,16 @@ static void test_respawn_massage_position(void) {
     memset(&actor, 0, sizeof(actor));
     BrMatrix34Identity(&actor.t.t.mat);
     BrVector3Set(&actor.t.t.translate.t, 10.f, 20.f, 30.f);
-    expect_int("attempt 0 keeps position", MassageOpponentPosition(&actor, 0), 1);
-    expect_near("attempt 0 x", actor.t.t.translate.t.v[0], 10.f);
-    expect_near("attempt 0 z", actor.t.t.translate.t.v[2], 30.f);
-    expect_int("attempt 4 moves", MassageOpponentPosition(&actor, 4), 1);
-    expect_near("attempt 4 backs up along z", actor.t.t.translate.t.v[2], 30.f - gOppo_pursuit_velocity_scale);
-    expect_near("attempt 4 keeps y", actor.t.t.translate.t.v[1], 20.f);
-    expect_int("attempt 21 lifts", MassageOpponentPosition(&actor, 21), 1);
-    expect_near("attempt 21 raised y", actor.t.t.translate.t.v[1], 22.f);
-    expect_int("attempt 23 is exhausted", MassageOpponentPosition(&actor, 23), 0);
-    expect_near("exhausted attempt leaves y alone", actor.t.t.translate.t.v[1], 22.f);
+    ExpectInt("attempt 0 keeps position", MassageOpponentPosition(&actor, 0), 1);
+    ExpectNear("attempt 0 x", actor.t.t.translate.t.v[0], 10.f, 1e-4);
+    ExpectNear("attempt 0 z", actor.t.t.translate.t.v[2], 30.f, 1e-4);
+    ExpectInt("attempt 4 moves", MassageOpponentPosition(&actor, 4), 1);
+    ExpectNear("attempt 4 backs up along z", actor.t.t.translate.t.v[2], 30.f - gOppo_pursuit_velocity_scale, 1e-4);
+    ExpectNear("attempt 4 keeps y", actor.t.t.translate.t.v[1], 20.f, 1e-4);
+    ExpectInt("attempt 21 lifts", MassageOpponentPosition(&actor, 21), 1);
+    ExpectNear("attempt 21 raised y", actor.t.t.translate.t.v[1], 22.f, 1e-4);
+    ExpectInt("attempt 23 is exhausted", MassageOpponentPosition(&actor, 23), 0);
+    ExpectNear("exhausted attempt leaves y alone", actor.t.t.translate.t.v[1], 22.f, 1e-4);
 }
 
 /* ---- Powerup pickup icon (GotPowerupX, asm 0x004c6dc0) ---- */
@@ -440,13 +417,13 @@ static void test_powerup_icon_material_reset(void) {
     powerup.material_prims[2].t = BRT_OPACITY_X;
 
     ResetPowerupIconMaterial(&powerup);
-    expect_int("template blend token", (int)powerup.material_prims[0].t, (int)BRT_BLEND_B);
-    expect_int("template blend on", (int)powerup.material_prims[0].v.b, 1);
-    expect_int("template opacity token", (int)powerup.material_prims[1].t, (int)BRT_OPACITY_X);
-    expect_int("template opacity 100", (int)powerup.material_prims[1].v.x, (int)BR_FIXED_INT(100));
-    expect_int("template is terminated", (int)powerup.material_prims[2].t, (int)BR_NULL_TOKEN);
-    expect_int("live opacity fully restored", (int)live_prims[1].v.x, (int)BR_FIXED_INT(255));
-    expect_int("icon is not drawn by the 3D pass", (int)icon.render_style, (int)BR_RSTYLE_NONE);
+    ExpectInt("template blend token", (int)powerup.material_prims[0].t, (int)BRT_BLEND_B);
+    ExpectInt("template blend on", (int)powerup.material_prims[0].v.b, 1);
+    ExpectInt("template opacity token", (int)powerup.material_prims[1].t, (int)BRT_OPACITY_X);
+    ExpectInt("template opacity 100", (int)powerup.material_prims[1].v.x, (int)BR_FIXED_INT(100));
+    ExpectInt("template is terminated", (int)powerup.material_prims[2].t, (int)BR_NULL_TOKEN);
+    ExpectInt("live opacity fully restored", (int)live_prims[1].v.x, (int)BR_FIXED_INT(255));
+    ExpectInt("icon is not drawn by the 3D pass", (int)icon.render_style, (int)BR_RSTYLE_NONE);
 }
 
 static void test_env_sound_off(void) {
@@ -502,18 +479,10 @@ static void ExpectOneChunk(const char* pName, tU8* pChunk, int pType) {
     char name[96];
 
     sprintf(name, "%s count", pName);
-    expect_int(name, (int)((tPipe_chunk*)gLocal_buffer)->count, 1);
+    ExpectInt(name, (int)((tPipe_chunk*)gLocal_buffer)->count, 1);
     sprintf(name, "%s length", pName);
-    expect_int(name, (int)(gMr_chunky - pChunk), LengthOfChunk(pChunk, pType));
+    ExpectInt(name, (int)(gMr_chunky - pChunk), LengthOfChunk(pChunk, pType));
 }
-
-static void expect_ptr(const char* pName, const void* pGot, const void* pWant) {
-    if (pGot != pWant) {
-        printf("FAIL %s: got %p, want %p\n", pName, pGot, pWant);
-        g_failed = 1;
-    }
-}
-
 /* Invariant: on x86 every chunk length is the original table constant (CARMA2_HW 0x0065d0c8); the
  * pointer-holding chunks only grow on x64. */
 static void test_replay_chunk_lengths(void) {
@@ -529,14 +498,14 @@ static void test_replay_chunk_lengths(void) {
     for (i = 0; i < 70; i++) {
         sprintf(name, "replay length %d", i);
         if (sizeof(void*) == 4) {
-            expect_int(name, (int)gReplay_callbacks[i].length, (int)x86_lengths[i]);
+            ExpectInt(name, (int)gReplay_callbacks[i].length, (int)x86_lengths[i]);
         } else if (gReplay_callbacks[i].length < x86_lengths[i]) {
-            expect_int(name, (int)gReplay_callbacks[i].length, (int)x86_lengths[i]);
+            ExpectInt(name, (int)gReplay_callbacks[i].length, (int)x86_lengths[i]);
         }
     }
     /* The ped incident chunk keeps two pointers after its first word (GetPipeCarStateAtTime). */
-    expect_int("ped incident fits", gReplay_callbacks[1].length >= sizeof(tPipe_ped_incident), 1);
-    expect_int("explosion fits", gReplay_callbacks[31].length == sizeof(tExplosion), 1);
+    ExpectInt("ped incident fits", gReplay_callbacks[1].length >= sizeof(tPipe_ped_incident), 1);
+    ExpectInt("explosion fits", gReplay_callbacks[31].length == sizeof(tExplosion), 1);
 }
 
 /* Invariant: each writer's stored pointers read back whole through the reader struct. */
@@ -558,45 +527,45 @@ static void test_replay_chunk_round_trip(void) {
     chunk = BeginPipeSession(0x19);
     FUN_004c75b0((uintptr_t)FakePointer(0x20), &actor);
     ExpectOneChunk("relink", chunk, 0x19);
-    expect_ptr("relink actor", ((tPipe_chunk_relink*)chunk)->actor, &actor);
-    expect_ptr("relink old parent", ((tPipe_chunk_relink*)chunk)->field_0x8, FakePointer(0x10));
-    expect_ptr("relink new parent", ((tPipe_chunk_relink*)chunk)->field_0xc, FakePointer(0x20));
+    ExpectPtr("relink actor", ((tPipe_chunk_relink*)chunk)->actor, &actor);
+    ExpectPtr("relink old parent", ((tPipe_chunk_relink*)chunk)->field_0x8, FakePointer(0x10));
+    ExpectPtr("relink new parent", ((tPipe_chunk_relink*)chunk)->field_0xc, FakePointer(0x20));
 
     chunk = BeginPipeSession(ePipe_chunk_flap_bits);
     AddFlapToPipingSession(FakePointer(0x30), 1234);
     ExpectOneChunk("flap", chunk, ePipe_chunk_flap_bits);
-    expect_ptr("flap actor", ((tPipe_chunk_flap*)chunk)->field_0x4, FakePointer(0x30));
-    expect_int("flap angle", ((tPipe_chunk_flap*)chunk)->field_0x8, 1234);
+    ExpectPtr("flap actor", ((tPipe_chunk_flap*)chunk)->field_0x4, FakePointer(0x30));
+    ExpectInt("flap angle", ((tPipe_chunk_flap*)chunk)->field_0x8, 1234);
 
     chunk = BeginPipeSession(ePipe_chunk_unk_22);
     FUN_004c7500(7, &mat, FakePointer(0x40));
     ExpectOneChunk("skid", chunk, ePipe_chunk_unk_22);
-    expect_int("skid num", (int)((tPipe_chunk_skid_adjust*)chunk)->skid_num, 7);
-    expect_near("skid matrix", ((tPipe_chunk_skid_adjust*)chunk)->matrix.m[3][0], 1.5f);
-    expect_ptr("skid material", ((tPipe_chunk_skid_adjust*)chunk)->material, FakePointer(0x40));
+    ExpectInt("skid num", (int)((tPipe_chunk_skid_adjust*)chunk)->skid_num, 7);
+    ExpectNear("skid matrix", ((tPipe_chunk_skid_adjust*)chunk)->matrix.m[3][0], 1.5f, 1e-4);
+    ExpectPtr("skid material", ((tPipe_chunk_skid_adjust*)chunk)->material, FakePointer(0x40));
 
     chunk = BeginPipeSession(ePipe_chunk_shrapnel);
     AddShrapnelToPipingSession(0x8003, &pos, 77, FakePointer(0x50));
     ExpectOneChunk("shrapnel", chunk, ePipe_chunk_shrapnel);
-    expect_ptr("shrapnel material", ((tPipe_chunk_shrapnel_replay*)chunk)->field_0x14, FakePointer(0x50));
-    expect_int("shrapnel age", ((tPipe_chunk_shrapnel_replay*)chunk)->field_0x10, 77);
+    ExpectPtr("shrapnel material", ((tPipe_chunk_shrapnel_replay*)chunk)->field_0x14, FakePointer(0x50));
+    ExpectInt("shrapnel age", ((tPipe_chunk_shrapnel_replay*)chunk)->field_0x10, 77);
     chunk = BeginPipeSession(ePipe_chunk_shrapnel);
     AddShrapnelToPipingSession(3, &pos, 0, NULL);
     ExpectOneChunk("shrapnel short", chunk, ePipe_chunk_shrapnel);
-    expect_near("shrapnel pos", ((br_vector3*)((tPipe_chunk_shrapnel_replay*)chunk)->field_0x4)->v[2], 3.f);
+    ExpectNear("shrapnel pos", ((br_vector3*)((tPipe_chunk_shrapnel_replay*)chunk)->field_0x4)->v[2], 3.f, 1e-4);
 
     chunk = BeginPipeSession(ePipe_chunk_repulse_ray);
     AddRepulseRayToPipingSession(2, FakePointer(0x60), FakePointer(0x70), 999);
     ExpectOneChunk("repulse", chunk, ePipe_chunk_repulse_ray);
-    expect_ptr("repulse origin", ((tPipe_chunk_repulse_ray_replay*)chunk)->origin, FakePointer(0x60));
-    expect_ptr("repulse victim", ((tPipe_chunk_repulse_ray_replay*)chunk)->victim, FakePointer(0x70));
-    expect_int("repulse time", (int)((tPipe_chunk_repulse_ray_replay*)chunk)->time, 999);
+    ExpectPtr("repulse origin", ((tPipe_chunk_repulse_ray_replay*)chunk)->origin, FakePointer(0x60));
+    ExpectPtr("repulse victim", ((tPipe_chunk_repulse_ray_replay*)chunk)->victim, FakePointer(0x70));
+    ExpectInt("repulse time", (int)((tPipe_chunk_repulse_ray_replay*)chunk)->time, 999);
 
     chunk = BeginPipeSession(ePipe_chunk_non_car);
     AddNonCarActorToPipingSession(5, &actor);
     ExpectOneChunk("non car", chunk, ePipe_chunk_non_car);
-    expect_ptr("non car actor", ((tPipe_chunk_non_car_replay*)chunk)->field_0x4, &actor);
-    expect_near("non car matrix", ((tPipe_chunk_non_car_replay*)chunk)->field_0x8.m[3][0], 1.5f);
+    ExpectPtr("non car actor", ((tPipe_chunk_non_car_replay*)chunk)->field_0x4, &actor);
+    ExpectNear("non car matrix", ((tPipe_chunk_non_car_replay*)chunk)->field_0x8.m[3][0], 1.5f, 1e-4);
 
     for (i = 0; i < 7; i++) {
         BrVector3Set(&positions[i], (float)i, 0.f, 0.f);
@@ -604,17 +573,17 @@ static void test_replay_chunk_round_trip(void) {
     chunk = BeginPipeSession(ePipe_chunk_burning_ped);
     AddBurningPedToSession(1, FakePointer(0x80), positions);
     ExpectOneChunk("napalm", chunk, ePipe_chunk_burning_ped);
-    expect_ptr("napalm ped", ((tPipe_chunk_napalm_bolt*)chunk)->field_0x4, FakePointer(0x80));
-    expect_near("napalm last position", ((tPipe_chunk_napalm_bolt*)chunk)->field_0x8[6].v[0], 6.f);
+    ExpectPtr("napalm ped", ((tPipe_chunk_napalm_bolt*)chunk)->field_0x4, FakePointer(0x80));
+    ExpectNear("napalm last position", ((tPipe_chunk_napalm_bolt*)chunk)->field_0x8[6].v[0], 6.f, 1e-4);
 
     chunk = BeginPipeSession(0x10);
     FUN_004c71e0(4, &mat, 0x40000000u /* 2.0f */, 0, 11, 22, FakePointer(0x90), &pos, FakePointer(0xa0));
     ExpectOneChunk("oil", chunk, 0x10);
-    expect_near("oil full size", ((tPipe_chunk_oil_spill*)chunk)->field_0x34, 2.f);
-    expect_int("oil spill time", (int)((tPipe_chunk_oil_spill*)chunk)->field_0x3c, 11);
-    expect_near("oil pos", ((tPipe_chunk_oil_spill*)chunk)->field_0x48.v[1], 2.f);
-    expect_ptr("oil car", ((tPipe_chunk_oil_spill*)chunk)->field_0x44, FakePointer(0x90));
-    expect_ptr("oil pixelmap", ((tPipe_chunk_oil_spill*)chunk)->field_0x54, FakePointer(0xa0));
+    ExpectNear("oil full size", ((tPipe_chunk_oil_spill*)chunk)->field_0x34, 2.f, 1e-4);
+    ExpectInt("oil spill time", (int)((tPipe_chunk_oil_spill*)chunk)->field_0x3c, 11);
+    ExpectNear("oil pos", ((tPipe_chunk_oil_spill*)chunk)->field_0x48.v[1], 2.f, 1e-4);
+    ExpectPtr("oil car", ((tPipe_chunk_oil_spill*)chunk)->field_0x44, FakePointer(0x90));
+    ExpectPtr("oil pixelmap", ((tPipe_chunk_oil_spill*)chunk)->field_0x54, FakePointer(0xa0));
 
     gPipe_buffer_start = NULL;
     gLocal_buffer = NULL;
@@ -644,12 +613,12 @@ static void test_replay_single_session(void) {
     PipeSingleFlap(FakePointer(0x30), 1234);
 
     chunk = record + sizeof(tPipe_chunk);
-    expect_int("single session type", ((tPipe_chunk*)record)->type, ePipe_chunk_flap_bits);
-    expect_int("single session count", (int)((tPipe_chunk*)record)->count, 1);
-    expect_ptr("single owner", (void*)((tPipe_chunk_flap*)chunk)->field_0x0, FakePointer(0x30));
-    expect_ptr("single flap actor", ((tPipe_chunk_flap*)chunk)->field_0x4, FakePointer(0x30));
-    expect_int("single flap angle", ((tPipe_chunk_flap*)chunk)->field_0x8, 1234);
-    expect_int("single session length", (int)(gPipe_record_ptr - record),
+    ExpectInt("single session type", ((tPipe_chunk*)record)->type, ePipe_chunk_flap_bits);
+    ExpectInt("single session count", (int)((tPipe_chunk*)record)->count, 1);
+    ExpectPtr("single owner", (void*)((tPipe_chunk_flap*)chunk)->field_0x0, FakePointer(0x30));
+    ExpectPtr("single flap actor", ((tPipe_chunk_flap*)chunk)->field_0x4, FakePointer(0x30));
+    ExpectInt("single flap angle", ((tPipe_chunk_flap*)chunk)->field_0x8, 1234);
+    ExpectInt("single session length", (int)(gPipe_record_ptr - record),
         (int)(sizeof(tPipe_chunk) + LengthOfChunk(chunk, ePipe_chunk_flap_bits) + sizeof(tS16)));
 
     /* Invariant: the shrapnel shower recorder keeps the full spec, actor and smashed-part pointers (it took them as
@@ -659,12 +628,12 @@ static void test_replay_single_session(void) {
     gPipe_buffer_working_end = record;
     PipeSingleShrapnelShower(7, 100, 5, (uintptr_t)FakePointer(0x70), NULL, NULL, 0.f, NULL, NULL, FakePointer(0x40), NULL,
         FakePointer(0x50), NULL, NULL, NULL);
-    expect_int("shower type", ((tPipe_chunk*)record)->type, 0x1e);
-    expect_ptr("shower spec", ((tPipe_chunk_shrapnel_shower*)chunk)->field_0x84, FakePointer(0x40));
-    expect_ptr("shower actor", ((tPipe_chunk_shrapnel_shower*)chunk)->field_0x50, FakePointer(0x50));
-    expect_ptr("shower part", (void*)((tPipe_chunk_shrapnel_shower*)chunk)->field_0x4, FakePointer(0x70));
-    expect_int("shower seed", (int)((tPipe_chunk_shrapnel_shower*)chunk)->field_0x44, 5);
-    expect_int("shower time", (int)((tPipe_chunk_shrapnel_shower*)chunk)->field_0x48, 100);
+    ExpectInt("shower type", ((tPipe_chunk*)record)->type, 0x1e);
+    ExpectPtr("shower spec", ((tPipe_chunk_shrapnel_shower*)chunk)->field_0x84, FakePointer(0x40));
+    ExpectPtr("shower actor", ((tPipe_chunk_shrapnel_shower*)chunk)->field_0x50, FakePointer(0x50));
+    ExpectPtr("shower part", (void*)((tPipe_chunk_shrapnel_shower*)chunk)->field_0x4, FakePointer(0x70));
+    ExpectInt("shower seed", (int)((tPipe_chunk_shrapnel_shower*)chunk)->field_0x44, 5);
+    ExpectInt("shower time", (int)((tPipe_chunk_shrapnel_shower*)chunk)->field_0x48, 100);
 
     /* Invariant: the ped dismember recorder keeps the whole ped pointer as owner (it took an int, so on
      * x64 UndoPedDismember dereferenced a truncated ped and crashed). */
@@ -676,11 +645,11 @@ static void test_replay_single_session(void) {
         gPipe_record_ptr = record;
         gPipe_buffer_working_end = record;
         FUN_004c8bf0((uintptr_t)FakePointer(0x60), 7, 3, -2);
-        expect_int("dismember type", ((tPipe_chunk*)record)->type, 44);
-        expect_ptr("dismember ped", (void*)d->field_0x0, FakePointer(0x60));
-        expect_int("dismember bone", d->field_0x4, 7);
-        expect_int("dismember prev", d->field_0x6, 3);
-        expect_int("dismember field_0x7", d->field_0x7, -2);
+        ExpectInt("dismember type", ((tPipe_chunk*)record)->type, 44);
+        ExpectPtr("dismember ped", (void*)d->field_0x0, FakePointer(0x60));
+        ExpectInt("dismember bone", d->field_0x4, 7);
+        ExpectInt("dismember prev", d->field_0x6, 3);
+        ExpectInt("dismember field_0x7", d->field_0x7, -2);
     }
 
     gPipe_buffer_start = NULL;
@@ -715,31 +684,31 @@ static void test_find_next_chunk(void) {
     gPed_676914 = 0;
     gProgram_state.racing = 1;
 
-    expect_ptr("empty buffer", FindNextChunk(ePipe_chunk_flap_bits, 0x30), NULL);
+    ExpectPtr("empty buffer", FindNextChunk(ePipe_chunk_flap_bits, 0x30), NULL);
 
     PipeSingleFlap(FakePointer(0x30), 11);
     PipeSingleFlap(FakePointer(0x40), 22);
     PipeSingleFlap(FakePointer(0x50), 33);
 
     found = FindNextChunk(ePipe_chunk_flap_bits, 0x30);
-    expect_ptr("first session", found, record + sizeof(tPipe_chunk));
+    ExpectPtr("first session", found, record + sizeof(tPipe_chunk));
     found = FindNextChunk(ePipe_chunk_flap_bits, 0x40);
-    expect_int("second session found", found != NULL, 1);
+    ExpectInt("second session found", found != NULL, 1);
     if (found != NULL) {
-        expect_int("second flap angle", ((tPipe_chunk_flap*)found)->field_0x8, 22);
-        expect_ptr("second owner", (void*)((tPipe_chunk_flap*)found)->field_0x0, FakePointer(0x40));
+        ExpectInt("second flap angle", ((tPipe_chunk_flap*)found)->field_0x8, 22);
+        ExpectPtr("second owner", (void*)((tPipe_chunk_flap*)found)->field_0x0, FakePointer(0x40));
     }
     found = FindNextChunk(ePipe_chunk_flap_bits, 0x50);
-    expect_int("third session found", found != NULL, 1);
+    ExpectInt("third session found", found != NULL, 1);
     if (found != NULL) {
-        expect_int("third flap angle", ((tPipe_chunk_flap*)found)->field_0x8, 33);
+        ExpectInt("third flap angle", ((tPipe_chunk_flap*)found)->field_0x8, 33);
     }
-    expect_ptr("unknown owner", FindNextChunk(ePipe_chunk_flap_bits, 0x60), NULL);
-    expect_ptr("other type", FindNextChunk(ePipe_chunk_car, 0x30), NULL);
+    ExpectPtr("unknown owner", FindNextChunk(ePipe_chunk_flap_bits, 0x60), NULL);
+    ExpectPtr("other type", FindNextChunk(ePipe_chunk_car, 0x30), NULL);
 
     chunk = gPipe_record_ptr;
     gPipe_play_ptr = chunk;
-    expect_ptr("play == record", FindNextChunk(ePipe_chunk_flap_bits, 0x30), NULL);
+    ExpectPtr("play == record", FindNextChunk(ePipe_chunk_flap_bits, 0x30), NULL);
 
     gPipe_buffer_start = NULL;
     gPipe_record_ptr = NULL;
@@ -779,9 +748,9 @@ static void test_replay_apply_car_pos(void) {
 
     ApplyCar(&chunk);
 
-    expect_near("apply car pos x", car->pos.v[0], 10.1f);
-    expect_near("apply car pos y", car->pos.v[1], 20.2f);
-    expect_near("apply car pos z", car->pos.v[2], 30.3f);
+    ExpectNear("apply car pos x", car->pos.v[0], 10.1f, 1e-4);
+    ExpectNear("apply car pos y", car->pos.v[1], 20.2f, 1e-4);
+    ExpectNear("apply car pos z", car->pos.v[2], 30.3f, 1e-4);
 
     car->car_master_actor = saved_actor;
     car->collision_info = saved_info;
@@ -819,9 +788,9 @@ static void test_replay_check_car_pos(void) {
 
     CheckCar((tPipe_chunk*)&rec, 1, 100);
 
-    expect_near("check car pos x", gCar_pos.v[0], 10.1f);
-    expect_near("check car pos y", gCar_pos.v[1], 20.2f);
-    expect_near("check car pos z", gCar_pos.v[2], 30.3f);
+    ExpectNear("check car pos x", gCar_pos.v[0], 10.1f, 1e-4);
+    ExpectNear("check car pos y", gCar_pos.v[1], 20.2f, 1e-4);
+    ExpectNear("check car pos z", gCar_pos.v[2], 30.3f, 1e-4);
 
     gPipe_play_ptr = saved_play;
     gPipe_record_ptr = saved_record;
@@ -875,8 +844,7 @@ static void test_x86_offsets_of_named_fields(void) {
 
     for (i = 0; i < sizeof(checks) / sizeof(checks[0]); i++) {
         if (checks[i].got != checks[i].want) {
-            printf("FAIL x86 offset %s: 0x%x, expected 0x%x\n", checks[i].name, (unsigned)checks[i].got, (unsigned)checks[i].want);
-            g_failed = 1;
+            C2TestFail("x86 offset %s: 0x%x, expected 0x%x", checks[i].name, (unsigned)checks[i].got, (unsigned)checks[i].want);
         }
     }
 #endif
@@ -899,8 +867,7 @@ static void test_follow_path_with_empty_route(void) {
     opponent.follow_path_data.section_no = 20000;
     res = ProcessFollowPath(&opponent, ePOC_run, 0, 0, 0);
     if (res != eFPR_end_of_path) {
-        printf("FAIL follow path with empty route: %d, expected end of path\n", (int)res);
-        g_failed = 1;
+        C2TestFail("follow path with empty route: %d, expected end of path", (int)res);
     }
 }
 
@@ -926,24 +893,24 @@ static void test_ai_edit_section_quad(void) {
     BrVector3Set(&pos, 4.f, 5.f, 6.f);
     MakeAISimpleEditSectionHere(&model, 4, 2, &node, &pos, &mat1, &mat2);
 
-    expect_near("ai quad v0 x", vertices[4].p.v[0], 1.f);
-    expect_near("ai quad v0 y", vertices[4].p.v[1], 2.25f);
-    expect_near("ai quad v0 z", vertices[4].p.v[2], 3.f);
-    expect_near("ai quad v1 x", vertices[5].p.v[0], 4.f);
-    expect_near("ai quad v1 y", vertices[5].p.v[1], 5.25f);
-    expect_near("ai quad v2 y", vertices[6].p.v[1], 2.05f);
-    expect_near("ai quad v3 y", vertices[7].p.v[1], 5.05f);
-    expect_near("ai quad v3 z", vertices[7].p.v[2], 6.f);
-    expect_int("ai quad face0 v0", faces[2].vertices[0], 5);
-    expect_int("ai quad face0 v1", faces[2].vertices[1], 7);
-    expect_int("ai quad face0 v2", faces[2].vertices[2], 6);
-    expect_int("ai quad face0 smoothing", faces[2].smoothing, 0xffff);
-    expect_int("ai quad face0 material", faces[2].material == &mat1, 1);
-    expect_int("ai quad face1 v0", faces[3].vertices[0], 4);
-    expect_int("ai quad face1 v1", faces[3].vertices[1], 5);
-    expect_int("ai quad face1 v2", faces[3].vertices[2], 6);
-    expect_int("ai quad face1 material", faces[3].material == &mat2, 1);
-    expect_int("ai quad leaves other faces", faces[0].vertices[0] | faces[1].vertices[0], 0);
+    ExpectNear("ai quad v0 x", vertices[4].p.v[0], 1.f, 1e-4);
+    ExpectNear("ai quad v0 y", vertices[4].p.v[1], 2.25f, 1e-4);
+    ExpectNear("ai quad v0 z", vertices[4].p.v[2], 3.f, 1e-4);
+    ExpectNear("ai quad v1 x", vertices[5].p.v[0], 4.f, 1e-4);
+    ExpectNear("ai quad v1 y", vertices[5].p.v[1], 5.25f, 1e-4);
+    ExpectNear("ai quad v2 y", vertices[6].p.v[1], 2.05f, 1e-4);
+    ExpectNear("ai quad v3 y", vertices[7].p.v[1], 5.05f, 1e-4);
+    ExpectNear("ai quad v3 z", vertices[7].p.v[2], 6.f, 1e-4);
+    ExpectInt("ai quad face0 v0", faces[2].vertices[0], 5);
+    ExpectInt("ai quad face0 v1", faces[2].vertices[1], 7);
+    ExpectInt("ai quad face0 v2", faces[2].vertices[2], 6);
+    ExpectInt("ai quad face0 smoothing", faces[2].smoothing, 0xffff);
+    ExpectInt("ai quad face0 material", faces[2].material == &mat1, 1);
+    ExpectInt("ai quad face1 v0", faces[3].vertices[0], 4);
+    ExpectInt("ai quad face1 v1", faces[3].vertices[1], 5);
+    ExpectInt("ai quad face1 v2", faces[3].vertices[2], 6);
+    ExpectInt("ai quad face1 material", faces[3].material == &mat2, 1);
+    ExpectInt("ai quad leaves other faces", faces[0].vertices[0] | faces[1].vertices[0], 0);
 }
 
 /* BuildDronePathNodeMesh: the three materials are real br_material pointers (the prototype used tU32, which
@@ -977,37 +944,37 @@ static void test_build_drone_path_node_mesh(void) {
             float base;
 
             base = (axis == 1) ? 20.15f : pos.v[axis];
-            expect_near("drone mesh vertex", vertices[8 + i].p.v[axis], base + (((corner_bits[i] >> axis) & 1) ? -0.1f : 0.1f));
-            expect_near("drone mesh leaves other vertices", vertices[i].p.v[axis], 0.f);
+            ExpectNear("drone mesh vertex", vertices[8 + i].p.v[axis], base + (((corner_bits[i] >> axis) & 1) ? -0.1f : 0.1f), 1e-4);
+            ExpectNear("drone mesh leaves other vertices", vertices[i].p.v[axis], 0.f, 1e-4);
         }
     }
-    expect_int("drone mesh face 0 material", faces[12].material == mat1, 1);
-    expect_int("drone mesh face 1 material", faces[13].material == mat1, 1);
-    expect_int("drone mesh face 2 material", faces[14].material == mat2, 1);
-    expect_int("drone mesh face 3 material", faces[15].material == mat2, 1);
-    expect_int("drone mesh face 4 material", faces[16].material == mat3, 1);
-    expect_int("drone mesh face 5 material", faces[17].material == mat3, 1);
-    expect_int("drone mesh face 6 material", faces[18].material == mat1, 1);
-    expect_int("drone mesh face 7 material", faces[19].material == mat1, 1);
-    expect_int("drone mesh face 8 material", faces[20].material == mat2, 1);
-    expect_int("drone mesh face 9 material", faces[21].material == mat2, 1);
-    expect_int("drone mesh face 10 material", faces[22].material == mat3, 1);
-    expect_int("drone mesh face 11 material", faces[23].material == mat3, 1);
-    expect_int("drone mesh face 0 vertices", faces[12].vertices[0] * 10000 + faces[12].vertices[1] * 100 + faces[12].vertices[2], 11 * 10000 + 10 * 100 + 9);
-    expect_int("drone mesh face 6 vertices", faces[18].vertices[0] * 10000 + faces[18].vertices[1] * 100 + faces[18].vertices[2], 12 * 10000 + 13 * 100 + 15);
-    expect_int("drone mesh face 11 smoothing", faces[23].smoothing, 0xffff);
-    expect_int("drone mesh leaves other faces", faces[0].material == NULL && faces[11].material == NULL, 1);
+    ExpectInt("drone mesh face 0 material", faces[12].material == mat1, 1);
+    ExpectInt("drone mesh face 1 material", faces[13].material == mat1, 1);
+    ExpectInt("drone mesh face 2 material", faces[14].material == mat2, 1);
+    ExpectInt("drone mesh face 3 material", faces[15].material == mat2, 1);
+    ExpectInt("drone mesh face 4 material", faces[16].material == mat3, 1);
+    ExpectInt("drone mesh face 5 material", faces[17].material == mat3, 1);
+    ExpectInt("drone mesh face 6 material", faces[18].material == mat1, 1);
+    ExpectInt("drone mesh face 7 material", faces[19].material == mat1, 1);
+    ExpectInt("drone mesh face 8 material", faces[20].material == mat2, 1);
+    ExpectInt("drone mesh face 9 material", faces[21].material == mat2, 1);
+    ExpectInt("drone mesh face 10 material", faces[22].material == mat3, 1);
+    ExpectInt("drone mesh face 11 material", faces[23].material == mat3, 1);
+    ExpectInt("drone mesh face 0 vertices", faces[12].vertices[0] * 10000 + faces[12].vertices[1] * 100 + faces[12].vertices[2], 11 * 10000 + 10 * 100 + 9);
+    ExpectInt("drone mesh face 6 vertices", faces[18].vertices[0] * 10000 + faces[18].vertices[1] * 100 + faces[18].vertices[2], 12 * 10000 + 13 * 100 + 15);
+    ExpectInt("drone mesh face 11 smoothing", faces[23].smoothing, 0xffff);
+    ExpectInt("drone mesh leaves other faces", faces[0].material == NULL && faces[11].material == NULL, 1);
 }
 
 /* tDrone_path_node holds no pointers, so its layout is the same on x86 and x64: InitialiseEditModelsEtc indexes
  * the node array by element (stride 0x134) and reads sections[n].node1 / count_sections instead of raw offsets. */
 static void test_drone_path_node_layout(void) {
-    expect_int("sizeof tDrone_path_node", (int)sizeof(tDrone_path_node), 0x134);
-    expect_int("sizeof tDrone_path_node_section", (int)sizeof(tDrone_path_node_section), 0x24);
-    expect_int("tDrone_path_node.sections", (int)offsetof(tDrone_path_node, sections), 0xc);
-    expect_int("tDrone_path_node_section.node1", (int)offsetof(tDrone_path_node_section, node1), 0);
-    expect_int("tDrone_path_node.count_sections", (int)offsetof(tDrone_path_node, count_sections), 0x12c);
-    expect_int("tDrone_path_node.field_0x12e", (int)offsetof(tDrone_path_node, field_0x12e), 0x12e);
+    ExpectInt("sizeof tDrone_path_node", (int)sizeof(tDrone_path_node), 0x134);
+    ExpectInt("sizeof tDrone_path_node_section", (int)sizeof(tDrone_path_node_section), 0x24);
+    ExpectInt("tDrone_path_node.sections", (int)offsetof(tDrone_path_node, sections), 0xc);
+    ExpectInt("tDrone_path_node_section.node1", (int)offsetof(tDrone_path_node_section, node1), 0);
+    ExpectInt("tDrone_path_node.count_sections", (int)offsetof(tDrone_path_node, count_sections), 0x12c);
+    ExpectInt("tDrone_path_node.field_0x12e", (int)offsetof(tDrone_path_node, field_0x12e), 0x12e);
 }
 
 /* SetInitialCopPositions pass 1 (ResetCopForRaceStart) and pass 2 (PlaceCopAtStartPoint) work on named
@@ -1070,50 +1037,50 @@ static void test_cop_init_named_fields(void) {
     }
     for (i = 0; i < 2; i++) {
         cop = &gProgram_state.AI_vehicles.cops[i];
-        expect_int("cop car_spec pointer intact", cop->car_spec == cars_before[i], 1);
-        expect_int("cop car id", cars[i]->car_ID, 0x300 + i);
-        expect_int("cop index", cop->index, 0x62);
-        expect_int("cop time_last_processed", (int)cop->time_last_processed, 1000);
-        expect_int("cop time_this_objective_started", (int)cop->time_this_objective_started, 1000);
-        expect_int("cop last_moved_ok", (int)cop->last_moved_ok, 1000);
-        expect_int("cop last_in_view", (int)cop->last_in_view, 0);
-        expect_int("cop next_out_of_world_check", (int)cop->next_out_of_world_check, 1500);
-        expect_int("cop visibility check window", cop->next_player_visibility_check >= 6000 && cop->next_player_visibility_check <= 6900, 1);
-        expect_int("cop stun_time_ends is now + 0x0fffffff", (int)cop->stun_time_ends, 1000 + 0x0fffffff);
-        expect_int("cop new_objective_required", cop->new_objective_required, 1);
-        expect_int("cop physics_me", cop->physics_me, 1);
-        expect_int("cop finished_for_this_race cleared", cop->finished_for_this_race, 0);
-        expect_int("cop murder_reported cleared", cop->murder_reported, 0);
-        expect_int("cop last_cheating_value preserved", cop->last_cheating_value, 1);
-        expect_int("cop pursuing_player_before_freeze preserved", cop->pursuing_player_before_freeze, 1);
-        expect_int("cop players_section reset", cop->players_section_when_last_calced_full_path, -1);
-        expect_int("cop nnext_sections", cop->nnext_sections, 0);
-        expect_int("cop current_objective", (int)cop->current_objective, (int)eOOT_none);
-        expect_near("cop start_pos x", cop->start_pos.v[0], 1.f + i);
-        expect_near("cop start_pos z", cop->start_pos.v[2], 3.f + i);
-        expect_near("cop start_direction z", cop->start_direction.v[2], 1.f);
-        expect_near("cop nastiness lands on opponents[i]", gProgram_state.AI_vehicles.opponents[i].nastiness, want_nastiness);
-        expect_near("cops[i].nastiness untouched", cop->nastiness, 99.f);
-        expect_int("cop car last_person_to_hit_us cleared", cars[i]->last_person_to_hit_us == NULL, 1);
-        expect_int("cop car last_person_we_hit cleared", cars[i]->last_person_we_hit == NULL, 1);
-        expect_int("cop car last_collision_time", (int)cars[i]->last_collision_time, 0);
-        expect_int("cop car grudge_raised_recently", cars[i]->grudge_raised_recently, 1);
-        expect_near("cop car acc_force", cars[i]->acc_force, 0.f);
-        expect_int("cop in viewable car list", gViewable_car_list[i] == cars[i], 1);
+        ExpectInt("cop car_spec pointer intact", cop->car_spec == cars_before[i], 1);
+        ExpectInt("cop car id", cars[i]->car_ID, 0x300 + i);
+        ExpectInt("cop index", cop->index, 0x62);
+        ExpectInt("cop time_last_processed", (int)cop->time_last_processed, 1000);
+        ExpectInt("cop time_this_objective_started", (int)cop->time_this_objective_started, 1000);
+        ExpectInt("cop last_moved_ok", (int)cop->last_moved_ok, 1000);
+        ExpectInt("cop last_in_view", (int)cop->last_in_view, 0);
+        ExpectInt("cop next_out_of_world_check", (int)cop->next_out_of_world_check, 1500);
+        ExpectInt("cop visibility check window", cop->next_player_visibility_check >= 6000 && cop->next_player_visibility_check <= 6900, 1);
+        ExpectInt("cop stun_time_ends is now + 0x0fffffff", (int)cop->stun_time_ends, 1000 + 0x0fffffff);
+        ExpectInt("cop new_objective_required", cop->new_objective_required, 1);
+        ExpectInt("cop physics_me", cop->physics_me, 1);
+        ExpectInt("cop finished_for_this_race cleared", cop->finished_for_this_race, 0);
+        ExpectInt("cop murder_reported cleared", cop->murder_reported, 0);
+        ExpectInt("cop last_cheating_value preserved", cop->last_cheating_value, 1);
+        ExpectInt("cop pursuing_player_before_freeze preserved", cop->pursuing_player_before_freeze, 1);
+        ExpectInt("cop players_section reset", cop->players_section_when_last_calced_full_path, -1);
+        ExpectInt("cop nnext_sections", cop->nnext_sections, 0);
+        ExpectInt("cop current_objective", (int)cop->current_objective, (int)eOOT_none);
+        ExpectNear("cop start_pos x", cop->start_pos.v[0], 1.f + i, 1e-4);
+        ExpectNear("cop start_pos z", cop->start_pos.v[2], 3.f + i, 1e-4);
+        ExpectNear("cop start_direction z", cop->start_direction.v[2], 1.f, 1e-4);
+        ExpectNear("cop nastiness lands on opponents[i]", gProgram_state.AI_vehicles.opponents[i].nastiness, want_nastiness, 1e-4);
+        ExpectNear("cops[i].nastiness untouched", cop->nastiness, 99.f, 1e-4);
+        ExpectInt("cop car last_person_to_hit_us cleared", cars[i]->last_person_to_hit_us == NULL, 1);
+        ExpectInt("cop car last_person_we_hit cleared", cars[i]->last_person_we_hit == NULL, 1);
+        ExpectInt("cop car last_collision_time", (int)cars[i]->last_collision_time, 0);
+        ExpectInt("cop car grudge_raised_recently", cars[i]->grudge_raised_recently, 1);
+        ExpectNear("cop car acc_force", cars[i]->acc_force, 0.f, 1e-4);
+        ExpectInt("cop in viewable car list", gViewable_car_list[i] == cars[i], 1);
     }
-    expect_int("viewable car count", gNum_viewable_cars, 2);
-    expect_int("grudge against player", oppos[0x62].psyche.grudge_against_player, 10);
+    ExpectInt("viewable car count", gNum_viewable_cars, 2);
+    ExpectInt("grudge against player", oppos[0x62].psyche.grudge_against_player, 10);
 
     for (i = 0; i < 2; i++) {
         PlaceCopAtStartPoint(i);
         cop = &gProgram_state.AI_vehicles.cops[i];
-        expect_near("placed cop x", actors[i].t.t.translate.t.v[0], 1.f + i);
-        expect_near("placed cop y", actors[i].t.t.translate.t.v[1], 2.f + i);
-        expect_near("placed cop z", actors[i].t.t.translate.t.v[2], 3.f + i);
-        expect_int("placed cop physics_me cleared", cop->physics_me, 0);
-        expect_int("placed cop keeps new_objective_required", cop->new_objective_required, 1);
-        expect_int("placed cop keeps last_cheating_value", cop->last_cheating_value, 1);
-        expect_int("placed cop car_spec pointer intact", cop->car_spec == cars_before[i], 1);
+        ExpectNear("placed cop x", actors[i].t.t.translate.t.v[0], 1.f + i, 1e-4);
+        ExpectNear("placed cop y", actors[i].t.t.translate.t.v[1], 2.f + i, 1e-4);
+        ExpectNear("placed cop z", actors[i].t.t.translate.t.v[2], 3.f + i, 1e-4);
+        ExpectInt("placed cop physics_me cleared", cop->physics_me, 0);
+        ExpectInt("placed cop keeps new_objective_required", cop->new_objective_required, 1);
+        ExpectInt("placed cop keeps last_cheating_value", cop->last_cheating_value, 1);
+        ExpectInt("placed cop car_spec pointer intact", cop->car_spec == cars_before[i], 1);
     }
 
     for (i = 0; i < 2; i++) {
@@ -1128,13 +1095,13 @@ static void test_cop_init_named_fields(void) {
 /* x86 offsets that the old raw cop-field walk in SetInitialCopPositions relied on (word offsets * 4 from
  * &cops[i].stun_time_ends): the named fields must still land on the same bytes. */
 static void test_x86_cop_field_offsets(void) {
-    expect_int("sizeof tOpponent_spec", (int)sizeof(tOpponent_spec), 0x1a4);
-    expect_int("tOpponent_spec.car_spec", (int)offsetof(tOpponent_spec, car_spec), 0x8);
-    expect_int("tOpponent_spec.nastiness", (int)offsetof(tOpponent_spec, nastiness), 0xc);
-    expect_int("tOpponent_spec.start_pos", (int)offsetof(tOpponent_spec, start_pos), 0x1c);
-    expect_int("tOpponent_spec.stun_time_ends", (int)offsetof(tOpponent_spec, stun_time_ends), 0x5c);
-    expect_int("tOpponent_spec.players_section", (int)offsetof(tOpponent_spec, players_section_when_last_calced_full_path), 0x78);
-    expect_int("tOpponent_spec.nnext_sections", (int)offsetof(tOpponent_spec, nnext_sections), 0x7c);
+    ExpectInt("sizeof tOpponent_spec", (int)sizeof(tOpponent_spec), 0x1a4);
+    ExpectInt("tOpponent_spec.car_spec", (int)offsetof(tOpponent_spec, car_spec), 0x8);
+    ExpectInt("tOpponent_spec.nastiness", (int)offsetof(tOpponent_spec, nastiness), 0xc);
+    ExpectInt("tOpponent_spec.start_pos", (int)offsetof(tOpponent_spec, start_pos), 0x1c);
+    ExpectInt("tOpponent_spec.stun_time_ends", (int)offsetof(tOpponent_spec, stun_time_ends), 0x5c);
+    ExpectInt("tOpponent_spec.players_section", (int)offsetof(tOpponent_spec, players_section_when_last_calced_full_path), 0x78);
+    ExpectInt("tOpponent_spec.nnext_sections", (int)offsetof(tOpponent_spec, nnext_sections), 0x7c);
 }
 #endif
 
@@ -1155,14 +1122,14 @@ static void test_actor_list_callback(void) {
     memset(&buffer, 0, sizeof(buffer));
     context[0] = &buffer;
     context[1] = filter;
-    expect_int("actor list returns 0", FUN_0045a7f0(name1, context), 0);
+    ExpectInt("actor list returns 0", FUN_0045a7f0(name1, context), 0);
     FUN_0045a7f0(name2, context);
     FUN_0045a7f0(name3, context);
     FUN_0045a7f0(name4, context);
-    expect_int("actor list count", buffer.count, 2);
+    ExpectInt("actor list count", buffer.count, 2);
     text = buffer.texts;
-    expect_int("actor list sorted first", text != NULL && strcmp(text->text, "Eagle.act") == 0, 1);
-    expect_int("actor list sorted second", text != NULL && text->next != NULL && strcmp(text->next->text, "Zebra.act") == 0, 1);
+    ExpectInt("actor list sorted first", text != NULL && strcmp(text->text, "Eagle.act") == 0, 1);
+    ExpectInt("actor list sorted second", text != NULL && text->next != NULL && strcmp(text->next->text, "Zebra.act") == 0, 1);
     while (buffer.texts != NULL) {
         text = buffer.texts;
         buffer.texts = text->next;
@@ -1188,17 +1155,17 @@ static void test_ped_table_walks(void) {
     }
     ClearOutMorphs();
     for (i = 0; i < (int)(sizeof(gPed_morphs) / sizeof(gPed_morphs[0])); i++) {
-        expect_near("morph cleared", gPed_morphs[i].field_0x4, 0.f);
+        ExpectNear("morph cleared", gPed_morphs[i].field_0x4, 0.f, 1e-4);
     }
 
     strcpy(personality.name, "WALKER");
     gPed_personalities[49] = &personality;
-    expect_ptr("personality found in the last slot", FindOrOpenPersonality("WALKER"), &personality);
+    ExpectPtr("personality found in the last slot", FindOrOpenPersonality("WALKER"), &personality);
     gPed_personalities[49] = NULL;
 
     strcpy(remap.name, "REMAPPED");
     gPed_remaps[9] = &remap;
-    expect_ptr("remap found in the last slot", FindOrOpenRemap("REMAPPED"), &remap);
+    ExpectPtr("remap found in the last slot", FindOrOpenRemap("REMAPPED"), &remap);
     gPed_remaps[9] = NULL;
 }
 
@@ -1225,29 +1192,29 @@ static void test_ped_callbacks(void) {
     int i;
     int changed;
 
-    expect_int("dispose_form callback", dispose_form == CBDisposeForm, 1);
-    expect_int("dispose_personality callback", dispose_personality == CBDisposePersonality, 1);
-    expect_int("active halted takes a face ref", active_halted != NULL, 1);
+    ExpectInt("dispose_form callback", dispose_form == CBDisposeForm, 1);
+    ExpectInt("dispose_personality callback", dispose_personality == CBDisposePersonality, 1);
+    ExpectInt("active halted takes a face ref", active_halted != NULL, 1);
 
     ped.field_0x0c = NULL;
     list.count = 0;
-    expect_int("ped without a cache is skipped", AddPedToDistanceList(&ped, NULL, 1.f, 0, (tPedestrian_distances*)&list), 0);
-    expect_int("skipped ped is not listed", list.count, 0);
+    ExpectInt("ped without a cache is skipped", AddPedToDistanceList(&ped, NULL, 1.f, 0, (tPedestrian_distances*)&list), 0);
+    ExpectInt("skipped ped is not listed", list.count, 0);
     ped.field_0x0c = &cache;
     cache.field_0x98 = 0;
-    expect_int("ped with a cache is listed", AddPedToDistanceList(&ped, NULL, 2.5f, 0, (tPedestrian_distances*)&list), 1);
-    expect_int("listed ped count", list.count, 1);
-    expect_ptr("listed ped", list.entries[0].ped, &ped);
-    expect_near("listed distance", list.entries[0].distance, 2.5f);
+    ExpectInt("ped with a cache is listed", AddPedToDistanceList(&ped, NULL, 2.5f, 0, (tPedestrian_distances*)&list), 1);
+    ExpectInt("listed ped count", list.count, 1);
+    ExpectPtr("listed ped", list.entries[0].ped, &ped);
+    ExpectNear("listed distance", list.entries[0].distance, 2.5f, 1e-4);
     cache.field_0x98 = -1;
-    expect_int("ped hit by napalm is reported but not listed", AddPedToDistanceList(&ped, NULL, 1.f, 0, (tPedestrian_distances*)&list) != 0, 1);
-    expect_int("napalm ped not listed again", list.count, 1);
+    ExpectInt("ped hit by napalm is reported but not listed", AddPedToDistanceList(&ped, NULL, 1.f, 0, (tPedestrian_distances*)&list) != 0, 1);
+    ExpectInt("napalm ped not listed again", list.count, 1);
 
     character.ped = &ped;
     ped.hit_points = 10;
     gPeds_already_munged = 0;
     FUN_004d6c10(&character, FakePointer(0x40), &x, &y, &z);
-    expect_int("living ped keeps its bone angles", x == 10 && y == 20 && z == 30, 1);
+    ExpectInt("living ped keeps its bone angles", x == 10 && y == 20 && z == 30, 1);
 
     ped.hit_points = 0;
     ped.action = ePed_action_dead;
@@ -1260,17 +1227,17 @@ static void test_ped_callbacks(void) {
         if (x != 10 || y != 20 || z != 30) {
             changed = 1;
         }
-        expect_int("dead ped x jitter in range", x >= 10 - 30 && x <= 10 + 30, 1);
-        expect_int("dead ped y jitter in range", y >= 20 - 30 && y <= 20 + 30, 1);
-        expect_int("dead ped z jitter in range", z >= 30 - 30 && z <= 30 + 30, 1);
+        ExpectInt("dead ped x jitter in range", x >= 10 - 30 && x <= 10 + 30, 1);
+        ExpectInt("dead ped y jitter in range", y >= 20 - 30 && y <= 20 + 30, 1);
+        ExpectInt("dead ped z jitter in range", z >= 30 - 30 && z <= 30 + 30, 1);
     }
-    expect_int("dead ped bone angles are munged", changed, 1);
+    ExpectInt("dead ped bone angles are munged", changed, 1);
     gPeds_already_munged = 1;
     x = 10;
     y = 20;
     z = 30;
     FUN_004d6c10(&character, FakePointer(0x40), &x, &y, &z);
-    expect_int("already munged ped is left alone", x == 10 && y == 20 && z == 30, 1);
+    ExpectInt("already munged ped is left alone", x == 10 && y == 20 && z == 30, 1);
     gPeds_already_munged = 0;
 }
 
@@ -1323,22 +1290,22 @@ static void test_character_bone_model_ar(void) {
     gProgram_state.racing = 1;
 
     SetCharacterBoneModelAR(&character, 1, 2, 0);
-    expect_ptr("bone 1 swapped to pose 2", actors[1].model, &models[1][2][0]);
-    expect_ptr("bone 0 untouched", actors[0].model, &models[0][0][0]);
-    expect_ptr("bone 2 untouched", actors[2].model, &models[2][0][0]);
-    expect_int("model change recorded", ((tPipe_chunk*)record)->type, ePipe_chunk_single_ped_model_change);
+    ExpectPtr("bone 1 swapped to pose 2", actors[1].model, &models[1][2][0]);
+    ExpectPtr("bone 0 untouched", actors[0].model, &models[0][0][0]);
+    ExpectPtr("bone 2 untouched", actors[2].model, &models[2][0][0]);
+    ExpectInt("model change recorded", ((tPipe_chunk*)record)->type, ePipe_chunk_single_ped_model_change);
     chunk = (tPipe_chunk_ped_model_change*)(record + sizeof(tPipe_chunk));
-    expect_ptr("model change owner", (void*)chunk->field_0x0, &ped);
-    expect_ptr("model change keeps the full model pointer", chunk->field_0xc, &models[1][0][0]);
+    ExpectPtr("model change owner", (void*)chunk->field_0x0, &ped);
+    ExpectPtr("model change keeps the full model pointer", chunk->field_0xc, &models[1][0][0]);
 
     SetCharacterBoneModelAR(&character, -1, 3, 0);
     for (b = 0; b < 3; b++) {
-        expect_ptr("all bones swapped to pose 3", actors[b].model, &models[b][3][0]);
+        ExpectPtr("all bones swapped to pose 3", actors[b].model, &models[b][3][0]);
     }
 
     character.field_0x4 = -1;
     SetCharacterBoneModelAR(&character, 1, 0, 0);
-    expect_ptr("no swap while the character has no actors", actors[1].model, &models[1][3][0]);
+    ExpectPtr("no swap while the character has no actors", actors[1].model, &models[1][3][0]);
 
     gPipe_buffer_start = NULL;
     gPipe_record_ptr = NULL;
@@ -1354,23 +1321,23 @@ static void test_cycle_joystick_index(void) {
     int i;
     int index;
 
-    expect_int("joystick next 0 of 3", GetNextJoystickIndex(0, 3), 1);
-    expect_int("joystick next 1 of 3", GetNextJoystickIndex(1, 3), 2);
-    expect_int("joystick wrap 2 of 3", GetNextJoystickIndex(2, 3), 0);
-    expect_int("joystick single pad wraps to itself", GetNextJoystickIndex(0, 1), 0);
-    expect_int("joystick disabled stays disabled", GetNextJoystickIndex(-1, 3), -1);
-    expect_int("joystick no devices keeps index", GetNextJoystickIndex(0, 0), 0);
-    expect_int("joystick no devices, disabled", GetNextJoystickIndex(-1, 0), -1);
-    expect_int("joystick unplugged pad restarts at 0", GetNextJoystickIndex(4, 2), 0);
+    ExpectInt("joystick next 0 of 3", GetNextJoystickIndex(0, 3), 1);
+    ExpectInt("joystick next 1 of 3", GetNextJoystickIndex(1, 3), 2);
+    ExpectInt("joystick wrap 2 of 3", GetNextJoystickIndex(2, 3), 0);
+    ExpectInt("joystick single pad wraps to itself", GetNextJoystickIndex(0, 1), 0);
+    ExpectInt("joystick disabled stays disabled", GetNextJoystickIndex(-1, 3), -1);
+    ExpectInt("joystick no devices keeps index", GetNextJoystickIndex(0, 0), 0);
+    ExpectInt("joystick no devices, disabled", GetNextJoystickIndex(-1, 0), -1);
+    ExpectInt("joystick unplugged pad restarts at 0", GetNextJoystickIndex(4, 2), 0);
     /* the original tables hold 16 devices: slot 15 always wraps */
-    expect_int("joystick slot 14 of 20", GetNextJoystickIndex(14, 20), 15);
-    expect_int("joystick slot 15 of 20 wraps", GetNextJoystickIndex(15, 20), 0);
+    ExpectInt("joystick slot 14 of 20", GetNextJoystickIndex(14, 20), 15);
+    ExpectInt("joystick slot 15 of 20 wraps", GetNextJoystickIndex(15, 20), 0);
 
     index = 0;
     for (i = 0; i < 5; i++) {
         index = GetNextJoystickIndex(index, 5);
     }
-    expect_int("joystick full cycle of 5 returns to start", index, 0);
+    ExpectInt("joystick full cycle of 5 returns to start", index, 0);
 }
 
 /* Invariant: the packed ID is the big-endian composition of the four address bytes (the
@@ -1384,19 +1351,19 @@ static void test_net_player_id(void) {
     tPlayer_ID b;
 
     packed = PDNetPackAddressBytes(&node[2]);
-    expect_int("net pack node bytes 2..5", (int)packed, 0x240f9fac);
-    expect_int("net pack zero", (int)PDNetPackAddressBytes(zero), 0);
+    ExpectInt("net pack node bytes 2..5", (int)packed, 0x240f9fac);
+    ExpectInt("net pack zero", (int)PDNetPackAddressBytes(zero), 0);
 
     a = PDNetMakeLocalPlayerID(packed, 4000, 0x1234);
-    expect_int("net id deterministic", (int)PDNetMakeLocalPlayerID(packed, 4000, 0x1234), (int)a);
-    expect_int("net id ignores salt when address known", (int)PDNetMakeLocalPlayerID(packed, 4000, 0x9999), (int)a);
+    ExpectInt("net id deterministic", (int)PDNetMakeLocalPlayerID(packed, 4000, 0x1234), (int)a);
+    ExpectInt("net id ignores salt when address known", (int)PDNetMakeLocalPlayerID(packed, 4000, 0x9999), (int)a);
     b = PDNetMakeLocalPlayerID(packed, 4001, 0x1234);
-    expect_int("net id differs by port", a != b, 1);
+    ExpectInt("net id differs by port", a != b, 1);
     a = PDNetMakeLocalPlayerID(0, 4000, 0x1234);
     b = PDNetMakeLocalPlayerID(0, 4000, 0x5678);
-    expect_int("net id differs by salt without address", a != b, 1);
-    expect_int("net id never zero", PDNetMakeLocalPlayerID(0, 0, 0) != 0, 1);
-    expect_int("net id xor-to-zero guard", PDNetMakeLocalPlayerID(0x9e3779b1u, 1, 0), 1);
+    ExpectInt("net id differs by salt without address", a != b, 1);
+    ExpectInt("net id never zero", PDNetMakeLocalPlayerID(0, 0, 0) != 0, 1);
+    ExpectInt("net id xor-to-zero guard", PDNetMakeLocalPlayerID(0x9e3779b1u, 1, 0), 1);
 }
 
 /* ---- network.c: wire sizes, guaranteed-message building and score sorting (WS-P3-E) ----
@@ -1510,11 +1477,11 @@ static void test_net_get_contents_size_matches_jump_table(void) {
             }
             want += want & 1;
             snprintf(name, sizeof(name), "NetGetContentsSize(0x%02x, %d)", type, option);
-            expect_int(name, NetGetContentsSize((tU8)type, option), want);
+            ExpectInt(name, NetGetContentsSize((tU8)type, option), want);
         }
     }
-    expect_int("NetGetContentsSize(0x34) default", NetGetContentsSize(0x34, 0), 4);
-    expect_int("NetGetContentsSize(0xff) default", NetGetContentsSize(0xff, 99), 4);
+    ExpectInt("NetGetContentsSize(0x34) default", NetGetContentsSize(0x34, 0), 4);
+    ExpectInt("NetGetContentsSize(0xff) default", NetGetContentsSize(0xff, 99), 4);
 }
 
 /* Hands the message allocator small private pools (the game builds them in NetInitialise). */
@@ -1565,27 +1532,27 @@ static void test_net_build_guaranteed_message(void) {
         int total;
 
         snprintf(name, sizeof(name), "build type 0x%02x", cases[c].type);
-        expect_int(name, m != NULL, 1);
+        ExpectInt(name, m != NULL, 1);
         if (m == NULL) {
             continue;
         }
         contents = (tU8*)&m->contents;
         total = 0x18 + cases[c].contents + 4;
-        expect_int("guarantee marker", m->header.field_0x14, 0xff);
-        expect_int("total size", m->header.field_0x16, total);
-        expect_int("contents size byte", contents[0], cases[c].contents);
-        expect_int("contents type byte", contents[1], cases[c].type);
-        expect_int("trailer size byte", contents[cases[c].contents], 4);
-        expect_int("trailer type byte", contents[cases[c].contents + 1], 5);
+        ExpectInt("guarantee marker", m->header.field_0x14, 0xff);
+        ExpectInt("total size", m->header.field_0x16, total);
+        ExpectInt("contents size byte", contents[0], cases[c].contents);
+        ExpectInt("contents type byte", contents[1], cases[c].type);
+        ExpectInt("trailer size byte", contents[cases[c].contents], 4);
+        ExpectInt("trailer type byte", contents[cases[c].contents + 1], 5);
     }
 
     /* The gameplay chunk's last int ends at message + 0x30, inside the 0x34 byte allocation. */
     {
         tNet_message* m = NetBuildGuaranteedMessage(0x1b, 0);
 
-        expect_int("gameplay message holds its five ints", m != NULL && m->header.field_0x16 >= 0x30, 1);
+        ExpectInt("gameplay message holds its five ints", m != NULL && m->header.field_0x16 >= 0x30, 1);
         if (m != NULL) {
-            expect_int("gameplay total size", m->header.field_0x16, 0x34);
+            ExpectInt("gameplay total size", m->header.field_0x16, 0x34);
         }
     }
     TearDownNetMessagePools();
@@ -1616,30 +1583,30 @@ static void test_net_sort_net_scores(void) {
     e[4].player_index = 4; e[4].score = 60; e[4].out_of_game = 20;
     e[5].player_index = 5; e[5].score = -3; e[5].out_of_game = 0;
 
-    expect_int("asc: lower score first", SortNetScoresAscending(&e[5], &e[0]) < 0, 1);
-    expect_int("asc: higher score last", SortNetScoresAscending(&e[1], &e[0]) > 0, 1);
-    expect_int("desc: higher score first", SortNetScoresDescending(&e[1], &e[0]) < 0, 1);
-    expect_int("desc: lower score last", SortNetScoresDescending(&e[5], &e[0]) > 0, 1);
-    expect_int("asc: score 5 tie by last_score_index (0 has the larger index)", SortNetScoresAscending(&e[0], &e[2]),
+    ExpectInt("asc: lower score first", SortNetScoresAscending(&e[5], &e[0]) < 0, 1);
+    ExpectInt("asc: higher score last", SortNetScoresAscending(&e[1], &e[0]) > 0, 1);
+    ExpectInt("desc: higher score first", SortNetScoresDescending(&e[1], &e[0]) < 0, 1);
+    ExpectInt("desc: lower score last", SortNetScoresDescending(&e[5], &e[0]) > 0, 1);
+    ExpectInt("asc: score 5 tie by last_score_index (0 has the larger index)", SortNetScoresAscending(&e[0], &e[2]),
         gNet_players[0].last_score_index - gNet_players[2].last_score_index);
-    expect_int("desc: same tie rule", SortNetScoresDescending(&e[0], &e[2]),
+    ExpectInt("desc: same tie rule", SortNetScoresDescending(&e[0], &e[2]),
         gNet_players[0].last_score_index - gNet_players[2].last_score_index);
-    expect_int("asc: in game before left", SortNetScoresAscending(&e[1], &e[3]), -2147483647);
-    expect_int("asc: left after in game", SortNetScoresAscending(&e[3], &e[1]), 0x7fffffff);
-    expect_int("desc: in game before left", SortNetScoresDescending(&e[1], &e[3]), -2147483647);
-    expect_int("desc: left after in game", SortNetScoresDescending(&e[3], &e[1]), 0x7fffffff);
-    expect_int("both left: earlier departure first", SortNetScoresAscending(&e[3], &e[4]), -10);
-    expect_int("both left: same for descending", SortNetScoresDescending(&e[4], &e[3]), 10);
+    ExpectInt("asc: in game before left", SortNetScoresAscending(&e[1], &e[3]), -2147483647);
+    ExpectInt("asc: left after in game", SortNetScoresAscending(&e[3], &e[1]), 0x7fffffff);
+    ExpectInt("desc: in game before left", SortNetScoresDescending(&e[1], &e[3]), -2147483647);
+    ExpectInt("desc: left after in game", SortNetScoresDescending(&e[3], &e[1]), 0x7fffffff);
+    ExpectInt("both left: earlier departure first", SortNetScoresAscending(&e[3], &e[4]), -10);
+    ExpectInt("both left: same for descending", SortNetScoresDescending(&e[4], &e[3]), 10);
 
     qsort(e, 6, sizeof(e[0]), SortNetScoresDescending);
-    expect_int("desc order [0] best", e[0].player_index, 1);
-    expect_int("desc order [3] lowest in game", e[3].player_index, 5);
-    expect_int("desc order [4] first to leave", e[4].player_index, 3);
-    expect_int("desc order [5] last to leave", e[5].player_index, 4);
+    ExpectInt("desc order [0] best", e[0].player_index, 1);
+    ExpectInt("desc order [3] lowest in game", e[3].player_index, 5);
+    ExpectInt("desc order [4] first to leave", e[4].player_index, 3);
+    ExpectInt("desc order [5] last to leave", e[5].player_index, 4);
     qsort(e, 6, sizeof(e[0]), SortNetScoresAscending);
-    expect_int("asc order [0] lowest", e[0].player_index, 5);
-    expect_int("asc order [3] best in game", e[3].player_index, 1);
-    expect_int("asc order [4] first to leave", e[4].player_index, 3);
+    ExpectInt("asc order [0] lowest", e[0].player_index, 5);
+    ExpectInt("asc order [3] best in game", e[3].player_index, 1);
+    ExpectInt("asc order [4] first to leave", e[4].player_index, 3);
 
     for (i = 0; i < 12; i++) {
         gNet_players[i].last_score_index = saved_index[i];
@@ -1666,23 +1633,23 @@ static void test_net_add_to_guarantee_list(void) {
     gGuarantee_number = 0xffff;
     a = NetBuildGuaranteedMessage(0x0c, 0);
     AddToGuaranteeList(a, (void*)address, 77, NULL);
-    expect_int("entry added", gNext_guarantee, 1);
-    expect_ptr("entry message", gGuarantee_list[0].message, a);
-    expect_int("entry number stored after contents",
+    ExpectInt("entry added", gNext_guarantee, 1);
+    ExpectPtr("entry message", gGuarantee_list[0].message, a);
+    ExpectInt("entry number stored after contents",
         *(tU16*)((tU8*)&a->contents + ((tU8*)&a->contents)[0] + 2), 0xffff);
-    expect_int("entry number field", gGuarantee_list[0].field_0x2c, 0xffff);
-    expect_int("counter wraps past 0 to 1", gGuarantee_number, 1);
-    expect_int("entry resend period", (int)gGuarantee_list[0].resend_period, 100);
-    expect_int("entry resend time is send + 100", (int)(gGuarantee_list[0].next_resend_time - gGuarantee_list[0].send_time), 100);
-    expect_int("entry has address", gGuarantee_list[0].field_0x30, 1);
-    expect_int("entry address copied", memcmp(gGuarantee_list[0].pd_address, address, 14), 0);
-    expect_int("entry local id", (int)gGuarantee_list[0].local_id, 77);
-    expect_int("entry not yet received", (int)gGuarantee_list[0].recieved, 0);
+    ExpectInt("entry number field", gGuarantee_list[0].field_0x2c, 0xffff);
+    ExpectInt("counter wraps past 0 to 1", gGuarantee_number, 1);
+    ExpectInt("entry resend period", (int)gGuarantee_list[0].resend_period, 100);
+    ExpectInt("entry resend time is send + 100", (int)(gGuarantee_list[0].next_resend_time - gGuarantee_list[0].send_time), 100);
+    ExpectInt("entry has address", gGuarantee_list[0].field_0x30, 1);
+    ExpectInt("entry address copied", memcmp(gGuarantee_list[0].pd_address, address, 14), 0);
+    ExpectInt("entry local id", (int)gGuarantee_list[0].local_id, 77);
+    ExpectInt("entry not yet received", (int)gGuarantee_list[0].recieved, 0);
 
     AddToGuaranteeList(NetBuildGuaranteedMessage(0x0c, 0), NULL, 5, NULL);
-    expect_int("second entry added", gNext_guarantee, 2);
-    expect_int("second entry has no address", gGuarantee_list[1].field_0x30, 0);
-    expect_int("second entry number", gGuarantee_list[1].field_0x2c, 1);
+    ExpectInt("second entry added", gNext_guarantee, 2);
+    ExpectInt("second entry has no address", gGuarantee_list[1].field_0x30, 0);
+    ExpectInt("second entry number", gGuarantee_list[1].field_0x2c, 1);
 
     /* Full list, all messages distinct: the oldest 10 are recycled. */
     for (i = 0; i < 40; i++) {
@@ -1699,13 +1666,13 @@ static void test_net_add_to_guarantee_list(void) {
         tNet_message* last = NetBuildGuaranteedMessage(0x0c, 0);
 
         AddToGuaranteeList(last, NULL, 9, NULL);
-        expect_int("full list: 10 recycled, 1 added", gNext_guarantee, 191);
+        ExpectInt("full list: 10 recycled, 1 added", gNext_guarantee, 191);
         for (i = 0; i < 10; i++) {
-            expect_int("full list: recycled message is marked free", ((tU8*)&many[i]->contents)[1], eNetMsg_none);
+            ExpectInt("full list: recycled message is marked free", ((tU8*)&many[i]->contents)[1], eNetMsg_none);
         }
-        expect_int("full list: survivor message untouched", ((tU8*)&many[10]->contents)[1], 0x0c);
-        expect_int("full list: entry 10 moved to front", gGuarantee_list[0].field_0x2c, 1010);
-        expect_ptr("full list: new entry last", gGuarantee_list[190].message, last);
+        ExpectInt("full list: survivor message untouched", ((tU8*)&many[10]->contents)[1], 0x0c);
+        ExpectInt("full list: entry 10 moved to front", gGuarantee_list[0].field_0x2c, 1010);
+        ExpectPtr("full list: new entry last", gGuarantee_list[190].message, last);
     }
     {
         /* Entries 9..13 share one message: all of them go (the run is consumed up to its last element). */
@@ -1723,8 +1690,8 @@ static void test_net_add_to_guarantee_list(void) {
         gNext_guarantee = 200;
         tenth = NetBuildGuaranteedMessage(0x0c, 0);
         AddToGuaranteeList(tenth, NULL, 9, NULL);
-        expect_int("shared-message run recycled with the oldest ten", gNext_guarantee, 200 - 14 + 1);
-        expect_int("shared-message run: next survivor moved to front", gGuarantee_list[0].field_0x2c, 2014);
+        ExpectInt("shared-message run recycled with the oldest ten", gNext_guarantee, 200 - 14 + 1);
+        ExpectInt("shared-message run: next survivor moved to front", gGuarantee_list[0].field_0x2c, 2014);
     }
     {
         /* Every entry shares a message: the whole list goes, and the scan must not read past entry 199. */
@@ -1737,8 +1704,8 @@ static void test_net_add_to_guarantee_list(void) {
         gNext_guarantee = 200;
         fresh = NetBuildGuaranteedMessage(0x0c, 0);
         AddToGuaranteeList(fresh, NULL, 9, NULL);
-        expect_int("all-shared list is emptied then refilled", gNext_guarantee, 1);
-        expect_ptr("all-shared list new entry", gGuarantee_list[0].message, fresh);
+        ExpectInt("all-shared list is emptied then refilled", gNext_guarantee, 1);
+        ExpectPtr("all-shared list new entry", gGuarantee_list[0].message, fresh);
     }
 
     memcpy(gGuarantee_list, saved, sizeof(saved));
@@ -1773,7 +1740,7 @@ static void test_asm_net_leaves(void) {
     int i;
     int saved_index[12];
 
-    expect_int("jump tables relocated", ASM_RelocateJumpTables(), 0);
+    ExpectInt("jump tables relocated", ASM_RelocateJumpTables(), 0);
 
     for (type = 0; type <= 0x33; type++) {
         for (o = 0; o < (int)(sizeof(options) / sizeof(options[0])); o++) {
@@ -1785,7 +1752,7 @@ static void test_asm_net_leaves(void) {
                 continue;
             }
             snprintf(name, sizeof(name), "NetGetContentsSize(0x%x, %d)", type, option);
-            expect_int(name, NetGetContentsSize((tU8)type, option), CALL_ASM_NetGetContentsSize(type, option));
+            ExpectInt(name, NetGetContentsSize((tU8)type, option), CALL_ASM_NetGetContentsSize(type, option));
         }
     }
 
@@ -1804,8 +1771,8 @@ static void test_asm_net_leaves(void) {
         b.score = rand() % 7 - 3;
         a.out_of_game = (rand() % 3 == 0) ? rand() % 5 + 1 : 0;
         b.out_of_game = (rand() % 3 == 0) ? rand() % 5 + 1 : 0;
-        expect_int("SortNetScoresAscending", SortNetScoresAscending(&a, &b), CALL_ASM_SortNetScoresAscending(0, 0, &a, &b));
-        expect_int("SortNetScoresDescending", SortNetScoresDescending(&a, &b), CALL_ASM_SortNetScoresDescending(0, 0, &a, &b));
+        ExpectInt("SortNetScoresAscending", SortNetScoresAscending(&a, &b), CALL_ASM_SortNetScoresAscending(0, 0, &a, &b));
+        ExpectInt("SortNetScoresDescending", SortNetScoresDescending(&a, &b), CALL_ASM_SortNetScoresDescending(0, 0, &a, &b));
     }
     for (i = 0; i < 12; i++) {
         gNet_players[i].last_score_index = saved_index[i];
@@ -1833,51 +1800,51 @@ static void test_opponent_float_difference(void) {
 
     a = 5.5f;
     b = 2.25f;
-    expect_int("float difference exact", double_bits(OpponentFloatDifference(&a, &b)) == double_bits(3.25), 1);
-    expect_int("float difference sign", double_bits(OpponentFloatDifference(&b, &a)) == double_bits(-3.25), 1);
+    ExpectInt("float difference exact", double_bits(OpponentFloatDifference(&a, &b)) == double_bits(3.25), 1);
+    ExpectInt("float difference sign", double_bits(OpponentFloatDifference(&b, &a)) == double_bits(-3.25), 1);
 
     /* The difference of two floats that is not representable as a float must keep double precision. */
     a = 1.f;
     b = 1.1920929e-7f / 4.f;
     r = OpponentFloatDifference(&a, &b);
-    expect_int("float difference not rounded to float", double_bits(r) == double_bits(1.0 - (double)b), 1);
-    expect_int("float difference differs from float result", r != (double)(a - b), 1);
+    ExpectInt("float difference not rounded to float", double_bits(r) == double_bits(1.0 - (double)b), 1);
+    ExpectInt("float difference differs from float result", r != (double)(a - b), 1);
 
     /* 2^-60 is below half an ulp of 1.0 in double (2^-54): round to nearest gives exactly 1. */
     b = 8.67361738e-19f;
-    expect_int("float difference rounds once to nearest", double_bits(OpponentFloatDifference(&a, &b)) == double_bits(1.0), 1);
+    ExpectInt("float difference rounds once to nearest", double_bits(OpponentFloatDifference(&a, &b)) == double_bits(1.0), 1);
 
     a = 3.4028235e38f;
     b = -3.4028235e38f;
     r = OpponentFloatDifference(&a, &b);
-    expect_int("float difference widens before subtracting", double_bits(r) == double_bits(2.0 * 3.4028234663852886e38), 1);
+    ExpectInt("float difference widens before subtracting", double_bits(r) == double_bits(2.0 * 3.4028234663852886e38), 1);
 
     a = 0.f;
     b = 0.f;
-    expect_int("float difference 0 - 0 is +0", double_bits(OpponentFloatDifference(&a, &b)) == double_bits(0.0), 1);
+    ExpectInt("float difference 0 - 0 is +0", double_bits(OpponentFloatDifference(&a, &b)) == double_bits(0.0), 1);
     a = -0.f;
-    expect_int("float difference -0 - 0 is -0", double_bits(OpponentFloatDifference(&a, &b)) == double_bits(-0.0), 1);
+    ExpectInt("float difference -0 - 0 is -0", double_bits(OpponentFloatDifference(&a, &b)) == double_bits(-0.0), 1);
 
     a = INFINITY;
     b = 1.f;
-    expect_int("float difference inf - 1 is inf", isinf(OpponentFloatDifference(&a, &b)) && OpponentFloatDifference(&a, &b) > 0, 1);
+    ExpectInt("float difference inf - 1 is inf", isinf(OpponentFloatDifference(&a, &b)) && OpponentFloatDifference(&a, &b) > 0, 1);
     b = INFINITY;
-    expect_int("float difference inf - inf is NaN", isnan(OpponentFloatDifference(&a, &b)), 1);
+    ExpectInt("float difference inf - inf is NaN", isnan(OpponentFloatDifference(&a, &b)), 1);
     a = NAN;
     b = 1.f;
-    expect_int("float difference propagates NaN", isnan(OpponentFloatDifference(&a, &b)), 1);
+    ExpectInt("float difference propagates NaN", isnan(OpponentFloatDifference(&a, &b)), 1);
 }
 
 /* Invariant: sqrt is correctly rounded (fsqrt under PC53); special values follow IEEE-754. */
 static void test_opponent_sqrt(void) {
-    expect_int("sqrt(4) exact", double_bits(OpponentSqrt(4.0)) == double_bits(2.0), 1);
-    expect_int("sqrt(0) is +0", double_bits(OpponentSqrt(0.0)) == double_bits(0.0), 1);
-    expect_int("sqrt(-0) is -0", double_bits(OpponentSqrt(-0.0)) == double_bits(-0.0), 1);
-    expect_int("sqrt(2) correctly rounded", double_bits(OpponentSqrt(2.0)) == UINT64_C(0x3ff6a09e667f3bcd), 1);
-    expect_int("sqrt of smallest denormal", double_bits(OpponentSqrt(4.9406564584124654e-324)) == double_bits(2.2227587494850775e-162), 1);
-    expect_int("sqrt(inf) is inf", isinf(OpponentSqrt(INFINITY)) && OpponentSqrt(INFINITY) > 0, 1);
-    expect_int("sqrt(-1) is NaN", isnan(OpponentSqrt(-1.0)), 1);
-    expect_int("sqrt(NaN) is NaN", isnan(OpponentSqrt((double)NAN)), 1);
+    ExpectInt("sqrt(4) exact", double_bits(OpponentSqrt(4.0)) == double_bits(2.0), 1);
+    ExpectInt("sqrt(0) is +0", double_bits(OpponentSqrt(0.0)) == double_bits(0.0), 1);
+    ExpectInt("sqrt(-0) is -0", double_bits(OpponentSqrt(-0.0)) == double_bits(-0.0), 1);
+    ExpectInt("sqrt(2) correctly rounded", double_bits(OpponentSqrt(2.0)) == UINT64_C(0x3ff6a09e667f3bcd), 1);
+    ExpectInt("sqrt of smallest denormal", double_bits(OpponentSqrt(4.9406564584124654e-324)) == double_bits(2.2227587494850775e-162), 1);
+    ExpectInt("sqrt(inf) is inf", isinf(OpponentSqrt(INFINITY)) && OpponentSqrt(INFINITY) > 0, 1);
+    ExpectInt("sqrt(-1) is NaN", isnan(OpponentSqrt(-1.0)), 1);
+    ExpectInt("sqrt(NaN) is NaN", isnan(OpponentSqrt((double)NAN)), 1);
 }
 
 /* ---- WS-P3-F Batch 1: world / oil / graphics / controls / sound / S3 leaves ---- */
@@ -1902,10 +1869,10 @@ static void test_oil_spills_reset_and_point_in_spill(void) {
 
     ResetOilSpills();
     for (i = 0; i < 32; i++) {
-        expect_int("oil actor render_style reset", actors[i].render_style, BR_RSTYLE_NONE);
-        expect_int("oil car reset", gOily_spills[i].car == NULL, 1);
-        expect_int("oil car_actor reset", gOily_spills[i].car_actor == NULL, 1);
-        expect_int("oil stop_time reset", (int)gOily_spills[i].stop_time, 0);
+        ExpectInt("oil actor render_style reset", actors[i].render_style, BR_RSTYLE_NONE);
+        ExpectInt("oil car reset", gOily_spills[i].car == NULL, 1);
+        ExpectInt("oil car_actor reset", gOily_spills[i].car_actor == NULL, 1);
+        ExpectInt("oil stop_time reset", (int)gOily_spills[i].stop_time, 0);
     }
 
     /* PointInSpill: scales pPoint by gFloat_0058a46c and compares against actor->t.t.mat.m[3]. */
@@ -1915,19 +1882,19 @@ static void test_oil_spills_reset_and_point_in_spill(void) {
     gOily_spills[0].current_size = 1.0f; /* range_squared = 1.0 * 0.8 = 0.8 */
 
     BrVector3Set(&pt, 2.0f / gFloat_0058a46c, 1.0f / gFloat_0058a46c, 3.0f / gFloat_0058a46c);
-    expect_int("point at oil center", PointInSpill(&pt, 0), 1);
+    ExpectInt("point at oil center", PointInSpill(&pt, 0), 1);
 
     BrVector3Set(&pt, (2.0f + 0.5f) / gFloat_0058a46c, (1.0f + 0.05f) / gFloat_0058a46c, (3.0f - 0.5f) / gFloat_0058a46c);
-    expect_int("point inside oil radius & height", PointInSpill(&pt, 0), 1);
+    ExpectInt("point inside oil radius & height", PointInSpill(&pt, 0), 1);
 
     BrVector3Set(&pt, (2.0f + 0.95f) / gFloat_0058a46c, 1.0f / gFloat_0058a46c, 3.0f / gFloat_0058a46c);
-    expect_int("point outside oil X", PointInSpill(&pt, 0), 0);
+    ExpectInt("point outside oil X", PointInSpill(&pt, 0), 0);
 
     BrVector3Set(&pt, 2.0f / gFloat_0058a46c, 1.0f / gFloat_0058a46c, (3.0f - 0.95f) / gFloat_0058a46c);
-    expect_int("point outside oil Z", PointInSpill(&pt, 0), 0);
+    ExpectInt("point outside oil Z", PointInSpill(&pt, 0), 0);
 
     BrVector3Set(&pt, 2.0f / gFloat_0058a46c, (1.0f + 0.15f) / gFloat_0058a46c, 3.0f / gFloat_0058a46c);
-    expect_int("point outside oil Y (>= 0.1)", PointInSpill(&pt, 0), 0);
+    ExpectInt("point outside oil Y (>= 0.1)", PointInSpill(&pt, 0), 0);
 }
 
 /* Invariant: DistanceFromPlane computes |dot(pPos, n) + d| / |n|^2, and
@@ -1937,11 +1904,11 @@ static void test_graphics_plane_and_map_checkpoint(void) {
     tRace_info saved_race;
 
     BrVector3Set(&pos, 3.f, 4.f, 5.f);
-    expect_near("DistanceFromPlane axis plane", DistanceFromPlane(&pos, 0.f, 0.f, 1.f, 0.f, -10.f), 6.f);
+    ExpectNear("DistanceFromPlane axis plane", DistanceFromPlane(&pos, 0.f, 0.f, 1.f, 0.f, -10.f), 6.f, 1e-4);
     /* (1*3 + 2*4 + 2*5 - 3) / (1+4+4) = 18 / 9 = 2 */
-    expect_near("DistanceFromPlane general plane", DistanceFromPlane(&pos, 0.f, 1.f, 2.f, 2.f, -3.f), 2.f);
+    ExpectNear("DistanceFromPlane general plane", DistanceFromPlane(&pos, 0.f, 1.f, 2.f, 2.f, -3.f), 2.f, 1e-4);
     /* Negative side is returned as non-negative magnitude. */
-    expect_near("DistanceFromPlane negative side abs", DistanceFromPlane(&pos, 0.f, 1.f, 2.f, 2.f, -39.f), 2.f);
+    ExpectNear("DistanceFromPlane negative side abs", DistanceFromPlane(&pos, 0.f, 1.f, 2.f, 2.f, -39.f), 2.f, 1e-4);
 
     saved_race = gCurrent_race;
     memset(&gCurrent_race, 0, sizeof(gCurrent_race));
@@ -1952,8 +1919,8 @@ static void test_graphics_plane_and_map_checkpoint(void) {
     gCurrent_race.map_transformation.m[3][1] = 50.f;
     BrVector3Set(&gCurrent_race.checkpoints[2].pos, 10.f, 20.f, 5.f);
     CalcMapCheckpoint(NULL, 2, 0, 0);
-    expect_near("CalcMapCheckpoint x", gCurrent_race.checkpoints[2].map_position.v[0], 120.f);
-    expect_near("CalcMapCheckpoint y", gCurrent_race.checkpoints[2].map_position.v[1], 60.f);
+    ExpectNear("CalcMapCheckpoint x", gCurrent_race.checkpoints[2].map_position.v[0], 120.f, 1e-4);
+    ExpectNear("CalcMapCheckpoint y", gCurrent_race.checkpoints[2].map_position.v[1], 60.f, 1e-4);
     gCurrent_race = saved_race;
 }
 
@@ -1981,27 +1948,27 @@ static void test_lollipopize_actor(void) {
     BrVector3Set((br_vector3*)ref_to_world.m[3], 10.f, 0.f, 0.f);
     LollipopizeActor(&subject, &ref_to_world, eLollipop_y_match);
     /* Y column stays (0,1,0); Z faces +X (1,0,0); X = cross(Y, Z) or cross(ref, Y). */
-    expect_near("lollipop Y col x", subject.t.t.mat.m[0][1], 0.f);
-    expect_near("lollipop Y col y", subject.t.t.mat.m[1][1], 1.f);
-    expect_near("lollipop Y col z", subject.t.t.mat.m[2][1], 0.f);
-    expect_near("lollipop Z col length",
+    ExpectNear("lollipop Y col x", subject.t.t.mat.m[0][1], 0.f, 1e-4);
+    ExpectNear("lollipop Y col y", subject.t.t.mat.m[1][1], 1.f, 1e-4);
+    ExpectNear("lollipop Y col z", subject.t.t.mat.m[2][1], 0.f, 1e-4);
+    ExpectNear("lollipop Z col length",
         subject.t.t.mat.m[0][2] * subject.t.t.mat.m[0][2]
         + subject.t.t.mat.m[1][2] * subject.t.t.mat.m[1][2]
-        + subject.t.t.mat.m[2][2] * subject.t.t.mat.m[2][2], 1.f);
+        + subject.t.t.mat.m[2][2] * subject.t.t.mat.m[2][2], 1.f, 1e-4);
 
     BrMatrix34Identity(&subject.t.t.mat);
     BrVector3Set((br_vector3*)ref_to_world.m[3], 0.f, 5.f, 5.f);
     LollipopizeActor(&subject, &ref_to_world, eLollipop_x_match);
-    expect_near("lollipop X col x", subject.t.t.mat.m[0][0], 1.f);
-    expect_near("lollipop X col y", subject.t.t.mat.m[1][0], 0.f);
-    expect_near("lollipop X col z", subject.t.t.mat.m[2][0], 0.f);
+    ExpectNear("lollipop X col x", subject.t.t.mat.m[0][0], 1.f, 1e-4);
+    ExpectNear("lollipop X col y", subject.t.t.mat.m[1][0], 0.f, 1e-4);
+    ExpectNear("lollipop X col z", subject.t.t.mat.m[2][0], 0.f, 1e-4);
 
     BrMatrix34Identity(&subject.t.t.mat);
     BrVector3Set((br_vector3*)ref_to_world.m[3], 3.f, 4.f, 0.f);
     LollipopizeActor(&subject, &ref_to_world, eLollipop_z_match);
-    expect_near("lollipop Z col x", subject.t.t.mat.m[0][2], 0.f);
-    expect_near("lollipop Z col y", subject.t.t.mat.m[1][2], 0.f);
-    expect_near("lollipop Z col z", subject.t.t.mat.m[2][2], 1.f);
+    ExpectNear("lollipop Z col x", subject.t.t.mat.m[0][2], 0.f, 1e-4);
+    ExpectNear("lollipop Z col y", subject.t.t.mat.m[1][2], 0.f, 1e-4);
+    ExpectNear("lollipop Z col z", subject.t.t.mat.m[2][2], 1.f, 1e-4);
 
     gNon_track_actor = saved_non_track;
 }
@@ -2025,22 +1992,22 @@ static void test_find_nearest_ped(void) {
     gSelected_ped = 77;
     gPed_nearness = 0;
     FindNearestPed();
-    expect_int("empty ped list leaves gSelected_ped", gSelected_ped, 77);
-    expect_int("empty ped list leaves gPed_nearness", gPed_nearness, 0);
+    ExpectInt("empty ped list leaves gSelected_ped", gSelected_ped, 77);
+    ExpectInt("empty ped list leaves gPed_nearness", gPed_nearness, 0);
 
     BrVector3Set(&peds[0].pos, 20.f, 0.f, 0.f);  /* dist^2 = 100 */
     BrVector3Set(&peds[1].pos, 12.f, 1.f, 2.f);  /* dist^2 = 9 */
     BrVector3Set(&peds[2].pos, 15.f, 0.f, 0.f);  /* dist^2 = 25 */
     gPed_count = 3;
     FindNearestPed();
-    expect_int("nearest ped index", gSelected_ped, 1);
-    expect_int("ped nearness set", gPed_nearness, 1);
+    ExpectInt("nearest ped index", gSelected_ped, 1);
+    ExpectInt("ped nearness set", gPed_nearness, 1);
 
     BrVector3Set(&peds[0].pos, 10000.f, 0.f, 0.f); /* dist^2 > 1e7 */
     gPed_count = 1;
     FindNearestPed();
-    expect_int("far ped fallback sentinel", gSelected_ped, 0x4b189680);
-    expect_int("far ped nearness set", gPed_nearness, 1);
+    ExpectInt("far ped fallback sentinel", gSelected_ped, 0x4b189680);
+    ExpectInt("far ped nearness set", gPed_nearness, 1);
 
     gPedestrian_array = saved_array;
     gPed_count = saved_count;
@@ -2081,22 +2048,22 @@ static void test_found_sound_source(void) {
     actor.identifier = "SND_A";
     BrVector3Set(&actor.t.t.translate.t, 1.f, 2.f, 3.f);
     FoundSoundSource(&actor, &vec);
-    expect_int("count incremented to 1", vec.count, 1);
-    expect_int("noncar normal chooses fx", entries[0].soundfx.sound_alternatives[0], 111);
-    expect_near("copied actor pos x", entries[0].pos.v[0], 1.f);
+    ExpectInt("count incremented to 1", vec.count, 1);
+    ExpectInt("noncar normal chooses fx", entries[0].soundfx.sound_alternatives[0], 111);
+    ExpectNear("copied actor pos x", entries[0].pos.v[0], 1.f, 1e-4);
 
     actor.identifier = "SND!A";
     FoundSoundSource(&actor, &vec);
-    expect_int("noncar '!' chooses fx2_noncar", entries[1].soundfx.sound_alternatives[0], 222);
+    ExpectInt("noncar '!' chooses fx2_noncar", entries[1].soundfx.sound_alternatives[0], 222);
 
     model.identifier = "&03SRC";
     actor.identifier = "SND!A";
     FoundSoundSource(&actor, &vec);
-    expect_int("non-noncar '!' still chooses fx", entries[2].soundfx.sound_alternatives[0], 333);
+    ExpectInt("non-noncar '!' still chooses fx", entries[2].soundfx.sound_alternatives[0], 333);
 
     vec.count = 0x14;
     FoundSoundSource(&actor, &vec);
-    expect_int("cap at 0x14 entries", vec.count, 0x14);
+    ExpectInt("cap at 0x14 entries", vec.count, 0x14);
 
     gProgram_state.track_sound_generators = saved_gens;
 }
@@ -2136,9 +2103,9 @@ static void test_s3_descriptor_and_wav_header(void) {
     d3.low_memory_alternative = -1;
     gS3_state.descriptors = &d1;
 
-    expect_int("find direct descriptor", S3GetDescriptorByID(10) == &d1, 1);
-    expect_int("follow low_memory_alternative", S3GetDescriptorByID(20) == &d3, 1);
-    expect_int("missing descriptor returns NULL", S3GetDescriptorByID(999) == NULL, 1);
+    ExpectInt("find direct descriptor", S3GetDescriptorByID(10) == &d1, 1);
+    ExpectInt("follow low_memory_alternative", S3GetDescriptorByID(20) == &d3, 1);
+    ExpectInt("missing descriptor returns NULL", S3GetDescriptorByID(999) == NULL, 1);
 
     memset(&wav, 0, sizeof(wav));
     memcpy(wav.riff_header.magic, "RIFF", 4);
@@ -2155,25 +2122,25 @@ static void test_s3_descriptor_and_wav_header(void) {
     memcpy(wav.data_hdr.magic, "data", 4);
     wav.data_hdr.chunk_size = sizeof(wav.samples);
 
-    expect_int("valid WAV header succeeds",
+    ExpectInt("valid WAV header succeeds",
         S3CheckWavHeader((tS3_wav_file*)&wav, &out_fmt, &out_samples, &out_size), 1);
-    expect_int("WAV fmt pointer", out_fmt == &wav.fmt_body, 1);
-    expect_int("WAV samples pointer", out_samples == wav.samples, 1);
-    expect_int("WAV sample size", out_size, (int)sizeof(wav.samples));
+    ExpectInt("WAV fmt pointer", out_fmt == &wav.fmt_body, 1);
+    ExpectInt("WAV samples pointer", out_samples == wav.samples, 1);
+    ExpectInt("WAV sample size", out_size, (int)sizeof(wav.samples));
 
     /* Truncated fmt chunk fails. */
     wav.fmt_hdr.chunk_size = 8;
-    expect_int("truncated fmt chunk fails",
+    ExpectInt("truncated fmt chunk fails",
         S3CheckWavHeader((tS3_wav_file*)&wav, &out_fmt, &out_samples, &out_size), 0);
     wav.fmt_hdr.chunk_size = sizeof(tS3_wav_chunk_info_header);
 
     /* Bad WAVE magic fails and clears outputs. */
     memcpy(wav.wave_magic, "NOPE", 4);
-    expect_int("bad WAVE magic fails",
+    ExpectInt("bad WAVE magic fails",
         S3CheckWavHeader((tS3_wav_file*)&wav, &out_fmt, &out_samples, &out_size), 0);
-    expect_int("failed check clears fmt", out_fmt == NULL, 1);
-    expect_int("failed check clears samples", out_samples == NULL, 1);
-    expect_int("failed check clears size", out_size, 0);
+    ExpectInt("failed check clears fmt", out_fmt == NULL, 1);
+    ExpectInt("failed check clears samples", out_samples == NULL, 1);
+    ExpectInt("failed check clears size", out_size, 0);
 
     gS3_state = saved_state;
 }
@@ -2208,8 +2175,8 @@ static void test_asm_wave4_f_elem(void) {
     }
     CALL_ASM_ResetOilSpills();
     for (i = 0; i < 32; i++) {
-        expect_int("asm ResetOilSpills render_style", oil_actors[i].render_style, BR_RSTYLE_NONE);
-        expect_int("asm ResetOilSpills stop_time", (int)gOily_spills[i].stop_time, 0);
+        ExpectInt("asm ResetOilSpills render_style", oil_actors[i].render_style, BR_RSTYLE_NONE);
+        ExpectInt("asm ResetOilSpills stop_time", (int)gOily_spills[i].stop_time, 0);
     }
 
     oil_actors[0].t.t.mat.m[3][0] = 1.f;
@@ -2217,70 +2184,68 @@ static void test_asm_wave4_f_elem(void) {
     oil_actors[0].t.t.mat.m[3][2] = 3.f;
     gOily_spills[0].current_size = 2.f;
     BrVector3Set(&pos, 1.f / gFloat_0058a46c, 2.f / gFloat_0058a46c, 3.f / gFloat_0058a46c);
-    expect_int("asm PointInSpill match", CALL_ASM_PointInSpill(&pos, 0), PointInSpill(&pos, 0));
-    expect_near("asm DistanceFromPlane match",
+    ExpectInt("asm PointInSpill match", CALL_ASM_PointInSpill(&pos, 0), PointInSpill(&pos, 0));
+    ExpectNear("asm DistanceFromPlane match",
         CALL_ASM_DistanceFromPlane(&pos, 0.f, 1.f, 2.f, 2.f, -5.f),
-        DistanceFromPlane(&pos, 0.f, 1.f, 2.f, 2.f, -5.f));
+        DistanceFromPlane(&pos, 0.f, 1.f, 2.f, 2.f, -5.f), 1e-4);
 }
 #endif
 
-int main(void) {
-    test_opponent_float_difference();
-    test_opponent_sqrt();
-    test_collectible_index();
-    test_skid();
-    test_pursue_start();
-    test_pursue_visibility_classification();
-    test_pursue_visibility_apply();
-    test_pursue_sight_action();
-    test_pursue_trail_step();
-    test_pursue_run_switches_to_line_of_sight();
-    test_respawn_heading();
-    test_respawn_nudge_sequence();
-    test_respawn_massage_position();
-    test_powerup_icon_material_reset();
-    test_env_sound_off();
-    test_replay_chunk_lengths();
-    test_replay_chunk_round_trip();
-    test_replay_single_session();
-    test_replay_apply_car_pos();
-    test_replay_check_car_pos();
-    test_x86_offsets_of_named_fields();
-    test_follow_path_with_empty_route();
-    test_ai_edit_section_quad();
-    test_build_drone_path_node_mesh();
-    test_drone_path_node_layout();
-    test_cop_init_named_fields();
+static const tC2_test g_tests[] = {
+    C2_TEST(opponent_float_difference),
+    C2_TEST(opponent_sqrt),
+    C2_TEST(collectible_index),
+    C2_TEST(skid),
+    C2_TEST(pursue_start),
+    C2_TEST(pursue_visibility_classification),
+    C2_TEST(pursue_visibility_apply),
+    C2_TEST(pursue_sight_action),
+    C2_TEST(pursue_trail_step),
+    C2_TEST(pursue_run_switches_to_line_of_sight),
+    C2_TEST(respawn_heading),
+    C2_TEST(respawn_nudge_sequence),
+    C2_TEST(respawn_massage_position),
+    C2_TEST(powerup_icon_material_reset),
+    C2_TEST(env_sound_off),
+    C2_TEST(replay_chunk_lengths),
+    C2_TEST(replay_chunk_round_trip),
+    C2_TEST(replay_single_session),
+    C2_TEST(replay_apply_car_pos),
+    C2_TEST(replay_check_car_pos),
+    C2_TEST(x86_offsets_of_named_fields),
+    C2_TEST(follow_path_with_empty_route),
+    C2_TEST(ai_edit_section_quad),
+    C2_TEST(build_drone_path_node_mesh),
+    C2_TEST(drone_path_node_layout),
+    C2_TEST(cop_init_named_fields),
 #if defined(_M_IX86)
-    test_x86_cop_field_offsets();
+    C2_TEST(x86_cop_field_offsets),
 #endif
-    test_actor_list_callback();
-    test_ped_table_walks();
-    test_ped_callbacks();
-    test_character_bone_model_ar();
-    test_cycle_joystick_index();
-    test_net_player_id();
-    test_find_next_chunk();
-    test_net_get_contents_size_matches_jump_table();
-    test_net_build_guaranteed_message();
-    test_net_sort_net_scores();
-    test_net_add_to_guarantee_list();
-    test_oil_spills_reset_and_point_in_spill();
-    test_graphics_plane_and_map_checkpoint();
-    test_lollipopize_actor();
-    test_find_nearest_ped();
-    test_found_sound_source();
-    test_s3_descriptor_and_wav_header();
+    C2_TEST(actor_list_callback),
+    C2_TEST(ped_table_walks),
+    C2_TEST(ped_callbacks),
+    C2_TEST(character_bone_model_ar),
+    C2_TEST(cycle_joystick_index),
+    C2_TEST(net_player_id),
+    C2_TEST(find_next_chunk),
+    C2_TEST(net_get_contents_size_matches_jump_table),
+    C2_TEST(net_build_guaranteed_message),
+    C2_TEST(net_sort_net_scores),
+    C2_TEST(net_add_to_guarantee_list),
+    C2_TEST(oil_spills_reset_and_point_in_spill),
+    C2_TEST(graphics_plane_and_map_checkpoint),
+    C2_TEST(lollipopize_actor),
+    C2_TEST(find_nearest_ped),
+    C2_TEST(found_sound_source),
+    C2_TEST(s3_descriptor_and_wav_header),
 #if defined(_M_IX86) && defined(C2_HAVE_ASM_NET_LEAVES)
-    test_asm_net_leaves();
+    C2_TEST(asm_net_leaves),
 #endif
 #if defined(_M_IX86) && defined(C2_HAVE_ASM_WAVE4_F_ELEM)
-    test_asm_wave4_f_elem();
+    C2_TEST(asm_wave4_f_elem),
 #endif
-    if (g_failed) {
-        printf("element tests failed\n");
-        return 1;
-    }
-    printf("element tests passed\n");
-    return 0;
+};
+
+int main(int argc, char** argv) {
+    return C2_RUN_TESTS("element", g_tests, argc, argv, NULL);
 }

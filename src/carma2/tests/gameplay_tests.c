@@ -16,6 +16,7 @@
 #include "smash.h"
 #include "smashing.h"
 #include "world.h"
+#include "test_harness.h"
 
 #include <brender/brender.h>
 
@@ -30,48 +31,6 @@ extern int C2_HOOK_FASTCALL ScaleCollisionImpulses(tCollision_contact* pContacts
 extern int C2_HOOK_FASTCALL TooFarToCrush(const br_model* pModel, int pCount, const br_vector3* pVertices, float pMax_dist_sq);
 
 extern br_actor* gNon_track_actor;
-
-static int g_failed;
-static const char* g_test;
-
-static void ExpectInt(const char* what, int got, int want) {
-    if (got != want) {
-        printf("FAIL %s: %s: got %d, want %d\n", g_test, what, got, want);
-        g_failed = 1;
-    }
-}
-
-static void ExpectTrue(const char* what, int cond) {
-    if (!cond) {
-        printf("FAIL %s: %s: expected true\n", g_test, what);
-        g_failed = 1;
-    }
-}
-
-static void ExpectNear(const char* what, double got, double want, double tol) {
-    if (!(fabs(got - want) <= tol)) {
-        printf("FAIL %s: %s: got %g, want %g\n", g_test, what, got, want);
-        g_failed = 1;
-    }
-}
-
-static void ExpectPtr(const char* what, const void* got, const void* want) {
-    if (got != want) {
-        printf("FAIL %s: %s: got %p, want %p\n", g_test, what, got, want);
-        g_failed = 1;
-    }
-}
-
-/* Builds a pointer that needs more than 32 bits on 64-bit targets (so any truncation through int/undefined4 is
- * detectable) and is merely a distinctive non-null value on 32-bit targets. The result is only compared, never
- * dereferenced. */
-static void* HighPointer(unsigned int pSalt) {
-#if UINTPTR_MAX > 0xffffffffu
-    return (void*)(((uintptr_t)0x7f + 1u) << 32 | (uintptr_t)(0x1000u + pSalt * 16u));
-#else
-    return (void*)(uintptr_t)(0x10000000u + pSalt * 16u);
-#endif
-}
 
 static void test_smash_targets(void) {
     br_model m;
@@ -175,14 +134,14 @@ static void test_types_64bit_layout(void) {
 static void test_repair_animation_pointers(void) {
     tCar_crush_smashable_part smashable;
     tCar_crush_smashable_part* fake_part[26];
-    tCar_spec* car_a = (tCar_spec*)HighPointer(1);
-    tCar_spec* car_b = (tCar_spec*)HighPointer(2);
+    tCar_spec* car_a = (tCar_spec*)C2TestHighPointer(1);
+    tCar_spec* car_b = (tCar_spec*)C2TestHighPointer(2);
     int i;
     int used;
 
     memset(gRepair_animations, 0, sizeof(gRepair_animations));
     for (i = 0; i < 26; i++) {
-        fake_part[i] = (tCar_crush_smashable_part*)HighPointer(100 + i);
+        fake_part[i] = (tCar_crush_smashable_part*)C2TestHighPointer(100 + i);
     }
 
     AddRepairAnimationToQueue(car_a, fake_part[0]);
@@ -226,8 +185,8 @@ static void test_oil_spill_material_pointer(void) {
     static br_actor spill_actors[32];
     static br_actor car_master;
     static br_model car_model;
-    br_material* spill_material = (br_material*)HighPointer(7);
-    br_material* wheel_material = (br_material*)HighPointer(9);
+    br_material* spill_material = (br_material*)C2TestHighPointer(7);
+    br_material* wheel_material = (br_material*)C2TestHighPointer(9);
     tCar_spec* car;
     br_scalar fl, fr, rl, rr;
     int i;
@@ -277,7 +236,7 @@ static void test_oil_spill_material_pointer(void) {
     /* Re-queuing the same actor within 5 s is ignored (keeps the first spill's material). */
     QueueOilSpill2(NULL, &car_master, &car_model, 500,
         0.35f, 0.6f, 0.00003f, 0.0001f, 1.0f, 1.5f, 2.5f, 0.01f, 0.15f,
-        spill_material, (br_material*)HighPointer(11));
+        spill_material, (br_material*)C2TestHighPointer(11));
     if (slot >= 0) {
         ExpectPtr("duplicate spill does not overwrite the wheel material", gOily_spills[slot].field_0x50, wheel_material);
     }
@@ -452,14 +411,14 @@ static void test_net_clear_car_references(void) {
     survivor->field_0xc8 = (undefined*)third;
     survivor->last_hit_by = third;
     survivor->field_0x13f0 = (undefined*)third;
-    survivor->collision_info = (tPhysics_object*)HighPointer(3);
+    survivor->collision_info = (tPhysics_object*)C2TestHighPointer(3);
     NetClearCarReferencesTo(survivor, removed);
     ExpectPtr("link to another car kept (to_hit_us)", survivor->last_person_to_hit_us, third);
     ExpectPtr("link to another car kept (we_hit)", survivor->last_person_we_hit, third);
     ExpectPtr("link to another car kept (0xc8)", survivor->field_0xc8, (undefined*)third);
     ExpectPtr("link to another car kept (hit_by)", survivor->last_hit_by, third);
     ExpectPtr("link to another car kept (0x13f0)", survivor->field_0x13f0, (undefined*)third);
-    ExpectPtr("unrelated pointer member untouched", survivor->collision_info, HighPointer(3));
+    ExpectPtr("unrelated pointer member untouched", survivor->collision_info, C2TestHighPointer(3));
 
     survivor->last_hit_by = removed;
     NetClearCarReferencesTo(survivor, removed);
@@ -504,8 +463,8 @@ static void test_net_player_info_wire(void) {
     src.credits = 9000;
     src.next_car_index = 5;
     src.field_0xd0 = 0x5a5a;
-    src.car = (tCar_spec*)HighPointer(1);
-    src.field_0xcc = (tNet_message*)HighPointer(2);
+    src.car = (tCar_spec*)C2TestHighPointer(1);
+    src.field_0xcc = (tNet_message*)C2TestHighPointer(2);
 
     memset(wire, 0xee, sizeof(wire));
     NetPlayerInfoToWire(wire, &src);
@@ -581,7 +540,7 @@ static int FindGuarantee(const tNet_message* pMessage) {
 static void test_net_guaranteed_send_notify_fail(void) {
     tNet_message* message;
     int slot;
-    void* notify = HighPointer(40);
+    void* notify = C2TestHighPointer(40);
     tNet_message* stack;
     int err;
 
@@ -615,7 +574,7 @@ static void test_net_guaranteed_send_notify_fail(void) {
 
     message = NetBuildGuaranteedMessage(eNet_message_chunk_type_5, 0);
     if (message != NULL) {
-        notify = HighPointer(41);
+        notify = C2TestHighPointer(41);
         gNet_players[0].ID = 0x200;
         gCurrent_net_game->host_ID = 0x200;
         NetGuaranteedSendMessageToHost(&g_test_net_game, message, notify);
@@ -628,7 +587,7 @@ static void test_net_guaranteed_send_notify_fail(void) {
 
     message = NetBuildGuaranteedMessage(eNet_message_chunk_type_5, 0);
     if (message != NULL) {
-        notify = HighPointer(42);
+        notify = C2TestHighPointer(42);
         NetGuaranteedSendMessageToAllPlayers(&g_test_net_game, message, notify);
         slot = FindGuarantee(message);
         ExpectTrue("broadcast message queued", slot >= 0);
@@ -661,7 +620,7 @@ static void test_net_players_changed_same_roster(void) {
     gNet_mode = eNet_mode_host;
     for (i = 0; i < 3; i++) {
         gNet_players[i].ID = 0x10 + i;
-        gNet_players[i].car = (tCar_spec*)HighPointer(60 + i);
+        gNet_players[i].car = (tCar_spec*)C2TestHighPointer(60 + i);
         gNet_players[i].car_index = 100 + i;
         gNet_players[i].score2 = 1000 + i;
         gNet_players[i].credits = 2000 + i;
@@ -681,7 +640,7 @@ static void test_net_players_changed_same_roster(void) {
     ExpectInt("player count kept", gNumber_of_net_players, 3);
     for (i = 0; i < 3; i++) {
         ExpectInt("id in place", (int)gNet_players[i].ID, 0x10 + i);
-        ExpectPtr("car pointer carried over whole", gNet_players[i].car, HighPointer(60 + i));
+        ExpectPtr("car pointer carried over whole", gNet_players[i].car, C2TestHighPointer(60 + i));
         ExpectInt("car_index carried over", gNet_players[i].car_index, 100 + i);
         ExpectInt("score2 carried over", gNet_players[i].score2, 1000 + i);
         ExpectInt("credits carried over", gNet_players[i].credits, 2000 + i);
@@ -708,9 +667,9 @@ static void test_race_board_reads_net_players(void) {
 
     memset(gNet_players, 0, sizeof(gNet_players));
     for (i = 0; i < 4; i++) {
-        gNet_players[i].car = (tCar_spec*)HighPointer(80 + i);
+        gNet_players[i].car = (tCar_spec*)C2TestHighPointer(80 + i);
         /* Poison the neighbour a misaligned read would have pulled bytes from. */
-        gNet_players[i].field_0xcc = (tNet_message*)HighPointer(90 + i);
+        gNet_players[i].field_0xcc = (tNet_message*)C2TestHighPointer(90 + i);
     }
     gNet_players[0].last_score_index = 5;
     gNet_players[1].last_score_index = 3;
@@ -720,17 +679,17 @@ static void test_race_board_reads_net_players(void) {
     gThis_net_player_index = 1;
 
     /* Net-player vehicle indices skip the local player: 0 -> player 0, 1 -> player 2, 2 -> player 3. */
-    ExpectPtr("GetCarSpec net 0", GetCarSpec(eVehicle_net_player, 0), HighPointer(80));
-    ExpectPtr("GetCarSpec net 1 skips self", GetCarSpec(eVehicle_net_player, 1), HighPointer(82));
-    ExpectPtr("GetCarSpec net 2", GetCarSpec(eVehicle_net_player, 2), HighPointer(83));
+    ExpectPtr("GetCarSpec net 0", GetCarSpec(eVehicle_net_player, 0), C2TestHighPointer(80));
+    ExpectPtr("GetCarSpec net 1 skips self", GetCarSpec(eVehicle_net_player, 1), C2TestHighPointer(82));
+    ExpectPtr("GetCarSpec net 2", GetCarSpec(eVehicle_net_player, 2), C2TestHighPointer(83));
 
     gCurrent_net_game = &g_test_net_game;
     g_test_net_game.type = eNet_game_type_fight_to_death;
     gIt_or_fox = -1;
-    ExpectPtr("leader is lowest meter", GetRaceLeader(), HighPointer(82));
+    ExpectPtr("leader is lowest meter", GetRaceLeader(), C2TestHighPointer(82));
     g_test_net_game.type = eNet_game_type_foxy;
     gIt_or_fox = 3;
-    ExpectPtr("foxy leader is the fox", GetRaceLeader(), HighPointer(83));
+    ExpectPtr("foxy leader is the fox", GetRaceLeader(), C2TestHighPointer(83));
 
     memset(gNet_players, 0, sizeof(gNet_players));
     gNumber_of_net_players = 0;
@@ -807,47 +766,26 @@ static void test_net_car_physics_state_unpack(void) {
     free(phys);
 }
 
-typedef struct {
-    const char* name;
-    void (*fn)(void);
-} tTest;
-
-static const tTest g_tests[] = {
-    { "smash_targets", test_smash_targets },
-    { "smash_material_identifier", test_smash_material_identifier },
-    { "glass_fragments", test_glass_fragments },
-    { "crush_helpers", test_crush_helpers },
-    { "types_64bit_layout", test_types_64bit_layout },
-    { "repair_animation_pointers", test_repair_animation_pointers },
-    { "oil_spill_material_pointer", test_oil_spill_material_pointer },
-    { "smash_actor_search_callback", test_smash_actor_search_callback },
-    { "smash_trigger_remove_runs_connotations", test_smash_trigger_remove_runs_connotations },
-    { "net_clear_car_references", test_net_clear_car_references },
-    { "net_player_info_wire", test_net_player_info_wire },
-    { "net_guaranteed_send_notify_fail", test_net_guaranteed_send_notify_fail },
-    { "net_players_changed_same_roster", test_net_players_changed_same_roster },
-    { "net_car_physics_state_unpack", test_net_car_physics_state_unpack },
-    { "race_board_reads_net_players", test_race_board_reads_net_players },
+static const tC2_test g_tests[] = {
+    C2_TEST(smash_targets),
+    C2_TEST(smash_material_identifier),
+    C2_TEST(glass_fragments),
+    C2_TEST(crush_helpers),
+    C2_TEST(types_64bit_layout),
+    C2_TEST(repair_animation_pointers),
+    C2_TEST(oil_spill_material_pointer),
+    C2_TEST(smash_actor_search_callback),
+    C2_TEST(smash_trigger_remove_runs_connotations),
+    C2_TEST(net_clear_car_references),
+    C2_TEST(net_player_info_wire),
+    C2_TEST(net_guaranteed_send_notify_fail),
+    C2_TEST(net_players_changed_same_roster),
+    C2_TEST(net_car_physics_state_unpack),
+    C2_TEST(race_board_reads_net_players),
 };
 
 int main(int argc, char** argv) {
-    size_t i;
-    int ran = 0;
-    int total_failed = 0;
-
     BrV1dbBeginWrapper_Float();
     CreateStainlessClasses();
-    for (i = 0; i < sizeof(g_tests) / sizeof(g_tests[0]); i++) {
-        if (argc > 1 && strstr(g_tests[i].name, argv[1]) == NULL) {
-            continue;
-        }
-        g_test = g_tests[i].name;
-        g_failed = 0;
-        g_tests[i].fn();
-        printf("%s %s\n", g_failed ? "FAIL" : "ok  ", g_test);
-        total_failed |= g_failed;
-        ran++;
-    }
-    printf("%d test(s), %s\n", ran, total_failed ? "FAILED" : "all passed");
-    return total_failed;
+    return C2_RUN_TESTS("gameplay", g_tests, argc, argv, NULL);
 }
