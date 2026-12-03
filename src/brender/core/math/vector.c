@@ -776,15 +776,18 @@ void C2_NAKED C2_HOOK_CDECL BrFVector3Normalise(br_fvector3* v1, const br_vector
 #endif
 }
 
+/* v1 = v2 / |v1|, with no zero guard. Despite the name, the original takes the length of the
+ * destination v1 (its first loads are `mov eax, [esp + 8]` / `fld [eax]`), not of the source v2;
+ * kept as is. Called by nothing in the game. */
 // FUNCTION: CARMA2_HW 0x00534a20
 void C2_NAKED C2_HOOK_CDECL BrFVector3NormaliseLP(br_fvector3* v1, const br_vector3* v2) {
 #ifndef CARPOCALYPSE2_MATCHING
     br_scalar scale;
 
-    scale = 1.f / (br_scalar)sqrt(BR_MAC3(v2->v[0], v2->v[0], v2->v[1], v2->v[1], v2->v[2], v2->v[2]));
-v1->v[0] = v2->v[0] * scale;
-        v1->v[1] = v2->v[1] * scale;
-        v1->v[2] = v2->v[2] * scale;
+    scale = (br_scalar)(1. / sqrt(BR_MAC3(v1->v[0], v1->v[0], v1->v[1], v1->v[1], v1->v[2], v1->v[2])));
+    v1->v[0] = v2->v[0] * scale;
+    v1->v[1] = v2->v[1] * scale;
+    v1->v[2] = v2->v[2] * scale;
 #else
     __asm {
             push ecx

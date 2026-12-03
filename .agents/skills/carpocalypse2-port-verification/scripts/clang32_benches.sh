@@ -20,7 +20,7 @@
 #   - `push offset SYM` assembles to a 16-bit push (or crashes clang 18); it becomes the same 5-byte
 #     `push imm32` written as `_emit 0x68` + `.long SYM`, so jump-table layouts do not move.
 #   - the ORIG_ byte copies are only referenced from asm text, so they get __attribute__((used)).
-# MSVC CRT helpers the VC5 asm calls (_ftol, _chkstk, _CIsqrt) are supplied by a small shim object,
+# MSVC CRT helpers the VC5 asm calls (_ftol, _chkstk, _CIsqrt, _CIacos) are supplied by a small shim object,
 # which also sets the x87 to the 53-bit precision the MSVC CRT starts with (Linux starts at 64 bit).
 # The C is built with SSE2 math like MSVC's build32 (/arch:SSE2), and with -mstackrealign: the VC5
 # asm only keeps esp 4-byte aligned, while i386 Linux code expects 16 and uses movaps on the stack.
@@ -75,6 +75,17 @@ __declspec(naked) void _chkstk(void) { __asm {
 /* _CIsqrt: st(0) = sqrt(st(0)) */
 __declspec(naked) void _CIsqrt(void) { __asm {
     fsqrt
+    ret
+} }
+/* _CIacos: st(0) = acos(st(0)) = atan2(sqrt(1 - x * x), x), for |x| <= 1 */
+__declspec(naked) void _CIacos(void) { __asm {
+    fld st(0)
+    fmul st(0), st(0)
+    fld1
+    fsubrp st(1), st(0)
+    fsqrt
+    fxch st(1)
+    fpatan
     ret
 } }
 /* The MSVC CRT starts x86 programs with the x87 at 53-bit precision (_PC_53, control word 0x27f),

@@ -1274,6 +1274,8 @@ static void test_br_matrix34_and_vector_leaves(void) {
     ExpectNear("Normalise zero fallback z", out.v[2], 0.0, 1e-6);
 }
 
+#include "brender_math_leaves.inc"
+
 /* ---- trig.c: C ports vs the original asm (asm_trig.c, x86 only) ----
  * Each naked trig function's C body runs next to its original asm on the same
  * inputs.  Table lookups must match bit for bit; matrices allow x87-vs-SSE
@@ -1586,6 +1588,17 @@ static const tTest g_tests[] = {
     { "br_quat_ops", test_br_quat_ops },
     { "br_plane_equation", test_br_plane_equation },
     { "br_matrix34_and_vector_leaves", test_br_matrix34_and_vector_leaves },
+    { "br_quat_slerp", test_br_quat_slerp },
+    { "br_matrix34_to_quat", test_br_matrix34_to_quat },
+    { "br_matrix34_rotate_and_inverse", test_br_matrix34_rotate_and_inverse },
+    { "br_matrix34_apply_family", test_br_matrix34_apply_family },
+    { "br_matrix4_leaves", test_br_matrix4_leaves },
+    { "br_matrix23_leaves", test_br_matrix23_leaves },
+    { "br_vector_leaves", test_br_vector_leaves },
+    { "br_transform_leaves", test_br_transform_leaves },
+#if defined(_M_IX86)
+    { "asm_brender_math", test_asm_brender_math },
+#endif
 #if defined(_M_IX86) && defined(C2_HAVE_ASM_UTILITY_LEAVES)
     { "asm_utility_leaves", test_asm_utility_leaves },
 #endif
