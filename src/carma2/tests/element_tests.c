@@ -10,7 +10,9 @@
 #include "pedestrn.h"
 #include "joystick.h"
 #include "win95net.h"
+#include "powerup.h"
 
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +22,10 @@ extern void C2_HOOK_FASTCALL MakeAISimpleEditSectionHere(br_model* pModel, int p
 extern int C2_HOOK_FASTCALL FUN_0045a7f0(char* pFilename, void** pContext);
 extern int gNumber_of_powerups;
 extern int gAmbient_sound;
+extern float gOppo_pursuit_cheat_distance;
+extern float gOppo_pursuit_sight_distance;
+extern float gOppo_pursuit_trail_distance;
+extern float gOppo_pursuit_velocity_scale;
 extern br_scalar gFloat_005896d4;
 extern const br_scalar gFloat_00589800;
 
@@ -158,6 +164,272 @@ static void test_pursue_start(void) {
     expect_near("direct line width", opponent->pursue_car_data.direct_line_section.width, 0.5f);
     free(car);
     free(opponent);
+}
+
+/* ---- Pursuit visibility / fallback decisions (ProcessPursueAndTwat, asm 0x004ab1e0) ----
+ * The pursue objective used to skip the sight bookkeeping and the trail fallback entirely; these tests pin the
+ * decisions the original makes. Times are in ms; 3000 is the sight memory, 900 the ray recheck interval. */
+
+/* Invariant: a cheating opponent is classified by cheat range alone (in view or not); a normal opponent is
+ * "seen" when in view, otherwise gets a ray check only once the recheck time has passed and the pursuee is
+ * within sight range, otherwise nothing changes. */
+static void test_pursue_visibility_classification(void) {
+    float cheat = gOppo_pursuit_cheat_distance;
+    float sight = gOppo_pursuit_sight_distance;
+
+    expect_int("cheater in range casts a ray", ClassifyPursueeVisibility(1, 0, cheat - 1.f, 5000, 0), ePVC_cheat_ray);
+    expect_int("cheater in range ignores in-view", ClassifyPursueeVisibility(1, 1, cheat - 1.f, 5000, 0), ePVC_cheat_ray);
+    expect_int("cheater out of range has lost", ClassifyPursueeVisibility(1, 1, cheat + 1.f, 5000, 0), ePVC_lost);
+    expect_int("in view is seen at any distance", ClassifyPursueeVisibility(0, 1, sight + 100.f, 5000, 9000), ePVC_seen);
+    expect_int("due recheck in sight range casts a ray", ClassifyPursueeVisibility(0, 0, sight - 1.f, 5000, 4999), ePVC_sight_ray);
+    expect_int("recheck not yet due", ClassifyPursueeVisibility(0, 0, sight - 1.f, 5000, 5000), ePVC_unchanged);
+    expect_int("due recheck but beyond sight range", ClassifyPursueeVisibility(0, 0, sight + 1.f, 5000, 0), ePVC_unchanged);
+}
+
+/* Invariant: only a clear ray (or an in-view sighting) refreshes the last-seen time; a blocked ray from the
+ * normal sight check leaves the old sighting and recheck time alone, while a blocked cheat ray clears the sighting. */
+static void test_pursue_visibility_apply(void) {
+    tPursue_car_data data;
+
+    memset(&data, 0, sizeof(data));
+    data.time_pursuee_last_visible = 1234;
+    data.time_of_next_visibility_check = 77;
+    ApplyPursueeVisibility(&data, ePVC_unchanged, 1, 5000);
+    expect_int("unchanged keeps sighting", (int)data.time_pursuee_last_visible, 1234);
+    expect_int("unchanged keeps recheck time", (int)data.time_of_next_visibility_check, 77);
+
+    ApplyPursueeVisibility(&data, ePVC_lost, 1, 5000);
+    expect_int("lost clears sighting", (int)data.time_pursuee_last_visible, 0);
+
+    ApplyPursueeVisibility(&data, ePVC_cheat_ray, 1, 5000);
+    expect_int("clear cheat ray refreshes sighting", (int)data.time_pursuee_last_visible, 5000);
+    ApplyPursueeVisibility(&data, ePVC_cheat_ray, 0, 6000);
+    expect_int("blocked cheat ray clears sighting", (int)data.time_pursuee_last_visible, 0);
+
+    ApplyPursueeVisibility(&data, ePVC_seen, 0, 7000);
+    expect_int("in view refreshes sighting", (int)data.time_pursuee_last_visible, 7000);
+    expect_int("in view schedules the next ray", (int)data.time_of_next_visibility_check, 7900);
+
+    ApplyPursueeVisibility(&data, ePVC_sight_ray, 0, 8000);
+    expect_int("blocked sight ray keeps sighting", (int)data.time_pursuee_last_visible, 7000);
+    expect_int("blocked sight ray keeps recheck time", (int)data.time_of_next_visibility_check, 7900);
+    ApplyPursueeVisibility(&data, ePVC_sight_ray, 1, 8000);
+    expect_int("clear sight ray refreshes sighting", (int)data.time_pursuee_last_visible, 8000);
+    expect_int("clear sight ray schedules the next ray", (int)data.time_of_next_visibility_check, 8900);
+}
+
+/* Invariant: within 3000 ms of the last sighting the pursuer chases by line of sight (starting it if needed);
+ * after that it follows the pursuee's trail, gives up if the trail has fewer than 2 nodes, and never restarts a
+ * state it is already in. */
+static void test_pursue_sight_action(void) {
+    expect_int("seen recently, trail state: switch to sight", ChoosePursueSightAction(5000, 4000, ePCS_following_trail, 10), ePSA_start_line_of_sight);
+    expect_int("seen recently, undecided: start sight", ChoosePursueSightAction(5000, 4000, ePCS_what_now, 0), ePSA_start_line_of_sight);
+    expect_int("seen recently, already sight", ChoosePursueSightAction(5000, 4000, ePCS_following_line_of_sight, 10), ePSA_keep_state);
+    expect_int("sight memory edge (3000 ms) has expired", ChoosePursueSightAction(7000, 4000, ePCS_following_line_of_sight, 10), ePSA_start_trail);
+    expect_int("just inside sight memory", ChoosePursueSightAction(6999, 4000, ePCS_following_trail, 10), ePSA_start_line_of_sight);
+    expect_int("lost, long trail: follow trail", ChoosePursueSightAction(9000, 4000, ePCS_following_line_of_sight, 2), ePSA_start_trail);
+    expect_int("lost, already on trail", ChoosePursueSightAction(9000, 4000, ePCS_following_trail, 2), ePSA_keep_state);
+    expect_int("lost, one-node trail: give up", ChoosePursueSightAction(9000, 4000, ePCS_following_line_of_sight, 1), ePSA_give_up);
+    expect_int("lost, empty trail on trail state: give up", ChoosePursueSightAction(9000, 4000, ePCS_following_trail, 0), ePSA_give_up);
+    expect_int("never seen: lost from time zero", ChoosePursueSightAction(3000, 0, ePCS_what_now, 5), ePSA_start_trail);
+}
+
+/* Invariant: the trail is only re-planned when it shifted; trail sections count down from the head, so a section
+ * above the base (15000) is shifted by one and anything at or below it has to be found again. A section is usable
+ * when found (not -1) and no further than the trail distance. */
+static void test_pursue_trail_step(void) {
+    expect_int("no shift: carry on", ChoosePursueTrailStep(0, 15010), ePTS_follow_as_is);
+    expect_int("no shift, base section: carry on", ChoosePursueTrailStep(0, 15000), ePTS_follow_as_is);
+    expect_int("shift above base: decrement", ChoosePursueTrailStep(1, 15001), ePTS_shift_section);
+    expect_int("shift at base: look up again", ChoosePursueTrailStep(1, 15000), ePTS_refind_section);
+    expect_int("shift below base: look up again", ChoosePursueTrailStep(3, 14999), ePTS_refind_section);
+
+    expect_int("no section is unusable", PursueTrailSectionUsable(-1, 0.f), 0);
+    expect_int("near section is usable", PursueTrailSectionUsable(15003, gOppo_pursuit_trail_distance - 1.f), 1);
+    expect_int("section at the limit is usable", PursueTrailSectionUsable(15003, gOppo_pursuit_trail_distance), 1);
+    expect_int("far section is unusable", PursueTrailSectionUsable(15003, gOppo_pursuit_trail_distance + 1.f), 0);
+}
+
+/* Invariant (end to end): a pursuer that has the pursuee in view while still undecided / on the trail is moved
+ * onto line of sight by ProcessPursueAndTwat and records the sighting, instead of staying put. */
+static void test_pursue_run_switches_to_line_of_sight(void) {
+    static tOpponent_spec opponent;
+    static tCar_spec car;
+    static tCar_spec pursuee;
+    static br_actor car_actor;
+    static br_actor pursuee_actor;
+    static tPhysics_object car_phys;
+    static tPhysics_object pursuee_phys;
+    tU32 saved_time;
+
+    memset(&opponent, 0, sizeof(opponent));
+    memset(&car, 0, sizeof(car));
+    memset(&pursuee, 0, sizeof(pursuee));
+    memset(&car_actor, 0, sizeof(car_actor));
+    memset(&pursuee_actor, 0, sizeof(pursuee_actor));
+    memset(&car_phys, 0, sizeof(car_phys));
+    memset(&pursuee_phys, 0, sizeof(pursuee_phys));
+    BrMatrix34Identity(&car_actor.t.t.mat);
+    BrMatrix34Identity(&pursuee_actor.t.t.mat);
+    car.car_master_actor = &car_actor;
+    pursuee.car_master_actor = &pursuee_actor;
+    car.collision_info = &car_phys;
+    pursuee.collision_info = &pursuee_phys;
+    opponent.car_spec = &car;
+    opponent.field_0xb4 = 3;
+    /* physics_me skips the respawn probe in ProcessFollowPath(ePOC_start), which needs a loaded track */
+    opponent.physics_me = 1;
+    opponent.player_in_view_now = 1;
+    opponent.player_to_oppo_d = 10.f;
+
+    saved_time = gTime_stamp_for_this_munging;
+    gTime_stamp_for_this_munging = 100000;
+    ProcessPursueAndTwat(&opponent, ePOC_start);
+    opponent.pursue_car_data.pursuee = &pursuee;
+    opponent.pursue_car_data.state = ePCS_following_trail;
+    ProcessPursueAndTwat(&opponent, ePOC_run);
+    expect_int("in-view pursuee puts the chase on line of sight", opponent.pursue_car_data.state, ePCS_following_line_of_sight);
+    expect_int("sighting recorded", (int)opponent.pursue_car_data.time_pursuee_last_visible, 100000);
+    expect_int("next ray scheduled", (int)opponent.pursue_car_data.time_of_next_visibility_check, 100900);
+    gTime_stamp_for_this_munging = saved_time;
+}
+
+/* ---- Opponent respawn (RematerialiseOpponent, asm 0x004b3e90) ---- */
+
+/* Invariant: the respawn heading, applied with BrMatrix34RotateY, points the car's z row back along the
+ * direction it faced (quantised to the 16-bit angle, so within ~4e-4). */
+static void test_respawn_heading(void) {
+    static const float yaw[] = { 0.f, 0.7f, 1.5f, 2.6f, -0.4f, -2.2f };
+    size_t i;
+
+    for (i = 0; i < sizeof(yaw) / sizeof(yaw[0]); i++) {
+        br_matrix34 facing;
+        br_matrix34 rebuilt;
+        br_angle heading;
+        char name[48];
+        double d;
+
+        BrMatrix34Identity(&facing);
+        facing.m[2][0] = (float)cos(yaw[i]);
+        facing.m[2][2] = (float)sin(yaw[i]);
+        heading = GetOpponentRespawnHeading(&facing);
+        BrMatrix34RotateY(&rebuilt, heading);
+        d = fabs((double)rebuilt.m[2][0] - facing.m[2][0]) + fabs((double)rebuilt.m[2][2] - facing.m[2][2]);
+        sprintf(name, "respawn heading %d reproduces facing", (int)i);
+        if (d > 0.002) {
+            printf("FAIL %s: error %f\n", name, d);
+            g_failed = 1;
+        }
+    }
+}
+
+/* Invariant: attempts 0-3 do not move the car; 4+ alternate behind/beside the car with growing steps and
+ * alternating sign (odd attempts mirror even ones); 21 and 22 lift the car by 2 and 4; 23+ means give up. */
+static void test_respawn_nudge_sequence(void) {
+    br_vector3 facing;
+    br_vector3 delta;
+    br_vector3 degenerate;
+    int a;
+    float back = gOppo_pursuit_velocity_scale;
+
+    BrVector3Set(&facing, 0.f, 0.f, 1.f);
+    for (a = 0; a < 4; a++) {
+        char name[40];
+
+        sprintf(name, "attempt %d does not move", a);
+        expect_int(name, GetOpponentRespawnNudge(a, &facing, &delta), 1);
+        expect_near(name, delta.v[0], 0.f);
+        expect_near(name, delta.v[1], 0.f);
+        expect_near(name, delta.v[2], 0.f);
+    }
+    GetOpponentRespawnNudge(4, &facing, &delta);
+    expect_near("attempt 4 backs up x", delta.v[0], 0.f);
+    expect_near("attempt 4 backs up z", delta.v[2], -back);
+    GetOpponentRespawnNudge(5, &facing, &delta);
+    expect_near("attempt 5 moves forward", delta.v[2], back);
+    GetOpponentRespawnNudge(8, &facing, &delta);
+    expect_near("attempt 8 backs up twice as far", delta.v[2], -2.f * back);
+    GetOpponentRespawnNudge(6, &facing, &delta);
+    expect_near("attempt 6 sidesteps (-x for +z facing)", delta.v[0], -0.1f);
+    expect_near("attempt 6 stays level", delta.v[1], 0.f);
+    expect_near("attempt 6 does not go forward", delta.v[2], 0.f);
+    GetOpponentRespawnNudge(7, &facing, &delta);
+    expect_near("attempt 7 sidesteps the other way", delta.v[0], 0.1f);
+    GetOpponentRespawnNudge(20, &facing, &delta);
+    expect_near("attempt 20 backs up five steps", delta.v[2], -5.f * back);
+
+    expect_int("attempt 21 lifts", GetOpponentRespawnNudge(21, &facing, &delta), 1);
+    expect_near("attempt 21 lift", delta.v[1], 2.f);
+    expect_near("attempt 21 no sideways move", delta.v[0], 0.f);
+    expect_int("attempt 22 lifts", GetOpponentRespawnNudge(22, &facing, &delta), 1);
+    expect_near("attempt 22 lift", delta.v[1], 4.f);
+    expect_int("attempt 23 gives up", GetOpponentRespawnNudge(23, &facing, &delta), 0);
+    expect_int("attempt 99 gives up", GetOpponentRespawnNudge(99, &facing, &delta), 0);
+
+    BrVector3Set(&degenerate, 0.f, 0.f, 0.f);
+    GetOpponentRespawnNudge(4, &degenerate, &delta);
+    expect_near("zero facing falls back to +x", delta.v[0], back);
+    expect_near("zero facing fallback is level", delta.v[2], 0.f);
+}
+
+/* Invariant: MassageOpponentPosition shifts the actor by the nudge along its own z row and reports 0 (leaving
+ * the actor untouched) once the alternatives are exhausted. */
+static void test_respawn_massage_position(void) {
+    static br_actor actor;
+
+    memset(&actor, 0, sizeof(actor));
+    BrMatrix34Identity(&actor.t.t.mat);
+    BrVector3Set(&actor.t.t.translate.t, 10.f, 20.f, 30.f);
+    expect_int("attempt 0 keeps position", MassageOpponentPosition(&actor, 0), 1);
+    expect_near("attempt 0 x", actor.t.t.translate.t.v[0], 10.f);
+    expect_near("attempt 0 z", actor.t.t.translate.t.v[2], 30.f);
+    expect_int("attempt 4 moves", MassageOpponentPosition(&actor, 4), 1);
+    expect_near("attempt 4 backs up along z", actor.t.t.translate.t.v[2], 30.f - gOppo_pursuit_velocity_scale);
+    expect_near("attempt 4 keeps y", actor.t.t.translate.t.v[1], 20.f);
+    expect_int("attempt 21 lifts", MassageOpponentPosition(&actor, 21), 1);
+    expect_near("attempt 21 raised y", actor.t.t.translate.t.v[1], 22.f);
+    expect_int("attempt 23 is exhausted", MassageOpponentPosition(&actor, 23), 0);
+    expect_near("exhausted attempt leaves y alone", actor.t.t.translate.t.v[1], 22.f);
+}
+
+/* ---- Powerup pickup icon (GotPowerupX, asm 0x004c6dc0) ---- */
+
+/* Invariant: the pickup icon is reset to a fully opaque blended template (blend flag set, opacity 100 in the
+ * material's token list, the live material's opacity at 255) and made visible-ready (render style NONE) before it
+ * is handed to the head-up renderer, and an icon whose material was left half faded is restored. */
+static void test_powerup_icon_material_reset(void) {
+    static tPowerup powerup;
+    static br_actor icon;
+    static br_material material;
+    static br_token_value live_prims[3];
+
+    memset(&powerup, 0, sizeof(powerup));
+    memset(&icon, 0, sizeof(icon));
+    memset(&material, 0, sizeof(material));
+    memset(live_prims, 0, sizeof(live_prims));
+    live_prims[0].t = BRT_BLEND_B;
+    live_prims[0].v.b = 0;
+    live_prims[1].t = BRT_OPACITY_X;
+    live_prims[1].v.x = BR_FIXED_INT(7);
+    live_prims[2].t = BR_NULL_TOKEN;
+    material.extra_prim = live_prims;
+    icon.material = &material;
+    icon.render_style = BR_RSTYLE_DEFAULT;
+    powerup.icon_actor = &icon;
+    powerup.material_prims[0].t = BRT_BLEND_B;
+    powerup.material_prims[0].v.b = 0;
+    powerup.material_prims[1].t = BRT_OPACITY_X;
+    powerup.material_prims[1].v.x = BR_FIXED_INT(3);
+    powerup.material_prims[2].t = BRT_OPACITY_X;
+
+    ResetPowerupIconMaterial(&powerup);
+    expect_int("template blend token", (int)powerup.material_prims[0].t, (int)BRT_BLEND_B);
+    expect_int("template blend on", (int)powerup.material_prims[0].v.b, 1);
+    expect_int("template opacity token", (int)powerup.material_prims[1].t, (int)BRT_OPACITY_X);
+    expect_int("template opacity 100", (int)powerup.material_prims[1].v.x, (int)BR_FIXED_INT(100));
+    expect_int("template is terminated", (int)powerup.material_prims[2].t, (int)BR_NULL_TOKEN);
+    expect_int("live opacity fully restored", (int)live_prims[1].v.x, (int)BR_FIXED_INT(255));
+    expect_int("icon is not drawn by the 3D pass", (int)icon.render_style, (int)BR_RSTYLE_NONE);
 }
 
 static void test_env_sound_off(void) {
@@ -1055,6 +1327,15 @@ int main(void) {
     test_collectible_index();
     test_skid();
     test_pursue_start();
+    test_pursue_visibility_classification();
+    test_pursue_visibility_apply();
+    test_pursue_sight_action();
+    test_pursue_trail_step();
+    test_pursue_run_switches_to_line_of_sight();
+    test_respawn_heading();
+    test_respawn_nudge_sequence();
+    test_respawn_massage_position();
+    test_powerup_icon_material_reset();
     test_env_sound_off();
     test_replay_chunk_lengths();
     test_replay_chunk_round_trip();

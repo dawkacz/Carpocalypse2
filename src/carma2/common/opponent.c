@@ -2199,6 +2199,221 @@ void C2_NAKED C2_HOOK_FASTCALL CalcPlayerConspicuousness(tOpponent_spec* pOppone
 #endif
 }
 
+/* How long (ms) the pursuer keeps driving at a pursuee it can no longer see before it switches to its trail. */
+#define PURSUE_SIGHT_MEMORY_MS 3000
+/* Delay (ms) between two line-of-sight rays towards the pursuee. */
+#define PURSUE_VISIBILITY_RECHECK_MS 900
+/* Pursuee trails are at least this many nodes long to be followed (the two seed nodes carry no route). */
+#define PURSUE_MIN_TRAIL_NODES 2
+/* Trail sections are numbered from here (see FindNearestGeneralSection); follow_path_data.section_no counts down. */
+#define PURSUE_TRAIL_SECTION_BASE 15000
+
+/**
+ * Decides which line-of-sight test (if any) the pursuit has to make this frame.
+ *
+ * @param pCheating           Whether the opponent is currently cheating (spec->cheating).
+ * @param pPlayer_in_view_now Whether the player is on screen / in view (spec->player_in_view_now).
+ * @param pDistance           Distance from the opponent to the player (spec->player_to_oppo_d), world units.
+ * @param pNow                Current time stamp (ms).
+ * @param pNext_check         Earliest time (ms) the next sight ray may be cast (time_of_next_visibility_check).
+ * @return What UpdatePursueeVisibility has to do; see tPursuee_visibility_check.
+ */
+tPursuee_visibility_check C2_HOOK_FASTCALL ClassifyPursueeVisibility(int pCheating, int pPlayer_in_view_now, float pDistance, tU32 pNow, tU32 pNext_check) {
+    if (pCheating) {
+        /* A cheating opponent only ever pursues what is close enough, and always ray-tests it. */
+        return pDistance < gOppo_pursuit_cheat_distance ? ePVC_cheat_ray : ePVC_lost;
+    }
+    if (pPlayer_in_view_now) {
+        return ePVC_seen;
+    }
+    if (pNow > pNext_check && pDistance < gOppo_pursuit_sight_distance) {
+        return ePVC_sight_ray;
+    }
+    return ePVC_unchanged;
+}
+
+/**
+ * Applies the outcome of a visibility check to the pursuit state.
+ *
+ * @param pData        Pursuit state; time_pursuee_last_visible / time_of_next_visibility_check are updated.
+ * @param pCheck       Result of ClassifyPursueeVisibility.
+ * @param pRay_visible Whether the sight ray towards the pursuee was unobstructed (only read for the *_ray checks).
+ * @param pNow         Current time stamp (ms).
+ */
+void C2_HOOK_FASTCALL ApplyPursueeVisibility(tPursue_car_data* pData, tPursuee_visibility_check pCheck, int pRay_visible, tU32 pNow) {
+    switch (pCheck) {
+    case ePVC_lost:
+        pData->time_pursuee_last_visible = 0;
+        break;
+    case ePVC_cheat_ray:
+        pData->time_pursuee_last_visible = pRay_visible ? pNow : 0;
+        break;
+    case ePVC_seen:
+        pData->time_pursuee_last_visible = pNow;
+        pData->time_of_next_visibility_check = pNow + PURSUE_VISIBILITY_RECHECK_MS;
+        break;
+    case ePVC_sight_ray:
+        /* A blocked ray leaves the old sighting (and the recheck time) alone, so a brief occlusion is forgiven. */
+        if (pRay_visible) {
+            pData->time_pursuee_last_visible = pNow;
+            pData->time_of_next_visibility_check = pNow + PURSUE_VISIBILITY_RECHECK_MS;
+        }
+        break;
+    case ePVC_unchanged:
+        break;
+    }
+}
+
+/**
+ * Refreshes tPursue_car_data.time_pursuee_last_visible for the pursuit objective, casting the sight ray from
+ * the pursuee to the pursuer when ClassifyPursueeVisibility asks for one.
+ *
+ * @param pOpponent_spec Pursuing opponent; its pursuee and both car actors must be set.
+ */
+static void UpdatePursueeVisibility(tOpponent_spec* pOpponent_spec) {
+    tPursue_car_data* data;
+    tPursuee_visibility_check check;
+    int ray_visible;
+
+    data = &pOpponent_spec->pursue_car_data;
+    check = ClassifyPursueeVisibility(pOpponent_spec->cheating, pOpponent_spec->player_in_view_now, pOpponent_spec->player_to_oppo_d,
+        gTime_stamp_for_this_munging, data->time_of_next_visibility_check);
+    ray_visible = 0;
+    if (check == ePVC_cheat_ray || check == ePVC_sight_ray) {
+        ray_visible = PointVisibleFromHere(&data->pursuee->car_master_actor->t.t.translate.t,
+            &pOpponent_spec->car_spec->car_master_actor->t.t.translate.t);
+    }
+    ApplyPursueeVisibility(data, check, ray_visible, gTime_stamp_for_this_munging);
+}
+
+/**
+ * Chooses how the pursuit should change after the visibility update.
+ *
+ * @param pNow                Current time stamp (ms).
+ * @param pTime_last_visible  time_pursuee_last_visible (ms).
+ * @param pState              Current tPursue_car_data.state (an ePCS_*).
+ * @param pTrail_nodes        Number of nodes recorded in the pursuee's my_trail.
+ * @return ePSA_start_line_of_sight while the pursuee was seen within PURSUE_SIGHT_MEMORY_MS and the state is not
+ *         line of sight yet; ePSA_give_up when it is out of sight with too short a trail to follow;
+ *         ePSA_start_trail when it is out of sight and the state is not trail-following yet;
+ *         ePSA_keep_state otherwise.
+ */
+tPursue_sight_action C2_HOOK_FASTCALL ChoosePursueSightAction(tU32 pNow, tU32 pTime_last_visible, int pState, int pTrail_nodes) {
+    if (pNow < pTime_last_visible + PURSUE_SIGHT_MEMORY_MS) {
+        return pState == ePCS_following_line_of_sight ? ePSA_keep_state : ePSA_start_line_of_sight;
+    }
+    if (pTrail_nodes < PURSUE_MIN_TRAIL_NODES) {
+        return ePSA_give_up;
+    }
+    return pState == ePCS_following_trail ? ePSA_keep_state : ePSA_start_trail;
+}
+
+/**
+ * Whether a trail section found by FindNearestGeneralSection is close enough to join.
+ *
+ * @param pSection  Section number found (-1 when none).
+ * @param pDistance Distance from the pursuer to the trail section, world units.
+ * @return Non-zero when pSection is a section and within gOppo_pursuit_trail_distance.
+ */
+int C2_HOOK_FASTCALL PursueTrailSectionUsable(int pSection, float pDistance) {
+    return pSection != -1 && pDistance <= gOppo_pursuit_trail_distance;
+}
+
+/**
+ * Decides what a trail-following pursuer does about the pursuee's trail having moved (nodes shifted this frame).
+ * The trail drops its oldest node when it grows past its capacity; every drop moves the pursuer's route one
+ * section nearer to the head, so the section number counts down until the trail base is reached, after which the
+ * pursuer has to look its section up again.
+ *
+ * @param pNodes_shifted Pursuee my_trail.nodes_shifted_this_frame.
+ * @param pSection_no    Pursuer's follow_path_data.section_no.
+ * @return ePTS_follow_as_is, ePTS_shift_section or ePTS_refind_section.
+ */
+tPursue_trail_step C2_HOOK_FASTCALL ChoosePursueTrailStep(int pNodes_shifted, int pSection_no) {
+    if (!pNodes_shifted) {
+        return ePTS_follow_as_is;
+    }
+    return pSection_no > PURSUE_TRAIL_SECTION_BASE ? ePTS_shift_section : ePTS_refind_section;
+}
+
+/**
+ * Switches a pursuit to following the pursuee's trail: finds the nearest trail section to the pursuer and starts
+ * driving it. Falls back to a new "get near player" objective when no trail section is close enough.
+ *
+ * @param pOpponent_spec Pursuing opponent.
+ * @return 1 if the trail is being followed, 0 if the objective was replaced (the caller must stop processing).
+ */
+static int PursueEnterTrail(tOpponent_spec* pOpponent_spec) {
+    tPursue_car_data* data;
+    tCar_spec* car;
+    br_vector3 direction;
+    br_vector3 intersect;
+    br_scalar distance;
+    tS16 section;
+
+    data = &pOpponent_spec->pursue_car_data;
+    car = pOpponent_spec->car_spec;
+    section = FindNearestGeneralSection(data->pursuee, &car->car_master_actor->t.t.translate.t, &direction, &intersect, &distance);
+    data->state = ePCS_following_trail;
+    if (!PursueTrailSectionUsable(section, distance)) {
+        DoNotDprintf_opponent("%s: Completing pursuit objective because pursuee's trail is too far away (%f)", car->driver_name, (double)distance);
+        NewObjective(pOpponent_spec, eOOT_get_near_player);
+        return 0;
+    }
+    DoNotDprintf_opponent("%s: Commencing ePCS_following_trail state", car->driver_name);
+    pOpponent_spec->follow_path_data.section_no = section;
+    ProcessFollowPath(pOpponent_spec, ePOC_start, 1, 0, 0);
+    return 1;
+}
+
+/**
+ * Drives one frame of ePCS_following_trail: keeps the pursuer's section number in step with the pursuee's trail,
+ * re-finding the nearest visible trail section when it has run past the start, then follows the path.
+ *
+ * @param pOpponent_spec Pursuing opponent.
+ * @return 1 normally, 0 if the objective was replaced because the trail was lost or the path ended.
+ */
+static int PursueFollowTrail(tOpponent_spec* pOpponent_spec) {
+    tPursue_car_data* data;
+    tCar_spec* car;
+    br_vector3 direction;
+    br_vector3 intersect;
+    br_scalar distance;
+    tS16 section;
+    tFollow_path_result result;
+
+    data = &pOpponent_spec->pursue_car_data;
+    car = pOpponent_spec->car_spec;
+    switch (ChoosePursueTrailStep(data->pursuee->my_trail.nodes_shifted_this_frame, pOpponent_spec->follow_path_data.section_no)) {
+    case ePTS_shift_section:
+        pOpponent_spec->follow_path_data.section_no--;
+        break;
+    case ePTS_refind_section:
+        data->state = ePCS_following_trail;
+        section = FindNearestGeneralSection(data->pursuee, &car->car_master_actor->t.t.translate.t, &direction, &intersect, &distance);
+        DoNotDprintf_opponent("%s: Looking for the trail again, nearest section %d", car->driver_name, (int)section);
+        if (!PursueTrailSectionUsable(section, distance)
+                || !PointVisibleFromHere(&intersect, &car->car_master_actor->t.t.translate.t)) {
+            DoNotDprintf_opponent("%s: Completing pursuit objective because the trail is lost (%f)", car->driver_name, (double)distance);
+            NewObjective(pOpponent_spec, eOOT_get_near_player);
+            return 0;
+        }
+        pOpponent_spec->follow_path_data.section_no = section;
+        ProcessFollowPath(pOpponent_spec, ePOC_start, 1, 0, 0);
+        break;
+    case ePTS_follow_as_is:
+        break;
+    }
+    DoNotDprintf_opponent("%s: Following trail, section %d, node %d", car->driver_name,
+        (int)pOpponent_spec->follow_path_data.section_no, (int)data->pursuee->my_trail.number_of_nodes - 1);
+    result = ProcessFollowPath(pOpponent_spec, ePOC_run, 1, 0, 0);
+    if (result == eFPR_given_up || result == eFPR_end_of_path) {
+        NewObjective(pOpponent_spec, eOOT_get_near_player);
+        return 0;
+    }
+    return 1;
+}
+
 // FUNCTION: CARMA2_HW 0x004ab190
 void C2_NAKED C2_HOOK_FASTCALL ProcessPursueAndTwat(tOpponent_spec* pOpponent_spec, tProcess_objective_command pCommand) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -2264,12 +2479,28 @@ void C2_NAKED C2_HOOK_FASTCALL ProcessPursueAndTwat(tOpponent_spec* pOpponent_sp
                 DoNotDprintf_opponent("%s: Backing up because we're too close to pursuee without having twatted him", car->driver_name);
                 data->start_backup_time = gTime_stamp_for_this_munging;
                 data->state = ePCS_backing_up;
-            } else if (data->state != ePCS_following_line_of_sight) {
-                // shortcut: no trail follow when the pursuee is out of sight, upgrade when pursuit should follow my_trail instead of a straight line
-                DoNotDprintf_opponent("%s: Commencing ePCS_following_line_of_sight state", car->driver_name);
-                data->state = ePCS_following_line_of_sight;
-                data->time_pursuee_last_visible = gTime_stamp_for_this_munging;
-                ProcessFollowPath(pOpponent_spec, ePOC_start, 1, 1, 0);
+            } else if (data->pursuee != NULL && data->pursuee->car_master_actor != NULL && car->car_master_actor != NULL) {
+                /* Not backing up: refresh when the pursuee was last seen, then fall back from line of sight to
+                 * its breadcrumb trail (my_trail) once it has been out of sight for PURSUE_SIGHT_MEMORY_MS. */
+                UpdatePursueeVisibility(pOpponent_spec);
+                switch (ChoosePursueSightAction(gTime_stamp_for_this_munging, data->time_pursuee_last_visible, data->state, data->pursuee->my_trail.number_of_nodes)) {
+                case ePSA_start_line_of_sight:
+                    DoNotDprintf_opponent("%s: Commencing ePCS_following_line_of_sight state", car->driver_name);
+                    data->state = ePCS_following_line_of_sight;
+                    ProcessFollowPath(pOpponent_spec, ePOC_start, 1, 1, 0);
+                    break;
+                case ePSA_give_up:
+                    DoNotDprintf_opponent("%s: Completing pursuit objective because pursuee's trail is too short", car->driver_name);
+                    NewObjective(pOpponent_spec, eOOT_get_near_player);
+                    return;
+                case ePSA_start_trail:
+                    if (!PursueEnterTrail(pOpponent_spec)) {
+                        return;
+                    }
+                    break;
+                case ePSA_keep_state:
+                    break;
+                }
             }
         }
         switch (data->state) {
@@ -2307,8 +2538,12 @@ void C2_NAKED C2_HOOK_FASTCALL ProcessPursueAndTwat(tOpponent_spec* pOpponent_sp
             ProcessFollowPath(pOpponent_spec, ePOC_run, 1, 1, distance < gOppo_pursuit_minimum_velocity_ratio);
             break;
         case ePCS_following_trail:
-            // shortcut: trail state is not driven, upgrade with the ePCS_following_trail path from the asm
-            data->state = ePCS_what_now;
+            if (data->pursuee == NULL || data->pursuee->car_master_actor == NULL || car->car_master_actor == NULL) {
+                break;
+            }
+            if (!PursueFollowTrail(pOpponent_spec)) {
+                return;
+            }
             break;
         case ePCS_what_now:
             break;
@@ -12721,6 +12956,132 @@ void C2_NAKED C2_HOOK_FASTCALL ProcessLevitate(tOpponent_spec* pOpponent_spec, t
 #endif
 }
 
+/**
+ * Yaw (BRender angle) that RematerialiseOpponent rebuilds the respawn orientation from: the heading of the
+ * actor's forward axis (m[2]) in the XZ plane. Pitch and roll are dropped and re-derived from the road normal.
+ *
+ * @param pMat Actor-to-world matrix whose m[2] row is the forward axis.
+ * @return The angle to pass to BrMatrix34RotateY (0x3ffc is the original's quarter-turn constant).
+ */
+br_angle C2_HOOK_FASTCALL GetOpponentRespawnHeading(const br_matrix34* pMat) {
+    return (br_angle)(0x3ffc - (int)(atan2((double)pMat->m[2][2], (double)pMat->m[2][0]) * DAT_0058a4a8));
+}
+
+/**
+ * Finds the road under (or the roof over) a respawn point, in physics scale (BRender units * 6.9).
+ * A ray is cast 100 down from just above pPos; a second ray starts 100 higher. When the second ray already hits
+ * within range the point is below a solid, so up to 20 short rays are stepped upwards in 5 unit steps until one
+ * hits, and the hit is reported as a negative distance (the spawn point has to be raised by that much).
+ *
+ * @param pPos    Respawn position, physics scale.
+ * @param pNor    Out: normal of the surface chosen (left zeroed when nothing was hit).
+ * @param pT      Out: ray parameter of the surface (fraction of the 100 unit ray; negative for a roof search).
+ */
+void C2_HOOK_FASTCALL FindOpponentRespawnFloor(const br_vector3* pPos, br_vector3* pNor, br_scalar* pT) {
+    br_vector3 origin;
+    br_vector3 down;
+    br_vector3 near_normal;
+    br_vector3 far_normal;
+    br_scalar near_t;
+    br_scalar far_t;
+    int steps;
+
+    BrVector3Set(&near_normal, 0.f, 0.f, 0.f);
+    BrVector3Set(&far_normal, 0.f, 0.f, 0.f);
+    near_t = 0.f;
+    far_t = 0.f;
+    BrVector3Copy(&origin, pPos);
+    origin.v[1] = pPos->v[1] - DAT_0058a4b8;
+    BrVector3Set(&down, 0.f, -100.f, 0.f);
+    FUN_0041e360(&origin, &down, &near_normal, &near_t);
+    origin.v[1] = origin.v[1] - DAT_0058a4bc;
+    FUN_0041e360(&origin, &down, &far_normal, &far_t);
+    if (far_t <= gOppo_pursuit_one) {
+        BrVector3Set(&down, 0.f, -5.01f, 0.f);
+        origin.v[1] = origin.v[1] - DAT_0058a47c;
+        steps = 0;
+        do {
+            origin.v[1] = origin.v[1] - DAT_0058a4c0;
+            FUN_0041e360(&origin, &down, &far_normal, &far_t);
+            if (far_t <= gOppo_pursuit_one) {
+                break;
+            }
+            steps++;
+        } while (steps < 20);
+        steps++;
+        far_t = far_t * DAT_0058a4c4 - (float)steps * DAT_0058a4c8;
+    }
+    if (far_t < near_t) {
+        BrVector3Copy(&near_normal, &far_normal);
+        near_t = -far_t;
+    }
+    BrVector3Copy(pNor, &near_normal);
+    *pT = near_t;
+}
+
+/**
+ * Offset applied to a respawn position that intersected the world, for retry number pAttempt.
+ * Attempts 0..20 slide the car horizontally along (even i/4 phase: its facing axis, odd phase: the axis
+ * perpendicular to it), farther every 4 attempts, alternating sides every other attempt (the first 4 are
+ * zero-length: they simply retest). Attempts 21 and 22 lift the car by 2 * (pAttempt - 20). Anything above 22
+ * is a give-up.
+ *
+ * @param pAttempt Zero-based retry counter.
+ * @param pFacing  The actor's forward axis (m[2]); pointing along -pFacing is the car's heading.
+ * @param pDelta   Out: BRender-scale offset to add to the actor's translation.
+ * @return 1 if pDelta is valid, 0 when the attempts are exhausted.
+ */
+int C2_HOOK_FASTCALL GetOpponentRespawnNudge(int pAttempt, const br_vector3* pFacing, br_vector3* pDelta) {
+    br_vector3 dir;
+    double length;
+    double scale;
+    br_scalar step;
+
+    if (pAttempt > 22) {
+        return 0;
+    }
+    if (pAttempt > 20) {
+        BrVector3Set(pDelta, 0.f, 2.f * (float)(pAttempt - 20), 0.f);
+        return 1;
+    }
+    if ((pAttempt & 3) < 2) {
+        BrVector3Set(&dir, -pFacing->v[0], -pFacing->v[1], -pFacing->v[2]);
+        step = (float)(pAttempt / 4) * gOppo_pursuit_velocity_scale;
+    } else {
+        BrVector3Set(&dir, -pFacing->v[2], 0.f, pFacing->v[0]);
+        step = (float)(pAttempt / 4) * DAT_0058a4f0;
+    }
+    length = sqrt((double)dir.v[0] * dir.v[0] + (double)dir.v[1] * dir.v[1] + (double)dir.v[2] * dir.v[2]);
+    if (length > DAT_0058a4e8) {
+        scale = DAT_0058a4a0 / length;
+        BrVector3Set(&dir, (br_scalar)(dir.v[0] * scale), (br_scalar)(dir.v[1] * scale), (br_scalar)(dir.v[2] * scale));
+    } else {
+        BrVector3Set(&dir, gOppo_pursuit_one, gOppo_render_zero, gOppo_render_zero);
+    }
+    BrVector3Scale(pDelta, &dir, step);
+    if (pAttempt & 1) {
+        BrVector3Negate(pDelta, pDelta);
+    }
+    return 1;
+}
+
+/**
+ * Moves an opponent actor to the pAttempt-th alternative respawn position (see GetOpponentRespawnNudge).
+ *
+ * @param pActor   The car's master actor; its translation is changed in place.
+ * @param pAttempt Zero-based retry counter.
+ * @return 1 if the actor was moved, 0 when every alternative has been used.
+ */
+int C2_HOOK_FASTCALL MassageOpponentPosition(br_actor* pActor, int pAttempt) {
+    br_vector3 delta;
+
+    if (!GetOpponentRespawnNudge(pAttempt, (br_vector3*)pActor->t.t.mat.m[2], &delta)) {
+        return 0;
+    }
+    BrVector3Accumulate(&pActor->t.t.translate.t, &delta);
+    return 1;
+}
+
 #pragma auto_inline(off)
 // FUNCTION: CARMA2_HW 0x004a87a0
 int C2_NAKED C2_HOOK_FASTCALL RematerialiseOpponent(tOpponent_spec* pOpponent_spec, br_scalar pSpeed) {
@@ -12728,75 +13089,122 @@ int C2_NAKED C2_HOOK_FASTCALL RematerialiseOpponent(tOpponent_spec* pOpponent_sp
     tCar_spec* car;
     br_actor* actor;
     br_matrix34* mat;
-    br_vector3 origin;
-    br_vector3 down;
+    br_matrix34 saved_mat;
+    br_vector3 scaled_pos;
     br_vector3 normal;
     br_vector3 delta;
     br_scalar t;
     br_scalar ts;
-    br_material* material;
     br_scalar speed;
+    br_angle heading;
+    int attempt;
+    int iterations;
+    int sensible;
     int i;
 
+    /* Puts a materialising opponent back into the physics world. The orientation is reduced to its heading,
+     * dropped onto the road (FindOpponentRespawnFloor, which also looks for a roof above the spawn point) and
+     * tilted onto the surface normal. If the result still intersects the world (TestForCarInSensiblePlace) the
+     * car is nudged by MassageOpponentPosition and retried from the original matrix, up to 23 nudges, before
+     * the opponent is turned off again and teleported to the nearest safe location. */
     car = pOpponent_spec->car_spec;
+    actor = car->car_master_actor;
+    mat = &actor->t.t.mat;
+    heading = GetOpponentRespawnHeading(mat);
     if (pOpponent_spec->physics_me) {
         DoNotDprintf_opponent("%s: Actually, we're already materialised", car->driver_name);
         return 1;
     }
     gRematerialisation_count++;
-    actor = car->car_master_actor;
-    mat = &actor->t.t.mat;
-    BrVector3Copy(&origin, &actor->t.t.translate.t);
-    origin.v[1] += 1.f;
-    BrVector3Set(&down, 0.f, -100.f, 0.f);
-    FindFace(&origin, &down, &normal, &t, &material);
-    if (t >= 0.f && t <= gOppo_pursuit_one) {
-        actor->t.t.translate.t.v[1] = origin.v[1] + down.v[1] * t + 2.f;
-        ts = BrVector3Dot((br_vector3*)mat->m[2], &normal);
-        if (ts > 1.f) {
-            ts = 1.f;
-        } else if (ts < -1.f) {
-            ts = -1.f;
-        }
-        BrMatrix34PreRotateX(mat, BR_ASIN(ts));
-        ts = BrVector3Dot((br_vector3*)mat->m[0], &normal);
-        if (ts > 1.f) {
-            ts = 1.f;
-        } else if (ts < -1.f) {
-            ts = -1.f;
-        }
-        BrMatrix34PreRotateZ(mat, BR_ASIN(-ts));
-    }
-    // shortcut: no second floor ray and no MassageOpponentPosition nudge, upgrade when a respawn still intersects the world
-    BrVector3Negate(&car->collision_info->v, (br_vector3*)mat->m[2]);
-    if (BrVector3Length(&car->collision_info->v) > DAT_0058a4e8) {
-        BrVector3Normalise(&car->collision_info->v, &car->collision_info->v);
-    } else {
-        BrVector3Set(&car->collision_info->v, 1.f, 0.f, 0.f);
-    }
-    speed = pSpeed < DAT_0058a4ec ? pSpeed : DAT_0058a4ec;
-    BrVector3Scale(&car->collision_info->v, &car->collision_info->v, speed);
-    BrVector3Set(&car->collision_info->omega, 0.f, 0.f, 0.f);
-    car->curvature = 0.f;
-    car->gear = 0;
-    car->revs = 0.f;
-    car->traction_control = 1;
-    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(car->oldd); i++) {
-        car->oldd[i] = car->ride_height;
-    }
-    BrMatrix34Copy(&car->collision_info->transform_matrix, mat);
-    BrMatrix34Copy(&car->old_frame_mat, mat);
-    BrMatrix34ApplyP(&car->pos, &car->centre_of_mass_world_scale, mat);
-    BrVector3InvScale(&car->pos, &car->pos, WORLD_SCALE);
-    BrVector3Negate(&car->direction, (br_vector3*)car->collision_info->transform_matrix.m[2]);
-    car->collision_info->box_face_ref = (tU16)(gFace_num__car - 2);
-    car->collision_info->disable_move_rotate = 0;
+    BrMatrix34Copy(&saved_mat, mat);
     car->collision_info->flags |= 0x100;
     TurnOpponentPhysicsOn(pOpponent_spec);
+    gActive_car_list_rebuild_required = 1;
     RebuildActiveCarList();
-    BrVector3Set(&delta, 0.f, 0.f, 0.f);
-    if (!TestForCarInSensiblePlace(car, &delta)) {
+    attempt = 0;
+    iterations = 0;
+    sensible = 0;
+    for (;;) {
+        gRematerialisation_extra_attempts++;
+        iterations++;
+        /* The floor rays work in physics scale; BrMatrix34RotateY also clears the translation, so keep it. */
+        for (i = 0; i < 3; i++) {
+            scaled_pos.v[i] = (br_scalar)(mat->m[3][i] * DAT_0058a4b0);
+        }
+        BrMatrix34RotateY(mat, heading);
+        BrVector3Copy((br_vector3*)mat->m[3], &scaled_pos);
+        FindOpponentRespawnFloor(&scaled_pos, &normal, &t);
+        if (fabsf(t) <= gOppo_pursuit_one) {
+            mat->m[3][1] = mat->m[3][1] - (t * DAT_0058a47c - gOppo_pursuit_minimum_velocity_ratio);
+            ts = BrVector3Dot((br_vector3*)mat->m[2], &normal);
+            /* The original passes asin() unclamped; a dot product that rounds just past 1 would give NaN. */
+            if (ts > 1.f) {
+                ts = 1.f;
+            } else if (ts < -1.f) {
+                ts = -1.f;
+            }
+            BrMatrix34PreRotateX(mat, BR_ASIN(ts));
+            ts = BrVector3Dot((br_vector3*)mat->m[0], &normal);
+            if (ts > 1.f) {
+                ts = 1.f;
+            } else if (ts < -1.f) {
+                ts = -1.f;
+            }
+            BrMatrix34PreRotateZ(mat, BR_ASIN(-ts));
+        }
+        for (i = 0; i < 3; i++) {
+            mat->m[3][i] = (br_scalar)(mat->m[3][i] * DAT_0058a4e0);
+        }
+        BrVector3Negate(&car->collision_info->v, (br_vector3*)mat->m[2]);
+        if (BrVector3Length(&car->collision_info->v) > DAT_0058a4e8) {
+            BrVector3Normalise(&car->collision_info->v, &car->collision_info->v);
+        } else {
+            BrVector3Set(&car->collision_info->v, 1.f, 0.f, 0.f);
+        }
+        speed = pSpeed < DAT_0058a4ec ? pSpeed : DAT_0058a4ec;
+        BrVector3Scale(&car->collision_info->v, &car->collision_info->v, speed);
+        BrVector3Set(&car->collision_info->omega, 0.f, 0.f, 0.f);
+        car->curvature = 0.f;
+        BrMatrix34Copy(&car->collision_info->transform_matrix, mat);
+        BrMatrix34Copy(&car->old_frame_mat, mat);
+        for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(car->oldd); i++) {
+            car->oldd[i] = car->ride_height;
+        }
+        car->gear = 0;
+        car->revs = 0.f;
+        car->traction_control = 1;
+        BrMatrix34ApplyP(&car->pos, &car->centre_of_mass_world_scale, mat);
+        BrVector3InvScale(&car->pos, &car->pos, WORLD_SCALE);
+        /* The original takes the direction from the translation row of the collision transform (an x86
+         * quirk); the car's direction is -m[2] and is rewritten every physics frame, so use the sane value. */
+        BrVector3Negate(&car->direction, (br_vector3*)car->collision_info->transform_matrix.m[2]);
+        car->collision_info->box_face_ref = (tU16)(gFace_num__car - 2);
+        car->collision_info->disable_move_rotate = 0;
+        BrVector3Set(&delta, 0.f, 0.f, 0.f);
+        sensible = TestForCarInSensiblePlace(car, &delta);
+        if (sensible) {
+            break;
+        }
+        BrMatrix34Copy(mat, &saved_mat);
+        if (!MassageOpponentPosition(actor, attempt++)) {
+            break;
+        }
+    }
+    gRematerialisation_extra_attempts--;
+    if (sensible) {
+        DoNotDprintf_opponent("%s: Rematerialised at (%f, %f, %f) after %d extra attempt(s)", car->driver_name,
+            (double)mat->m[3][0], (double)mat->m[3][1], (double)mat->m[3][2], iterations - 1);
+    }
+    if (iterations - 1 > gRematerialisation_max_extra_attempts) {
+        gRematerialisation_max_extra_attempts = iterations - 1;
+    }
+    if (gRematerialisation_extra_attempts != 0) {
+        DoNotDprintf_opponent("Average extra rematerialisation attempts: %f",
+            (double)gRematerialisation_extra_attempts / (double)gRematerialisation_count);
+    }
+    if (!sensible) {
         TurnOpponentPhysicsOff(pOpponent_spec);
+        gActive_car_list_rebuild_required = 1;
         RebuildActiveCarList();
         TeleportOpponentToNearestSafeLocation(pOpponent_spec);
         return 1;

@@ -10,6 +10,7 @@
 #include "network.h"
 #include "oil.h"
 #include "physics.h"
+#include "racemem.h"
 #include "smash.h"
 #include "smashing.h"
 #include "world.h"
@@ -324,6 +325,92 @@ static void test_smash_actor_search_callback(void) {
     ExpectInt("context holds 20 actors", search.count, 20);
     ExpectTrue("a full context asks the enumeration to stop", callback(&inside[20], &search) == -1);
     ExpectInt("count not exceeded", search.count, 20);
+}
+
+/* Regression: ApplySmashTriggerEffect took a shortcut for smashable mode 3 (Remove): it hid the actor, played its
+ * own copy of the first sound / explosion, and returned without the connotations' shrapnel shower, side effects,
+ * award or race-variable changes. The original runs those through SmashItIntoVerySmallPiecesIndeed for every mode
+ * that changed something. Invariant: removing a visible actor sets *pFlag and applies the connotation's variable
+ * change exactly once (observable through the race-variable memory); hitting the now-removed actor again changes
+ * nothing (returns -1, no flag, no second variable change); a hit under the removal threshold does nothing. */
+static void test_smash_trigger_remove_runs_connotations(void) {
+    enum { kVariable = 7 };
+    tSmashable_item_spec* spec;
+    tPhysics_object* object;
+    tRace_list_spec* race_spec;
+    br_actor* universe;
+    br_actor* actor;
+    br_vector3 point;
+    br_vector3 normal;
+    br_vector3 direction;
+    tRace_list_spec* old_race_spec;
+    br_actor* old_universe;
+    int old_replay_mode;
+    int flag;
+    int before;
+    float result;
+
+    spec = (tSmashable_item_spec*)calloc(1, sizeof(*spec));
+    object = (tPhysics_object*)calloc(1, sizeof(*object));
+    race_spec = (tRace_list_spec*)calloc(1, sizeof(*race_spec));
+    ExpectTrue("allocated fixtures", spec != NULL && object != NULL && race_spec != NULL);
+    if (spec == NULL || object == NULL || race_spec == NULL) {
+        return;
+    }
+    universe = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    BrActorAdd(universe, actor);
+    actor->render_style = BR_RSTYLE_DEFAULT;
+
+    spec->mode = kSmashableMode_Remove;
+    spec->mode_data.shrapnel.removal_threshold = 2.f;
+    spec->mode_data.shrapnel.connotations.award.frequency = kRepeatability_None;
+    spec->mode_data.shrapnel.connotations.variable_changes.count = 1;
+    spec->mode_data.shrapnel.connotations.variable_changes.runtime_changes[0].field_0x0 = 3;
+    spec->mode_data.shrapnel.connotations.variable_changes.runtime_changes[0].field_0x2 = kVariable;
+    object->actor = actor;
+    BrVector3Set(&point, 0.f, 0.f, 0.f);
+    BrVector3Set(&normal, 0.f, 1.f, 0.f);
+    BrVector3Set(&direction, 1.f, 0.f, 0.f);
+
+    old_race_spec = gCurrent_race.race_spec;
+    old_universe = gUniverse_actor;
+    old_replay_mode = gAction_replay_mode;
+    gCurrent_race.race_spec = race_spec;
+    gUniverse_actor = universe;
+    /* replay mode skips the on-screen test that guards the explosion animation */
+    gAction_replay_mode = 1;
+
+    before = GetRuntimeVariable(kVariable);
+    flag = 0;
+    result = ApplySmashTriggerEffect(spec, object, actor, 1.f, &point, &normal, &direction, &flag, 0);
+    ExpectInt("under-threshold hit sets no flag", flag, 0);
+    ExpectInt("under-threshold hit changes no variable", GetRuntimeVariable(kVariable), before);
+    ExpectTrue("under-threshold hit leaves the actor visible", actor->render_style == BR_RSTYLE_DEFAULT);
+
+    flag = 0;
+    result = ApplySmashTriggerEffect(spec, object, actor, 10.f, &point, &normal, &direction, &flag, 0);
+    ExpectNear("removal returns the spec threshold", result, 2.0, 0.0001);
+    ExpectInt("removal sets the smashed flag", flag, 1);
+    ExpectTrue("removal hides the actor", actor->render_style == BR_RSTYLE_NONE);
+    ExpectInt("removal applies the connotation's variable change", GetRuntimeVariable(kVariable), before + 3);
+
+    flag = 0;
+    result = ApplySmashTriggerEffect(spec, object, actor, 10.f, &point, &normal, &direction, &flag, 0);
+    ExpectNear("already removed: solid again", result, -1.0, 0.0001);
+    ExpectInt("already removed: no flag", flag, 0);
+    ExpectInt("already removed: no second variable change", GetRuntimeVariable(kVariable), before + 3);
+
+    AccumulateRuntimeVariable(kVariable, -3);
+    gAction_replay_mode = old_replay_mode;
+    gUniverse_actor = old_universe;
+    gCurrent_race.race_spec = old_race_spec;
+    BrActorRemove(actor);
+    BrActorFree(actor);
+    BrActorFree(universe);
+    free(race_spec);
+    free(object);
+    free(spec);
 }
 
 /* Allocates a zeroed tCar_spec (6500 bytes on x86; larger on x64, where the pointer members widen). */
@@ -691,6 +778,7 @@ static const tTest g_tests[] = {
     { "repair_animation_pointers", test_repair_animation_pointers },
     { "oil_spill_material_pointer", test_oil_spill_material_pointer },
     { "smash_actor_search_callback", test_smash_actor_search_callback },
+    { "smash_trigger_remove_runs_connotations", test_smash_trigger_remove_runs_connotations },
     { "net_clear_car_references", test_net_clear_car_references },
     { "net_player_info_wire", test_net_player_info_wire },
     { "net_guaranteed_send_notify_fail", test_net_guaranteed_send_notify_fail },

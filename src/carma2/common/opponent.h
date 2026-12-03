@@ -309,6 +309,40 @@ int C2_HOOK_FASTCALL PointVisibleFromHere(br_vector3* pFrom, br_vector3* pTo);
 
 void C2_HOOK_FASTCALL CalcPlayerConspicuousness(tOpponent_spec* pOpponent_spec);
 
+/* Outcome of ClassifyPursueeVisibility: which sight test the pursuit makes this frame. */
+typedef enum tPursuee_visibility_check {
+    ePVC_unchanged, /* nothing due: keep the last sighting */
+    ePVC_lost,      /* cheating but out of cheat range: the pursuee counts as not seen */
+    ePVC_cheat_ray, /* cheating and in range: seen iff the ray is clear, otherwise not seen */
+    ePVC_seen,      /* the player is in view: seen, next ray in PURSUE_VISIBILITY_RECHECK_MS */
+    ePVC_sight_ray  /* a due ray in sight range: seen iff the ray is clear, otherwise unchanged */
+} tPursuee_visibility_check;
+
+/* What ProcessPursueAndTwat does about its pursuit state after refreshing the sighting. */
+typedef enum tPursue_sight_action {
+    ePSA_keep_state,
+    ePSA_start_line_of_sight,
+    ePSA_start_trail,
+    ePSA_give_up
+} tPursue_sight_action;
+
+/* What a trail-following pursuer does about the pursuee's trail having shifted. */
+typedef enum tPursue_trail_step {
+    ePTS_follow_as_is,
+    ePTS_shift_section,
+    ePTS_refind_section
+} tPursue_trail_step;
+
+tPursuee_visibility_check C2_HOOK_FASTCALL ClassifyPursueeVisibility(int pCheating, int pPlayer_in_view_now, float pDistance, tU32 pNow, tU32 pNext_check);
+
+void C2_HOOK_FASTCALL ApplyPursueeVisibility(tPursue_car_data* pData, tPursuee_visibility_check pCheck, int pRay_visible, tU32 pNow);
+
+tPursue_sight_action C2_HOOK_FASTCALL ChoosePursueSightAction(tU32 pNow, tU32 pTime_last_visible, int pState, int pTrail_nodes);
+
+int C2_HOOK_FASTCALL PursueTrailSectionUsable(int pSection, float pDistance);
+
+tPursue_trail_step C2_HOOK_FASTCALL ChoosePursueTrailStep(int pNodes_shifted, int pSection_no);
+
 void C2_HOOK_FASTCALL ProcessPursueAndTwat(tOpponent_spec* pOpponent_spec, tProcess_objective_command pCommand);
 
 void C2_HOOK_FASTCALL DisposeOpponentPaths(void);
@@ -430,6 +464,18 @@ void C2_HOOK_FASTCALL ProcessGetNearPlayer(tOpponent_spec* pOpponent_spec, tProc
 void C2_HOOK_FASTCALL ProcessLevitate(tOpponent_spec* pOpponent_spec, tProcess_objective_command pCommand);
 
 int C2_HOOK_FASTCALL RematerialiseOpponent(tOpponent_spec* pOpponent_spec, br_scalar pSpeed);
+
+// Yaw used to rebuild a respawn orientation from an actor matrix (the heading of its m[2] axis).
+br_angle C2_HOOK_FASTCALL GetOpponentRespawnHeading(const br_matrix34* pMat);
+
+// Road (or roof, as a negative t) under a respawn point, in physics scale.
+void C2_HOOK_FASTCALL FindOpponentRespawnFloor(const br_vector3* pPos, br_vector3* pNor, br_scalar* pT);
+
+// Offset (BRender scale) for respawn retry pAttempt; returns 0 once the 23 alternatives are used up.
+int C2_HOOK_FASTCALL GetOpponentRespawnNudge(int pAttempt, const br_vector3* pFacing, br_vector3* pDelta);
+
+// Moves pActor to the pAttempt-th alternative respawn position; returns 0 once they are used up.
+int C2_HOOK_FASTCALL MassageOpponentPosition(br_actor* pActor, int pAttempt);
 
 int C2_HOOK_FASTCALL RematerialiseOpponentOnNearestSection(tOpponent_spec* pOpponent_spec, br_scalar pSpeed);
 

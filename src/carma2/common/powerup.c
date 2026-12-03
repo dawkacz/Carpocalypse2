@@ -160,6 +160,31 @@ extern char gMatchFloat_0058acdc[];
 extern char gMatchFloat_0058ace0[];
 extern char gMatchFloat_0058ace4[];
 #endif
+/**
+ * Puts a freshly picked-up powerup's 3D HUD icon back into its initial state: the material's extra prims are
+ * rewritten to the template {blend on, opacity 100} and the live opacity is then forced to fully opaque (255), the material is
+ * flagged as changed, and the icon is set to BR_RSTYLE_NONE until the HUD code (which sets BR_RSTYLE_FACES every
+ * frame it draws the icon) shows it. The original copies the first two prims from a constant table in the exe;
+ * the table is {BRT_BLEND_B = 1, BRT_OPACITY_X = BR_FIXED_INT(100), terminator}.
+ * The copy goes to the powerup's own material_prims, which is what icon_actor->material->extra_prim points at
+ * (set in powerups.c when the powerup is loaded), so the opacity written through the material lands in the same array.
+ *
+ * @param pPowerup A powerup whose icon_actor is non-NULL (the caller guards; a powerup without an icon has none).
+ */
+void C2_HOOK_FASTCALL ResetPowerupIconMaterial(tPowerup* pPowerup) {
+    br_actor* icon_actor;
+
+    icon_actor = pPowerup->icon_actor;
+    pPowerup->material_prims[0].t = BRT_BLEND_B;
+    pPowerup->material_prims[0].v.b = 1;
+    pPowerup->material_prims[1].t = BRT_OPACITY_X;
+    pPowerup->material_prims[1].v.x = BR_FIXED_INT(100);
+    pPowerup->material_prims[2].t = BR_NULL_TOKEN;
+    icon_actor->material->extra_prim[1].v.x = BR_FIXED_INT(255);
+    BrMaterialUpdate(icon_actor->material, BR_MATU_EXTRA_PRIM);
+    icon_actor->render_style = BR_RSTYLE_NONE;
+}
+
 /* Is powerup pIndex unsuitable right now, so that it must be swapped for powerup 0? Shared by
  * GotPowerupX and GotPowerupEarwig (both inline the same checks in the original):
  *   - ped powerups (net_type & 0x40) when there are no pedestrians;
@@ -315,9 +340,11 @@ int C2_NAKED C2_HOOK_FASTCALL GotPowerupX(tCar_spec* pCar, int pIndex, int pArg3
         gPickedup_powerups[gNumber_of_icons].fizzle_stage = 0;
         gPickedup_powerups[gNumber_of_icons].fizzle_direction = 1;
         gPickedup_powerups[gNumber_of_icons].fizzle_start = GetTotalTime();
-        /* shortcut: the original also resets the 3D icon's material (prims from the matching-only
-         * data gMatchData_0065e8f8, colour 0xff0000) and renders it once; not done, as before */
         gPickedup_powerups[gNumber_of_icons].icon_actor = the_powerup->icon_actor;
+        if (the_powerup->icon_actor != NULL) {
+            ResetPowerupIconMaterial(the_powerup);
+            RenderThisHeadup(the_powerup->icon_actor);
+        }
         gNumber_of_icons++;
     }
     return result;
