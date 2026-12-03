@@ -9146,9 +9146,11 @@ void C2_NAKED C2_HOOK_FASTCALL RenderSmoke(br_pixelmap* pRender_screen, br_pixel
             }
             aspect = 1.f + (gSmoke[i].radius - .05f) * 4.f / 2.f;
             if ((gSmoke[i].type & 0x10)) {
-                SmokeCircle3D(&gSmoke[i].pos, gSmoke[i].radius / aspect, gBR_smoke_structs[i].strength, 1.0, pRender_screen, pDepth_buffer, gShade_list[gSmoke[i].type & 0xf], pCamera);
+                /* The smoke's own strength: the asm reads gSmoke[i] (+0x20), not the render-record array
+                 * gBR_smoke_structs, which is indexed by record count and holds last frame's values. */
+                SmokeCircle3D(&gSmoke[i].pos, gSmoke[i].radius / aspect, gSmoke[i].strength, 1.0, pRender_screen, pDepth_buffer, gShade_list[gSmoke[i].type & 0xf], pCamera);
             } else {
-                SmokeCircle3D(&gSmoke[i].pos, gSmoke[i].radius, gBR_smoke_structs[i].strength, aspect, pRender_screen, pDepth_buffer, gShade_list[gSmoke[i].type & 0xf], pCamera);
+                SmokeCircle3D(&gSmoke[i].pos, gSmoke[i].radius, gSmoke[i].strength, aspect, pRender_screen, pDepth_buffer, gShade_list[gSmoke[i].type & 0xf], pCamera);
             }
             if (gSmoke[i].pipe_me) {
                 AddSmokeToPipingSession(i, gSmoke[i].type, &gSmoke[i].pos, gSmoke[i].radius, gSmoke[i].strength);
@@ -10697,8 +10699,11 @@ int C2_HOOK_FASTCALL SetPixelmap(br_material* pMaterial) {
 }
 
 // FUNCTION: CARMA2_HW 0x004f8f30
+/* Cloaking powerup, called every frame per cloaked car (PeriodicCloaking): casts a short ray straight down from the
+ * car's centre of mass against the faces gathered around it and, when the ground texture under the car changed,
+ * re-skins every car material with it (SetPixelmap via gRecalc_mass_car). TurnOffCloaking undoes it through
+ * RestoreCarPixelmaps. The non-matching build used to only make the car translucent (BlendifyCar) instead. */
 void C2_HOOK_FASTCALL DoCamouflageThing(tCar_spec* pCar) {
-#ifdef CARPOCALYPSE2_MATCHING
     br_vector3 direction;
     br_vector3 position;
     br_vector3 collision_position;
@@ -10718,9 +10723,6 @@ void C2_HOOK_FASTCALL DoCamouflageThing(tCar_spec* pCar) {
         gRecalc_mass_car = pCar;
         ForEveryCarMaterial(pCar, SetPixelmap, 1);
     }
-#else
-    BlendifyCar(pCar);
-#endif
 }
 
 // DoSolidGraniteThing
@@ -10757,61 +10759,57 @@ int C2_HOOK_FASTCALL ResetFoxLighting(br_material* pMaterial) {
 // RestorePixelmap
 
 // FUNCTION: CARMA2_HW 0x004f9620
+/* Undoes RecalculateCarMassMomentOfInertia (net mass-multiplier "solid green") and DoCamouflageThing: re-enables
+ * every funkotronic of pCar_spec (model actor tree via ActorFunks, then the smashables of both crush-bit lists),
+ * puts each car material's own colour map back (RestorePixelmap reads the map SmoothlySetCarMaterialFlags stashed
+ * in material->user at load) and forgets the override map in field_0x1960.
+ * Walks tCar_bit_spec / tCar_crush_smashable_part by element: the asm's 0x14 / 0x7c strides are x86-only. */
 void C2_NAKED C2_HOOK_FASTCALL RestoreCarPixelmaps(tCar_spec* pCar_spec) {
 #ifndef CARPOCALYPSE2_MATCHING
-#ifndef CARPOCALYPSE2_MATCHING
-    UnBlendifyCar(pCar_spec);
-#else
-    tCarFunks_master* funks;
     int i;
     int j;
-    int funk_index;
-
-    funks = (tCarFunks_master*)*(void**)((char*)pCar_spec + 0x18d4);
+    tCar_crush_spec* spec = pCar_spec->car_crush_spec;
+    br_actor* actor;
+    tUser_crush_data* user;
+    tCar_crush_buffer_entry* crush;
 
     DRActorEnumRecurse(pCar_spec->car_model_actor, ActorFunks, (void*)MasterEnableFunkotronic);
-
-    for (i = 0; i < funks->count_0x270; i++) {
-        br_actor* bit_actor = funks->bit_0x274[i].field_0x0;
-
-        if (bit_actor->user != NULL) {
-            tFunk_list* funk_list = ((tFunk_container*)bit_actor->user)->funk_list;
-
-            if (funk_list != NULL) {
-                if (funk_list->funk_records != NULL) {
-                    for (j = 0; j < funk_list->funk_count; j++) {
-                        funk_index = j[funk_list->funk_records].funk_index;
-                        if (funk_index >= 0) {
-                            MasterEnableFunkotronic(funk_index);
-                        }
-                    }
-                }
+    for (i = 0; i < spec->field_0x270; i++) {
+        actor = spec->field_0x274[i].field_0x0;
+        user = (tUser_crush_data*)actor->user;
+        if (user == NULL) {
+            continue;
+        }
+        crush = user->crush_data;
+        if (crush == NULL || crush->smashables == NULL) {
+            continue;
+        }
+        for (j = 0; j < crush->count_smashables; j++) {
+            int funk_index = crush->smashables[j].funk;
+            if (funk_index >= 0) {
+                MasterEnableFunkotronic(funk_index);
             }
         }
     }
-
-    for (i = 0; i < funks->count_0x2b0; i++) {
-        br_actor* bit_actor = funks->bit_0x2b4[i].field_0x0;
-
-        if (bit_actor->user != NULL) {
-            tFunk_list* funk_list = ((tFunk_container*)bit_actor->user)->funk_list;
-
-            if (funk_list != NULL) {
-                if (funk_list->funk_records != NULL) {
-                    for (j = 0; j < funk_list->funk_count; j++) {
-                        funk_index = funk_list->funk_records[j].funk_index;
-                        if (funk_index >= 0) {
-                            MasterEnableFunkotronic(funk_index);
-                        }
-                    }
-                }
+    for (i = 0; i < spec->field_0x2b0; i++) {
+        actor = spec->field_0x2b4[i].field_0x0;
+        user = (tUser_crush_data*)actor->user;
+        if (user == NULL) {
+            continue;
+        }
+        crush = user->crush_data;
+        if (crush == NULL || crush->smashables == NULL) {
+            continue;
+        }
+        for (j = 0; j < crush->count_smashables; j++) {
+            int funk_index = crush->smashables[j].funk;
+            if (funk_index >= 0) {
+                MasterEnableFunkotronic(funk_index);
             }
         }
     }
-
     ForEveryCarMaterial(pCar_spec, RestorePixelmap, 1);
     pCar_spec->field_0x1960 = NULL;
-#endif
 #else
     __asm {
             sub esp, 0xc
@@ -10945,88 +10943,31 @@ void C2_NAKED C2_HOOK_FASTCALL RestoreCarPixelmaps(tCar_spec* pCar_spec) {
 // CmpSmokeZ
 
 // FUNCTION: CARMA2_HW 0x004f9fc0
+/* Builds the smoke billboard resources: gBlend_model (2-triangle quad spanning [-1,1] in x and y, so the
+ * actor's scale in RenderRecordedSmokeCircles is the circle radius), gBlend_model2 (the glow variant used for
+ * gShade_list[7]: the same quad split at y=0 plus a strip down to y=-0.25), the shared gBlend_actor parked
+ * under gDont_render_actor, and one blended material per gBR_smoke_structs slot textured with SMOKE.PIX.
+ * UVs stop one texel short of the map edge (1 - 1/size) like the original. Lifted from the asm. */
 void C2_NAKED C2_HOOK_FASTCALL InitSmokeStuff(void) {
 #ifndef CARPOCALYPSE2_MATCHING
-#ifndef CARPOCALYPSE2_MATCHING
     br_pixelmap* pm;
     tPath_name path;
     int i;
-
-    gBlend_model = BrModelAllocate("BlendModel", 4, 2);
-    gBlend_model->flags |= BR_MODF_UPDATEABLE;
-    BrVector3SetFloat(&gBlend_model->vertices[0].p, -0.5f, 0.f, 0.f);
-    BrVector3SetFloat(&gBlend_model->vertices[1].p, 0.5f, 0.f, 0.f);
-    BrVector3SetFloat(&gBlend_model->vertices[2].p, 0.5f, 1.f, 0.f);
-    BrVector3SetFloat(&gBlend_model->vertices[3].p, -0.5f, 1.f, 0.f);
-    BrVector2Set(&gBlend_model->vertices[0].map, 0.f, 1.f);
-    BrVector2Set(&gBlend_model->vertices[1].map, 1.f, 1.f);
-    BrVector2Set(&gBlend_model->vertices[2].map, 1.f, 0.f);
-    BrVector2Set(&gBlend_model->vertices[3].map, 0.f, 0.f);
-    gBlend_model->faces[0].vertices[0] = 0;
-    gBlend_model->faces[0].vertices[1] = 1;
-    gBlend_model->faces[0].vertices[2] = 2;
-    gBlend_model->faces[1].vertices[0] = 0;
-    gBlend_model->faces[1].vertices[1] = 2;
-    gBlend_model->faces[1].vertices[2] = 3;
-    BrModelAdd(gBlend_model);
-
-    gBlend_model2 = BrModelAllocate("BlendModel2", 4, 2);
-    gBlend_model2->flags |= BR_MODF_UPDATEABLE;
-    BrVector3SetFloat(&gBlend_model2->vertices[0].p, -0.5f, 0.f, 0.f);
-    BrVector3SetFloat(&gBlend_model2->vertices[1].p, 0.5f, 0.f, 0.f);
-    BrVector3SetFloat(&gBlend_model2->vertices[2].p, 0.5f, 1.f, 0.f);
-    BrVector3SetFloat(&gBlend_model2->vertices[3].p, -0.5f, 1.f, 0.f);
-    BrVector2Set(&gBlend_model2->vertices[0].map, 0.f, 1.f);
-    BrVector2Set(&gBlend_model2->vertices[1].map, 1.f, 1.f);
-    BrVector2Set(&gBlend_model2->vertices[2].map, 1.f, 0.f);
-    BrVector2Set(&gBlend_model2->vertices[3].map, 0.f, 0.f);
-    gBlend_model2->faces[0].vertices[0] = 0;
-    gBlend_model2->faces[0].vertices[1] = 1;
-    gBlend_model2->faces[0].vertices[2] = 2;
-    gBlend_model2->faces[1].vertices[0] = 0;
-    gBlend_model2->faces[1].vertices[1] = 2;
-    gBlend_model2->faces[1].vertices[2] = 3;
-    BrModelAdd(gBlend_model2);
-
-    gBlend_actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
-    gBlend_actor->render_style = BR_RSTYLE_FACES;
-    gBlend_actor->model = gBlend_model;
-
-    memcpy(path, "SMOKE.PIX", sizeof("SMOKE.PIX"));
-    pm = LoadPixelmap(path);
-    if (pm == NULL) {
-        FatalError(kFatalError_CantLoadPixelmapFile_S, path);
-    }
-    pm->map = gRender_palette;
-    BrMapAdd(pm);
-
-    for (i = 0; i < CARPOCALYPSE2_ASIZE(gBR_smoke_structs); i++) {
-        gBR_smoke_structs[i].material = BrMaterialAllocate(NULL);
-        gBR_smoke_structs[i].material->flags = BR_MATF_LIGHT | BR_MATF_PRELIT | BR_MATF_SMOOTH | BR_MATF_PERSPECTIVE;
-        gBR_smoke_structs[i].material->extra_prim = gSmoke_extra_prim;
-        gBR_smoke_structs[i].material->colour_map = pm;
-        BrMaterialAdd(gBR_smoke_structs[i].material);
-    }
-#else
-    br_pixelmap* pm;
-    tPath_name path;
-    int i;
+    br_scalar u_max;
+    br_scalar v_max;
 
     gBlend_model = BrModelAllocate("gBlend_model", 4, 2);
     gBlend_model2 = BrModelAllocate("gBlend_model2", 6, 4);
     gBlend_actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
-
-    for (i = 0; i < 35; i++) {
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gBR_smoke_structs); i++) {
         gBR_smoke_structs[i].material = BrMaterialAllocate("some smoke");
         if (gBR_smoke_structs[i].material == NULL) {
             break;
         }
     }
-
-    if (gBlend_model == NULL || i != 35 || gBlend_actor == NULL) {
+    if (gBlend_model == NULL || i != (int)CARPOCALYPSE2_ASIZE(gBR_smoke_structs) || gBlend_actor == NULL) {
         FatalError(kFatalError_OOM_S);
     }
-
     gBlend_actor->identifier = "gBlend_actor";
     gBlend_actor->model = gBlend_model;
 
@@ -11050,38 +10991,20 @@ void C2_NAKED C2_HOOK_FASTCALL InitSmokeStuff(void) {
     gBlend_model2->faces[3].vertices[1] = 4;
     gBlend_model2->faces[3].vertices[2] = 5;
 
-    gBlend_model->vertices[0].p.v[0] = -1.0f;
-    gBlend_model->vertices[0].p.v[1] = 1.0f;
-    gBlend_model->vertices[0].p.v[2] = 0.0f;
-    gBlend_model->vertices[1].p.v[0] = -1.0f;
-    gBlend_model->vertices[1].p.v[1] = -1.0f;
-    gBlend_model->vertices[1].p.v[2] = 0.0f;
-    gBlend_model->vertices[2].p.v[0] = 1.0f;
-    gBlend_model->vertices[2].p.v[1] = -1.0f;
-    gBlend_model->vertices[2].p.v[2] = 0.0f;
-    gBlend_model->vertices[3].p.v[0] = 1.0f;
-    gBlend_model->vertices[3].p.v[1] = 1.0f;
-    gBlend_model->vertices[3].p.v[2] = 0.0f;
+    BrVector3Set(&gBlend_model->vertices[0].p, -1.f, 1.f, 0.f);
+    BrVector3Set(&gBlend_model->vertices[1].p, -1.f, -1.f, 0.f);
+    BrVector3Set(&gBlend_model->vertices[2].p, 1.f, -1.f, 0.f);
+    BrVector3Set(&gBlend_model->vertices[3].p, 1.f, 1.f, 0.f);
 
-    gBlend_model2->vertices[0].p.v[0] = -1.0f;
-    gBlend_model2->vertices[0].p.v[1] = 1.0f;
-    gBlend_model2->vertices[0].p.v[2] = 0.0f;
-    gBlend_model2->vertices[1].p.v[0] = -1.0f;
-    gBlend_model2->vertices[1].p.v[1] = 0.0f;
-    gBlend_model2->vertices[1].p.v[2] = 0.0f;
-    gBlend_model2->vertices[2].p.v[0] = 1.0f;
-    gBlend_model2->vertices[2].p.v[1] = 0.0f;
-    gBlend_model2->vertices[2].p.v[2] = 0.0f;
-    gBlend_model2->vertices[3].p.v[0] = 1.0f;
-    gBlend_model2->vertices[3].p.v[1] = 1.0f;
-    gBlend_model2->vertices[3].p.v[2] = 0.0f;
-    gBlend_model2->vertices[4].p.v[0] = -1.0f;
-    gBlend_model2->vertices[4].p.v[1] = -0.25f;
-    gBlend_model2->vertices[4].p.v[2] = 0.0f;
-    gBlend_model2->vertices[5].p.v[0] = 1.0f;
-    gBlend_model2->vertices[5].p.v[1] = -0.25f;
-    gBlend_model2->vertices[5].p.v[2] = 0.0f;
+    BrVector3Set(&gBlend_model2->vertices[0].p, -1.f, 1.f, 0.f);
+    BrVector3Set(&gBlend_model2->vertices[1].p, -1.f, 0.f, 0.f);
+    BrVector3Set(&gBlend_model2->vertices[2].p, 1.f, 0.f, 0.f);
+    BrVector3Set(&gBlend_model2->vertices[3].p, 1.f, 1.f, 0.f);
+    BrVector3Set(&gBlend_model2->vertices[4].p, -1.f, -.25f, 0.f);
+    BrVector3Set(&gBlend_model2->vertices[5].p, 1.f, -.25f, 0.f);
 
+    /* KEEP_ORIGINAL makes BrModelAdd mark the models updateable, which RenderRecordedSmokeCircles needs for its
+     * per-frame BrModelUpdate(BR_MODU_VERTEX_COLOURS). */
     gBlend_model->flags |= BR_MODF_KEEP_ORIGINAL;
     gBlend_model2->flags |= BR_MODF_KEEP_ORIGINAL;
 
@@ -11090,43 +11013,36 @@ void C2_NAKED C2_HOOK_FASTCALL InitSmokeStuff(void) {
     if (pm == NULL) {
         FatalError(kFatalError_CantLoadPixelmapFile_S, path);
     }
-
     pm->map = gRender_palette;
     BrMapAdd(pm);
 
-    for (i = 0; i < 35; i++) {
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gBR_smoke_structs); i++) {
         gBR_smoke_structs[i].material->flags = BR_MATF_LIGHT | BR_MATF_PRELIT | BR_MATF_SMOOTH | BR_MATF_PERSPECTIVE;
-        gBR_smoke_structs[i].material->extra_prim = (br_token_value*)&gDAT_00660148;
+        /* The original points every material at its 32-bit token blob 0x00660148; gSmoke_extra_prim is the
+         * typed copy that is also valid where br_value is 8 bytes (see its definition). */
+        gBR_smoke_structs[i].material->extra_prim = gSmoke_extra_prim;
         gBR_smoke_structs[i].material->colour_map = pm;
         BrMaterialAdd(gBR_smoke_structs[i].material);
     }
 
-    gBlend_model->vertices[0].map.v[0] = 0.0f;
-    gBlend_model->vertices[0].map.v[1] = 100.0f - 100.0f / (br_scalar)pm->height;
-    gBlend_model->vertices[1].map.v[0] = 0.0f;
-    gBlend_model->vertices[1].map.v[1] = 0.0f;
-    gBlend_model->vertices[2].map.v[0] = 100.0f - 100.0f / (br_scalar)pm->width;
-    gBlend_model->vertices[2].map.v[1] = 0.0f;
-    gBlend_model->vertices[3].map.v[0] = 100.0f - 100.0f / (br_scalar)pm->width;
-    gBlend_model->vertices[3].map.v[1] = 100.0f - 100.0f / (br_scalar)pm->height;
+    u_max = gFLOAT_0058afdc - gFLOAT_0058afdc / (br_scalar)pm->width;
+    v_max = gFLOAT_0058afdc - gFLOAT_0058afdc / (br_scalar)pm->height;
 
-    gBlend_model2->vertices[0].map.v[0] = 0.0f;
-    gBlend_model2->vertices[0].map.v[1] = 100.0f - 100.0f / (br_scalar)pm->height;
-    gBlend_model2->vertices[1].map.v[0] = 0.0f;
-    gBlend_model2->vertices[1].map.v[1] = 0.5f;
-    gBlend_model2->vertices[2].map.v[0] = 100.0f - 100.0f / (br_scalar)pm->width;
-    gBlend_model2->vertices[2].map.v[1] = 0.5f;
-    gBlend_model2->vertices[3].map.v[0] = 100.0f - 100.0f / (br_scalar)pm->width;
-    gBlend_model2->vertices[3].map.v[1] = 100.0f - 100.0f / (br_scalar)pm->height;
-    gBlend_model2->vertices[4].map.v[0] = 0.0f;
-    gBlend_model2->vertices[4].map.v[1] = 0.0f;
-    gBlend_model2->vertices[5].map.v[0] = 100.0f - 100.0f / (br_scalar)pm->width;
-    gBlend_model2->vertices[5].map.v[1] = 0.0f;
+    BrVector2Set(&gBlend_model->vertices[0].map, 0.f, v_max);
+    BrVector2Set(&gBlend_model->vertices[1].map, 0.f, 0.f);
+    BrVector2Set(&gBlend_model->vertices[2].map, u_max, 0.f);
+    BrVector2Set(&gBlend_model->vertices[3].map, u_max, v_max);
+
+    BrVector2Set(&gBlend_model2->vertices[0].map, 0.f, v_max);
+    BrVector2Set(&gBlend_model2->vertices[1].map, 0.f, .5f);
+    BrVector2Set(&gBlend_model2->vertices[2].map, u_max, .5f);
+    BrVector2Set(&gBlend_model2->vertices[3].map, u_max, v_max);
+    BrVector2Set(&gBlend_model2->vertices[4].map, 0.f, 0.f);
+    BrVector2Set(&gBlend_model2->vertices[5].map, u_max, 0.f);
 
     BrModelAdd(gBlend_model);
     BrModelAdd(gBlend_model2);
     BrActorAdd(gDont_render_actor, gBlend_actor);
-#endif
 #else
     __asm {
             sub esp, 0x104
