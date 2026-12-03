@@ -8603,7 +8603,6 @@ void C2_HOOK_FASTCALL NetLeaveGameLowLevel(void) {
 // FUNCTION: CARMA2_HW 0x0049dc90
 void C2_NAKED C2_HOOK_FASTCALL NetLeaveGame(tNet_game_details* pNet_game) {
 #ifndef CARPOCALYPSE2_MATCHING
-#ifndef CARPOCALYPSE2_MATCHING
     tNet_message* message;
     int i;
 
@@ -8623,27 +8622,6 @@ void C2_NAKED C2_HOOK_FASTCALL NetLeaveGame(tNet_game_details* pNet_game) {
     DisposeNetStorageSpace();
     NetDisposeGameDetails(pNet_game);
     gCurrent_net_game = NULL;
-#else
-    tNet_message* message;
-    int i;
-
-    if (gNet_mode != eNet_mode_none) {
-        for (i = 0; i < gNumber_of_net_players; i++) {
-            if (i != gThis_net_player_index) {
-                message = NetBuildMessage(NET_MSG_LEAVE, 0);
-                NetReallySendMessageToPlayer(gCurrent_net_game, message, gNet_players[i].ID);
-            }
-        }
-        NetLeaveGameLowLevel();
-    }
-    gNet_mode = eNet_mode_none;
-    gNet_mode_of_last_game = eNet_mode_none;
-    gNumber_of_net_players = 0;
-    gThis_net_player_index = 0;
-    DisposeNetStorageSpace();
-    NetDisposeGameDetails(pNet_game);
-    gCurrent_net_game = NULL;
-#endif
 #else
     __asm {
             sub esp, 0x108
@@ -11242,7 +11220,6 @@ void C2_NAKED C2_HOOK_FASTCALL NetReceiveAndProcessMessages(void) {
 // FUNCTION: CARMA2_HW 0x004a4ac0
 void C2_NAKED C2_HOOK_FASTCALL BroadcastStatus(void) {
 #ifndef CARPOCALYPSE2_MATCHING
-#ifndef CARPOCALYPSE2_MATCHING
     tNet_message* message;
     tNet_game_player_info* player;
     int i;
@@ -11259,24 +11236,6 @@ void C2_NAKED C2_HOOK_FASTCALL BroadcastStatus(void) {
         message->contents.raw.data[0] = (tU8)player->player_status;
         NetReallySendMessageToPlayer(gCurrent_net_game, message, gNet_players[i].ID);
     }
-#else
-    tNet_message* message;
-    tNet_game_player_info* player;
-    int i;
-
-    if (gNet_mode == eNet_mode_none) {
-        return;
-    }
-    player = &gNet_players[gThis_net_player_index];
-    for (i = 0; i < gNumber_of_net_players; i++) {
-        if (i == gThis_net_player_index) {
-            continue;
-        }
-        message = NetBuildMessage(NET_MSG_STATUS, 0);
-        message->contents.raw.data[0] = (tU8)player->player_status;
-        NetReallySendMessageToPlayer(gCurrent_net_game, message, gNet_players[i].ID);
-    }
-#endif
 #else
     __asm {
             mov eax, dword ptr [gNet_mode]
@@ -11526,7 +11485,6 @@ void C2_NAKED C2_HOOK_FASTCALL BroadcastStatus(void) {
 // FUNCTION: CARMA2_HW 0x004a4da0
 void C2_NAKED C2_HOOK_FASTCALL CheckForDisappearees(void) {
 #ifndef CARPOCALYPSE2_MATCHING
-#ifndef CARPOCALYPSE2_MATCHING
     tU32 now;
     int i;
 
@@ -11536,17 +11494,6 @@ void C2_NAKED C2_HOOK_FASTCALL CheckForDisappearees(void) {
             gNet_players[i].player_status = ePlayer_status_not_responding;
         }
     }
-#else
-    tU32 now;
-    int i;
-
-    now = PDGetTotalTime();
-    for (i = 0; i < gNumber_of_net_players; i++) {
-        if (i != gThis_net_player_index && now - gNet_players[i].last_heard_from_him > 60000) {
-            gNet_players[i].player_status = ePlayer_status_not_responding;
-        }
-    }
-#endif
 #else
     __asm {
             sub esp, 0x110
@@ -12290,7 +12237,6 @@ void C2_NAKED C2_HOOK_FASTCALL NetService(int pIn_race) {
 // FUNCTION: CARMA2_HW 0x004a57e0
 void C2_NAKED C2_HOOK_FASTCALL NetPlayerStatusChanged(tPlayer_status pNew_status) {
 #ifndef CARPOCALYPSE2_MATCHING
-#ifndef CARPOCALYPSE2_MATCHING
     if (gNet_mode == eNet_mode_none) {
         return;
     }
@@ -12299,16 +12245,6 @@ void C2_NAKED C2_HOOK_FASTCALL NetPlayerStatusChanged(tPlayer_status pNew_status
     }
     gNet_players[gThis_net_player_index].player_status = pNew_status;
     BroadcastStatus();
-#else
-    if (gNet_mode == eNet_mode_none) {
-        return;
-    }
-    if (gNet_players[gThis_net_player_index].player_status == pNew_status) {
-        return;
-    }
-    gNet_players[gThis_net_player_index].player_status = pNew_status;
-    BroadcastStatus();
-#endif
 #else
     __asm {
             sub esp, 0x10
