@@ -1639,6 +1639,15 @@ typedef struct {
     br_bounds3 box;
     float globals[2];           /* gFLOAT_00692dd0 / dd4 after the call */
     int ret;
+    /* Only test_asm_physics_batch fills these (BuildPhysWorld zeroes them): */
+    tCollision_contact contacts[6];
+    tCollision_contact* contact_ptrs[6];
+    float factors[8];           /* FUN_004c0430's output */
+    tFace_ref faces[8];         /* loaded into / saved from gFace_list__car[0..8) */
+    br_material material[3];
+    char identifier[3][8];
+    tU8 scratch[256];           /* gPhysics_other_buffer for the scratch allocator */
+    int marks[2];               /* gINT_006940a0 and the scratch pointer's offset after the call */
 } tPhys_world;
 
 static tPhys_world g_pw;
@@ -1940,7 +1949,524 @@ static void test_asm_physics_leaves(void) {
         BuildUniversalJointAxes(&w->m[0], &w->m[1], &w->v[0], &w->v[1], &w->v[2], &w->v[3], &w->v[4], &w->v[5]),
         CALL_ASM_BuildUniversalJointAxes(&w->m[0], &w->m[1], &w->v[0], &w->v[1], &w->v[2], &w->v[3], &w->v[4], &w->v[5]));
 }
+
+/* ---- more physics.c routines vs the original asm (asm_physics_leaves.c): contact correction
+ * factors, placement face culling, pair overlap, grouping marks, joint frames, the scratch
+ * allocator, and the row updates of the joint solver ---- */
+
+int CALL_ASM_FUN_004c4850(float* pA, const float* pMatrix, int pFrom, int pTo, float* pB, const tU8* pPivot_indices);
+int CALL_ASM_FUN_004c4f40(float* pA, const float* pSource, int pCount, float* pB, const tU8* pTable);
+int CALL_ASM_FUN_004c5220(float* pParam1, float* pParam2, const float* pArg1, float* pArg2, const float* pArg3, const tU8* pArg4, int pArg5, void** pArg6, int pCount);
+int CALL_ASM_FUN_004bddd0(tPhysics_object* pObject1, tPhysics_object* pObject2);
+int CALL_ASM_FUN_004c0430(float* pFactors, void* pContact_list, int pCapacity, int pCount);
+int CALL_ASM_FUN_004b73a0(tPhysics_object* pObject, const br_matrix34* pParent_matrix, const br_matrix34* pRoot_matrix);
+int CALL_ASM_CullPlacementFaces(tPhysics_object* pObject, tPhysics_shape* pShape, br_matrix34* pMat);
+int CALL_ASM_TestPairOverlap(tPhysics_object* pObj1, tPhysics_object* pObj2);
+void* CALL_ASM_GetPhysicsScratchPointer(int pSize);
+int CALL_ASM_IncreasePhysicsScratchPointer(int pSize);
+/* not in physics.h: their real prototypes use physics.c-private types */
+extern void C2_HOOK_FASTCALL FUN_004c4f40(float* pA, const float* pSource, int pCount, float* pB, const tU8* pTable);
+extern void C2_HOOK_FASTCALL FUN_004c5220(float* pParam1, float* pParam2, const float* pArg1, float* pArg2, const float* pArg3, const tU8* pArg4, int pArg5, void** pArg6, int pCount);
+extern tFace_ref gFace_list__car[300];
+extern int gINT_006940a0;
+extern void* gPhysics_other_buffer;
+extern int gPhysics_other_buffer_capacity;
+extern void* gPhysics_scratch_ptr;
+
+/* The routine's inputs beyond BuildPhysWorld's, built from the seed alone (each side reseeds, as
+ * g_rng is not part of the snapshot) and pushed into the globals they live in. */
+static void PbPrepare(tPhys_world* w, unsigned int pSeed) {
+    static const char* const identifiers[3] = { "ROAD", "!WALL", ">GATE" };
+    br_vector3 centre;
+    int i;
+    int k;
+
+    g_rng = pSeed * 40503u + 99u;
+    for (i = 0; i < 3; i++) {
+        strcpy(w->identifier[i], identifiers[i]);
+        w->material[i].identifier = w->identifier[i];
+        w->o[i].field_0x1df = (tU8)((pSeed >> i) & 1);
+        /* small motion now and then, so FUN_004c0430 also takes its "no bad contact" path */
+        if (pSeed % 3 == 0) {
+            BrVector3Scale(&w->o[i].omega, &w->o[i].omega, 1e-3f);
+            BrVector3Scale(&w->o[i].velocity_car_space, &w->o[i].velocity_car_space, 1e-3f);
+        }
+    }
+    for (i = 0; i < 6; i++) {
+        tCollision_contact* c = &w->contacts[i];
+
+        c->object1 = &w->o[i % 3];
+        c->object2 = (pSeed + i) % 3 == 0 ? NULL : &w->o[(i + 1) % 3];
+        c->type = (pSeed + i) % 5 == 0 ? 0xb : ((pSeed + i) % 5 == 1 ? 5 : 1);
+        RandVec(&c->normal, 1.f);
+        BrVector3Normalise(&c->normal, &c->normal);
+        RandVec(&c->field_0x38, 1.f);
+        BrVector3Normalise(&c->field_0x38, &c->field_0x38);
+        RandVec(&c->r1, 1.f);
+        RandVec(&c->r2, 1.f);
+        c->impulse = Rand(0.f, 2.f);
+        c->field_0x10 = Rand(-.01f, .02f);
+        w->contact_ptrs[i] = c;
+    }
+    for (i = 0; i < 8; i++) {
+        w->factors[i] = -7.f;
+    }
+    /* faces around the actor, some well clear of the shape's box, some through it */
+    for (i = 0; i < 8; i++) {
+        tFace_ref* f = &w->faces[i];
+        br_vector3 e1;
+        br_vector3 e2;
+
+        for (k = 0; k < 3; k++) {
+            centre.v[k] = w->actor[0].t.t.mat.m[3][k] + Rand(-3.f, 3.f);
+        }
+        for (k = 0; k < 3; k++) {
+            RandVec(&f->v[k], 1.5f);
+            BrVector3Accumulate(&f->v[k], &centre);
+        }
+        BrVector3Sub(&e1, &f->v[1], &f->v[0]);
+        BrVector3Sub(&e2, &f->v[2], &f->v[0]);
+        BrVector3Cross(&f->normal, &e1, &e2);
+        BrVector3Normalise(&f->normal, &f->normal);
+        f->d = BrVector3Dot(&f->normal, &f->v[0]);
+        /* never NULL: the original dereferences a face's material (and its identifier) unconditionally
+         * on the keep path, as every track face has one */
+        f->material = &w->material[(pSeed + i) % 3];
+        f->flags = (pSeed + i) % 7 == 0 ? 0x80 : 0;
+    }
+    w->o[0].box_face_start = (int)(pSeed % 3);
+    w->o[0].box_face_end = w->o[0].box_face_start + (int)((pSeed / 3) % 6);
+    memcpy(gFace_list__car, w->faces, sizeof(w->faces));
+    /* object bounds (field_0xf4) that overlap about half the time, and a second shape list */
+    for (i = 0; i < 5; i++) {
+        RandBounds(&w->o[i].field_0xf4, 1.5f);
+        RandVec(&centre, 1.2f);
+        BrVector3Accumulate(&w->o[i].field_0xf4.min, &centre);
+        BrVector3Accumulate(&w->o[i].field_0xf4.max, &centre);
+    }
+    w->o[1].shape = (pSeed & 2) ? &w->shape[1] : NULL;
+    w->o[2].shape = (pSeed & 2) ? &w->shape[1] : &w->shape[0];
+    /* for half the worlds, o[1] and o[2] sit next to o[0] with collisions enabled, so that
+     * TestPairOverlap gets past FlagsAreGo and the bounds test to the shape edge tests */
+    if (pSeed & 4) {
+        for (i = 0; i < 3; i++) {
+            w->o[i].field_0x1a0 = 0;
+            w->o[i].field_0x1a4 = 0;
+            w->o[i].flags &= ~4;
+            if (i != 0) {
+                w->o[i].transform_matrix = w->o[0].transform_matrix;
+                for (k = 0; k < 3; k++) {
+                    w->o[i].transform_matrix.m[3][k] += Rand(-1.5f, 1.5f);
+                }
+            }
+        }
+    }
+    /* frame flags (0x400 needs a parent) and joint limits for FUN_004b73a0 */
+    for (i = 0; i < 5; i++) {
+        tPhysics_joint* j = PHYS_JOINT(w, i);
+
+        if (w->o[i].parent != NULL && ((pSeed >> (i + 3)) & 1)) {
+            w->o[i].flags |= 0x400;
+        }
+        j->count_limits = (int)((pSeed + i) % 3);
+        for (k = 0; k < j->count_limits; k++) {
+            RandVec(&j->limits[k].child, 1.f);
+            RandVec(&j->limits[k].parent, 1.f);
+        }
+    }
+    /* grouping state for FUN_004bddd0: objects that share a non-zero mark form one ring through
+     * field183_0x1d8 (it walks the ring to relabel a group), unmarked ones are in none */
+    {
+        tPhysics_object* first[3] = { NULL, NULL, NULL };
+        tPhysics_object* last[3] = { NULL, NULL, NULL };
+
+        for (i = 0; i < 5; i++) {
+            int g = (int)((pSeed >> (2 * i)) % 3);
+
+            w->o[i].field_0x1dc = g == 0 ? 0 : (tU8)(g + 2 * (int)(pSeed % 3));
+            w->o[i].field183_0x1d8 = NULL;
+            if (g != 0) {
+                if (last[g] != NULL) {
+                    last[g]->field183_0x1d8 = &w->o[i];
+                } else {
+                    first[g] = &w->o[i];
+                }
+                last[g] = &w->o[i];
+            }
+        }
+        for (i = 1; i < 3; i++) {
+            if (last[i] != NULL) {
+                last[i]->field183_0x1d8 = first[i];
+            }
+        }
+    }
+    gINT_006940a0 = 7 + (int)(pSeed % 5);
+    gPhysics_other_buffer = w->scratch;
+    gPhysics_other_buffer_capacity = sizeof(w->scratch);
+    gPhysics_scratch_ptr = w->scratch + 4 * (pSeed % 32);
+}
+
+/* What the routine left in the globals, copied into the world for the comparison. */
+static void PbCapture(tPhys_world* w) {
+    memcpy(w->faces, gFace_list__car, sizeof(w->faces));
+    w->marks[0] = gINT_006940a0;
+    w->marks[1] = (int)((tU8*)gPhysics_scratch_ptr - w->scratch);
+}
+
+#define PB_DIFF(NAME, C_CALL, ASM_CALL)                                  \
+    PHYS_DIFF(NAME, (PbPrepare(w, seed_), C_CALL, PbCapture(w)),         \
+        (PbPrepare(w, seed_), ASM_CALL, PbCapture(w)))
+
+/* Each routine: C port and original asm agree on 3000 random worlds. */
+static void test_asm_physics_batch(void) {
+    static tFace_ref saved_faces[8];
+    void* saved_buffer = gPhysics_other_buffer;
+    void* saved_ptr = gPhysics_scratch_ptr;
+    int saved_capacity = gPhysics_other_buffer_capacity;
+    int saved_mark = gINT_006940a0;
+
+    memcpy(saved_faces, gFace_list__car, sizeof(saved_faces));
+    PB_DIFF("FUN_004c0430",
+        w->ret = FUN_004c0430(w->factors, w->contact_ptrs, 8, 1 + (int)(seed_ % 6)),
+        w->ret = CALL_ASM_FUN_004c0430(w->factors, w->contact_ptrs, 8, 1 + (int)(seed_ % 6)));
+    PB_DIFF("CullPlacementFaces",
+        w->ret = CullPlacementFaces(&w->o[0], &w->shape[0], &w->m[0]),
+        w->ret = CALL_ASM_CullPlacementFaces(&w->o[0], &w->shape[0], &w->m[0]));
+    PB_DIFF("TestPairOverlap",
+        w->ret = TestPairOverlap(&w->o[(seed_ / 2) % 3], &w->o[1 + seed_ % 2]),
+        w->ret = CALL_ASM_TestPairOverlap(&w->o[(seed_ / 2) % 3], &w->o[1 + seed_ % 2]));
+    /* never a NULL second object: the original reads pObject2->parent first (its NULL branch is dead) */
+    PB_DIFF("FUN_004bddd0",
+        FUN_004bddd0(&w->o[(seed_ / 5) % 3], &w->o[seed_ % 5]),
+        CALL_ASM_FUN_004bddd0(&w->o[(seed_ / 5) % 3], &w->o[seed_ % 5]));
+    PB_DIFF("FUN_004b73a0",
+        FUN_004b73a0(&w->o[0], &w->m[0], &w->m[1]),
+        CALL_ASM_FUN_004b73a0(&w->o[0], &w->m[0], &w->m[1]));
+    PB_DIFF("GetPhysicsScratchPointer",
+        w->ret = (int)((tU8*)GetPhysicsScratchPointer(4 * (int)(seed_ % 30)) - w->scratch),
+        w->ret = (int)((tU8*)CALL_ASM_GetPhysicsScratchPointer(4 * (int)(seed_ % 30)) - w->scratch));
+    PB_DIFF("IncreasePhysicsScratchPointer",
+        IncreasePhysicsScratchPointer(4 * (int)(seed_ % 30)),
+        CALL_ASM_IncreasePhysicsScratchPointer(4 * (int)(seed_ % 30)));
+    memcpy(gFace_list__car, saved_faces, sizeof(saved_faces));
+    gPhysics_other_buffer = saved_buffer;
+    gPhysics_scratch_ptr = saved_ptr;
+    gPhysics_other_buffer_capacity = saved_capacity;
+    gINT_006940a0 = saved_mark;
+}
+
+/* FUN_004c5220's per-group block: the layout of physics.c's private tPhysics_group_data (x86). */
+typedef struct {
+    int count;
+    void* data;
+    tU8 unknown[0x14 - 0x8];
+    float* field_0x14;
+    float* field_0x18;
+} tPs_group;
+
+/* The joint solver's 100-wide row-major systems (only the top-left pTo x pTo block is live). */
+typedef struct {
+    float a[100 * 100];
+    float b[100 * 100];
+    float src[100 * 100];
+    tU8 table[100];
+    float out[16];
+    float rhs[100];
+    tPs_group groups[3];
+    void* group_ptrs[3];
+    float group_rows[3][2][16];
+    int from;
+    int to;
+    int group_count;
+} tPs_world;
+
+static tPs_world g_ps;
+static tPs_world g_ps_snapshot;
+static tPs_world g_ps_c;
+
+/* A random system of pTo <= 12 rows with a permutation table, and up to three groups that
+ * together cover at most pTo rows (FUN_004c5220 hands the rest to FUN_004c4850 / FUN_004c4f40). */
+static void BuildPsWorld(unsigned int pSeed) {
+    tPs_world* w = &g_ps;
+    int i;
+    int j;
+    int total;
+
+    memset(w, 0, sizeof(*w));
+    g_rng = pSeed * 2246822519u + 3u;
+    w->from = (int)(pSeed % 6);
+    w->to = w->from + 1 + (int)((pSeed / 6) % 6);
+    for (i = 0; i < 100; i++) {
+        w->table[i] = (tU8)i;
+    }
+    for (i = 0; i < w->to + 2; i++) {
+        int k = (int)(Rand(0.f, 15.99f));
+        tU8 t = w->table[i];
+        w->table[i] = w->table[k];
+        w->table[k] = t;
+    }
+    for (i = 0; i < 16; i++) {
+        for (j = 0; j < 16; j++) {
+            w->a[i * 100 + j] = Rand(-1.f, 1.f);
+            w->b[i * 100 + j] = Rand(-1.f, 1.f);
+            w->src[i * 100 + j] = Rand(-1.f, 1.f);
+        }
+        w->rhs[i] = Rand(-3.f, 3.f);
+    }
+    /* well-conditioned B: diagonally dominant, as the solver's Q/R factors are */
+    for (i = 0; i < 16; i++) {
+        w->b[i * 101] += 3.f;
+        w->src[i * 101] += 3.f;
+    }
+    w->group_count = 1 + (int)(pSeed % 3);
+    total = 0;
+    for (i = 0; i < w->group_count; i++) {
+        tPs_group* g = &w->groups[i];
+        int count = 1 + (int)((pSeed >> (2 * i)) % 3);
+
+        if (total + count > w->to) {
+            count = w->to - total;
+        }
+        g->count = count;
+        g->field_0x14 = w->group_rows[i][0];
+        g->field_0x18 = w->group_rows[i][1];
+        for (j = 0; j < 16; j++) {
+            w->group_rows[i][0][j] = Rand(-1.f, 1.f);
+            w->group_rows[i][1][j] = Rand(-1.f, 1.f);
+        }
+        w->group_ptrs[i] = g;
+        total += count;
+    }
+}
+
+static int ComparePsWorlds(const char* pName, unsigned int pSeed) {
+    const unsigned int* a = (const unsigned int*)&g_ps_c;
+    const unsigned int* b = (const unsigned int*)&g_ps;
+    size_t i;
+
+    for (i = 0; i < sizeof(tPs_world) / 4; i++) {
+        unsigned int ea = (a[i] >> 23) & 0xff;
+        unsigned int eb = (b[i] >> 23) & 0xff;
+        float fa;
+        float fb;
+
+        if (a[i] == b[i]) {
+            continue;
+        }
+        memcpy(&fa, &a[i], 4);
+        memcpy(&fb, &b[i], 4);
+        if ((a[i] << 1 == 0 || (ea >= 0x20 && ea < 0xa0)) && (b[i] << 1 == 0 || (eb >= 0x20 && eb < 0xa0))
+            && fabs(fa - fb) <= 1e-5 + 1e-4 * fabs(fb)) {
+            continue;
+        }
+        printf("FAIL %s: %s seed %u: solver world byte 0x%x (b at 0x%x, src at 0x%x, table at 0x%x): C 0x%08x (%g), asm 0x%08x (%g)\n",
+            g_test, pName, pSeed, (unsigned)(i * 4), (unsigned)offsetof(tPs_world, b), (unsigned)offsetof(tPs_world, src),
+            (unsigned)offsetof(tPs_world, table), a[i], fa, b[i], fb);
+        g_failed = 1;
+        return 0;
+    }
+    return 1;
+}
+
+#define PS_DIFF(NAME, C_CALL, ASM_CALL)                           \
+    do {                                                          \
+        unsigned int seed_;                                       \
+        int bad_ = 0;                                             \
+        for (seed_ = 1; seed_ <= 1500 && bad_ < 3; seed_++) {     \
+            tPs_world* w = &g_ps;                                 \
+            BuildPsWorld(seed_);                                  \
+            g_ps_snapshot = g_ps;                                 \
+            C_CALL;                                               \
+            g_ps_c = g_ps;                                        \
+            g_ps = g_ps_snapshot;                                 \
+            ASM_CALL;                                             \
+            if (!ComparePsWorlds(NAME, seed_)) {                  \
+                bad_++;                                           \
+            }                                                     \
+        }                                                         \
+    } while (0)
+
+/* The joint solver's row updates: C port and original asm agree on 1500 random systems each
+ * (each world is ~120 KB, so fewer seeds than the small benches; every from/to pair is covered). */
+static void test_asm_physics_solver(void) {
+    PS_DIFF("FUN_004c4850",
+        FUN_004c4850(w->a, w->src, w->from, w->to, w->b, w->table),
+        CALL_ASM_FUN_004c4850(w->a, w->src, w->from, w->to, w->b, w->table));
+    PS_DIFF("FUN_004c4f40",
+        FUN_004c4f40(w->a, w->src, w->to - 1, w->b, w->table),
+        CALL_ASM_FUN_004c4f40(w->a, w->src, w->to - 1, w->b, w->table));
+    PS_DIFF("FUN_004c5220",
+        FUN_004c5220(w->a, w->b, w->src, w->out, w->rhs, w->table, w->to, w->group_ptrs, w->group_count),
+        CALL_ASM_FUN_004c5220(w->a, w->b, w->src, w->out, w->rhs, w->table, w->to, w->group_ptrs, w->group_count));
+}
 #endif
+
+/* ---- CullPlacementFaces (0x00423320): the same function as raycast.c's FUN_00423320 ---- */
+
+extern tFace_ref gFace_list__car[300];
+
+/* Triangle a, b, c (counter-clockwise seen from its front) with plane normal and d. */
+static void MakeCullFace(tFace_ref* f, float ax, float ay, float az, float bx, float by, float bz,
+    float cx, float cy, float cz, br_material* pMaterial, int pFlags) {
+    br_vector3 e1;
+    br_vector3 e2;
+
+    memset(f, 0, sizeof(*f));
+    BrVector3Set(&f->v[0], ax, ay, az);
+    BrVector3Set(&f->v[1], bx, by, bz);
+    BrVector3Set(&f->v[2], cx, cy, cz);
+    BrVector3Sub(&e1, &f->v[1], &f->v[0]);
+    BrVector3Sub(&e2, &f->v[2], &f->v[0]);
+    BrVector3Cross(&f->normal, &e1, &e2);
+    BrVector3Normalise(&f->normal, &f->normal);
+    f->d = BrVector3Dot(&f->normal, &f->v[0]);
+    f->material = pMaterial;
+    f->flags = pFlags;
+}
+
+/* A unit-half-size box body with its actor at (0, 1, 0), and five track faces: the ground just
+ * under it ("ROAD", flagged from an earlier cull), the same ground as a "!WALL" and a ">GATE"
+ * (pass-through materials), the ground far below, and a ground triangle beside the box. */
+static void CullScene(tPhysics_object* pObj, br_actor* pActor, tPhysics_shape* pShape, br_material* pMaterials) {
+    static char road[] = "ROAD";
+    static char wall[] = "!WALL";
+    static char gate[] = ">GATE";
+
+    memset(pObj, 0, sizeof(*pObj));
+    memset(pActor, 0, sizeof(*pActor));
+    memset(pShape, 0, sizeof(*pShape));
+    memset(pMaterials, 0, 3 * sizeof(*pMaterials));
+    pMaterials[0].identifier = road;
+    pMaterials[1].identifier = wall;
+    pMaterials[2].identifier = gate;
+    pObj->actor = pActor;
+    BrMatrix34Translate(&pActor->t.t.mat, 0.f, 1.f, 0.f);
+    pObj->transform_matrix = pActor->t.t.mat;
+    pShape->common.type = kCollisionShapeType_Box;
+    BrVector3Set(&pShape->common.bb.min, -1.f, -1.f, -1.f);
+    BrVector3Set(&pShape->common.bb.max, 1.f, 1.f, 1.f);
+    MakeCullFace(&gFace_list__car[0], -5.f, .5f, 5.f, 5.f, .5f, 5.f, 0.f, .5f, -5.f, &pMaterials[0], 0x80);
+    MakeCullFace(&gFace_list__car[1], -5.f, .5f, 5.f, 5.f, .5f, 5.f, 0.f, .5f, -5.f, &pMaterials[1], 0);
+    MakeCullFace(&gFace_list__car[2], -5.f, .5f, 5.f, 5.f, .5f, 5.f, 0.f, .5f, -5.f, &pMaterials[2], 0);
+    MakeCullFace(&gFace_list__car[3], -5.f, -9.f, 5.f, 5.f, -9.f, 5.f, 0.f, -9.f, -5.f, &pMaterials[0], 0);
+    MakeCullFace(&gFace_list__car[4], 20.f, .5f, 5.f, 30.f, .5f, 5.f, 25.f, .5f, -5.f, &pMaterials[0], 0);
+    pObj->box_face_start = 0;
+    pObj->box_face_end = 5;
+}
+
+/* Invariant: CullPlacementFaces keeps (counts and unflags) the faces whose plane crosses the
+ * shape's world box, flags the rest 0x80, flags kept '!' and '>' faces without counting them, and
+ * leaves the same faces and bounds as FUN_00423320, whose asm is the same code. A triangle in a
+ * crossing plane but beside the box is kept too: the original's per-axis vertex test sets 0x80,
+ * but the keep path clears it again (L0042364a: `and dl, 0x7f`). The old C body culled every face
+ * here (its per-axis slab test rejects any plane with a zero normal component, i.e. all flat
+ * ground), flagged none of them, and shifted the refreshed bounds into the world frame. */
+static void test_cull_placement_faces(void) {
+    static tPhysics_object obj;
+    static br_actor actor;
+    static tPhysics_shape shape_a, shape_b;
+    static br_material materials[3];
+    static tFace_ref faces_a[5];
+    br_matrix34 identity;
+    int count_a;
+    int count_b;
+
+    BrMatrix34Identity(&identity);
+    CullScene(&obj, &actor, &shape_a, materials);
+    count_a = CullPlacementFaces(&obj, &shape_a, &identity);
+    memcpy(faces_a, gFace_list__car, sizeof(faces_a));
+    CullScene(&obj, &actor, &shape_b, materials);
+    count_b = FUN_00423320(&obj, &shape_b, &identity);
+
+    ExpectNear("two faces kept", count_a, 2, 0.);
+    ExpectNear("the ground under the box is kept and unflagged", faces_a[0].flags & 0x80, 0, 0.);
+    ExpectNear("a kept '!' face is flagged", faces_a[1].flags & 0x80, 0x80, 0.);
+    ExpectNear("a kept '>' face is flagged", faces_a[2].flags & 0x80, 0x80, 0.);
+    ExpectNear("the ground far below is flagged", faces_a[3].flags & 0x80, 0x80, 0.);
+    ExpectNear("the triangle beside the box is kept (vertex test result discarded)", faces_a[4].flags & 0x80, 0, 0.);
+    ExpectNear("refreshed bounds stay in the shape's frame (min y)", shape_a.common.field_0x1c.min.v[1], -1., 1e-6);
+    ExpectNear("refreshed bounds stay in the shape's frame (max y)", shape_a.common.field_0x1c.max.v[1], 1., 1e-6);
+    ExpectNear("same count as FUN_00423320", count_a, count_b, 0.);
+    ExpectNear("same faces as FUN_00423320", memcmp(faces_a, gFace_list__car, sizeof(faces_a)), 0, 0.);
+    ExpectNear("same refreshed bounds as FUN_00423320",
+        memcmp(&shape_a.common.field_0x1c, &shape_b.common.field_0x1c, sizeof(br_bounds3)), 0, 0.);
+    memset(gFace_list__car, 0, sizeof(faces_a));
+}
+
+/* ---- GetPhysicsScratchPointer / IncreasePhysicsScratchPointer (0x004c5c70 / 0x004c5cb0) ---- */
+
+extern void* gPhysics_other_buffer;
+extern int gPhysics_other_buffer_capacity;
+extern void* gPhysics_scratch_ptr;
+
+/* Invariant: Get returns the current scratch pointer without moving it, Increase moves it by
+ * exactly pSize bytes, and a request that ends exactly at the buffer's end is allowed (the
+ * original tests ptr + size > end, with `jbe` passing equality). */
+static void test_physics_scratch_pointer(void) {
+    static tU8 buffer[64];
+    void* saved_buffer = gPhysics_other_buffer;
+    void* saved_ptr = gPhysics_scratch_ptr;
+    int saved_capacity = gPhysics_other_buffer_capacity;
+
+    gPhysics_other_buffer = buffer;
+    gPhysics_other_buffer_capacity = sizeof(buffer);
+    gPhysics_scratch_ptr = buffer + 8;
+    ExpectNear("Get returns the current pointer", (double)((tU8*)GetPhysicsScratchPointer(16) - buffer), 8., 0.);
+    ExpectNear("Get does not move it", (double)((tU8*)gPhysics_scratch_ptr - buffer), 8., 0.);
+    IncreasePhysicsScratchPointer(16);
+    ExpectNear("Increase moves it by the size", (double)((tU8*)gPhysics_scratch_ptr - buffer), 24., 0.);
+    ExpectNear("a request ending at the buffer end is allowed", (double)((tU8*)GetPhysicsScratchPointer(40) - buffer), 24., 0.);
+    IncreasePhysicsScratchPointer(40);
+    ExpectNear("the pointer reaches the end", (double)((tU8*)gPhysics_scratch_ptr - buffer), 64., 0.);
+    gPhysics_other_buffer = saved_buffer;
+    gPhysics_scratch_ptr = saved_ptr;
+    gPhysics_other_buffer_capacity = saved_capacity;
+}
+
+/* ---- FUN_004bddd0 (0x004bddd0): put two bodies' groups together ---- */
+
+extern int gINT_006940a0;
+
+/* Invariant: two ungrouped bodies get the next free mark (gINT_006940a0, then incremented) and
+ * form a ring of two through field183_0x1d8; a hinged child takes its parent's mark; joining a
+ * third, already grouped body relabels its whole ring with the first group's mark and splices
+ * the two rings into one. A body jointed to a parent stands for its root. */
+static void test_group_marks(void) {
+    static tPhysics_object a, b, c, d, child;
+    static float joint_raw[(sizeof(tPhysics_joint) + 3) / 4];
+    tPhysics_joint* hinge = (tPhysics_joint*)joint_raw;
+    int saved_mark = gINT_006940a0;
+
+    memset(&a, 0, sizeof(a));
+    memset(&b, 0, sizeof(b));
+    memset(&c, 0, sizeof(c));
+    memset(&d, 0, sizeof(d));
+    memset(&child, 0, sizeof(child));
+    memset(joint_raw, 0, sizeof(joint_raw));
+    hinge->type = eJoint_hinge;
+    child.parent = &a;
+    child.physics_joint1 = hinge;
+    a.child = &child;
+    gINT_006940a0 = 5;
+
+    FUN_004bddd0(&child, &b);
+    ExpectNear("the root takes the next mark", a.field_0x1dc, 5., 0.);
+    ExpectNear("the other body too", b.field_0x1dc, 5., 0.);
+    ExpectNear("the hinged child too", child.field_0x1dc, 5., 0.);
+    ExpectNear("the mark counter moves on", gINT_006940a0, 6., 0.);
+    ExpectNear("a ring of two", (double)(a.field183_0x1d8 == &b && b.field183_0x1d8 == &a), 1., 0.);
+
+    /* c and d: a second group of two, mark 6 */
+    FUN_004bddd0(&c, &d);
+    ExpectNear("second group's mark", c.field_0x1dc, 6., 0.);
+    FUN_004bddd0(&a, &c);
+    ExpectNear("the second group is relabelled", (double)(c.field_0x1dc == 5 && d.field_0x1dc == 5), 1., 0.);
+    ExpectNear("one ring of four", (double)(a.field183_0x1d8 == &c && c.field183_0x1d8 == &d && d.field183_0x1d8 == &b && b.field183_0x1d8 == &a), 1., 0.);
+    ExpectNear("joining groups takes no new mark", gINT_006940a0, 7., 0.);
+    FUN_004bddd0(&b, &d);
+    ExpectNear("bodies already in one group: nothing changes", (double)(a.field183_0x1d8 == &c && b.field183_0x1d8 == &a), 1., 0.);
+    gINT_006940a0 = saved_mark;
+}
 
 #define EXPECT_SAME_OFFSET(A, fa, B, fb) \
     ExpectNear(#A "." #fa " offset == " #B "." #fb, (double)offsetof(A, fa), (double)offsetof(B, fb), 0.0)
@@ -2100,8 +2626,13 @@ static const tTest g_tests[] = {
     { "phil_lifecycle_and_properties", test_phil_lifecycle_and_properties },
     { "passive_wakes_on_hit", test_passive_wakes_on_hit },
     { "zero_gravity", test_zero_gravity },
+    { "cull_placement_faces", test_cull_placement_faces },
+    { "physics_scratch_pointer", test_physics_scratch_pointer },
+    { "group_marks", test_group_marks },
 #if defined(_M_IX86)
     { "asm_physics_leaves", test_asm_physics_leaves },
+    { "asm_physics_batch", test_asm_physics_batch },
+    { "asm_physics_solver", test_asm_physics_solver },
 #endif
 };
 

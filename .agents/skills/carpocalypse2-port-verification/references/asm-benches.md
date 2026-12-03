@@ -14,8 +14,13 @@ original. `scripts/naked_status.py` lists what is covered; leaves (few callees) 
 
 ## Anatomy of a bench
 
-Existing ones to copy: `test_asm_collision_leaves` and `test_asm_hull` (collision_tests.c),
-`test_asm_physics_leaves` (physics_tests.c), `test_asm_fast_trig` (math_util_tests.c).
+Existing ones to copy:
+- `test_asm_collision_leaves`, `test_asm_hull` and `test_asm_contact_builders` (collision_tests.c)
+- `test_asm_physics_leaves`, `test_asm_physics_batch` and `test_asm_physics_solver` (physics_tests.c)
+- `test_asm_fast_trig` (math_util_tests.c)
+
+`PB_DIFF` (physics_tests.c) shows how to add inputs beyond the shared world. A per-routine prepare
+step reseeds its own RNG, because `g_rng` is not part of the snapshot, and runs on both sides.
 
 1. **A world struct** holding everything the routines read or write: objects, actors, shapes, joints,
    vectors, matrices, output slots, the return value. Pointers inside it point into it.
@@ -48,7 +53,13 @@ Existing ones to copy: `test_asm_collision_leaves` and `test_asm_hull` (collisio
    trace env var (`C2_TRACE` in collision_tests, `C2_PHYS_TRACE` in physics_tests): a crash otherwise
    eats every line and you cannot tell which routine died.
 5. Build build32 and run the bench alone (`c2_<suite>_tests.exe asm_`). Then the full build of both
-   trees and `ctest` on both (the x64 build compiles the bench out).
+   trees and `ctest` on both (the x64 build compiles the bench out). On Linux with no MSVC, run
+   `scripts/clang32_benches.sh c2_<suite>_tests` instead of build32.
+6. Count coverage once: how many worlds each routine actually changes, and the spread of its return
+   value. `CB_DIFF` prints "N/3000 worlds changed" under `C2_TRACE`. A routine that matches on every
+   seed but never returns 1 (`TestPairOverlap` before its worlds put bodies next to each other) or
+   never reaches its special case (`FUN_00425630`, edges touching at t = 1) has verified nothing.
+   Build inputs that reach the special case on purpose.
 
 ## When C and asm differ: bug, noise, or a bad test
 
@@ -66,7 +77,14 @@ Existing ones to copy: `test_asm_collision_leaves` and `test_asm_hull` (collisio
   (`InterpolateSingleObject`).
 - **Ties in exact arithmetic** (sums of distances on collinear points): rounding decides, and only an
   x87 emulation would match. Exclude that degenerate input in the test with a comment; don't loosen
-  the whole comparison.
+  the whole comparison. Examples:
+  - `CB_DIFF_SKIP` with `CbNearTangentEdges` drops near-tangent edge pairs, where the quadratic's
+    discriminant is about 1e-7 of b^2.
+  - `FUN_00425630`'s worlds put edge B a set margin off edge A's plane. Exactly touching edges leave
+    the normal's final sign flip to a dot product of about 1e-8.
+- **x87 precision control.** The original ran with the x87 at 53 bits (the MSVC CRT default). A
+  harness on Linux i386 starts at 64 bits and must set 0x27f first, as `clang32_benches.sh` does,
+  or the asm's in-register sums differ from the game's.
 - **Can't fix cheaply**: keep the C, add a `shortcut:` comment in the port and a documented looser
   tolerance for that routine only (`FUN_0045d920`).
 - **Crash or `exit`**: usually the world, not the port. `PhysicsError` calls `exit(code)`, so an exit
@@ -94,8 +112,9 @@ These are recorded as original quirks in `bug-patterns.md` too.
 
 ## Harness pitfalls
 
-- **Original addresses in the asm.** Always pass `--exe`: raw immediates, `_emit` operands and
-  `gMatch*` symbols then point at copies of the exe's bytes. A native global the original placed
+- **Original addresses in the asm.** Always pass `--exe`, or `--orig-from-benches 'src/carma2/tests/asm_*.c'`
+  when the exe is not at hand. Raw immediates, `_emit` operands and `gMatch*` symbols then point at
+  copies of the exe's bytes. A native global the original placed
   inside a table (`gTrig_006617d0` = sine table + 270 entries) still needs a `sed` in the regen script.
 - **Instruction lengths.** The extractor now emits VC5's 4-byte `mov [esp], reg` and 3-byte padding
   `lea`; any other length change shifts jump tables. `ASM_RelocateJumpTables()` != 0 means the layout
@@ -109,6 +128,13 @@ These are recorded as original quirks in `bug-patterns.md` too.
 - **Original over-reads.** `ConvexHull3D` copies all 300 scratch points: give the world buffers the
   original's sizes.
 - **Callbacks** handed to `qsort` or an enumerator are cdecl both ways: keep the native one.
-- **Existing coverage outside the benches**: `FUN_004c4850` / `FUN_004c4f40` / `FUN_004c3b60` /
-  `FUN_004bf490` were checked with recorded in-game inputs (0/5000 different), so `naked_status.py`
-  still lists the first two.
+- **Existing coverage outside the benches**: `FUN_004c3b60` / `FUN_004bf490` were checked with
+  recorded in-game inputs (0/5000 different). `FUN_004c4850` / `FUN_004c4f40` were too, and they now
+  have a bench (`asm_physics_solver`).
+- **Valid state, not just valid values.** Some routines walk structures that only make sense whole.
+  `FUN_004bddd0` walks rings through `field183_0x1d8`, so every object sharing a non-zero mark must
+  sit in one ring. Random pointers there crash the C and the asm alike.
+- **NULLs the original never checks.** A crash inside the extracted asm on some seed is often the
+  original dereferencing something the game never passes as NULL (`face->material` in
+  `FUN_00423320`, `pObject2` in `FUN_004bddd0`). Confirm it in the asm, keep those inputs non-NULL,
+  and note the quirk.

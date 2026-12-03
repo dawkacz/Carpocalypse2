@@ -7952,61 +7952,16 @@ int C2_HOOK_FASTCALL TestShapeEdgeIntersection(tPhysics_object* pCollision_info_
 // box-face range by plane distance. Faces whose material name starts with
 // '!' or '>' are sticky-marked 0x80 (later raycasts skip marked faces);
 // kept faces are counted. Returns the kept count.
+// The asm below is a second copy of raycast.c's FUN_00423320 (the original
+// has one function at 0x00423320), so the C path forwards to that port, as
+// CollectPlacementFaces does to FUN_004228b0. The C body this replaced was an
+// approximation (a padded per-axis plane-slab test against world-shifted
+// bounds, which rejects every plane with a zero normal component, e.g. flat
+// ground) that kept and flagged different faces from the original and left
+// different refreshed bounds.
 int C2_NAKED C2_HOOK_FASTCALL CullPlacementFaces(tPhysics_object* pObject, tPhysics_shape* pShape, br_matrix34* pMat) {
 #ifndef CARPOCALYPSE2_MATCHING
-    tFace_ref* face;
-    br_bounds3* bounds;
-    int count;
-    int i;
-    int j;
-    float d;
-
-    GetNewBoundingBox(&pShape->common.field_0x1c, &pShape->common.bb, pMat);
-    bounds = &pShape->common.field_0x1c;
-    /* The refreshed bounds are actor-relative; shift to world frame like the
-       original (which folds the actor translation in). */
-    for (i = 0; i < 3; i++) {
-        bounds->min.v[i] += pObject->actor->t.t.mat.m[3][i];
-        bounds->max.v[i] += pObject->actor->t.t.mat.m[3][i];
-    }
-    count = 0;
-    for (i = pObject->box_face_start; i < pObject->box_face_end; i++) {
-        face = &gFace_list__car[i];
-        /* Rough plane-slab reject first (generous: keep on doubt). */
-        for (j = 0; j < 3; j++) {
-            if (face->normal.v[j] > 0.f) {
-                d = face->normal.v[j] * bounds->max.v[j];
-            } else {
-                d = face->normal.v[j] * bounds->min.v[j];
-            }
-            if (d < face->d - 0.005f) {
-                break;
-            }
-            if (face->normal.v[j] > 0.f) {
-                d = face->normal.v[j] * bounds->min.v[j];
-            } else {
-                d = face->normal.v[j] * bounds->max.v[j];
-            }
-            if (d > face->d + 0.005f) {
-                break;
-            }
-        }
-        if (j < 3) {
-            continue;
-        }
-        if (face->material != NULL && face->material->identifier != NULL) {
-            if (face->material->identifier[0] == '!') {
-                face->flags |= 0x80;
-                continue;
-            }
-            if (face->material->identifier[0] == '>') {
-                face->flags |= 0x80;
-                continue;
-            }
-        }
-        count++;
-    }
-    return count;
+    return FUN_00423320(pObject, pShape, pMat);
 #else
     __asm {
             sub esp, 0x3c
