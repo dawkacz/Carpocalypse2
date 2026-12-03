@@ -184,6 +184,60 @@ static void test_master_car_funks(void) {
     free(car);
 }
 
+/* RestoreCarPixelmaps undoes the net mass-multiplier / cloaking looks: it re-enables every funk the car
+ * references (model tree and both crush-bit lists), gives each car material back the colour map stashed in
+ * material->user at load, and clears the override map in field_0x1960. The non-matching build used to run
+ * UnBlendifyCar instead, so a car stayed solid green with frozen funks after the powerup expired. */
+static void test_restore_car_pixelmaps(void) {
+    enum { FUNK_COUNT = 4 };
+    tFunkotronic_spec* saved_array = gFunkotronics_array;
+    int saved_size = gFunkotronics_array_size;
+    tCar_spec* car = calloc(1, sizeof(*car));
+    tCar_crush_spec* spec = calloc(1, sizeof(*spec));
+    br_actor* root = MakeFunkActor(0);
+    br_actor* crush_actor = MakeFunkActor(1);
+    br_actor* bit_actor = MakeFunkActor(2);
+    br_actor* master = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    br_material* paint = BrMaterialAllocate("paint");
+    br_pixelmap* own_map = BrPixelmapAllocate(BR_PMT_INDEX_8, 4, 4, NULL, BR_PMAF_NORMAL);
+    br_pixelmap* green_map = BrPixelmapAllocate(BR_PMT_INDEX_8, 4, 4, NULL, BR_PMAF_NORMAL);
+    int i;
+
+    gFunkotronics_array = calloc(FUNK_COUNT, sizeof(tFunkotronic_spec));
+    gFunkotronics_array_size = FUNK_COUNT;
+    car->car_model_actor = root;
+    car->car_master_actor = master;
+    car->car_crush_spec = spec;
+    spec->field_0x270 = 1;
+    spec->field_0x274[0].field_0x0 = crush_actor;
+    spec->field_0x2b0 = 1;
+    spec->field_0x2b4[0].field_0x0 = bit_actor;
+    /* State after RecalculateCarMassMomentOfInertia: funks master-disabled, paint showing the override map. */
+    master->material = paint;
+    paint->user = own_map;
+    paint->colour_map = green_map;
+    car->field_0x1960 = green_map;
+    for (i = 0; i < FUNK_COUNT; i++) {
+        gFunkotronics_array[i].flags = 0x2;
+    }
+
+    RestoreCarPixelmaps(car);
+
+    for (i = 0; i <= 2; i++) {
+        ExpectInt("referenced funk re-enabled", gFunkotronics_array[i].flags & 0x2, 0);
+    }
+    ExpectInt("unreferenced funk left disabled", gFunkotronics_array[3].flags & 0x2, 0x2);
+    ExpectTrue("material shows its own map again", paint->colour_map == own_map);
+    ExpectTrue("override map forgotten", car->field_0x1960 == NULL);
+
+    master->material = NULL;
+    free(gFunkotronics_array);
+    gFunkotronics_array = saved_array;
+    gFunkotronics_array_size = saved_size;
+    free(spec);
+    free(car);
+}
+
 /* A pointer whose low 32 bits equal pLow but whose high bits differ per pHigh. On 32-bit targets the high
  * half is discarded, so the two keys collapse (the 32-bit test below tolerates that). */
 static void* MakeHighPointer(unsigned pHigh, unsigned pLow) {
@@ -463,6 +517,7 @@ static const tTest g_tests[] = {
     { "replay_powerup_respawn_worker", test_replay_powerup_respawn_worker },
     { "world_callback_signatures", test_world_callback_signatures },
     { "camera_key_flags_store_one", test_camera_key_flags_store_one },
+    { "restore_car_pixelmaps", test_restore_car_pixelmaps },
 };
 
 int main(int argc, char** argv) {

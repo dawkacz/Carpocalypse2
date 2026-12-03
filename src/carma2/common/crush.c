@@ -3285,7 +3285,7 @@ void C2_NAKED C2_HOOK_FASTCALL SendSplitHalfNonCarData(tNon_car_spec* pNon_car, 
         *(tU16*)(message + 0xc) = (tU16)(pNon_car->collision_info->disable_move_rotate << 1);
         crush_vector = &car->car_crush_spec->field_0x548;
         CompressVector3((tCompressed_vector3*)(message + 0xe), crush_vector, -1.0f, 1.0f);
-        *(tU16*)(message + 0x14) = DRScalarToU16(*(float*)((tU8*)crush_vector + 0xc), -2.5f, 2.5f);
+        *(tU16*)(message + 0x14) = DRScalarToU16(car->car_crush_spec->field_0x554, -2.5f, 2.5f); /* plane distance */
         written_size = GetHierarchyNetworkStuff(pNon_car->collision_info, message + 0x16, 0x48);
         if (written_size != hierarchy_size) {
             FatalError(kFatalError_NetContentsTooBig_S, "in split half non_car object data");

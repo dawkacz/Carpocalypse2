@@ -11584,6 +11584,9 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00427fd0(tPhysics_object* pObj1, tPhysics_obje
     default:
         PhysicsError(1, "");
         pbVar6 = (const tU8*)pRayShape;
+        /* PhysicsError can return; without an edge count the loop below would walk an uninitialised number
+         * of "edges" out of pRayShape. No edges means no collision. */
+        local_54 = 0;
         break;
     }
     local_50 = 0;
