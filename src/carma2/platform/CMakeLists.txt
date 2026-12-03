@@ -175,6 +175,15 @@ if(NOT CARPOCALYPSE2_MATCHING)
     endif()
     target_link_libraries(c2_element_tests PRIVATE c2_common BRender::BRender)
     add_test(NAME element_tests COMMAND c2_element_tests)
+    # WS-P3-F Batch 2 S3/audio leaf tests; asm_wave4_f_s3.c comes from regen_asm_wave4_f_batch2.sh and only exists
+    # on machines that have the original exe.
+    add_executable(c2_s3_tests ../tests/s3_tests.c)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/asm_wave4_f_s3.c")
+        target_sources(c2_s3_tests PRIVATE ../tests/asm_wave4_f_s3.c)
+        target_compile_definitions(c2_s3_tests PRIVATE C2_HAVE_ASM_WAVE4_F_S3)
+    endif()
+    target_link_libraries(c2_s3_tests PRIVATE c2_common BRender::BRender)
+    add_test(NAME s3_tests COMMAND c2_s3_tests)
     add_executable(c2_physics_tests ../tests/physics_tests.c ../tests/asm_check_single_face.c ../tests/asm_apply_impulse.c ../tests/asm_rotate_object.c ../tests/asm_friction.c ../tests/asm_physics_leaves.c)
     target_link_libraries(c2_physics_tests PRIVATE c2_common BRender::BRender)
     if(MSVC)
@@ -244,7 +253,7 @@ if(CARPOCALYPSE2_PLATFORM_SDL3 AND UNIX AND NOT APPLE)
     foreach(c2_test_target
             c2_element_tests c2_physics_tests c2_damage_tests c2_collision_tests
             c2_math_util_tests c2_car_tests c2_gameplay_tests c2_pedestrn_tests
-            c2_ai_tests c2_powerup_spark_tests)
+            c2_ai_tests c2_powerup_spark_tests c2_s3_tests)
         if(TARGET ${c2_test_target})
             target_link_options(${c2_test_target} PRIVATE
                 "-Wl,--wrap=fopen" "-Wl,--wrap=open" "-Wl,--wrap=open64")

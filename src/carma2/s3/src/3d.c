@@ -102,6 +102,43 @@ extern char gMatchFloat_0058d50c[];
 extern char gMatchFloat_0058d510[];
 extern char gMatchFloat_0058d514[];
 #endif
+/* Scales an integer sample rate by a 16.16 fixed-point pitch/speed factor and truncates toward zero.
+ * The original x87 code multiplies (double)ldexp(fixed, -16) by the (exactly converted) integer rate and
+ * truncates with _ftol, i.e. the product is never rounded to single precision. Using double here keeps the
+ * truncated result identical for every rate below 2^24 (the float conversion the original also performs). */
+static int S3ScaleRateByFixed(int pRate, int pFixed) {
+    return (int)(ldexp((double)pFixed, -16) * (double)pRate);
+}
+
+/* Differentiates a position over the last service interval: (now - old) * delta_ms / 1000, in units/second.
+ * The original evaluates the subtract, int multiply and divide on the x87 stack and rounds to float only when
+ * storing, so the intermediate is kept in double here instead of rounding to float after every operation. */
+static float S3VelocityComponent(float pNow, float pOld, int pDelta_ms) {
+    return (float)(((double)pNow - (double)pOld) * (double)pDelta_ms / 1000.0);
+}
+
+/* Normalises a 3-vector exactly like the inlined BrVector3Normalise copies in S3Calculate3D: length is the
+ * single-precision square root of the (extended precision) sum of squares, the reciprocal is rounded to float
+ * and every component is multiplied by it (the original multiplies by 1/len rather than dividing by len).
+ * Vectors no longer than 2^-22 (BR_SCALAR_EPSILON * 2) collapse to the +X unit vector. */
+static void S3NormaliseVector3(float pVec[3]) {
+    float len;
+
+    len = (float)sqrt((double)pVec[0] * pVec[0] + (double)pVec[1] * pVec[1] + (double)pVec[2] * pVec[2]);
+    if (len > 2.3841858e-7f) {
+        float scale;
+
+        scale = (float)(1.0 / (double)len);
+        pVec[0] = pVec[0] * scale;
+        pVec[1] = pVec[1] * scale;
+        pVec[2] = pVec[2] * scale;
+    } else {
+        pVec[0] = 1.f;
+        pVec[1] = 0.f;
+        pVec[2] = 0.f;
+    }
+}
+
 // FUNCTION: CARMA2_HW 0x00567ab8
 void C2_HOOK_FASTCALL S3StopSoundSource(tS3_sound_source* src) {
     if (gS3_enabled) {
@@ -118,6 +155,12 @@ void C2_HOOK_FASTCALL S3StopSoundSource(tS3_sound_source* src) {
     }
 }
 
+/* Updates (and, if needed, restarts or stops) the sound bound to an ambient source. Passing -1 (-1.0f for the
+ * distance) for any pMax_distance_squared/pPeriod/pAmbient_repeats/pVolume/pPitch/pSpeed leaves that field alone;
+ * pVolume == 0 (as S3Service passes) silences the source and stops its channel; pSpeed/pPitch <= 0 reset to 1.0
+ * (0x10000, 16.16 fixed point); pVolume is clamped to [0, 255].
+ * Original quirk kept: when a (re)bound sample must be loaded on demand, S3LoadSample() == eS3_error_none (success)
+ * aborts the update, because the original tests the return value the wrong way round. */
 // FUNCTION: CARMA2_HW 0x00567875
 void C2_NAKED C2_HOOK_FASTCALL S3UpdateSoundSource(tS3_outlet* outlet, tS3_sound_tag tag, tS3_sound_source* src, float pMax_distance_squared, int pPeriod, tS3_repeats pAmbient_repeats, tS3_volume pVolume, int pPitch, tS3_speed pSpeed) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -162,7 +205,7 @@ void C2_NAKED C2_HOOK_FASTCALL S3UpdateSoundSource(tS3_outlet* outlet, tS3_sound
             C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tS3_channel, source_rate, 0x54);
 
             channel->source_rate = S3IRandomBetweenLog(channel->descriptor->min_pitch, channel->descriptor->max_pitch, channel->descriptor->buffer_description->sample_rate);
-            channel->source_rate = (int)((float)channel->source_rate * ldexpf((float)src->pitch, -16));
+            channel->source_rate = S3ScaleRateByFixed(channel->source_rate, src->pitch);
         }
     }
     if (pAmbient_repeats != -1) {
@@ -470,12 +513,17 @@ void C2_HOOK_FASTCALL S3BindListenerLeftBRender(br_vector3* left) {
     gS3_listener_left_is_brender = 1;
 }
 
+/* Starts a one-shot positional sound on pOutlet; returns the new channel tag, or 0 on failure/out of range.
+ * pPitch/pSpeed are 16.16 fixed point (-1 = 1.0), pVolume 0-255 (negative = random within the descriptor range),
+ * pRepeats <= 0 plays once. Departures/quirks vs. a "natural" reading, all matching the original asm:
+ * the speed scale is applied to the already pitch-truncated integer rate; S3CalculatePriority is called with
+ * (volume_multiplier, descriptor priority) i.e. the arguments swapped relative to S3AllocateChannel's use; and an
+ * on-demand S3LoadSample() success (== 0) is reported as eS3_error_load_sound. */
 // FUNCTION: CARMA2_HW 0x00566048
 int C2_NAKED C2_HOOK_FASTCALL S3StartSound3D(tS3_outlet *pOutlet, int pSound, const br_vector3* pInitial_position, const br_vector3* pInitial_velocity, int pRepeats, int pVolume, int pPitch, int pSpeed) {
 #ifndef CARPOCALYPSE2_MATCHING
     tS3_descriptor* descriptor;
     tS3_channel* channel;
-    float rate;
 
     if (gS3_enabled) {
         descriptor = S3GetDescriptorByID(pSound);
@@ -511,10 +559,10 @@ int C2_NAKED C2_HOOK_FASTCALL S3StartSound3D(tS3_outlet *pOutlet, int pSound, co
         if (pSpeed == -1) {
             pSpeed = BR_FIXED_INT(1);
         }
-        rate = (float)(gS3_channel_template.rate * ldexp((double)pPitch, -16));
-        gS3_channel_template.rate = (int)rate;
+        /* The speed scale is applied to the already pitch-truncated integer rate (not the untruncated product). */
+        gS3_channel_template.rate = S3ScaleRateByFixed(gS3_channel_template.rate, pPitch);
         if (!pOutlet->independent_pitch) {
-            gS3_channel_template.rate = (int)((float)ldexp((double)pSpeed, -16) * rate);
+            gS3_channel_template.rate = S3ScaleRateByFixed(gS3_channel_template.rate, pSpeed);
         }
         gS3_channel_template.field_0x28 = 0.0f;
         gS3_channel_template.source_rate = gS3_channel_template.rate;
@@ -805,6 +853,10 @@ int C2_NAKED C2_HOOK_FASTCALL S3StartSound3D(tS3_outlet *pOutlet, int pSound, co
 #endif
 }
 
+/* Binds an ambient (looping/periodic) sound to a sound source on pOutlet. pMax_distance is a squared distance.
+ * pVolume is clamped to [0, 255] (negative = 128), negative pPitch/pSpeed mean 1.0 (0x10000), pRepeats <= 0 means 0.
+ * Returns an error code (0 on success, or for non-sample descriptors). As in the original, an on-demand
+ * S3LoadSample() success (== eS3_error_none) is reported as eS3_error_load_sound. */
 // FUNCTION: CARMA2_HW 0x0056773c
 int C2_NAKED C2_HOOK_FASTCALL S3BindAmbientSoundToOutlet(tS3_outlet* pOutlet, int pSound, tS3_sound_source* source, float pMax_distance, int pPeriod, int pRepeats, int pVolume, int pPitch, int pSpeed) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -968,6 +1020,9 @@ void C2_HOOK_FASTCALL S3CopyVector3(void* pDest, void* pSrc, int pIs_BRender) {
     }
 }
 
+/* Refreshes the listener's position/velocity/left vectors from their bound pointers. An unbound velocity is derived
+ * from the position change since the last call over gS3_delta_time ms (units/second); an unbound left vector is
+ * position - (1, 0, 0). Called once per S3Service when things moved. */
 // FUNCTION: CARMA2_HW 0x005675ce
 void C2_NAKED C2_HOOK_FASTCALL S3UpdateListenerVectors(void) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -978,9 +1033,9 @@ void C2_NAKED C2_HOOK_FASTCALL S3UpdateListenerVectors(void) {
     if (gS3_listener_vel_ptr != NULL) {
         S3CopyVector3(&gS3_listener_vel_now, gS3_listener_vel_ptr, gS3_listener_vel_is_brender);
     } else {
-        gS3_listener_vel_now.v[0] = (gS3_listener_position_now.v[0] - gS3_listener_position_old.v[0]) * (float)gS3_delta_time / 1000.f;
-        gS3_listener_vel_now.v[1] = (gS3_listener_position_now.v[1] - gS3_listener_position_old.v[1]) * (float)gS3_delta_time / 1000.f;
-        gS3_listener_vel_now.v[2] = (gS3_listener_position_now.v[2] - gS3_listener_position_old.v[2]) * (float)gS3_delta_time / 1000.f;
+        gS3_listener_vel_now.v[0] = S3VelocityComponent(gS3_listener_position_now.v[0], gS3_listener_position_old.v[0], gS3_delta_time);
+        gS3_listener_vel_now.v[1] = S3VelocityComponent(gS3_listener_position_now.v[1], gS3_listener_position_old.v[1], gS3_delta_time);
+        gS3_listener_vel_now.v[2] = S3VelocityComponent(gS3_listener_position_now.v[2], gS3_listener_position_old.v[2], gS3_delta_time);
         BrVector3Copy(&gS3_listener_position_old, &gS3_listener_position_now);
     }
     if (gS3_listener_left_ptr != NULL) {
@@ -1056,6 +1111,9 @@ void C2_NAKED C2_HOOK_FASTCALL S3UpdateListenerVectors(void) {
 #endif
 }
 
+/* (Re)starts the sound of an ambient source on a free channel; returns the channel tag or 0 when nothing started.
+ * On the rate: pitch then speed (unless the outlet has independent pitch) scale the randomised sample rate in
+ * 16.16 fixed point, each truncating to int, exactly as the original's double-precision x87 sequence does. */
 // FUNCTION: CARMA2_HW 0x00567b2d
 int C2_NAKED C2_HOOK_FASTCALL S3UpdateSourcePosition(tS3_sound_source *pSource) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -1089,9 +1147,9 @@ int C2_NAKED C2_HOOK_FASTCALL S3UpdateSourcePosition(tS3_sound_source *pSource) 
         if (pSource->speed < 0) {
             pSource->speed = BR_FIXED_INT(1);
         }
-        gS3_channel_template.rate = (int)(ldexpf((float)pSource->pitch, -16) * (float)gS3_channel_template.rate);
+        gS3_channel_template.rate = S3ScaleRateByFixed(gS3_channel_template.rate, pSource->pitch);
         if (!outlet->independent_pitch) {
-            gS3_channel_template.rate = (int)(ldexpf((float)pSource->speed, -16) * (float)gS3_channel_template.rate);
+            gS3_channel_template.rate = S3ScaleRateByFixed(gS3_channel_template.rate, pSource->speed);
         }
         gS3_channel_template.source_rate = gS3_channel_template.rate;
         gS3_channel_template.sound_source_ptr = pSource;
@@ -1450,14 +1508,22 @@ int C2_HOOK_FASTCALL S3UpdateSourceVectors(void) {
     return 0;
 }
 
+/* Recomputes a channel's 3D mix state relative to the listener.
+ * pChannel: channel whose position/velocity (bound source, if any) are refreshed; on success its rate (doppler,
+ * ambient sources only), pan (field_0x28 = -dot(left, to-source), range [-1, 1]) and volume_multiplier (0-255,
+ * inverse-distance falloff, boosted by 1.3 outside the cockpit) are written.
+ * pAmbient: non-zero to apply doppler to the rate.
+ * Returns 0 (leaving the mix fields untouched) when the squared distance exceeds pChannel->max_distance_squared,
+ * otherwise 1. Units are world units, milliseconds for gS3_delta_time. */
 // FUNCTION: CARMA2_HW 0x0056711c
 int C2_NAKED C2_HOOK_FASTCALL S3Calculate3D(tS3_channel* pChannel, int pAmbient) {
 #ifndef CARPOCALYPSE2_MATCHING
     float dist_squared;
     float dist;
     float sound_volume_factor;
-    br_vector3 dir_pos_listener;
-    br_vector3 dir_left;
+    double pos_delta[3];
+    float dir_pos_listener[3];
+    float dir_left[3];
 
     if (pChannel->sound_source_ptr != NULL) {
         tS3_sound_source* sound_source = pChannel->sound_source_ptr;
@@ -1468,18 +1534,21 @@ int C2_NAKED C2_HOOK_FASTCALL S3Calculate3D(tS3_channel* pChannel, int pAmbient)
         if (sound_source->velocity_ptr != NULL) {
             S3CopyVector3(&pChannel->velocity, sound_source->velocity_ptr, sound_source->brender_vector);
         } else {
-            pChannel->velocity.x = (pChannel->position.x - pChannel->prev_position.x) * (float)gS3_delta_time / 1000.f;
-            pChannel->velocity.y = (pChannel->position.y - pChannel->prev_position.y) * (float)gS3_delta_time / 1000.f;
-            pChannel->velocity.z = (pChannel->position.z - pChannel->prev_position.z) * (float)gS3_delta_time / 1000.f;
+            pChannel->velocity.x = S3VelocityComponent(pChannel->position.x, pChannel->prev_position.x, gS3_delta_time);
+            pChannel->velocity.y = S3VelocityComponent(pChannel->position.y, pChannel->prev_position.y, gS3_delta_time);
+            pChannel->velocity.z = S3VelocityComponent(pChannel->position.z, pChannel->prev_position.z, gS3_delta_time);
             pChannel->prev_position.x = pChannel->position.x;
             pChannel->prev_position.y = pChannel->position.y;
             pChannel->prev_position.z = pChannel->position.z;
         }
     }
-    dist_squared =
-              (pChannel->position.x - gS3_listener_position_now.v[0]) * (pChannel->position.x - gS3_listener_position_now.v[0])
-            + (pChannel->position.y - gS3_listener_position_now.v[1]) * (pChannel->position.y - gS3_listener_position_now.v[1])
-            + (pChannel->position.z - gS3_listener_position_now.v[2]) * (pChannel->position.z - gS3_listener_position_now.v[2]);
+    /* The original evaluates everything below on the x87 stack and only rounds to float where a value is stored
+     * to a local (dist_squared, dist, the doppler factor, the volume factor and the direction vectors), so the
+     * intermediates are kept in double rather than being rounded to float after each operation. */
+    pos_delta[0] = (double)pChannel->position.x - (double)gS3_listener_position_now.v[0];
+    pos_delta[1] = (double)pChannel->position.y - (double)gS3_listener_position_now.v[1];
+    pos_delta[2] = (double)pChannel->position.z - (double)gS3_listener_position_now.v[2];
+    dist_squared = (float)(pos_delta[0] * pos_delta[0] + pos_delta[1] * pos_delta[1] + pos_delta[2] * pos_delta[2]);
 
     if (dist_squared < 0.f) {
         dist_squared = -dist_squared;
@@ -1487,37 +1556,40 @@ int C2_NAKED C2_HOOK_FASTCALL S3Calculate3D(tS3_channel* pChannel, int pAmbient)
     if (dist_squared > pChannel->max_distance_squared) {
         return 0;
     }
-    dist = dist_squared != 0.f ? (float)sqrt(dist_squared) : 0.f;
+    dist = dist_squared != 0.f ? (float)sqrt((double)dist_squared) : 0.f;
     if (pAmbient && dist != 0.f) {
+        double doppler_exact;
         float doppler;
 
-        doppler = 1.f -
-                ( (pChannel->velocity.x - gS3_listener_vel_now.v[0]) * (pChannel->position.x - gS3_listener_position_now.v[0])
-                + (pChannel->velocity.y - gS3_listener_vel_now.v[1]) * (pChannel->position.y - gS3_listener_position_now.v[1])
-                + (pChannel->velocity.z - gS3_listener_vel_now.v[2]) * (pChannel->position.z - gS3_listener_position_now.v[2])) / dist / gFLOAT_006b2c68;
-        if (doppler > 2.f) {
+        doppler_exact = 1.0 -
+                (pos_delta[0] * ((double)pChannel->velocity.x - (double)gS3_listener_vel_now.v[0])
+                + pos_delta[1] * ((double)pChannel->velocity.y - (double)gS3_listener_vel_now.v[1])
+                + pos_delta[2] * ((double)pChannel->velocity.z - (double)gS3_listener_vel_now.v[2])) / (double)dist / (double)gFLOAT_006b2c68;
+        /* The upper clamp tests the unrounded value, the lower clamp the value already stored as a float. */
+        doppler = (float)doppler_exact;
+        if (doppler_exact > 2.0) {
             doppler = 2.f;
         } else if (doppler < .5f) {
             doppler = .5f;
         }
-        pChannel->rate = (int)((float)pChannel->source_rate * doppler);
+        pChannel->rate = (int)((double)pChannel->source_rate * (double)doppler);
     } else {
         pChannel->rate = pChannel->source_rate;
     }
-    sound_volume_factor = 1.f / (1.f + dist / 6.f);
+    sound_volume_factor = (float)(1.0 / ((double)dist / 6.0 + 1.0));
     if (!gS3_inside_cockpit) {
         sound_volume_factor *= 1.3f;
     }
-    dir_pos_listener.v[0] = pChannel->position.x - gS3_listener_position_now.v[0];
-    dir_pos_listener.v[1] = pChannel->position.y - gS3_listener_position_now.v[1];
-    dir_pos_listener.v[2] = pChannel->position.z - gS3_listener_position_now.v[2];
-    dir_left.v[0] = gS3_listener_left_now.v[0];
-    dir_left.v[1] = gS3_listener_left_now.v[1];
-    dir_left.v[2] = gS3_listener_left_now.v[2];
-    BrVector3Normalise(&dir_left, &dir_left);
-    BrVector3Normalise(&dir_pos_listener, &dir_pos_listener);
-    pChannel->field_0x28 = -BrVector3Dot(&dir_left, &dir_pos_listener);
-    pChannel->volume_multiplier = (int)((float)pChannel->source_volume * sound_volume_factor);
+    dir_pos_listener[0] = (float)pos_delta[0];
+    dir_pos_listener[1] = (float)pos_delta[1];
+    dir_pos_listener[2] = (float)pos_delta[2];
+    dir_left[0] = gS3_listener_left_now.v[0];
+    dir_left[1] = gS3_listener_left_now.v[1];
+    dir_left[2] = gS3_listener_left_now.v[2];
+    S3NormaliseVector3(dir_left);
+    S3NormaliseVector3(dir_pos_listener);
+    pChannel->field_0x28 = (float)-((double)dir_left[0] * dir_pos_listener[0] + (double)dir_left[1] * dir_pos_listener[1] + (double)dir_left[2] * dir_pos_listener[2]);
+    pChannel->volume_multiplier = (int)((double)pChannel->source_volume * (double)sound_volume_factor);
     if (pChannel->volume_multiplier < 0) {
         pChannel->volume_multiplier = 0;
     }
