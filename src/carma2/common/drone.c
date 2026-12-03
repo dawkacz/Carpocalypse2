@@ -4348,7 +4348,8 @@ void C2_NAKED C2_HOOK_FASTCALL DroneStateFuncReset(tDrone_spec* pDrone, tDroneSt
 }
 
 // FUNCTION: CARMA2_HW 0x0044e410
-static int C2_NAKED C2_HOOK_FASTCALL AdvanceDroneSection(tDrone_spec* pDrone) {
+/* Not static so the C-vs-asm bench in tests/ai_tests.c can call it; the declaration lives in drone.h. */
+int C2_NAKED C2_HOOK_FASTCALL AdvanceDroneSection(tDrone_spec* pDrone) {
 #ifndef CARPOCALYPSE2_MATCHING
     tDrone_path_node* node;
     tDrone_path_node_section* section;
