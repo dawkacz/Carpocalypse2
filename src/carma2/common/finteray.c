@@ -174,21 +174,14 @@ static br_scalar C2_HOOK_FASTCALL FinterayEdgeScalar(double value) {
 #if defined(_MSC_VER) && _MSC_VER < 1300
 #pragma auto_inline(on)
 #endif
+/* *a - *b in double: the original's fld dword / fsub dword / fstp qword.
+ * Portable C instead of x87; IEEE double is bit-identical to the original's
+ * PC53 x87 subtract except that with two NaN operands x87 returns the one with
+ * the larger significand and SSE/ARM return the first, and a NaN produced
+ * here is negative on x86 and positive on ARM64. The volatile store keeps the
+ * single rounding the fstp gave. */
 static double C2_HOOK_FASTCALL FinterayEdgeDifference(const br_scalar* a, const br_scalar* b) {
-    double result;
-#if defined(_MSC_VER) && defined(_M_IX86)
-    __asm {
-        mov eax, a
-        mov ecx, b
-        fld dword ptr [eax]
-        fsub dword ptr [ecx]
-        fstp qword ptr result
-    }
-#elif defined(__GNUC__) && defined(__i386__)
-    __asm__ __volatile__("flds %1\n\tfsubs %2\n\tfstpl %0" : "=m"(result) : "m"(*a), "m"(*b) : "st");
-#else
-    result = (double)*a - *b;
-#endif
+    volatile double result = (double)*a - (double)*b;
     return result;
 }
 static int C2_HOOK_FASTCALL FinterayBoxNaN(double value) {
@@ -201,20 +194,14 @@ static void C2_HOOK_FASTCALL FinterayBoxCopyScalar(br_scalar* output, const br_s
     memcpy(&value, input, sizeof(value));
     memcpy(output, &value, sizeof(value));
 }
+/* Copies a float through the FP unit: the original's fld dword / fstp dword.
+ * Portable C instead of x87. The float -> double -> float round trip is exact
+ * and, like fld, quiets a signalling NaN (cvtss2sd and ARM fcvt also set the
+ * quiet bit); it would only differ from the original if the host flushed
+ * denormals (FTZ/DAZ), which this port never enables. */
 static void C2_HOOK_FASTCALL FinterayBoxStoreScalar(br_scalar* output, const br_scalar* input) {
-#if defined(_MSC_VER) && defined(_M_IX86)
-    __asm {
-        mov eax, output
-        mov ecx, input
-        fld dword ptr [ecx]
-        fstp dword ptr [eax]
-    }
-#elif defined(__GNUC__) && defined(__i386__)
-    __asm__ volatile("flds %1; fstps %0" : "=m" (*output) : "m" (*input) : "st");
-#else
     volatile double value = *input;
     *output = (br_scalar)value;
-#endif
 }
 static double C2_HOOK_FASTCALL FinterayShapeLoadScalar(const br_scalar* input) {
     return *(const volatile br_scalar*)input;
