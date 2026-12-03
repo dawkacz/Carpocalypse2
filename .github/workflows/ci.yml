@@ -226,27 +226,30 @@ jobs:
         run: |
           ctest --test-dir build --output-on-failure
 
-      # The ctest suites again under AddressSanitizer, so a stack/heap overflow in
-      # the ported physics (e.g. DoCollisions' contact buffers, which test_head_on
-      # once overran) fails the build instead of passing by luck of the stack
-      # layout. Test executables only: no game, renderer or shaders are built.
-      # Leak detection is off because the tests intentionally do not free their
-      # worlds.
-      - name: Test under AddressSanitizer (CTest, Linux)
+      # The ctest suites again under AddressSanitizer and UndefinedBehavior-
+      # Sanitizer, so a stack/heap overflow in the ported physics (e.g.
+      # DoCollisions' contact buffers, which test_head_on once overran) or
+      # undefined behaviour (a misaligned load, an out-of-range shift, signed
+      # overflow) fails the build instead of passing by luck of the stack layout
+      # or of x86 tolerating it. -fno-sanitize-recover makes the first UBSan
+      # report abort the test, so it shows up as a failed ctest suite rather
+      # than a line in the log. Test executables only: no game, renderer or
+      # shaders are built. Leak detection is off because the tests intentionally
+      # do not free their worlds.
+      - name: Test under AddressSanitizer + UBSan (CTest, Linux)
         if: ${{ runner.os == 'Linux' }}
         env:
           ASAN_OPTIONS: detect_leaks=0:abort_on_error=0
+          UBSAN_OPTIONS: print_stacktrace=1
         run: |
           cmake -S . -B build-asan -GNinja \
             ${{ matrix.platform.cmake-args }} \
             -DCMAKE_BUILD_TYPE=Debug \
-            -DCMAKE_C_FLAGS="-fsanitize=address -fno-omit-frame-pointer" \
-            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address" \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined" \
             -DCMAKE_PREFIX_PATH="${{ steps.sdl.outputs.prefix }}" \
             -DCARPOCALYPSE2_VENDORED=ON
-          cmake --build build-asan --target c2_element_tests c2_physics_tests c2_damage_tests \
-            c2_collision_tests c2_math_util_tests c2_car_tests c2_gameplay_tests c2_pedestrn_tests \
-            c2_ai_tests c2_powerup_spark_tests c2_world_fx_tests c2_s3_tests
+          cmake --build build-asan --target c2_all_tests
           ctest --test-dir build-asan --output-on-failure
 
       # -- Zip packaging: tags and manual dispatch only -----------------------
@@ -352,6 +355,63 @@ jobs:
           name: macOS-${{ steps.pkg.outputs.arch }}
           path: dist/*.zip
           if-no-files-found: error
+
+  # The test suites built as 32-bit code (gcc -m32, Linux i386). Every other
+  # leg is 64-bit, so a test or port that only works because something is
+  # 8 bytes wide -- a compare that truncates an owner pointer to 32 bits, a
+  # pointer cast to a 64-bit integer -- passed everywhere until now. Test
+  # executables only (c2_all_tests): no game, renderer or shaders are built,
+  # and SDL3 is a console-only i386 build (.github/actions/setup-sdl3-i386).
+  #
+  # The C-vs-asm benches stay out: they need _M_IX86 and MSVC-style inline
+  # asm, which gcc does not provide, so only the portable tests run here.
+  # .agents/skills/carpocalypse2-port-verification/scripts/clang32_benches.sh
+  # runs the benches locally.
+  tests-i386:
+    name: "CI Linux i386 tests"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: sh
+    steps:
+      - name: Fetch carpocalypse2 sources
+        uses: actions/checkout@v6
+
+      - name: Set up Ninja
+        uses: ./.github/actions/setup-ninja
+
+      - name: Install SDL3 (i386) and the multilib toolchain
+        id: sdl
+        uses: ./.github/actions/setup-sdl3-i386
+
+      # CMake configures sdl3gpurend even when only the tests are built, and
+      # that needs a GLSL compiler on PATH (a host tool, so the amd64 one).
+      # The SDL3 action has already refreshed the package lists.
+      - name: Install glslang
+        run: |
+          sudo apt-get install -y --no-install-recommends glslang-tools
+
+      # CMath: libtiff's probe for pow() fails in a -m32 configure (the
+      # clang32_benches.sh script hits the same), so point it at the 32-bit
+      # libm directly.
+      - name: Configure (CMake, -m32)
+        run: |
+          cmake -S . -B build-i386 -GNinja \
+            -DCARPOCALYPSE2_PLATFORM=SDL3 -DCMAKE_BUILD_TYPE=Release \
+            -DCARPOCALYPSE2_VENDORED=ON \
+            -DCMAKE_C_FLAGS="-m32 -msse2 -mfpmath=sse" -DCMAKE_CXX_FLAGS=-m32 \
+            -DCMAKE_EXE_LINKER_FLAGS=-m32 -DCMAKE_SHARED_LINKER_FLAGS=-m32 \
+            -DCMath_HAVE_LIBC_POW=1 -DCMath_LIBRARY=/usr/lib32/libm.so \
+            -DCMAKE_PREFIX_PATH="${{ steps.sdl.outputs.prefix }}"
+
+      - name: Build the tests
+        run: |
+          cmake --build build-i386 --target c2_all_tests
+
+      - name: Test (CTest, i386)
+        run: |
+          ctest --test-dir build-i386 --output-on-failure
 
   # Android, in its own job rather than the matrix: it is a cross-build
   # against a different libc (Bionic), a different clang and a 32-bit as well

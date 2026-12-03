@@ -12,6 +12,7 @@
 #include "utility.h"
 #include "world.h"
 #include "world2.h"
+#include "test_harness.h"
 
 #include <brender/brender.h>
 
@@ -24,7 +25,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern int gCurrent_dropped_actor_index;
 extern tU32 gLost_time;
 
 /* BRender math leaves tested here whose prototypes are in internal core/math headers. */
@@ -37,37 +37,6 @@ extern void C2_HOOK_CDECL BrVector3Normalise(br_vector3* v1, const br_vector3* v
 
 /* Path separator, normally set by the platform layer (globvars.c). */
 extern const char* gDir_separator;
-
-static int g_failed;
-static const char* g_test;
-
-static void ExpectInt(const char* what, int got, int want) {
-    if (got != want) {
-        printf("FAIL %s: %s: got %d, want %d\n", g_test, what, got, want);
-        g_failed = 1;
-    }
-}
-
-static void ExpectTrue(const char* what, int cond) {
-    if (!cond) {
-        printf("FAIL %s: %s: expected true\n", g_test, what);
-        g_failed = 1;
-    }
-}
-
-static void ExpectStr(const char* what, const char* got, const char* want) {
-    if (strcmp(got, want) != 0) {
-        printf("FAIL %s: %s: got \"%s\", want \"%s\"\n", g_test, what, got, want);
-        g_failed = 1;
-    }
-}
-
-static void ExpectNear(const char* what, double got, double want, double tol) {
-    if (!(fabs(got - want) <= tol)) {
-        printf("FAIL %s: %s: got %g, want %g\n", g_test, what, got, want);
-        g_failed = 1;
-    }
-}
 
 /* ---- trig.c ---- */
 
@@ -733,248 +702,6 @@ static void test_asm_utility_leaves(void) {
 }
 #endif
 
-/* ---- world.c / world2.c / loading.c: enum callbacks and net-message layouts ---- */
-
-/* The world/loading enum callbacks are br_actor_enum_cbfn (intptr_t return, void* user data), so
- * DRActorEnumRecurse never reads garbage upper bits of the return register and the user data can
- * carry a full 64-bit pointer. Assigning them to the typedef also fails to compile cleanly if a
- * callback drifts back to an int return or a typed second parameter. */
-static void test_world_enum_callbacks(void) {
-    br_actor_enum_cbfn* attach_groove_cb = AttachGroovidelic;
-    br_actor_enum_cbfn* attach_crush_cb = ActorModelAttachCrushData;
-    br_actor_enum_cbfn* linky_cb = LinkyCallback;
-    br_actor_enum_cbfn* move_cb = MoveModelVertices;
-    br_actor* actor;
-    br_model* model;
-    br_model* drone_models[2];
-    br_vector3 offset = { { 1.f, -2.f, 0.5f } };
-    tUser_crush_data user;
-    tLinkyCallback_context ctx;
-    tBrender_storage saved_storage;
-    br_vector3 before;
-
-    ExpectTrue("AttachGroovidelic is an enum callback", attach_groove_cb != NULL);
-
-    /* MoveModelVertices: the offset reaches the callback through the void* user data. */
-    actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
-    model = BrModelAllocate("move", 2, 1);
-    model->vertices[0].p.v[0] = 10.f;
-    model->vertices[0].p.v[1] = 10.f;
-    model->vertices[0].p.v[2] = 10.f;
-    model->vertices[1].p.v[0] = 0.f;
-    model->vertices[1].p.v[1] = 0.f;
-    model->vertices[1].p.v[2] = 0.f;
-    actor->model = model;
-    ExpectTrue("MoveModelVertices returns 0 (continue)", move_cb(actor, &offset) == 0);
-    ExpectNear("vertex 0 x moved", model->vertices[0].p.v[0], 11.0, 1e-6);
-    ExpectNear("vertex 0 y moved", model->vertices[0].p.v[1], 8.0, 1e-6);
-    ExpectNear("vertex 1 z moved", model->vertices[1].p.v[2], 0.5, 1e-6);
-    actor->model = NULL;
-    before = offset;
-    ExpectTrue("MoveModelVertices without a model continues", move_cb(actor, &offset) == 0);
-    ExpectNear("offset untouched", offset.v[0], before.v[0], 0.0);
-
-    /* ActorModelAttachCrushData: only model actors without crush data/groove get a default entry. */
-    memset(&user, 0, sizeof(user));
-    actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
-    actor->identifier = BrResStrDup(actor, "BODY");
-    actor->user = &user;
-    ExpectTrue("ActorModelAttachCrushData continues", attach_crush_cb(actor, NULL) == 0);
-    ExpectTrue("crush data attached", user.crush_data != NULL);
-    if (user.crush_data != NULL) {
-        ExpectInt("default crush id", user.crush_data->id, 0xe9);
-        ExpectStr("crush actor name", user.crush_data->actor_name, "BODY");
-        ExpectNear("default softness", user.crush_data->softness_factor, 1.0, 1e-6);
-    }
-    actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
-    ExpectTrue("non-model actors are skipped", attach_crush_cb(actor, NULL) == 0);
-
-    /* LinkyCallback: the drone model range travels in the void* context; matching models are swapped in. */
-    saved_storage = gDroneStorage;
-    drone_models[0] = BrModelAllocate("other", 1, 1);
-    drone_models[0]->identifier = BrResStrDup(drone_models[0], "OTHER");
-    drone_models[1] = BrModelAllocate("hull", 1, 1);
-    drone_models[1]->identifier = BrResStrDup(drone_models[1], "HULL");
-    gDroneStorage.models = drone_models;
-    ctx.drone = NULL;
-    ctx.model_start = 0;
-    ctx.model_end = 2;
-    actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
-    actor->model = BrModelAllocate("hull", 1, 1);
-    actor->model->identifier = BrResStrDup(actor->model, "hull");
-    ExpectTrue("LinkyCallback continues", linky_cb(actor, &ctx) == 0);
-    ExpectTrue("LinkyCallback relinks to the drone's model", actor->model == drone_models[1]);
-    gDroneStorage = saved_storage;
-}
-
-/* The spawned-actor renumbering passes the actor number through the callback's void* argument,
- * so it must survive a pointer-sized round trip and be read back as a plain int. */
-static void test_rename_special_actor_number(void) {
-    br_actor_enum_cbfn* rename_cb = RenameSpecialActor;
-    br_actor* actor;
-    int saved_index = gCurrent_dropped_actor_index;
-
-    actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
-    actor->identifier = BrResStrDup(actor, "AB.ACT");
-    gCurrent_dropped_actor_index = -1;
-    ExpectTrue("RenameSpecialActor continues", rename_cb(actor, (void*)(intptr_t)42) == 0);
-    ExpectStr("number embedded in the identifier", actor->identifier, "AB000042.ACT");
-
-    gCurrent_dropped_actor_index = saved_index;
-}
-
-/* FUN_00448480 (a tPMFMCB) must read the face material through br_face (stride 0x28 on x86,
- * wider on 64-bit), not through raw x86 offsets: an upward-facing textured face gets a cloned
- * "<name>.road" material without a colour map; others get none. */
-static void test_road_material_callback(void) {
-    br_pixelmap fake_texture;
-    br_model* model;
-    br_material* textured;
-    br_material* road;
-
-    memset(&fake_texture, 0, sizeof(fake_texture));
-    textured = BrMaterialAllocate("roadsrf");
-    textured->identifier = BrResStrDup(textured, "roadsrf");
-    textured->colour_map = &fake_texture;
-    model = BrModelAllocate("road", 3, 2);
-    model->vertices[0].p.v[0] = 0.f;
-    model->vertices[0].p.v[1] = 0.f;
-    model->vertices[0].p.v[2] = 0.f;
-    model->vertices[1].p.v[0] = 1.f;
-    model->vertices[1].p.v[1] = 0.f;
-    model->vertices[1].p.v[2] = 0.f;
-    model->vertices[2].p.v[0] = 0.f;
-    model->vertices[2].p.v[1] = 0.f;
-    model->vertices[2].p.v[2] = 1.f;
-    /* Face 0 winds so its edge cross product points straight up; face 1 is the reverse (points down). */
-    model->faces[0].vertices[0] = 0;
-    model->faces[0].vertices[1] = 2;
-    model->faces[0].vertices[2] = 1;
-    model->faces[0].material = textured;
-    model->faces[1] = model->faces[0];
-    model->faces[1].vertices[1] = 1;
-    model->faces[1].vertices[2] = 2;
-
-    ExpectTrue("downward face is not a road", FUN_00448480(model, 1) == NULL);
-    road = FUN_00448480(model, 0);
-    ExpectTrue("upward textured face gets a road material", road != NULL);
-    if (road != NULL) {
-        ExpectStr("road material name", road->identifier, "roadsrf.road");
-        ExpectTrue("road material is untextured", road->colour_map == NULL);
-        ExpectTrue("source material keeps its texture", textured->colour_map == &fake_texture);
-        ExpectTrue("second request reuses the registered material", FUN_00448480(model, 0) == road);
-    }
-    textured->colour_map = NULL;
-    ExpectTrue("an untextured face needs no road material", FUN_00448480(model, 0) == NULL);
-}
-
-/* Network chunk layouts that structur.c, controls.c and world.c now address through named
- * fields instead of x86 message offsets. None of these structs hold pointers, so the offsets are
- * the same on 32- and 64-bit. */
-static void test_net_message_chunk_offsets(void) {
-    ExpectInt("tNet_message header size", (int)sizeof(tNet_message_header), 0x18);
-    ExpectInt("message contents start (x86 message+0x18)", (int)offsetof(tNet_message, contents), 0x18);
-    ExpectInt("guaranteed body start", (int)offsetof(tNet_message, guaranteed), 0x18);
-    ExpectInt("powerup.player_id (message+0x1c)",
-        (int)(offsetof(tNet_message, contents) + offsetof(tNet_message_chunk_powerup, player_id)), 0x1c);
-    ExpectInt("powerup.powerup_index (message+0x20)",
-        (int)(offsetof(tNet_message, contents) + offsetof(tNet_message_chunk_powerup, powerup_index)), 0x20);
-    ExpectInt("powerup.field_0x10 (message+0x28)",
-        (int)(offsetof(tNet_message, contents) + offsetof(tNet_message_chunk_powerup, field_0x10)), 0x28);
-    ExpectInt("view_car.player (message+0x1c)",
-        (int)(offsetof(tNet_message, contents) + offsetof(tNet_message_chunk_view_car, player)), 0x1c);
-    ExpectInt("tStored_smash is a whole smash chunk", (int)sizeof(tStored_smash), 0x38);
-    ExpectInt("tStored_smash.field_0x34 (message+0x4c)",
-        (int)(offsetof(tNet_message, guaranteed) + offsetof(tStored_smash, field_0x34)), 0x4c);
-}
-
-/* ---- oppoproc.c navigation arithmetic and utility.c DRMatrix34TApplyP ----
- * These replaced x87 inline asm (fld / fop / fstp under the game's PC53
- * precision) with portable C. The x87 results for these inputs are known, so
- * the C must reproduce them on every host. */
-
-static void ExpectBits64(const char* what, double got, uint64_t want) {
-    uint64_t bits;
-
-    memcpy(&bits, &got, sizeof(bits));
-    if (bits != want) {
-        printf("FAIL %s: %s: got %.17g (0x%016llx), want 0x%016llx\n", g_test, what, got,
-            (unsigned long long)bits, (unsigned long long)want);
-        g_failed = 1;
-    }
-}
-
-/* Invariant: each helper is one correctly rounded IEEE double operation (what
- * PC53 x87 gave), floats widen exactly before subtracting, denormal results
- * are kept, and IEEE special values come out as on x87. */
-static void test_navigation_arithmetic(void) {
-    volatile double zero = 0.0;
-    float one = 1.f;
-    float tiny = (float)ldexp(1.0, -30);
-    float big = 16777216.f;
-    float half = 0.5f;
-
-    ExpectBits64("FloatDifference(1, 2^-30) is not rounded to float", NavigationFloatDifference(&one, &tiny), 0x3fefffffff800000ull);
-    ExpectNear("FloatDifference(2^24, 0.5)", NavigationFloatDifference(&big, &half), 16777215.5, 0.0);
-    ExpectBits64("Add(0.1, 0.2)", NavigationAdd(0.1, 0.2), 0x3fd3333333333334ull);
-    ExpectBits64("Subtract(0.3, 0.1)", NavigationSubtract(0.3, 0.1), 0x3fc9999999999999ull);
-    ExpectBits64("Multiply(0.1, 3)", NavigationMultiply(0.1, 3.0), 0x3fd3333333333334ull);
-    ExpectBits64("Divide(1, 3)", NavigationDivide(1.0, 3.0), 0x3fd5555555555555ull);
-    ExpectBits64("Sqrt(2)", NavigationSqrt(2.0), 0x3ff6a09e667f3bcdull);
-    ExpectBits64("Sqrt(-0) keeps the sign", NavigationSqrt(-0.0), 0x8000000000000000ull);
-    ExpectTrue("Sqrt(-1) is NaN", NavigationSqrt(-1.0) != NavigationSqrt(-1.0));
-    ExpectTrue("Divide(1, 0) is +inf", NavigationDivide(1.0, zero) > DBL_MAX);
-    ExpectTrue("Divide(-1, 0) is -inf", NavigationDivide(-1.0, zero) < -DBL_MAX);
-    ExpectTrue("Divide(0, 0) is NaN", NavigationDivide(zero, zero) != NavigationDivide(zero, zero));
-    ExpectTrue("Multiply keeps a denormal result", NavigationMultiply(DBL_MIN, 0.5) == DBL_MIN / 2 && DBL_MIN / 2 > 0.0);
-    ExpectTrue("ScalarRound(0.1) is 0.1f", NavigationScalarRound(0.1) == 0.1f);
-#if defined(FLT_EVAL_METHOD) && FLT_EVAL_METHOD == 0
-    /* 1 + 2^-53 + 2^-78 rounds up once at 53 bits (PC53). A 64-bit x87
-     * (Linux i386 PC64) would round twice and give 1.0; this host evaluates in
-     * plain double, so it must match PC53. */
-    ExpectBits64("Add rounds once at 53 bits", NavigationAdd(1.0, ldexp(1.0, -53) + ldexp(1.0, -78)), 0x3ff0000000000001ull);
-#endif
-}
-
-/* Invariant: the comparisons reproduce the fcomp status-word tests (NaN is
- * "unordered": never greater, always less-or-unordered), and NavigationTruncate
- * returns the low dword of a 64-bit truncating fistp, which is 0 for NaN, the
- * infinities and |x| >= 2^63 (the x87 integer indefinite) on every host. */
-static void test_navigation_compare_and_truncate(void) {
-    volatile double zero = 0.0;
-    double nan_value = zero / zero;
-    double inf = 1.0 / zero;
-
-    ExpectInt("OrderedGreater(2, 1)", NavigationOrderedGreater(2.0, 1.0), 1);
-    ExpectInt("OrderedGreater(1, 1)", NavigationOrderedGreater(1.0, 1.0), 0);
-    ExpectInt("OrderedGreater(1, 2)", NavigationOrderedGreater(1.0, 2.0), 0);
-    ExpectInt("OrderedGreater(NaN, 1)", NavigationOrderedGreater(nan_value, 1.0), 0);
-    ExpectInt("OrderedGreater(1, NaN)", NavigationOrderedGreater(1.0, nan_value), 0);
-    ExpectInt("OrderedGreater(0, -0)", NavigationOrderedGreater(0.0, -0.0), 0);
-
-    ExpectInt("LessOrUnordered(1, 2)", NavigationLessOrUnordered(1.0, 2.0), 1);
-    ExpectInt("LessOrUnordered(1, 1)", NavigationLessOrUnordered(1.0, 1.0), 0);
-    ExpectInt("LessOrUnordered(2, 1)", NavigationLessOrUnordered(2.0, 1.0), 0);
-    ExpectInt("LessOrUnordered(NaN, 1)", NavigationLessOrUnordered(nan_value, 1.0), 1);
-    ExpectInt("LessOrUnordered(1, NaN)", NavigationLessOrUnordered(1.0, nan_value), 1);
-    ExpectInt("LessOrUnordered(-0, 0)", NavigationLessOrUnordered(-0.0, 0.0), 0);
-
-    ExpectInt("Truncate(2.9)", NavigationTruncate(2.9), 2);
-    ExpectInt("Truncate(-2.9)", NavigationTruncate(-2.9), -2);
-    ExpectInt("Truncate(-0.5)", NavigationTruncate(-0.5), 0);
-    ExpectInt("Truncate(2^31) wraps", NavigationTruncate(2147483648.0), INT_MIN);
-    ExpectInt("Truncate(2^32 - 1) wraps", NavigationTruncate(4294967295.0), -1);
-    ExpectInt("Truncate(2^40 + 5.75) keeps the low dword", NavigationTruncate(1099511627781.75), 5);
-    ExpectInt("Truncate(2^63 - 1024) keeps the low dword", NavigationTruncate(9223372036854774784.0), -1024);
-    ExpectInt("Truncate(2^63) is indefinite", NavigationTruncate(9223372036854775808.0), 0);
-    ExpectInt("Truncate(-2^63)", NavigationTruncate(-9223372036854775808.0), 0);
-    ExpectInt("Truncate(1e300) is indefinite", NavigationTruncate(1e300), 0);
-    ExpectInt("Truncate(-1e300) is indefinite", NavigationTruncate(-1e300), 0);
-    ExpectInt("Truncate(+inf) is indefinite", NavigationTruncate(inf), 0);
-    ExpectInt("Truncate(-inf) is indefinite", NavigationTruncate(-inf), 0);
-    ExpectInt("Truncate(NaN) is indefinite", NavigationTruncate(nan_value), 0);
-}
-
 static void SetMatrixRow(br_matrix34* pM, int pRow, float pX, float pY, float pZ) {
     pM->m[pRow][0] = pX;
     pM->m[pRow][1] = pY;
@@ -1044,8 +771,7 @@ static void ExpectMatrix34Near(const char* what, const br_matrix34* got, const b
     for (r = 0; r < 4; r++) {
         for (c = 0; c < 3; c++) {
             if (!(fabs((double)got->m[r][c] - (double)want->m[r][c]) <= tol)) {
-                printf("FAIL %s: %s[%d][%d]: got %g, want %g\n", g_test, what, r, c, got->m[r][c], want->m[r][c]);
-                g_failed = 1;
+                C2TestFail("%s[%d][%d]: got %g, want %g", what, r, c, got->m[r][c], want->m[r][c]);
                 return;
             }
         }
@@ -1318,8 +1044,7 @@ static void ExpectSameFloats(const char* what, int pCase, const float* pC, const
 
     for (i = 0; i < pCount; i++) {
         if (!(fabs(pC[i] - pAsm[i]) <= 1e-6 + 1e-6 * fabs(pAsm[i]))) {
-            printf("FAIL %s: %s case %d: element %d: C %.9g, asm %.9g\n", g_test, what, pCase, i, pC[i], pAsm[i]);
-            g_failed = 1;
+            C2TestFail("%s case %d: element %d: C %.9g, asm %.9g", what, pCase, i, pC[i], pAsm[i]);
             return;
         }
     }
@@ -1328,8 +1053,7 @@ static void ExpectSameFloats(const char* what, int pCase, const float* pC, const
 /* Table lookups must agree bit for bit (two NaNs count as equal). */
 static void ExpectSameBits(const char* what, int pInput, float pC, float pAsm) {
     if (memcmp(&pC, &pAsm, sizeof(float)) != 0 && !(pC != pC && pAsm != pAsm)) {
-        printf("FAIL %s: %s(%d): C %.9g, asm %.9g\n", g_test, what, pInput, pC, pAsm);
-        g_failed = 1;
+        C2TestFail("%s(%d): C %.9g, asm %.9g", what, pInput, pC, pAsm);
     }
 }
 
@@ -1603,79 +1327,52 @@ static void test_asm_wave4_f_math(void) {
 }
 #endif
 
-typedef struct {
-    const char* name;
-    void (*fn)(void);
-} tTest;
-
-static const tTest g_tests[] = {
-    { "fast_trig_degrees", test_fast_trig_degrees },
-    { "fast_trig_angles_and_inverse", test_fast_trig_angles_and_inverse },
-    { "dr_matrix_rotations", test_dr_matrix_rotations },
-    { "strings_and_paths", test_strings_and_paths },
-    { "scalar_and_random_helpers", test_scalar_and_random_helpers },
-    { "random_helpers_any_rand_max", test_random_helpers_any_rand_max },
-    { "plane_timer_colour_and_actors", test_plane_timer_colour_and_actors },
-    { "world_enum_callbacks", test_world_enum_callbacks },
-    { "rename_special_actor_number", test_rename_special_actor_number },
-    { "road_material_callback", test_road_material_callback },
-    { "net_message_chunk_offsets", test_net_message_chunk_offsets },
-    { "navigation_arithmetic", test_navigation_arithmetic },
-    { "navigation_compare_and_truncate", test_navigation_compare_and_truncate },
-    { "dr_matrix34_t_apply_p", test_dr_matrix34_t_apply_p },
-    { "dr_scalar_to_u16", test_dr_scalar_to_u16 },
-    { "compress_expand_matrix34", test_compress_expand_matrix34 },
-    { "plane_and_face_distance", test_plane_and_face_distance },
-    { "get_total_time", test_get_total_time },
-    { "find_exception_in_list", test_find_exception_in_list },
-    { "munge_commas", test_munge_commas },
-    { "munge_meta_characters", test_munge_meta_characters },
-    { "colour_24_to_16", test_colour_24_to_16 },
-    { "br_euler_and_quat_consistency", test_br_euler_and_quat_consistency },
-    { "br_quat_ops", test_br_quat_ops },
-    { "br_plane_equation", test_br_plane_equation },
-    { "br_matrix34_and_vector_leaves", test_br_matrix34_and_vector_leaves },
-    { "br_quat_slerp", test_br_quat_slerp },
-    { "br_matrix34_to_quat", test_br_matrix34_to_quat },
-    { "br_matrix34_rotate_and_inverse", test_br_matrix34_rotate_and_inverse },
-    { "br_matrix34_apply_family", test_br_matrix34_apply_family },
-    { "br_matrix4_leaves", test_br_matrix4_leaves },
-    { "br_matrix23_leaves", test_br_matrix23_leaves },
-    { "br_vector_leaves", test_br_vector_leaves },
-    { "br_transform_leaves", test_br_transform_leaves },
+static const tC2_test g_tests[] = {
+    C2_TEST(fast_trig_degrees),
+    C2_TEST(fast_trig_angles_and_inverse),
+    C2_TEST(dr_matrix_rotations),
+    C2_TEST(strings_and_paths),
+    C2_TEST(scalar_and_random_helpers),
+    C2_TEST(random_helpers_any_rand_max),
+    C2_TEST(plane_timer_colour_and_actors),
+    C2_TEST(dr_matrix34_t_apply_p),
+    C2_TEST(dr_scalar_to_u16),
+    C2_TEST(compress_expand_matrix34),
+    C2_TEST(plane_and_face_distance),
+    C2_TEST(get_total_time),
+    C2_TEST(find_exception_in_list),
+    C2_TEST(munge_commas),
+    C2_TEST(munge_meta_characters),
+    C2_TEST(colour_24_to_16),
+    C2_TEST(br_euler_and_quat_consistency),
+    C2_TEST(br_quat_ops),
+    C2_TEST(br_plane_equation),
+    C2_TEST(br_matrix34_and_vector_leaves),
+    C2_TEST(br_quat_slerp),
+    C2_TEST(br_matrix34_to_quat),
+    C2_TEST(br_matrix34_rotate_and_inverse),
+    C2_TEST(br_matrix34_apply_family),
+    C2_TEST(br_matrix4_leaves),
+    C2_TEST(br_matrix23_leaves),
+    C2_TEST(br_vector_leaves),
+    C2_TEST(br_transform_leaves),
 #if defined(_M_IX86)
-    { "asm_brender_math", test_asm_brender_math },
+    C2_TEST(asm_brender_math),
 #endif
 #if defined(_M_IX86) && defined(C2_HAVE_ASM_UTILITY_LEAVES)
-    { "asm_utility_leaves", test_asm_utility_leaves },
+    C2_TEST(asm_utility_leaves),
 #endif
 #if defined(_M_IX86) && defined(C2_HAVE_ASM_WAVE4_F_MATH)
-    { "asm_wave4_f_math", test_asm_wave4_f_math },
+    C2_TEST(asm_wave4_f_math),
 #endif
 #if defined(_M_IX86)
-    { "asm_fast_trig", test_asm_fast_trig },
-    { "asm_dr_matrix_rotations", test_asm_dr_matrix_rotations },
+    C2_TEST(asm_fast_trig),
+    C2_TEST(asm_dr_matrix_rotations),
 #endif
 };
 
 int main(int argc, char** argv) {
-    size_t i;
-    int ran = 0;
-    int total_failed = 0;
-
     BrV1dbBeginWrapper_Float();
     CreateStainlessClasses();
-    for (i = 0; i < sizeof(g_tests) / sizeof(g_tests[0]); i++) {
-        if (argc > 1 && strstr(g_tests[i].name, argv[1]) == NULL) {
-            continue;
-        }
-        g_test = g_tests[i].name;
-        g_failed = 0;
-        g_tests[i].fn();
-        printf("%s %s\n", g_failed ? "FAIL" : "ok  ", g_test);
-        total_failed |= g_failed;
-        ran++;
-    }
-    printf("%d test(s), %s\n", ran, total_failed ? "FAILED" : "all passed");
-    return total_failed;
+    return C2_RUN_TESTS("math_util", g_tests, argc, argv, NULL);
 }

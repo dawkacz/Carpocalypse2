@@ -863,6 +863,8 @@ typedef struct tPipe_chunk_data {
     } data;
 } tPipe_chunk_data;
 
+/* Replay session header. Non-matching builds keep every session C2_PIPE_ALIGNMENT-aligned in the pipe
+ * buffer (piping.h), so it is read in place; the original's sessions are only 2-byte aligned. */
 typedef struct tPipe_chunk {
     tPipe_chunk_type type;
     tU32 count;
@@ -3093,13 +3095,6 @@ typedef struct tCar_spec {
     tPhysics_object* field_0x195c; /* last physics object a suspension ray hit with non-zero force (0x195c on x86); a pointer, so 8 bytes on 64-bit */
     br_pixelmap* field_0x1960;
 } tCar_spec;
-
-typedef struct {
-    int meter;
-    undefined4 field_0x04[12];
-    tCar_spec* car;
-    undefined4 field_0x38[39];
-} tRace_board_entry;
 
 typedef struct {
     br_actor* actor_0x0;

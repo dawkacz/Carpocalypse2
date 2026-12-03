@@ -572,13 +572,37 @@ void C2_HOOK_FASTCALL ARPowerupLose(tPowerup* pPowerup, tCar_spec* pCar);
  * 4 bytes on x86 (the original +4 data offsets) and 8 on x64, so readers find the data here, never at +4. */
 #define PIPE_CHUNK_DATA(pChunk) ((tU8*)(pChunk) + sizeof(uintptr_t))
 
+/* Pipe buffer alignment.
+ *
+ * The original packs everything back to back: an 8-byte session header, subchunks of any even length, then a
+ * 2-byte trailer holding the offset of the trailer from the session start (so the replay can step backwards).
+ * Sessions and subchunks therefore start only 2-byte aligned, and every reader casts them to naturally
+ * aligned structs (tPipe_chunk, tPipe_chunk_*): undefined behaviour, and a SIGBUS on strict-alignment
+ * targets (Android armv7 VFP loads).
+ *
+ * Non-matching builds keep every session and subchunk C2_PIPE_ALIGNMENT-aligned instead:
+ *  - each subchunk takes C2_PIPE_PAD(owner + data) bytes, zero-filled (LengthOfChunk returns that stride);
+ *  - the trailer slot is C2_PIPE_TRAILER_SIZE bytes, with the tS16 offset at its start, so a session's
+ *    length stays a multiple of the alignment and the trailer still ends right before the next session.
+ * The buffer is in-memory only (never saved), so its format may differ from the original's. In the matching
+ * build both macros give the original layout, so MSVC5 output is unchanged. */
+#ifdef CARPOCALYPSE2_MATCHING
+#define C2_PIPE_ALIGNMENT 1
+#define C2_PIPE_TRAILER_SIZE sizeof(tU16)
+#define C2_PIPE_PAD(n) (n)
+#else
+#define C2_PIPE_ALIGNMENT 8
+#define C2_PIPE_TRAILER_SIZE C2_PIPE_ALIGNMENT
+#define C2_PIPE_PAD(n) (((n) + (C2_PIPE_ALIGNMENT - 1)) & ~(size_t)(C2_PIPE_ALIGNMENT - 1))
+#endif
+
 /* Size/offset pair for ARDoSingleVariedSession / ARAddVariedDataToSession, taken from a tPipe_chunk_* reader
  * struct (owner first, then the data): the offset is relative to the data, as the writers expect. Writing
  * with the reader's own layout keeps writer and reader in step on x64, where pointer fields grow to 8 bytes. */
 #define SIZE_OFFSET_PIPE_CHUNK(T, M) ((int)sizeof(((T*)NULL)->M)), ((int)(offsetof(T, M) - sizeof(uintptr_t)))
 
 /* Data length (gReplay_callbacks[].length) of a chunk whose reader struct is T: everything after the owner.
- * Equal to the original constant on x86 (checked in c2_element_tests), larger on x64 when T holds pointers. */
+ * Equal to the original constant on x86 (checked in c2_replay_tests), larger on x64 when T holds pointers. */
 #define PIPE_CHUNK_LENGTH(T) ((tU32)(sizeof(T) - sizeof(uintptr_t)))
 
 extern undefined4* gCrush_space;
@@ -668,6 +692,11 @@ void C2_HOOK_FASTCALL EndPipingSession2(int pMunge_reentrancy);
 void C2_HOOK_FASTCALL ARAddDataToSession(int pType, uintptr_t pOwner, void *pData, int pSize);
 
 int C2_HOOK_FASTCALL LengthOfChunk(void* pChunk, int pType);
+
+#ifndef CARPOCALYPSE2_MATCHING
+/* Data length of a subchunk (no owner, no alignment padding); LengthOfChunk is its stride in the buffer. */
+int C2_HOOK_FASTCALL LengthOfChunkData(void* pChunk, int pType);
+#endif
 
 
 void C2_HOOK_CDECL ARDoSingleVariedSession(int pType, uintptr_t pOwner, int pCount, ...);

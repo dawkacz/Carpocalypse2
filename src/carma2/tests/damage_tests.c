@@ -48,6 +48,8 @@
 #include "utility.h"
 #include "world.h"
 
+#include "test_harness.h"
+
 /* 8-byte alignment for wire-message buffers so P_PutU32 / P_PutCompressedVector writes stay aligned;
  * MSVC has no __attribute__, GCC/Clang accept the attribute at the start of a declaration. */
 #if defined(_MSC_VER)
@@ -67,38 +69,6 @@
 
 extern int gCount_net_crush_reattach_bit_list;
 extern tU32 gPHIL_last_physics_tick;
-
-static int p_failed;
-static const char* p_test;
-
-static void P_ExpectTrue(const char* pWhat, int pCond) {
-    if (!pCond) {
-        printf("FAIL %s: %s\n", p_test, pWhat);
-        p_failed = 1;
-    }
-}
-
-static void P_ExpectInt(const char* pWhat, long pGot, long pWant) {
-    if (pGot != pWant) {
-        printf("FAIL %s: %s: got %ld, want %ld\n", p_test, pWhat, pGot, pWant);
-        p_failed = 1;
-    }
-}
-
-static void P_ExpectPtr(const char* pWhat, const void* pGot, const void* pWant) {
-    if (pGot != pWant) {
-        printf("FAIL %s: %s: got %p, want %p\n", p_test, pWhat, pGot, pWant);
-        p_failed = 1;
-    }
-}
-
-static void P_ExpectNear(const char* pWhat, double pGot, double pWant) {
-    if (!(fabs(pGot - pWant) <= 1e-5)) {
-        printf("FAIL %s: %s: got %g, want %g\n", p_test, pWhat, pGot, pWant);
-        p_failed = 1;
-    }
-}
-
 /* Bump allocator over one big zeroed block. On 64-bit targets the block is retried until it lies above
  * 4 GiB (big callocs are mmapped high on glibc, macOS and Windows), so a pointer that is truncated to
  * 32 bits changes value. Blocks that landed low are deliberately leaked so the next try differs. */
@@ -128,8 +98,7 @@ static void* P_Alloc(size_t pSize) {
 
     pSize = (pSize + 15u) & ~(size_t)15u;
     if (g_arena == NULL || g_arena_used + pSize > P_ARENA_SIZE) {
-        printf("FAIL %s: test arena exhausted\n", p_test);
-        p_failed = 1;
+        C2TestFail("test arena exhausted");
         exit(2);
     }
     result = g_arena + g_arena_used;
@@ -197,15 +166,15 @@ static void P_PutCompressedVector(tU8* pMessage, int pOffset, tU16 pX, tU16 pY, 
 
 /* Original x86 layouts the C ports must keep on 32-bit while using sizeof-based strides on 64-bit. */
 static void test_portable_net_bit_list_layouts(void) {
-    P_ExpectInt("reattach item field_0x0 is a pointer", sizeof(((tCrush_net_reattach_bit_list_item*)0)->field_0x0), sizeof(void*));
-    P_ExpectInt("bit spec actor 0 / 1 / object offsets are sizeof(void*) apart",
+    ExpectInt("reattach item field_0x0 is a pointer", sizeof(((tCrush_net_reattach_bit_list_item*)0)->field_0x0), sizeof(void*));
+    ExpectInt("bit spec actor 0 / 1 / object offsets are sizeof(void*) apart",
         (long)((const char*)&((tCar_bit_spec*)0)->field_0x8 - (const char*)&((tCar_bit_spec*)0)->field_0x0), 2 * sizeof(void*));
     if (sizeof(void*) == 4) {
-        P_ExpectInt("x86 sizeof(tCrush_net_reattach_bit_list_item)", sizeof(tCrush_net_reattach_bit_list_item), 0xc);
-        P_ExpectInt("x86 sizeof(tCar_bit_spec)", sizeof(tCar_bit_spec), 0x14);
+        ExpectInt("x86 sizeof(tCrush_net_reattach_bit_list_item)", sizeof(tCrush_net_reattach_bit_list_item), 0xc);
+        ExpectInt("x86 sizeof(tCar_bit_spec)", sizeof(tCar_bit_spec), 0x14);
     } else {
-        P_ExpectTrue("64-bit tCar_bit_spec is larger than the x86 0x14 stride", sizeof(tCar_bit_spec) > 0x14);
-        P_ExpectTrue("64-bit reattach item is larger than the x86 0xc stride", sizeof(tCrush_net_reattach_bit_list_item) > 0xc);
+        ExpectTrue("64-bit tCar_bit_spec is larger than the x86 0x14 stride", sizeof(tCar_bit_spec) > 0x14);
+        ExpectTrue("64-bit reattach item is larger than the x86 0xc stride", sizeof(tCrush_net_reattach_bit_list_item) > 0xc);
     }
 }
 
@@ -231,17 +200,17 @@ static void test_portable_enum_callbacks_return_intptr(void) {
     buffer->count_entries = 1;
     buffer->entries[0] = entry;
 
-    P_ExpectInt("LinkCarCrushData continues the enum", (long)link_cb(actor, buffer), 0);
-    P_ExpectPtr("LinkCarCrushData stored the entry by actor name", user->crush_data, entry);
+    ExpectInt("LinkCarCrushData continues the enum", (long)link_cb(actor, buffer), 0);
+    ExpectPtr("LinkCarCrushData stored the entry by actor name", user->crush_data, entry);
 
     find_arg.id = 42;
     find_arg.actor = NULL;
-    P_ExpectTrue("FindActorByCrushEntryID stops the enum on a hit", find_cb(actor, &find_arg) != 0);
-    P_ExpectPtr("FindActorByCrushEntryID reports the actor", find_arg.actor, actor);
+    ExpectTrue("FindActorByCrushEntryID stops the enum on a hit", find_cb(actor, &find_arg) != 0);
+    ExpectPtr("FindActorByCrushEntryID reports the actor", find_arg.actor, actor);
     find_arg.id = 7;
     find_arg.actor = NULL;
-    P_ExpectInt("FindActorByCrushEntryID continues on a miss", (long)find_cb(actor, &find_arg), 0);
-    P_ExpectPtr("FindActorByCrushEntryID leaves actor alone on a miss", find_arg.actor, NULL);
+    ExpectInt("FindActorByCrushEntryID continues on a miss", (long)find_cb(actor, &find_arg), 0);
+    ExpectPtr("FindActorByCrushEntryID leaves actor alone on a miss", find_arg.actor, NULL);
 }
 
 /* BendCar's per-bit reach test reads the bit's model bounds through typed fields, not actor + 0x60. */
@@ -259,27 +228,27 @@ static void test_portable_bend_bit_reach(void) {
     P_MakeBit(&bits[2], 3, 1, -2.f, 0.7f);
     scaled = (bend_z - extent) * gFloat_00589ae4;
     reach = scaled + extent;
-    P_ExpectTrue("positive scaled offset in this setup", scaled >= 0.f);
-    P_ExpectInt("bit 0 (max z below reach) is inside", BendCarBitIsOutsideBendReach(&bits[0], bend_z, extent), 0);
-    P_ExpectInt("bit 1 (max z above reach) is outside", BendCarBitIsOutsideBendReach(&bits[1], bend_z, extent), 1);
-    P_ExpectInt("bit 2 (max z just at reach) matches the float compare", BendCarBitIsOutsideBendReach(&bits[2], bend_z, extent), reach < 0.7f);
+    ExpectTrue("positive scaled offset in this setup", scaled >= 0.f);
+    ExpectInt("bit 0 (max z below reach) is inside", BendCarBitIsOutsideBendReach(&bits[0], bend_z, extent), 0);
+    ExpectInt("bit 1 (max z above reach) is outside", BendCarBitIsOutsideBendReach(&bits[1], bend_z, extent), 1);
+    ExpectInt("bit 2 (max z just at reach) matches the float compare", BendCarBitIsOutsideBendReach(&bits[2], bend_z, extent), reach < 0.7f);
 
     /* Negative scaled offset: the test flips to the min z bound. */
     bend_z = 0.0f;
     extent = 1.0f;
     scaled = (bend_z - extent) * gFloat_00589ae4;
     reach = scaled + extent;
-    P_ExpectTrue("negative scaled offset in this setup", scaled < 0.f);
+    ExpectTrue("negative scaled offset in this setup", scaled < 0.f);
     ((tUser_crush_data*)bits[0].field_0x0->user)->models[0]->bounds.min.v[2] = reach + 0.1f;
     ((tUser_crush_data*)bits[1].field_0x0->user)->models[0]->bounds.min.v[2] = reach - 0.1f;
-    P_ExpectInt("min z above reach is outside the bend", BendCarBitIsOutsideBendReach(&bits[0], bend_z, extent), 0);
-    P_ExpectInt("min z below reach is outside the bend", BendCarBitIsOutsideBendReach(&bits[1], bend_z, extent), 1);
+    ExpectInt("min z above reach is outside the bend", BendCarBitIsOutsideBendReach(&bits[0], bend_z, extent), 0);
+    ExpectInt("min z below reach is outside the bend", BendCarBitIsOutsideBendReach(&bits[1], bend_z, extent), 1);
 
     /* A bit that never got model data always goes through the detach / reattach check. */
     ((tUser_crush_data*)bits[2].field_0x0->user)->models[0] = NULL;
-    P_ExpectInt("missing model counts as outside", BendCarBitIsOutsideBendReach(&bits[2], bend_z, extent), 1);
+    ExpectInt("missing model counts as outside", BendCarBitIsOutsideBendReach(&bits[2], bend_z, extent), 1);
     bits[2].field_0x0->user = NULL;
-    P_ExpectInt("missing user data counts as outside", BendCarBitIsOutsideBendReach(&bits[2], bend_z, extent), 1);
+    ExpectInt("missing user data counts as outside", BendCarBitIsOutsideBendReach(&bits[2], bend_z, extent), 1);
 }
 
 /* BendCar's walk over crush->field_0x274 must advance by sizeof(tCar_bit_spec) (not the x86 five dwords). */
@@ -309,15 +278,15 @@ static void test_portable_bend_walk_uses_typed_stride(void) {
     /* In-reach bits must never be handed to the detach code: a poisoned object pointer would crash it. */
     crush->field_0x274[0].field_0x8 = (tPhysics_object*)(uintptr_t)(sizeof(void*) == 8 ? 0xdead00000000ull : 0xdead0000u);
     crush->field_0x274[2].field_0x8 = (tPhysics_object*)(uintptr_t)(sizeof(void*) == 8 ? 0xbeef00000000ull : 0xbeef0000u);
-    P_ExpectInt("bit 1 is the only one outside the reach", BendCarBitIsOutsideBendReach(&crush->field_0x274[1], bend_z, extent), 1);
-    P_ExpectInt("bit 0 is inside the reach", BendCarBitIsOutsideBendReach(&crush->field_0x274[0], bend_z, extent), 0);
-    P_ExpectInt("bit 2 is inside the reach", BendCarBitIsOutsideBendReach(&crush->field_0x274[2], bend_z, extent), 0);
+    ExpectInt("bit 1 is the only one outside the reach", BendCarBitIsOutsideBendReach(&crush->field_0x274[1], bend_z, extent), 1);
+    ExpectInt("bit 0 is inside the reach", BendCarBitIsOutsideBendReach(&crush->field_0x274[0], bend_z, extent), 0);
+    ExpectInt("bit 2 is inside the reach", BendCarBitIsOutsideBendReach(&crush->field_0x274[2], bend_z, extent), 0);
 
     BendCarDetachOrReattachBits(car, crush, bend_z, extent);
 
-    P_ExpectInt("walk keeps the attached count", crush->field_0x270, 3);
-    P_ExpectInt("walk leaves bit 2's uid", crush->field_0x274[2].field_0x8 != NULL, 1);
-    P_ExpectPtr("bit 0 object untouched", crush->field_0x274[0].field_0x8, (tPhysics_object*)(uintptr_t)(sizeof(void*) == 8 ? 0xdead00000000ull : 0xdead0000u));
+    ExpectInt("walk keeps the attached count", crush->field_0x270, 3);
+    ExpectInt("walk leaves bit 2's uid", crush->field_0x274[2].field_0x8 != NULL, 1);
+    ExpectPtr("bit 0 object untouched", crush->field_0x274[0].field_0x8, (tPhysics_object*)(uintptr_t)(sizeof(void*) == 8 ? 0xdead00000000ull : 0xdead0000u));
 }
 
 /* FindCrushBitActorByUID / FUN_0043d5f0: the semi-detached bit list is indexed by element. */
@@ -336,10 +305,10 @@ static void test_portable_net_bit_matrix_update(void) {
     for (i = 0; i < 3; i++) {
         P_MakeBit(&crush->field_0x2b4[i], (tU8)(20 + i), 2, -1.f, 1.f);
     }
-    P_ExpectPtr("uid 22 is the third semi-detached bit",
+    ExpectPtr("uid 22 is the third semi-detached bit",
         FindCrushBitActorByUID(crush->field_0x2b4, crush->field_0x2b0, 22), crush->field_0x2b4[2].field_0x0);
-    P_ExpectPtr("count limits the search", FindCrushBitActorByUID(crush->field_0x2b4, 2, 22), NULL);
-    P_ExpectPtr("unknown uid", FindCrushBitActorByUID(crush->field_0x2b4, 3, 99), NULL);
+    ExpectPtr("count limits the search", FindCrushBitActorByUID(crush->field_0x2b4, 2, 22), NULL);
+    ExpectPtr("unknown uid", FindCrushBitActorByUID(crush->field_0x2b4, 3, 99), NULL);
 
     BrMatrix34Identity(&mat);
     mat.m[3][0] = 1.5f;
@@ -352,25 +321,25 @@ static void test_portable_net_bit_matrix_update(void) {
 
     gNet_mode = eNet_mode_client;
     FUN_0043d5f0(message);
-    P_ExpectNear("client: third bit's actor got translate x", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][0], 1.5);
-    P_ExpectNear("client: third bit's actor got translate y", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][1], -2.5);
-    P_ExpectNear("client: third bit's actor got translate z", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][2], 4.25);
-    P_ExpectNear("client: other bits untouched", crush->field_0x2b4[1].field_0x0->t.t.mat.m[3][0], 0.0);
+    ExpectNear("client: third bit's actor got translate x", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][0], 1.5, 1e-5);
+    ExpectNear("client: third bit's actor got translate y", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][1], -2.5, 1e-5);
+    ExpectNear("client: third bit's actor got translate z", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][2], 4.25, 1e-5);
+    ExpectNear("client: other bits untouched", crush->field_0x2b4[1].field_0x0->t.t.mat.m[3][0], 0.0, 1e-5);
 
     crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][0] = 0.f;
     gNet_mode = eNet_mode_host;
     FUN_0043d5f0(message);
-    P_ExpectNear("host ignores the update", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][0], 0.0);
+    ExpectNear("host ignores the update", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][0], 0.0, 1e-5);
 
     gNet_mode = eNet_mode_client;
     message[8] = 99;
     FUN_0043d5f0(message);
-    P_ExpectNear("unknown uid changes nothing", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][0], 0.0);
+    ExpectNear("unknown uid changes nothing", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][0], 0.0, 1e-5);
 
     message[8] = 22;
     P_PutU32(message, 4, 1234);
     FUN_0043d5f0(message);
-    P_ExpectNear("unknown player changes nothing", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][0], 0.0);
+    ExpectNear("unknown player changes nothing", crush->field_0x2b4[2].field_0x0->t.t.mat.m[3][0], 0.0, 1e-5);
 
     gNet_mode = saved_mode;
     gNumber_of_net_players = 0;
@@ -402,27 +371,27 @@ static void test_portable_net_reattach_queue(void) {
 
     message[8] = 41; /* second attached bit: needs the typed stride of field_0x274 */
     FUN_0043cd60(message);
-    P_ExpectInt("one queued", gCount_net_crush_reattach_bit_list, 1);
-    P_ExpectPtr("queued the attached bit's actor", gNet_crush_reattach_bit_list[0].field_0x0, crush->field_0x274[1].field_0x0);
-    P_ExpectPtr("queued for the right car", gNet_crush_reattach_bit_list[0].car, car);
-    P_ExpectInt("reattach tick copied", (long)gNet_crush_reattach_bit_list[0].field_0x8, 600);
+    ExpectInt("one queued", gCount_net_crush_reattach_bit_list, 1);
+    ExpectPtr("queued the attached bit's actor", gNet_crush_reattach_bit_list[0].field_0x0, crush->field_0x274[1].field_0x0);
+    ExpectPtr("queued for the right car", gNet_crush_reattach_bit_list[0].car, car);
+    ExpectInt("reattach tick copied", (long)gNet_crush_reattach_bit_list[0].field_0x8, 600);
 
     FUN_0043cd60(message);
-    P_ExpectInt("same actor is not queued twice", gCount_net_crush_reattach_bit_list, 1);
+    ExpectInt("same actor is not queued twice", gCount_net_crush_reattach_bit_list, 1);
 
     message[8] = 31; /* semi-detached list is searched first */
     FUN_0043cd60(message);
-    P_ExpectInt("second one queued", gCount_net_crush_reattach_bit_list, 2);
-    P_ExpectPtr("queued the semi-detached bit's actor", gNet_crush_reattach_bit_list[1].field_0x0, crush->field_0x2b4[1].field_0x0);
+    ExpectInt("second one queued", gCount_net_crush_reattach_bit_list, 2);
+    ExpectPtr("queued the semi-detached bit's actor", gNet_crush_reattach_bit_list[1].field_0x0, crush->field_0x2b4[1].field_0x0);
 
     message[8] = 99;
     FUN_0043cd60(message);
-    P_ExpectInt("unknown uid not queued", gCount_net_crush_reattach_bit_list, 2);
+    ExpectInt("unknown uid not queued", gCount_net_crush_reattach_bit_list, 2);
 
     gCount_net_crush_reattach_bit_list = 8;
     message[8] = 42;
     FUN_0043cd60(message);
-    P_ExpectInt("full list ignores more", gCount_net_crush_reattach_bit_list, 8);
+    ExpectInt("full list ignores more", gCount_net_crush_reattach_bit_list, 8);
 
     P_ClearNetLists();
     gNumber_of_net_players = 0;
@@ -466,12 +435,12 @@ static void test_portable_net_reattach_list_tick(void) {
 
     UpdateCrushPainList();
 
-    P_ExpectInt("only the entry that is not due remains", gCount_net_crush_reattach_bit_list, 1);
-    P_ExpectPtr("remaining entry keeps its actor", gNet_crush_reattach_bit_list[0].field_0x0, kept_actor);
-    P_ExpectPtr("remaining entry keeps its car", gNet_crush_reattach_bit_list[0].car, car);
-    P_ExpectInt("remaining entry keeps its tick", (long)gNet_crush_reattach_bit_list[0].field_0x8, 2000);
-    P_ExpectInt("NULL entry emptied the semi-detached list", crush->field_0x2b0, 0);
-    P_ExpectInt("NULL entry emptied the attached list", crush->field_0x270, 0);
+    ExpectInt("only the entry that is not due remains", gCount_net_crush_reattach_bit_list, 1);
+    ExpectPtr("remaining entry keeps its actor", gNet_crush_reattach_bit_list[0].field_0x0, kept_actor);
+    ExpectPtr("remaining entry keeps its car", gNet_crush_reattach_bit_list[0].car, car);
+    ExpectInt("remaining entry keeps its tick", (long)gNet_crush_reattach_bit_list[0].field_0x8, 2000);
+    ExpectInt("NULL entry emptied the semi-detached list", crush->field_0x2b0, 0);
+    ExpectInt("NULL entry emptied the attached list", crush->field_0x270, 0);
 
     gPHIL_last_physics_tick = saved_tick;
     P_ClearNetLists();
@@ -499,7 +468,7 @@ static void test_portable_net_crush_value_count(void) {
     crush->field_0x4 = (tCar_crush_shape_info*)P_Alloc(2 * sizeof(tCar_crush_shape_info));
     crush->field_0x4[0].count_points = 4;
     crush->field_0x4[1].count_points = 6;
-    P_ExpectInt("sum of crush shape points * 6 + 1", FUN_0043d900(car), (4 + 6) * 6 + 1);
+    ExpectInt("sum of crush shape points * 6 + 1", FUN_0043d900(car), (4 + 6) * 6 + 1);
 
     crush->field_0x4b8 = 1;
     for (i = 0; i < 4; i++) {
@@ -514,9 +483,9 @@ static void test_portable_net_crush_value_count(void) {
         shapes[i]->common.next = shapes[i + 1];
     }
     object->shape = shapes[0];
-    P_ExpectInt("polyhedron shapes of the linked list", FUN_0043d900(car), 1 + (1 + 8 * 6) + (1 + 3 * 6));
+    ExpectInt("polyhedron shapes of the linked list", FUN_0043d900(car), 1 + (1 + 8 * 6) + (1 + 3 * 6));
     object->shape = NULL;
-    P_ExpectInt("no shapes", FUN_0043d900(car), 1);
+    ExpectInt("no shapes", FUN_0043d900(car), 1);
 }
 
 /* ReceivedCrushDetach: the found actor is stored as a full pointer in the detach list. */
@@ -555,20 +524,20 @@ static void test_portable_received_crush_detach(void) {
     P_PutCompressedVector(message, 0x16, 0x0000, 0xffff, 0x8000);
 
     ReceivedCrushDetach(message);
-    P_ExpectInt("one detach queued", gCount_net_crush_detach_list, 1);
-    P_ExpectPtr("stored the found actor as a full pointer", gNet_crush_detach_list[0].actor, grandchild);
-    P_ExpectPtr("stored the car", gNet_crush_detach_list[0].car, car);
-    P_ExpectInt("stored the detach tick", (long)gNet_crush_detach_list[0].field_0x8, 4321);
-    P_ExpectTrue("min corner decompressed to about -10..10", fabs(gNet_crush_detach_list[0].field_0xc.v[0]) < 0.01);
-    P_ExpectTrue("max corner x is the range minimum", gNet_crush_detach_list[0].field_0x18.v[0] < -9.99);
-    P_ExpectTrue("max corner y is the range maximum", gNet_crush_detach_list[0].field_0x18.v[1] > 9.99);
+    ExpectInt("one detach queued", gCount_net_crush_detach_list, 1);
+    ExpectPtr("stored the found actor as a full pointer", gNet_crush_detach_list[0].actor, grandchild);
+    ExpectPtr("stored the car", gNet_crush_detach_list[0].car, car);
+    ExpectInt("stored the detach tick", (long)gNet_crush_detach_list[0].field_0x8, 4321);
+    ExpectTrue("min corner decompressed to about -10..10", fabs(gNet_crush_detach_list[0].field_0xc.v[0]) < 0.01);
+    ExpectTrue("max corner x is the range minimum", gNet_crush_detach_list[0].field_0x18.v[0] < -9.99);
+    ExpectTrue("max corner y is the range maximum", gNet_crush_detach_list[0].field_0x18.v[1] > 9.99);
 
     ReceivedCrushDetach(message);
-    P_ExpectInt("the same actor is not queued twice", gCount_net_crush_detach_list, 1);
+    ExpectInt("the same actor is not queued twice", gCount_net_crush_detach_list, 1);
 
     message[8] = 9;
     ReceivedCrushDetach(message);
-    P_ExpectInt("an entry id with no actor queues nothing", gCount_net_crush_detach_list, 1);
+    ExpectInt("an entry id with no actor queues nothing", gCount_net_crush_detach_list, 1);
 
     message[8] = 8;
     gCount_net_crush_detach_list = (int)(sizeof(gNet_crush_detach_list) / sizeof(gNet_crush_detach_list[0]));
@@ -576,7 +545,7 @@ static void test_portable_received_crush_detach(void) {
         gNet_crush_detach_list[i].actor = NULL;
     }
     ReceivedCrushDetach(message);
-    P_ExpectInt("a full list takes no more", gCount_net_crush_detach_list, 8);
+    ExpectInt("a full list takes no more", gCount_net_crush_detach_list, 8);
 
     P_ClearNetLists();
     gNumber_of_net_players = 0;
@@ -604,13 +573,13 @@ static void test_portable_received_full_detach_bit(void) {
     P_PutU32(message, 0xc, 777);
 
     ReceivedFullDetachBit(message);
-    P_ExpectInt("one queued", gCount_net_crush_full_detach_bit_list, 1);
-    P_ExpectPtr("queued the third bit's object", gNet_crush_full_detach_bit_list[0].object, crush->field_0x274[2].field_0x8);
-    P_ExpectPtr("queued for the right car", gNet_crush_full_detach_bit_list[0].car, car);
-    P_ExpectInt("stored the detach tick (not written through)", (long)gNet_crush_full_detach_bit_list[0].field_0x8, 777);
+    ExpectInt("one queued", gCount_net_crush_full_detach_bit_list, 1);
+    ExpectPtr("queued the third bit's object", gNet_crush_full_detach_bit_list[0].object, crush->field_0x274[2].field_0x8);
+    ExpectPtr("queued for the right car", gNet_crush_full_detach_bit_list[0].car, car);
+    ExpectInt("stored the detach tick (not written through)", (long)gNet_crush_full_detach_bit_list[0].field_0x8, 777);
 
     ReceivedFullDetachBit(message);
-    P_ExpectInt("same object is not queued twice", gCount_net_crush_full_detach_bit_list, 1);
+    ExpectInt("same object is not queued twice", gCount_net_crush_full_detach_bit_list, 1);
 
     P_ClearNetLists();
     gNumber_of_net_players = 0;
@@ -624,18 +593,18 @@ static void test_portable_bend_bounds_layout(void) {
 
     P_ArenaReset();
     spec = P_NEW(tCar_crush_spec);
-    P_ExpectInt("sizeof(tCrush_bend_bounds)", sizeof(tCrush_bend_bounds), 0x78);
-    P_ExpectInt("pivot offset", offsetof(tCrush_bend_bounds, pivot), 0x18);
-    P_ExpectInt("origin offset", offsetof(tCrush_bend_bounds, origin), 0x24);
-    P_ExpectInt("size offset", offsetof(tCrush_bend_bounds, size), 0x30);
-    P_ExpectInt("angle_x offset", offsetof(tCrush_bend_bounds, angle_x), 0x3c);
-    P_ExpectInt("angle_z offset", offsetof(tCrush_bend_bounds, angle_z), 0x40);
-    P_ExpectInt("corner_delta offset", offsetof(tCrush_bend_bounds, corner_delta), 0x44);
-    P_ExpectInt("mode offset", offsetof(tCrush_bend_bounds, mode), 0x74);
-    P_ExpectPtr("CRUSH_BEND_BOUNDS starts at field_0x154", CRUSH_BEND_BOUNDS(spec), &spec->field_0x154[0]);
-    P_ExpectTrue("the bend block ends before field_0x1cc even on x64",
+    ExpectInt("sizeof(tCrush_bend_bounds)", sizeof(tCrush_bend_bounds), 0x78);
+    ExpectInt("pivot offset", offsetof(tCrush_bend_bounds, pivot), 0x18);
+    ExpectInt("origin offset", offsetof(tCrush_bend_bounds, origin), 0x24);
+    ExpectInt("size offset", offsetof(tCrush_bend_bounds, size), 0x30);
+    ExpectInt("angle_x offset", offsetof(tCrush_bend_bounds, angle_x), 0x3c);
+    ExpectInt("angle_z offset", offsetof(tCrush_bend_bounds, angle_z), 0x40);
+    ExpectInt("corner_delta offset", offsetof(tCrush_bend_bounds, corner_delta), 0x44);
+    ExpectInt("mode offset", offsetof(tCrush_bend_bounds, mode), 0x74);
+    ExpectPtr("CRUSH_BEND_BOUNDS starts at field_0x154", CRUSH_BEND_BOUNDS(spec), &spec->field_0x154[0]);
+    ExpectTrue("the bend block ends before field_0x1cc even on x64",
         offsetof(tCar_crush_spec, field_0x154) + sizeof(tCrush_bend_bounds) <= offsetof(tCar_crush_spec, field_0x1cc));
-    P_ExpectInt("tCrush_bend_context.bounds is a typed pointer", sizeof(((tCrush_bend_context*)0)->bounds), sizeof(void*));
+    ExpectInt("tCrush_bend_context.bounds is a typed pointer", sizeof(((tCrush_bend_context*)0)->bounds), sizeof(void*));
 }
 
 /* Builds a bend context (identity matrix translated by (1, 2, 3)) with a mode 1 curve: points at or behind
@@ -664,31 +633,31 @@ static void test_portable_bend_point_typed_bounds(void) {
     P_ArenaReset();
     bounds = P_NEW(tCrush_bend_bounds);
     context = P_NEW(tCrush_bend_context);
-    P_ExpectTrue("heap is high on 64-bit", sizeof(void*) == 4 || P_IsHigh(bounds));
+    ExpectTrue("heap is high on 64-bit", sizeof(void*) == 4 || P_IsHigh(bounds));
     P_MakeBendContext(context, bounds, NULL);
 
     BrVector3Set(&point, 0.f, 0.f, -1.f);
     FUN_00434f60(&point, context);
-    P_ExpectNear("rigid x", point.v[0], 1.0);
-    P_ExpectNear("rigid y", point.v[1], 2.0);
-    P_ExpectNear("rigid z", point.v[2], 2.0);
+    ExpectNear("rigid x", point.v[0], 1.0, 1e-5);
+    ExpectNear("rigid y", point.v[1], 2.0, 1e-5);
+    ExpectNear("rigid z", point.v[2], 2.0, 1e-5);
 
     /* z_delta = 5 - 10 = -5, z_norm = -5 / 4, x correction = 0.5 * z_norm. */
     BrVector3Set(&point, 1.f, 1.f, 5.f);
     FUN_00434f60(&point, context);
-    P_ExpectNear("bent x", point.v[0], 1.0 + 0.5 * -1.25);
-    P_ExpectNear("bent y", point.v[1], 1.0);
-    P_ExpectNear("bent z", point.v[2], 5.0);
+    ExpectNear("bent x", point.v[0], 1.0 + 0.5 * -1.25, 1e-5);
+    ExpectNear("bent y", point.v[1], 1.0, 1e-5);
+    ExpectNear("bent z", point.v[2], 5.0, 1e-5);
 
     BrVector3Set(&point, 1.f, 1.f, 20.f);
     FUN_00434f60(&point, context);
-    P_ExpectNear("beyond the origin z is untouched x", point.v[0], 1.0);
-    P_ExpectNear("beyond the origin z is untouched z", point.v[2], 20.0);
+    ExpectNear("beyond the origin z is untouched x", point.v[0], 1.0, 1e-5);
+    ExpectNear("beyond the origin z is untouched z", point.v[2], 20.0, 1e-5);
 
     bounds->mode = 0;
     BrVector3Set(&point, 0.f, 0.f, 1.f);
     FUN_00434f60(&point, context);
-    P_ExpectNear("mode 0: z at or past the pivot moves rigidly (z)", point.v[2], 4.0);
+    ExpectNear("mode 0: z at or past the pivot moves rigidly (z)", point.v[2], 4.0, 1e-5);
 }
 
 /* The bend / network callbacks are enum callbacks, so they return intptr_t (not int) like br_actor_enum_cbfn. */
@@ -701,21 +670,21 @@ static void test_portable_crush_link_callbacks_intptr(void) {
     tUser_crush_data* user;
 
     P_ArenaReset();
-    P_ExpectInt("LinkCrushData return type is as wide as intptr_t", sizeof(LinkCrushData(NULL, NULL)), sizeof(intptr_t));
-    P_ExpectInt("AllocateUserDetailLevel return type is as wide as intptr_t", sizeof(AllocateUserDetailLevel(NULL, NULL)), sizeof(intptr_t));
-    P_ExpectInt("LinkCrushModel return type is as wide as intptr_t", sizeof(LinkCrushModel(NULL, NULL)), sizeof(intptr_t));
+    ExpectInt("LinkCrushData return type is as wide as intptr_t", sizeof(LinkCrushData(NULL, NULL)), sizeof(intptr_t));
+    ExpectInt("AllocateUserDetailLevel return type is as wide as intptr_t", sizeof(AllocateUserDetailLevel(NULL, NULL)), sizeof(intptr_t));
+    ExpectInt("LinkCrushModel return type is as wide as intptr_t", sizeof(LinkCrushModel(NULL, NULL)), sizeof(intptr_t));
 
     actor = P_NEW(br_actor);
     actor->type = BR_ACTOR_NONE;
-    P_ExpectInt("LinkCrushData skips non-model actors and continues the enum", (long)data_cb(actor, NULL), 0);
-    P_ExpectPtr("non-model actor got no user data", actor->user, NULL);
+    ExpectInt("LinkCrushData skips non-model actors and continues the enum", (long)data_cb(actor, NULL), 0);
+    ExpectPtr("non-model actor got no user data", actor->user, NULL);
 
     car = P_NEW(tCar_spec);
     car->count_detail_levels = 2;
     user = P_NEW(tUser_crush_data);
     actor->user = user;
-    P_ExpectInt("AllocateUserDetailLevel with no models continues", (long)detail_cb(actor, car), 0);
-    P_ExpectInt("LinkCrushModel refuses an actor without an identifier", (long)model_cb(actor, NULL), 0);
+    ExpectInt("AllocateUserDetailLevel with no models continues", (long)detail_cb(actor, car), 0);
+    ExpectInt("LinkCrushModel refuses an actor without an identifier", (long)model_cb(actor, NULL), 0);
 }
 
 /* FUN_00430150 builds the interpolated cut vertex in the positive / negative model: vertices are indexed
@@ -736,7 +705,7 @@ static void test_portable_split_polyhedron_vertex_stride(void) {
     tU16 again_neg = 0xffff;
 
     P_ArenaReset();
-    P_ExpectInt("sizeof(br_vertex) is the 0x28 stride of the retail walks", sizeof(br_vertex), 0x28);
+    ExpectInt("sizeof(br_vertex) is the 0x28 stride of the retail walks", sizeof(br_vertex), 0x28);
     source = (br_vertex*)P_Alloc(4 * sizeof(br_vertex));
     positive = (br_vertex*)P_Alloc(3 * sizeof(br_vertex));
     negative = (br_vertex*)P_Alloc(3 * sizeof(br_vertex));
@@ -760,74 +729,86 @@ static void test_portable_split_polyhedron_vertex_stride(void) {
     gSplit_polyhedron_edge_map[4] = 1; /* the "vertex still to be built" flag lives in the low byte */
 
     FUN_00430150(0, 3, &out_pos, &out_neg, distances);
-    P_ExpectInt("positive slot reported", out_pos, 2);
-    P_ExpectInt("negative slot reported", out_neg, 1);
-    P_ExpectInt("flag byte cleared", gSplit_polyhedron_edge_map[4] & 0xff, 0);
-    P_ExpectTrue("cut lies between the two end vertices", positive[2].p.v[0] >= 0.f && positive[2].p.v[0] <= 10.f);
-    P_ExpectNear("position and texture coordinate are interpolated alike", positive[2].map.v[0], positive[2].p.v[0] / 10.0);
-    P_ExpectNear("negative copy of x", negative[1].p.v[0], positive[2].p.v[0]);
-    P_ExpectNear("negative copy of u", negative[1].map.v[0], positive[2].map.v[0]);
-    P_ExpectNear("positive normal untouched", positive[2].n.v[0], 3.0);
-    P_ExpectNear("negative normal untouched", negative[1].n.v[0], 4.0);
+    ExpectInt("positive slot reported", out_pos, 2);
+    ExpectInt("negative slot reported", out_neg, 1);
+    ExpectInt("flag byte cleared", gSplit_polyhedron_edge_map[4] & 0xff, 0);
+    ExpectTrue("cut lies between the two end vertices", positive[2].p.v[0] >= 0.f && positive[2].p.v[0] <= 10.f);
+    ExpectNear("position and texture coordinate are interpolated alike", positive[2].map.v[0], positive[2].p.v[0] / 10.0, 1e-5);
+    ExpectNear("negative copy of x", negative[1].p.v[0], positive[2].p.v[0], 1e-5);
+    ExpectNear("negative copy of u", negative[1].map.v[0], positive[2].map.v[0], 1e-5);
+    ExpectNear("positive normal untouched", positive[2].n.v[0], 3.0, 1e-5);
+    ExpectNear("negative normal untouched", negative[1].n.v[0], 4.0, 1e-5);
 
     positive[2].p.v[0] = 123.f;
     FUN_00430150(0, 3, &again_pos, &again_neg, distances);
-    P_ExpectInt("second lookup reports the same slot", again_pos, 2);
-    P_ExpectNear("second lookup does not rebuild the vertex", positive[2].p.v[0], 123.0);
+    ExpectInt("second lookup reports the same slot", again_pos, 2);
+    ExpectNear("second lookup does not rebuild the vertex", positive[2].p.v[0], 123.0, 1e-5);
     memset(gSplit_polyhedron_edge_map, 0, sizeof(gSplit_polyhedron_edge_map));
 }
 
 /* A delayed smash keeps the impulse handed back to SmashEnvironment/BashObject as a float; storing a
  * pointer in that slot and converting it with (int)(uintptr_t) was wrong on both x86 and x64. */
 static void test_portable_delayed_smash_impulse_is_float(void) {
-    P_ExpectInt("field_0x8c is a float", sizeof(((tDelayed_smash*)0)->field_0x8c), sizeof(float));
+    ExpectInt("field_0x8c is a float", sizeof(((tDelayed_smash*)0)->field_0x8c), sizeof(float));
 }
-
-typedef struct {
-    const char* name;
-    void (*fn)(void);
-} tPortable_test;
 
 #include "damage_leaf_portable.inc"
 
-static const tPortable_test gPortable_tests[] = {
-    { "portable_net_bit_list_layouts", test_portable_net_bit_list_layouts },
-    { "portable_enum_callbacks_return_intptr", test_portable_enum_callbacks_return_intptr },
-    { "portable_bend_bit_reach", test_portable_bend_bit_reach },
-    { "portable_bend_walk_uses_typed_stride", test_portable_bend_walk_uses_typed_stride },
-    { "portable_net_bit_matrix_update", test_portable_net_bit_matrix_update },
-    { "portable_net_reattach_queue", test_portable_net_reattach_queue },
-    { "portable_net_reattach_list_tick", test_portable_net_reattach_list_tick },
-    { "portable_net_crush_value_count", test_portable_net_crush_value_count },
-    { "portable_received_crush_detach", test_portable_received_crush_detach },
-    { "portable_received_full_detach_bit", test_portable_received_full_detach_bit },
-    { "portable_bend_bounds_layout", test_portable_bend_bounds_layout },
-    { "portable_bend_point_typed_bounds", test_portable_bend_point_typed_bounds },
-    { "portable_crush_link_callbacks_intptr", test_portable_crush_link_callbacks_intptr },
-    { "portable_split_polyhedron_vertex_stride", test_portable_split_polyhedron_vertex_stride },
-    { "portable_delayed_smash_impulse_is_float", test_portable_delayed_smash_impulse_is_float },
-    LEAF_PORTABLE_TESTS,
-};
+extern int C2_HOOK_FASTCALL ScaleCollisionImpulses(tCollision_contact* pContacts, float* pImpulses, int pCount, int* pIndices, int pNum_impacts, float pThreshold);
+extern int C2_HOOK_FASTCALL TooFarToCrush(const br_model* pModel, int pCount, const br_vector3* pVertices, float pMax_dist_sq);
 
-/* Runs the portable tests whose name contains pFilter (all when NULL); returns the failure count and adds
- * to *pRun the number of tests executed. */
-static int RunPortableTests(const char* pFilter, int* pRun) {
-    int i;
-    int failed = 0;
+/* Invariant: TooFarToCrush rejects only points outside the model's bounds reach, and ScaleCollisionImpulses
+ * leaves impacts under the threshold alone but scales larger ones down to exactly the threshold (retyping
+ * their contacts). */
+static void test_crush_helpers(void) {
+    br_model model;
+    br_vector3 vertex;
+    tCollision_contact contacts[2];
+    float impulses[2];
+    int indices[2] = { 0, 1 };
 
-    for (i = 0; i < (int)(sizeof(gPortable_tests) / sizeof(gPortable_tests[0])); i++) {
-        if (pFilter != NULL && strstr(gPortable_tests[i].name, pFilter) == NULL) {
-            continue;
-        }
-        p_test = gPortable_tests[i].name;
-        p_failed = 0;
-        gPortable_tests[i].fn();
-        printf("%s %s\n", p_failed ? "FAIL" : "ok  ", p_test);
-        failed += p_failed;
-        (*pRun)++;
-    }
-    return failed;
+    /* TooFarToCrush: a crush point is in range when both model bounds
+     * corners lie within (bounds diagonal^2 + max_dist_sq) of it. */
+    memset(&model, 0, sizeof(model));
+    BrVector3Set(&model.bounds.min, -1.f, -1.f, -1.f);
+    BrVector3Set(&model.bounds.max, 1.f, 1.f, 1.f);
+    BrVector3Set(&vertex, 0.f, 0.f, 0.f);
+    ExpectInt("centre point not too far", TooFarToCrush(&model, 1, &vertex, 0.f), 0);
+    BrVector3Set(&vertex, 10.f, 0.f, 0.f);
+    ExpectInt("far point is too far", TooFarToCrush(&model, 1, &vertex, 0.f), 1);
+
+    /* ScaleCollisionImpulses: impacts summing above the threshold are scaled
+     * down proportionally so their total equals it, and contacts retyped. */
+    memset(contacts, 0, sizeof(contacts));
+    impulses[0] = 4.f;
+    impulses[1] = 6.f;
+    ExpectInt("total under threshold is left alone", ScaleCollisionImpulses(contacts, impulses, 2, indices, 2, 20.f), 0);
+    ExpectNear("unscaled impulse 0", impulses[0], 4.f, 1e-6);
+    ExpectInt("total over threshold is scaled", ScaleCollisionImpulses(contacts, impulses, 2, indices, 2, 5.f), 1);
+    ExpectNear("scaled impulse 0", impulses[0], 2.f, 1e-5);
+    ExpectNear("scaled impulse 1", impulses[1], 3.f, 1e-5);
+    ExpectInt("contact retyped", contacts[0].type, 9);
 }
+
+static const tC2_test gPortable_tests[] = {
+    C2_TEST(portable_net_bit_list_layouts),
+    C2_TEST(portable_enum_callbacks_return_intptr),
+    C2_TEST(portable_bend_bit_reach),
+    C2_TEST(portable_bend_walk_uses_typed_stride),
+    C2_TEST(portable_net_bit_matrix_update),
+    C2_TEST(portable_net_reattach_queue),
+    C2_TEST(portable_net_reattach_list_tick),
+    C2_TEST(portable_net_crush_value_count),
+    C2_TEST(portable_received_crush_detach),
+    C2_TEST(portable_received_full_detach_bit),
+    C2_TEST(portable_bend_bounds_layout),
+    C2_TEST(portable_bend_point_typed_bounds),
+    C2_TEST(portable_crush_link_callbacks_intptr),
+    C2_TEST(portable_split_polyhedron_vertex_stride),
+    C2_TEST(portable_delayed_smash_impulse_is_float),
+    LEAF_PORTABLE_TESTS,
+    C2_TEST(crush_helpers),
+};
 
 #if defined(_M_IX86)
 
@@ -1003,10 +984,6 @@ typedef struct {
     size_t size;
 } tMember;
 #define MEMBER(type, m) { #m, offsetof(type, m), sizeof(((type*)0)->m) }
-
-static int g_failed;
-static int g_cases;
-static const char* g_test;
 
 static const char* MemberAt(const tMember* pMembers, size_t pOffset, size_t* pInner) {
     for (; pMembers->name != NULL; pMembers++) {
@@ -3484,40 +3461,40 @@ static void test_find_face_matches_original(void) {
 
 /* ========================================================================================== */
 
-static const struct {
-    const char* name;
-    void (*fn)(void);
-} gTests[] = {
-    { "munge_detach_lists_matches_original", test_munge_detach_lists_matches_original },
-    { "do_detaching_matches_original", test_do_detaching_matches_original },
-    { "damage_car_in_direction_matches_original", test_damage_car_in_direction_matches_original },
-    { "crush_car_shapes_matches_original", test_crush_car_shapes_matches_original },
-    { "queue_smash_matches_original", test_queue_smash_matches_original },
-    { "mesh_dent_matches_original", test_mesh_dent_matches_original },
-    { "flap_buckle_matches_original", test_flap_buckle_matches_original },
-    { "crush_actor_matches_original", test_crush_actor_matches_original },
-    { "flap_bit_matches_original", test_flap_bit_matches_original },
-    { "do_flapping_matches_original", test_do_flapping_matches_original },
-    { "do_fully_detaching_matches_original", test_do_fully_detaching_matches_original },
-    { "fully_detach_snapped_bits_matches_original", test_fully_detach_snapped_bits_matches_original },
-    { "do_bending_matches_original", test_do_bending_matches_original },
-    { "queue_crush_matches_original", test_queue_crush_matches_original },
-    { "car_hit_matches_original", test_car_hit_matches_original },
-    { "bend_point_matches_original", test_bend_point_matches_original },
-    { "bend_shape_matches_original", test_bend_shape_matches_original },
-    { "bend_setup_matches_original", test_bend_setup_matches_original },
-    { "split_car_matches_original", test_split_car_matches_original },
-    { "smash_quad_matches_original", test_smash_quad_matches_original },
-    { "find_face_matches_original", test_find_face_matches_original },
+static const tC2_test gTests[] = {
+    C2_TEST(munge_detach_lists_matches_original),
+    C2_TEST(do_detaching_matches_original),
+    C2_TEST(damage_car_in_direction_matches_original),
+    C2_TEST(crush_car_shapes_matches_original),
+    C2_TEST(queue_smash_matches_original),
+    C2_TEST(mesh_dent_matches_original),
+    C2_TEST(flap_buckle_matches_original),
+    C2_TEST(crush_actor_matches_original),
+    C2_TEST(flap_bit_matches_original),
+    C2_TEST(do_flapping_matches_original),
+    C2_TEST(do_fully_detaching_matches_original),
+    C2_TEST(fully_detach_snapped_bits_matches_original),
+    C2_TEST(do_bending_matches_original),
+    C2_TEST(queue_crush_matches_original),
+    C2_TEST(car_hit_matches_original),
+    C2_TEST(bend_point_matches_original),
+    C2_TEST(bend_shape_matches_original),
+    C2_TEST(bend_setup_matches_original),
+    C2_TEST(split_car_matches_original),
+    C2_TEST(smash_quad_matches_original),
+    C2_TEST(find_face_matches_original),
     LEAF_BENCHES
 };
 
-int main(int argc, char** argv) {
-    int i;
-    int run = 0;
-    int failed = 0;
+/* Each differential test gets its own inputs, whatever ran before it. */
+static void ReseedForTest(size_t pIndex) {
+    g_seed = 12345u + (unsigned)pIndex;
+}
 
-    setvbuf(stdout, NULL, _IONBF, 0);
+int main(int argc, char** argv) {
+    static const tC2_test_hooks hooks = { ReseedForTest };
+    int failed;
+
     if (ASM_RelocateJumpTables() != 0) {
         printf("asm_damage.c jump tables do not match their functions: regenerate it\n");
         return 2;
@@ -3534,33 +3511,18 @@ int main(int argc, char** argv) {
     gTorque_to_snap_per_tonne = 10.f;
     gMin_bend_force = .5f;
     gXXX_outlet = (tS3_outlet*)(uintptr_t)0x6000; /* only passed on to the (redirected) sound call */
-    RedirectAll();
 
-    for (i = 0; i < (int)(sizeof(gTests) / sizeof(gTests[0])); i++) {
-        if (argc > 1 && strstr(gTests[i].name, argv[1]) == NULL) {
-            continue;
-        }
-        g_test = gTests[i].name;
-        g_seed = 12345u + (unsigned)i; /* each test has its own inputs, whatever ran before it */
-        g_failed = 0;
-        g_cases = 0;
-        gTests[i].fn();
-        printf("%s %s (%d cases)\n", g_failed ? "FAIL" : "ok  ", g_test, g_cases);
-        failed += g_failed;
-        run++;
-    }
+    /* The C-vs-asm benches run with the asm redirections in place; the portable tests run without. */
+    RedirectAll();
+    failed = C2_RUN_TESTS("damage (C vs asm)", gTests, argc, argv, &hooks);
     RestoreAll();
-    failed += RunPortableTests(argc > 1 ? argv[1] : NULL, &run);
-    printf("%d test(s), %s\n", run, failed ? "some FAILED" : "all passed");
-    return failed != 0;
+    failed |= C2_RUN_TESTS("damage (portable)", gPortable_tests, argc, argv, NULL);
+    return failed;
 }
 
 #else
+/* Non-x86 targets cannot run the original asm, so only the portable tests exist here. */
 int main(int argc, char** argv) {
-    int run = 0;
-    int failed = RunPortableTests(argc > 1 ? argv[1] : NULL, &run);
-
-    printf("%d test(s), %s (differential asm tests need a 32-bit build)\n", run, failed ? "some FAILED" : "all passed");
-    return failed != 0;
+    return C2_RUN_TESTS("damage (portable)", gPortable_tests, argc, argv, NULL);
 }
 #endif

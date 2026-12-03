@@ -15227,19 +15227,19 @@ tCar_spec* C2_HOOK_FASTCALL GetRaceLeader(void) {
     int best;
     tCar_spec* leader;
 
-    leader = gRace_board[0].car;
-    best = gRace_board[0].meter;
+    leader = gNet_players[0].car;
+    best = gNet_players[0].last_score_index;
     if (gCurrent_net_game->type == eNet_game_type_foxy) {
         i = gIt_or_fox;
         if (i >= 0 && i < gNumber_of_net_players) {
-            return gRace_board[i].car;
+            return gNet_players[i].car;
         }
     }
     if (gNumber_of_net_players > 1) {
         for (i = 1; i < gNumber_of_net_players; i++) {
-            if (gRace_board[i].meter < best) {
-                best = gRace_board[i].meter;
-                leader = gRace_board[i].car;
+            if (gNet_players[i].last_score_index < best) {
+                best = gNet_players[i].last_score_index;
+                leader = gNet_players[i].car;
             }
         }
     }

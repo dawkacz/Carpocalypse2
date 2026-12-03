@@ -15660,9 +15660,15 @@ void C2_NAKED C2_HOOK_FASTCALL DropActor(int pIndex, int pPowerup) {
             gLast_actor->identifier[1] = actor_name[1];
             gLast_actor->identifier[2] = actor_name[2];
         }
+        /* "&NN" names a non-car by its two-digit index. The asm reads label 0x0079ed30 + c1 * 10 + c2 with the raw
+         * ASCII digits; that label sits exactly '0' * 11 = 0x210 bytes before gNon_car_spec_indices (0x0079ef40),
+         * so it is gNon_car_spec_indices[(c1 - '0') * 10 + (c2 - '0')]. Indexing the 88-byte gNon_car_indices
+         * with the ASCII values read hundreds of bytes past its end. A non-digit second index character (which
+         * the original reads out of the table for) counts as "no non-car". */
         if (gLast_actor->identifier[0] == '&' && gLast_actor->identifier[1] >= '0'
                 && gLast_actor->identifier[1] <= '9'
-                && gNon_car_indices[gLast_actor->identifier[1] * 10 + gLast_actor->identifier[2]] == 0) {
+                && (gLast_actor->identifier[2] < '0' || gLast_actor->identifier[2] > '9'
+                    || gNon_car_spec_indices[(gLast_actor->identifier[1] - '0') * 10 + (gLast_actor->identifier[2] - '0')] == 0)) {
             sprintf(error_text, "CAN'T SHIT %s BECAUSE YOU DON'T HAVE A NONCAR.TXT FILE", actor_name);
             NewTextHeadupSlot(4, 0, 2000, -2, error_text);
             gLast_actor = NULL;

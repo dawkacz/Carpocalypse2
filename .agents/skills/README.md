@@ -34,7 +34,7 @@ then checked the same way as any other port.
 | `src/carma2/tests/collision_tests.c` | port-verification | collision and hull unit tests, plus C-vs-asm benches `asm_collision_leaves` and `asm_hull` (`c2_collision_tests.exe`) |
 | `src/carma2/tests/math_util_tests.c` | port-verification | trig, string, path and utility unit tests, plus the C-vs-asm trig bench `asm_*` (`c2_math_util_tests.exe`) |
 | `src/carma2/tests/car_tests.c` | — | car damage units, suspension, bounds, and APO unit tests (`c2_car_tests.exe`) |
-| `src/carma2/tests/gameplay_tests.c` | — | smashing, shrapnel, and crush helper unit tests (`c2_gameplay_tests.exe`) |
+| `src/carma2/tests/smash_tests.c` | — | smashing, glass, repair-animation and collectible unit tests (`c2_smash_tests.exe`); every suite is listed in `src/carma2/tests/README.md` |
 | `asm_extract.py` | port-verification | original asm of functions into a compilable harness (closure, bridges, jump tables; `--exe` resolves original data addresses) |
 | `src/carma2/tests/regen_asm_*.sh` | port-verification | rebuild each bench's `asm_*.c` from the source (trig, collision, hull, physics leaves, damage) |
 | `naked_status.py` | port-verification | naked functions per file and which C bodies a C-vs-asm bench covers; leaves first |

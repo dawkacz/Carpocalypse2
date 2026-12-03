@@ -894,20 +894,20 @@ void C2_NAKED C2_HOOK_FASTCALL CalcPlayerScores(void) {
         if (gIt_or_fox < 0) {
             gLast_lepper = NULL;
             for (i = 0; i < gNumber_of_net_players; i++) {
-                if (i != -1 && gRace_board[i].meter == gNumber_of_net_players - 1) {
+                if (i != -1 && gNet_players[i].last_score_index == gNumber_of_net_players - 1) {
                     goto select_initial_it;
                 }
             }
             do {
                 i = IRandomBetween(0, gNumber_of_net_players - 1);
-            } while (i == -1 && !gRace_board[i].car->knackered);
+            } while (i == -1 && !gNet_players[i].car->knackered);
 select_initial_it:
             PlayerIsIt(&gNet_players[i]);
         }
         if (gLast_lepper != NULL && gIt_or_fox >= 0) {
             br_vector3 difference;
 
-            BrVector3Sub(&difference, &gLast_lepper->car->pos, &gRace_board[gIt_or_fox].car->pos);
+            BrVector3Sub(&difference, &gLast_lepper->car->pos, &gNet_players[gIt_or_fox].car->pos);
             if (BrVector3LengthSquared(&difference) >= 4.0f) {
                 gLast_lepper = NULL;
             }
@@ -921,7 +921,7 @@ select_initial_it:
     lowest_score_player = NULL;
     cars_left = 0;
     for (i = 0; i < gNumber_of_net_players; i++) {
-        car = gRace_board[i].car;
+        car = gNet_players[i].car;
         if (gNet_players[i].reposition_time != 0
                 && time >= (int)gNet_players[i].reposition_time
                 && (!gRace_finished || gRace_over_reason == eRace_not_over_yet)) {
@@ -930,7 +930,7 @@ select_initial_it:
             if (gCurrent_net_game->type == eNet_game_type_2
                     || gCurrent_net_game->type == eNet_game_type_checkpoint
                     || gCurrent_net_game->type == eNet_game_type_4) {
-                BrMatrix34Copy(&car->car_master_actor->t.t.mat, (br_matrix34*)gRace_board[i].field_0x04);
+                BrMatrix34Copy(&car->car_master_actor->t.t.mat, &gNet_players[i].initial_position);
             } else {
                 SetInitialPosition(&gCurrent_race, gNet_players[i].opponent_list_index, gNet_players[i].grid_index);
             }
@@ -1031,13 +1031,13 @@ select_initial_it:
                 if (gNumber_of_net_players > 1 && gIt_or_fox == i) {
                     gLast_lepper = NULL;
                     for (j = 0; j < gNumber_of_net_players; j++) {
-                        if (j != i && gRace_board[j].meter == gNumber_of_net_players - 1) {
+                        if (j != i && gNet_players[j].last_score_index == gNumber_of_net_players - 1) {
                             goto select_wasted_it;
                         }
                     }
                     do {
                         j = IRandomBetween(0, gNumber_of_net_players - 1);
-                    } while (j == i && !gRace_board[j].car->knackered);
+                    } while (j == i && !gNet_players[j].car->knackered);
 select_wasted_it:
                     PlayerIsIt(&gNet_players[j]);
                 }
@@ -6042,7 +6042,6 @@ void C2_HOOK_FASTCALL NetSendEnvironmentChanges(tNet_game_player_info* pRecipien
 // FUNCTION: CARMA2_HW 0x0049b9a0
 void C2_NAKED C2_HOOK_FASTCALL CheckForNeedyEnvironmentRecipients(void) {
 #ifndef CARPOCALYPSE2_MATCHING
-#ifndef CARPOCALYPSE2_MATCHING
     int i;
 
     if (gNet_mode != eNet_mode_host) {
@@ -6054,19 +6053,6 @@ void C2_NAKED C2_HOOK_FASTCALL CheckForNeedyEnvironmentRecipients(void) {
             SendCarData(PDGetTotalTime() + 1000);
         }
     }
-#else
-    int i;
-
-    if (gNet_mode != eNet_mode_host) {
-        return;
-    }
-    for (i = 0; i < gNumber_of_net_players; i++) {
-        if (i != gThis_net_player_index && gNet_players[i].player_status >= ePlayer_status_ready
-                && gNet_players[i].player_status < ePlayer_status_racing) {
-            SendCarData(PDGetTotalTime() + 1000);
-        }
-    }
-#endif
 #else
     __asm {
             sub esp, 8

@@ -82,7 +82,7 @@ const br_scalar gFLOAT_0058a6a4 = 0.14492753148078918f;
  *    return the first operand. A generated NaN (inf - inf) is the negative "indefinite" QNaN
  *    0xfff8000000000000 on x86 but the positive 0x7ff8000000000000 on ARM64.
  *  - Denormals are honoured unless the host runs with FTZ/DAZ, which this port never enables.
- * Exported (no header entry) so the portable regression test in element_tests.c can call it.
+ * Exported (no header entry) so the portable regression test in ai_tests.c can call it.
  *
  * pA, pB: pointers to the minuend and subtrahend floats. Returns the difference as a double. */
 double C2_HOOK_CDECL OpponentFloatDifference(const float* pA, const float* pB) {
@@ -119,7 +119,7 @@ static double C2_HOOK_CDECL OpponentDivide(double pA, double pB) {
  *  - NaN: a NaN operand is returned quiet with its payload on both; sqrt of a negative number
  *    generates the negative "indefinite" QNaN 0xfff8000000000000 on x86 but the positive
  *    0x7ff8000000000000 on ARM64. sqrt(-0) is -0 on both.
- * Exported (no header entry) so the regression test in element_tests.c can call it.
+ * Exported (no header entry) so the regression test in ai_tests.c can call it.
  *
  * pA: the radicand. Returns its square root as a double. */
 double C2_HOOK_CDECL OpponentSqrt(double pA) {
@@ -17116,9 +17116,9 @@ tCar_spec* C2_HOOK_FASTCALL GetCarSpec(tVehicle_type pCategory, int pIndex) {
         return &gProgram_state.current_car;
     case eVehicle_net_player:
         if (pIndex < gThis_net_player_index) {
-            return gRace_board[pIndex].car;
+            return gNet_players[pIndex].car;
         } else {
-            return (&gRace_board[1])[pIndex].car;
+            return gNet_players[pIndex + 1].car;
         }
     case eVehicle_opponent:
         return gProgram_state.AI_vehicles.opponents[pIndex].car_spec;
@@ -17138,9 +17138,9 @@ tCar_spec* C2_HOOK_FASTCALL GetCarSpec(tVehicle_type pCategory, int pIndex) {
         return &gProgram_state.current_car;
     case eVehicle_net_player:
         if (pIndex < gThis_net_player_index) {
-            return gRace_board[pIndex].car;
+            return gNet_players[pIndex].car;
         } else {
-            return (&gRace_board[1])[pIndex].car;
+            return gNet_players[pIndex + 1].car;
         }
     case eVehicle_opponent:
         return gProgram_state.AI_vehicles.opponents[pIndex].car_spec;
