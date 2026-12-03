@@ -14,12 +14,15 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 extern void C2_HOOK_FASTCALL MakeAISimpleEditSectionHere(br_model* pModel, int pVert_index, int pFace_index, tDrone_path_node* pNode, br_vector3* pPos, br_material* pMaterial1, br_material* pMaterial2);
 extern int C2_HOOK_FASTCALL FUN_0045a7f0(char* pFilename, void** pContext);
+extern double C2_HOOK_CDECL OpponentFloatDifference(const float* pA, const float* pB);
+extern double C2_HOOK_CDECL OpponentSqrt(double pA);
 extern int gNumber_of_powerups;
 extern int gAmbient_sound;
 extern float gOppo_pursuit_cheat_distance;
@@ -1323,7 +1326,76 @@ static void test_net_player_id(void) {
     expect_int("net id xor-to-zero guard", PDNetMakeLocalPlayerID(0x9e3779b1u, 1, 0), 1);
 }
 
+/* ---- Opponent portable arithmetic (OpponentFloatDifference / OpponentSqrt, ex-x87 helpers) ---- */
+
+/* Returns the IEEE-754 bit pattern of a double. */
+static uint64_t double_bits(double pValue) {
+    uint64_t bits;
+
+    memcpy(&bits, &pValue, sizeof(bits));
+    return bits;
+}
+
+/* Invariant: the float difference is computed in double, so the operands widen exactly and the
+ * single subtract is rounded once to 53 bits (not to float). Infinities and NaNs follow IEEE-754
+ * (the NaN payload and sign are deliberately not checked: they differ between x87, SSE and ARM). */
+static void test_opponent_float_difference(void) {
+    float a;
+    float b;
+    double r;
+
+    a = 5.5f;
+    b = 2.25f;
+    expect_int("float difference exact", double_bits(OpponentFloatDifference(&a, &b)) == double_bits(3.25), 1);
+    expect_int("float difference sign", double_bits(OpponentFloatDifference(&b, &a)) == double_bits(-3.25), 1);
+
+    /* The difference of two floats that is not representable as a float must keep double precision. */
+    a = 1.f;
+    b = 1.1920929e-7f / 4.f;
+    r = OpponentFloatDifference(&a, &b);
+    expect_int("float difference not rounded to float", double_bits(r) == double_bits(1.0 - (double)b), 1);
+    expect_int("float difference differs from float result", r != (double)(a - b), 1);
+
+    /* 2^-60 is below half an ulp of 1.0 in double (2^-54): round to nearest gives exactly 1. */
+    b = 8.67361738e-19f;
+    expect_int("float difference rounds once to nearest", double_bits(OpponentFloatDifference(&a, &b)) == double_bits(1.0), 1);
+
+    a = 3.4028235e38f;
+    b = -3.4028235e38f;
+    r = OpponentFloatDifference(&a, &b);
+    expect_int("float difference widens before subtracting", double_bits(r) == double_bits(2.0 * 3.4028234663852886e38), 1);
+
+    a = 0.f;
+    b = 0.f;
+    expect_int("float difference 0 - 0 is +0", double_bits(OpponentFloatDifference(&a, &b)) == double_bits(0.0), 1);
+    a = -0.f;
+    expect_int("float difference -0 - 0 is -0", double_bits(OpponentFloatDifference(&a, &b)) == double_bits(-0.0), 1);
+
+    a = INFINITY;
+    b = 1.f;
+    expect_int("float difference inf - 1 is inf", isinf(OpponentFloatDifference(&a, &b)) && OpponentFloatDifference(&a, &b) > 0, 1);
+    b = INFINITY;
+    expect_int("float difference inf - inf is NaN", isnan(OpponentFloatDifference(&a, &b)), 1);
+    a = NAN;
+    b = 1.f;
+    expect_int("float difference propagates NaN", isnan(OpponentFloatDifference(&a, &b)), 1);
+}
+
+/* Invariant: sqrt is correctly rounded (fsqrt under PC53); special values follow IEEE-754. */
+static void test_opponent_sqrt(void) {
+    expect_int("sqrt(4) exact", double_bits(OpponentSqrt(4.0)) == double_bits(2.0), 1);
+    expect_int("sqrt(0) is +0", double_bits(OpponentSqrt(0.0)) == double_bits(0.0), 1);
+    expect_int("sqrt(-0) is -0", double_bits(OpponentSqrt(-0.0)) == double_bits(-0.0), 1);
+    expect_int("sqrt(2) correctly rounded", double_bits(OpponentSqrt(2.0)) == UINT64_C(0x3ff6a09e667f3bcd), 1);
+    expect_int("sqrt of smallest denormal", double_bits(OpponentSqrt(4.9406564584124654e-324)) == double_bits(2.2227587494850775e-162), 1);
+    expect_int("sqrt(inf) is inf", isinf(OpponentSqrt(INFINITY)) && OpponentSqrt(INFINITY) > 0, 1);
+    expect_int("sqrt(-1) is NaN", isnan(OpponentSqrt(-1.0)), 1);
+    expect_int("sqrt(NaN) is NaN", isnan(OpponentSqrt((double)NAN)), 1);
+}
+
 int main(void) {
+    test_opponent_float_difference();
+    test_opponent_sqrt();
     test_collectible_index();
     test_skid();
     test_pursue_start();
