@@ -788,9 +788,13 @@ static void PlaceBody(tPhysics_object* pObj, br_actor* pActor, tPhysics_shape* p
     pObj->box_face_end = 1;
 }
 
+/* pRotation with its translation row replaced by (x, y, z). The row is written as floats: a
+ * br_vector3 store through a cast of m[3] breaks strict aliasing and GCC 15 -O3 drops it. */
 static void Translated(br_matrix34* pMat, const br_matrix34* pRotation, float x, float y, float z) {
     *pMat = *pRotation;
-    BrVector3Set((br_vector3*)pMat->m[3], x, y, z);
+    pMat->m[3][0] = x;
+    pMat->m[3][1] = y;
+    pMat->m[3][2] = z;
 }
 
 /* Invariant: CollectPlacementFaces (physics.c) is the same function as FUN_004228b0 (raycast.c):
