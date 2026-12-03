@@ -21,6 +21,12 @@
  *   FUN_0042e2e0 (splitting a car along a plane, with SplitPolyhedronByPlane run as asm too) and
  *   FUN_004f39a0 (cutting a smashed cell out of a track quad, with FUN_004f36c0 shared) and
  *   FUN_004f4c70 (the neighbouring face holding a point, FUN_004f0d50 shared).
+ * Leaf benches (damage_leaf_benches.inc, asm in asm_damage_leaves.c via regen_asm_damage_leaves.sh):
+ *   ControlCar1-5, CalcEngineForce, SetCarSuspGiveAndHeight, GetCarOverallBoundsMinY,
+ *   CalcGraphicalWheelStuff, FindNearestVertex, FUN_004f3740, GetAverageCrushLevel,
+ *   SoftnessOfNearestPointCB, RemoveCarFromCrushLists, QuantizeWithinBounds, ARApplyFlap,
+ *   FUN_00433b90, ComputeSplitEdgeIntersections, MungeSmashEdgeTriggers and FUN_004eff30 (which
+ *   also covers DoFragMovement, only its shared tail).
  * Shared callees (bridged from the asm to the C): SetBitForDetachment, FUN_004ee250, DoDamage,
  * CrushShape* helpers, TooFarToCrush. Those are plain C with reccmp 1.0, or tested here directly.
  *
@@ -32,11 +38,15 @@
 /* ===================================================================================================
  * Portable tests: no asm, no game data, no renderer; built and run on 32- and 64-bit targets alike.
  * =================================================================================================== */
+#include "car.h"
 #include "crush.h"
+#include "crush1.h"
 #include "flap.h"
 #include "globvrpb.h"
 #include "piping.h"
+#include "smashing.h"
 #include "utility.h"
+#include "world.h"
 
 /* 8-byte alignment for wire-message buffers so P_PutU32 / P_PutCompressedVector writes stay aligned;
  * MSVC has no __attribute__, GCC/Clang accept the attribute at the start of a declaration. */
@@ -778,6 +788,8 @@ typedef struct {
     void (*fn)(void);
 } tPortable_test;
 
+#include "damage_leaf_portable.inc"
+
 static const tPortable_test gPortable_tests[] = {
     { "portable_net_bit_list_layouts", test_portable_net_bit_list_layouts },
     { "portable_enum_callbacks_return_intptr", test_portable_enum_callbacks_return_intptr },
@@ -794,6 +806,7 @@ static const tPortable_test gPortable_tests[] = {
     { "portable_crush_link_callbacks_intptr", test_portable_crush_link_callbacks_intptr },
     { "portable_split_polyhedron_vertex_stride", test_portable_split_polyhedron_vertex_stride },
     { "portable_delayed_smash_impulse_is_float", test_portable_delayed_smash_impulse_is_float },
+    LEAF_PORTABLE_TESTS,
 };
 
 /* Runs the portable tests whose name contains pFilter (all when NULL); returns the failure count and adds
@@ -818,8 +831,6 @@ static int RunPortableTests(const char* pFilter, int* pRun) {
 
 #if defined(_M_IX86)
 
-#include "crush.h"
-#include "flap.h"
 #include "physics.h"
 
 #include <brender/brender.h>
@@ -3469,6 +3480,8 @@ static void test_find_face_matches_original(void) {
     RunTest(&w, &snap, &res, sizeof(w), gFace_members, BuildFace, RunFace);
 }
 
+#include "damage_leaf_benches.inc"
+
 /* ========================================================================================== */
 
 static const struct {
@@ -3496,6 +3509,7 @@ static const struct {
     { "split_car_matches_original", test_split_car_matches_original },
     { "smash_quad_matches_original", test_smash_quad_matches_original },
     { "find_face_matches_original", test_find_face_matches_original },
+    LEAF_BENCHES
 };
 
 int main(int argc, char** argv) {
