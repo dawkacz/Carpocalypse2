@@ -180,12 +180,12 @@ C2_NAKED br_model* C2_HOOK_STDCALL makeMeshFromBounds(br_bounds* b) {
     bounds_vertices[7].p.v[1] = b->max.v[1];
     bounds_vertices[7].p.v[2] = b->max.v[2];
 
-    // 2. Modify d in the face equation (a*x+b*y+c*y+d=0)
+    // 2. Modify d in the face equation (a*x+b*y+c*z+d=0): +axis faces use max, -axis faces use -min
     for (i = 0; i < BR_ASIZE(bounds_faces) / 4; i++) {
-        bounds_faces[2 * i + 0].eqn.v[3] = b->min.v[i];
-        bounds_faces[2 * i + 1].eqn.v[3] = b->min.v[i];
-        bounds_faces[2 * i + 6].eqn.v[3] = b->max.v[i];
-        bounds_faces[2 * i + 7].eqn.v[3] = b->max.v[i];
+        bounds_faces[2 * i + 0].eqn.v[3] = b->max.v[i];
+        bounds_faces[2 * i + 1].eqn.v[3] = b->max.v[i];
+        bounds_faces[2 * i + 6].eqn.v[3] = -b->min.v[i];
+        bounds_faces[2 * i + 7].eqn.v[3] = -b->min.v[i];
     }
 
     // 3. Copy bounds

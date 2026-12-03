@@ -96,10 +96,10 @@ void C2_NAKED C2_HOOK_CDECL BrDbModelRender(br_actor* actor, br_model* model, br
         v1db.renderer->dispatch->_stateDefault(v1db.renderer, 0x20);
         RenderStyleCalls[style](actor, model, material, render_data, style, on_screen);
         v1db.renderer->dispatch->_partQueryMany(v1db.renderer, BRT_BOUNDS, 0, tv2, bounds_buffer, sizeof(bounds_buffer), &r);
-        int_bounds[0] = (br_int_32)tv[0].v.v2_f->v[0];
-        int_bounds[1] = (br_int_32)tv[0].v.v2_f->v[1];
-        int_bounds[2] = (br_int_32)tv[1].v.v2_f->v[0];
-        int_bounds[3] = (br_int_32)tv[1].v.v2_f->v[1];
+        int_bounds[0] = (br_int_32)tv2[0].v.v2_f->v[0];
+        int_bounds[1] = (br_int_32)tv2[0].v.v2_f->v[1];
+        int_bounds[2] = (br_int_32)tv2[1].v.v2_f->v[0];
+        int_bounds[3] = (br_int_32)tv2[1].v.v2_f->v[1];
 
         if (int_bounds[0] < 0) {
             int_bounds[0] = 0;

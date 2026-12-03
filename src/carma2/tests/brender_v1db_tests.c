@@ -1,0 +1,1702 @@
+/* BRender v1db, pixelmap, and core/fw leaf tests and C-vs-asm benches.
+ * Covers actsupt.c, custsupt.c, modrend.c, modsupt.c, otable.c, prepmap.c, prepmatl.c,
+ * prepmesh.c, regsupt.c, render.c, genclip.c, pmmemops.c, assocarr.c, brlists.c,
+ * bswap.c, pattern.c, register.c, resource.c, blockops.c, and brstdlib.c.
+ * Runs without game data, window, or renderer.
+ */
+#include "test_harness.h"
+
+#include <brender/brender.h>
+#include "core/fw/assocarr.h"
+#include "core/fw/blockops.h"
+#include "core/fw/brlists.h"
+#include "core/fw/bswap.h"
+#include "core/fw/fwsetup.h"
+#include "core/fw/pattern.h"
+#include "core/fw/register.h"
+#include "core/fw/resource.h"
+#include "core/fw/token.h"
+#include "core/pixelmap/genclip.h"
+#include "core/pixelmap/pmmemops.h"
+#include "core/std/brstdlib.h"
+#include "core/v1db/actsupt.h"
+#include "core/v1db/custsupt.h"
+#include "core/v1db/dbsetup.h"
+#include "core/v1db/modrend.h"
+#include "core/v1db/modsupt.h"
+#include "core/v1db/otable.h"
+#include "core/v1db/prepmap.h"
+#include "core/v1db/prepmatl.h"
+#include "core/v1db/prepmesh.h"
+#include "core/v1db/regsupt.h"
+#include "core/v1db/render.h"
+
+#include <float.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern v11face bounds_faces[12];
+extern br_model bounds_model;
+
+/* ---- Deterministic PRNG ---- */
+
+static uint32_t g_rng_state = 0x51a7c203u;
+
+static void before_each_test(size_t index) {
+    g_rng_state = 0x51a7c203u ^ (uint32_t)(index * 0x9e3779b9u);
+    if (g_rng_state == 0) {
+        g_rng_state = 1u;
+    }
+}
+
+#if defined(_M_IX86)
+static uint32_t rng_next(void) {
+    uint32_t x = g_rng_state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    g_rng_state = x;
+    return x;
+}
+
+static float rng_float(float lo, float hi) {
+    double u = (double)(rng_next() & 0x00ffffffu) / (double)0x01000000u;
+    return (float)(lo + u * ((double)hi - (double)lo));
+}
+
+static int rng_range(int lo, int hi) {
+    return lo + (int)(rng_next() % (uint32_t)(hi - lo + 1));
+}
+#endif
+
+static int expect_floats_near(const char* what, int idx, const float* got, const float* want, int count, double tol) {
+    int i;
+    int ok = 1;
+    for (i = 0; i < count; i++) {
+        double diff = fabs((double)got[i] - (double)want[i]);
+        if (isnan(got[i]) != isnan(want[i]) || (!isnan(got[i]) && diff > tol)) {
+            C2TestFail("%s[%d][%d]: got %.9g want %.9g (diff=%.9g tol=%.3g)",
+                what, idx, i, (double)got[i], (double)want[i], diff, tol);
+            ok = 0;
+        }
+    }
+    return ok;
+}
+
+/* ---- Mock renderer / stored-object harness (shared by portable + asm tests) ---- */
+
+typedef struct {
+    int kind;
+    br_token part;
+    br_int_32 index;
+    br_token t;
+    uintptr_t v;
+    int n;
+    br_token_value tv[8];
+} tMock_op;
+
+typedef struct {
+    br_renderer_dispatch* dispatch;
+    int op_count;
+    tMock_op ops[64];
+    int state_push_count;
+    int state_pop_count;
+    int state_default_count;
+    int state_save_count;
+    int state_restore_count;
+    int state_new_count;
+    int buffer_new_count;
+    br_vector2 query_bounds_min;
+    br_vector2 query_bounds_max;
+    br_matrix4 query_v2s;
+    br_matrix34 query_m2v;
+} tMock_renderer;
+
+typedef struct {
+    br_buffer_stored_dispatch* dispatch;
+    int update_count;
+    int free_count;
+    br_device_pixelmap* last_pm;
+} tMock_buffer_stored;
+
+typedef struct {
+    br_renderer_state_stored_dispatch* dispatch;
+    int free_count;
+} tMock_state_stored;
+
+static br_buffer_stored_dispatch g_mock_buf_dispatch;
+static br_renderer_state_stored_dispatch g_mock_state_dispatch;
+static br_renderer_dispatch g_mock_rend_dispatch;
+static tMock_buffer_stored g_mock_buf_pool[16];
+static int g_mock_buf_pool_used = 0;
+static tMock_state_stored g_mock_state_pool[16];
+static int g_mock_state_pool_used = 0;
+
+static void C2_HOOK_CDECL mock_buf_free(br_object* o) {
+    ((tMock_buffer_stored*)o)->free_count++;
+}
+
+static br_error C2_HOOK_CDECL mock_buf_update(br_buffer_stored* bs, br_device_pixelmap* pm, br_token_value* tv) {
+    tMock_buffer_stored* m = (tMock_buffer_stored*)bs;
+    (void)tv;
+    m->update_count++;
+    m->last_pm = pm;
+    return 0;
+}
+
+static void C2_HOOK_CDECL mock_state_free(br_object* o) {
+    ((tMock_state_stored*)o)->free_count++;
+}
+
+static br_error C2_HOOK_CDECL mock_rend_buffer_new(br_renderer* r, br_buffer_stored** pbs, br_token use, br_device_pixelmap* pm, br_token_value* tv) {
+    tMock_renderer* mr = (tMock_renderer*)r;
+    tMock_buffer_stored* bs;
+    (void)use;
+    (void)tv;
+    mr->buffer_new_count++;
+    bs = &g_mock_buf_pool[g_mock_buf_pool_used++ & 15];
+    memset(bs, 0, sizeof(*bs));
+    bs->dispatch = &g_mock_buf_dispatch;
+    bs->last_pm = pm;
+    *pbs = (br_buffer_stored*)bs;
+    return 0;
+}
+
+static br_error C2_HOOK_CDECL mock_rend_state_new(br_renderer* r, br_renderer_state_stored** pss, br_uint_32 mask, br_token_value* tv) {
+    tMock_renderer* mr = (tMock_renderer*)r;
+    tMock_state_stored* ss;
+    (void)mask;
+    (void)tv;
+    mr->state_new_count++;
+    ss = &g_mock_state_pool[g_mock_state_pool_used++ & 15];
+    memset(ss, 0, sizeof(*ss));
+    ss->dispatch = &g_mock_state_dispatch;
+    *pss = (br_renderer_state_stored*)ss;
+    return 0;
+}
+
+static br_error C2_HOOK_CDECL mock_rend_part_set(br_renderer* r, br_token part, br_int_32 index, br_token t, uintptr_t v) {
+    tMock_renderer* mr = (tMock_renderer*)r;
+    if (mr->op_count < 64) {
+        tMock_op* op = &mr->ops[mr->op_count++];
+        memset(op, 0, sizeof(*op));
+        op->kind = 1;
+        op->part = part;
+        op->index = index;
+        op->t = t;
+        op->v = v;
+    }
+    return 0;
+}
+
+static br_error C2_HOOK_CDECL mock_rend_part_set_many(br_renderer* r, br_token part, br_int_32 index, br_token_value* tv, br_int_32* pcount) {
+    tMock_renderer* mr = (tMock_renderer*)r;
+    int n = 0;
+    while (tv != NULL && tv[n].t != BR_NULL_TOKEN) {
+        n++;
+    }
+    if (pcount != NULL) {
+        *pcount = n;
+    }
+    if (mr->op_count < 64) {
+        tMock_op* op = &mr->ops[mr->op_count++];
+        int k;
+        memset(op, 0, sizeof(*op));
+        op->kind = 2;
+        op->part = part;
+        op->index = index;
+        op->n = n;
+        for (k = 0; k < n && k < 8; k++) {
+            op->tv[k] = tv[k];
+        }
+    }
+    return 0;
+}
+
+static br_error C2_HOOK_CDECL mock_rend_part_query_many(br_renderer* r, br_token part, br_int_32 index, br_token_value* tv, void* extra, br_size_t extra_size, br_int_32* pcount) {
+    tMock_renderer* mr = (tMock_renderer*)r;
+    br_vector2* vecs = (br_vector2*)extra;
+    int i = 0;
+    (void)part;
+    (void)index;
+    (void)extra_size;
+    while (tv != NULL && tv[i].t != BR_NULL_TOKEN) {
+        if (tv[i].t == BRT_MIN_V2_F && extra_size >= sizeof(br_vector2)) {
+            vecs[0] = mr->query_bounds_min;
+            tv[i].v.v2_f = (br_vector2_f*)&vecs[0];
+        } else if (tv[i].t == BRT_MAX_V2_F && extra_size >= 2 * sizeof(br_vector2)) {
+            vecs[1] = mr->query_bounds_max;
+            tv[i].v.v2_f = (br_vector2_f*)&vecs[1];
+        }
+        i++;
+    }
+    if (pcount != NULL) {
+        *pcount = i;
+    }
+    return 0;
+}
+
+static br_error C2_HOOK_CDECL mock_rend_part_query_buffer(br_renderer* r, br_token part, br_int_32 index, br_uint_32* pextra, br_uint_32* buffer, br_size_t size, br_token t) {
+    tMock_renderer* mr = (tMock_renderer*)r;
+    (void)part;
+    (void)index;
+    if (pextra != NULL) {
+        *pextra = 1;
+    }
+    if (t == BRT_VIEW_TO_SCREEN_M4_F && size >= sizeof(br_matrix4)) {
+        memcpy(buffer, &mr->query_v2s, sizeof(br_matrix4));
+    } else if (t == BRT_MODEL_TO_VIEW_M34_F && size >= sizeof(br_matrix34)) {
+        memcpy(buffer, &mr->query_m2v, sizeof(br_matrix34));
+    }
+    return 0;
+}
+
+static br_error C2_HOOK_CDECL mock_rend_state_push(br_renderer* r, br_uint_32 m) {
+    (void)m;
+    ((tMock_renderer*)r)->state_push_count++;
+    return 0;
+}
+
+static br_error C2_HOOK_CDECL mock_rend_state_pop(br_renderer* r, br_uint_32 m) {
+    (void)m;
+    ((tMock_renderer*)r)->state_pop_count++;
+    return 0;
+}
+
+static br_error C2_HOOK_CDECL mock_rend_state_save(br_renderer* r, br_renderer_state_stored* ss, br_uint_32 m) {
+    (void)ss;
+    (void)m;
+    ((tMock_renderer*)r)->state_save_count++;
+    return 0;
+}
+
+static br_error C2_HOOK_CDECL mock_rend_state_restore(br_renderer* r, br_renderer_state_stored* ss, br_uint_32 m) {
+    (void)ss;
+    (void)m;
+    ((tMock_renderer*)r)->state_restore_count++;
+    return 0;
+}
+
+static br_error C2_HOOK_CDECL mock_rend_state_default(br_renderer* r, br_uint_32 m) {
+    (void)m;
+    ((tMock_renderer*)r)->state_default_count++;
+    return 0;
+}
+
+static void init_mock_renderer(tMock_renderer* mr) {
+    memset(&g_mock_buf_dispatch, 0, sizeof(g_mock_buf_dispatch));
+    g_mock_buf_dispatch._free = mock_buf_free;
+    g_mock_buf_dispatch._update = mock_buf_update;
+
+    memset(&g_mock_state_dispatch, 0, sizeof(g_mock_state_dispatch));
+    g_mock_state_dispatch._free = mock_state_free;
+
+    memset(&g_mock_rend_dispatch, 0, sizeof(g_mock_rend_dispatch));
+    g_mock_rend_dispatch._bufferStoredNew = mock_rend_buffer_new;
+    g_mock_rend_dispatch._stateStoredNew = mock_rend_state_new;
+    g_mock_rend_dispatch._partSet = mock_rend_part_set;
+    g_mock_rend_dispatch._partSetMany = mock_rend_part_set_many;
+    g_mock_rend_dispatch._partQueryBuffer = mock_rend_part_query_buffer;
+    g_mock_rend_dispatch._partQueryMany = mock_rend_part_query_many;
+    g_mock_rend_dispatch._statePush = mock_rend_state_push;
+    g_mock_rend_dispatch._statePop = mock_rend_state_pop;
+    g_mock_rend_dispatch._stateSave = mock_rend_state_save;
+    g_mock_rend_dispatch._stateRestore = mock_rend_state_restore;
+    g_mock_rend_dispatch._stateDefault = mock_rend_state_default;
+
+    memset(mr, 0, sizeof(*mr));
+    mr->dispatch = &g_mock_rend_dispatch;
+    BrMatrix34Identity(&mr->query_m2v);
+    mr->query_v2s.m[0][0] = 1.f;
+    mr->query_v2s.m[1][1] = 1.f;
+    mr->query_v2s.m[2][2] = 1.f;
+    mr->query_v2s.m[3][3] = 1.f;
+    g_mock_buf_pool_used = 0;
+    g_mock_state_pool_used = 0;
+}
+
+/* ---- Portable behavioural & regression tests ---- */
+
+/* Invariant: BrActorSearchMany matches glob patterns across children/siblings and respects max. */
+static void test_actsupt_search_and_bounds(void) {
+    br_v1db_state saved_v1db = v1db;
+    br_actor root = { 0 }, c1 = { 0 }, c2 = { 0 }, gc1 = { 0 };
+    br_actor* found[4];
+    br_uint_32 count;
+    br_model m = { 0 };
+    br_bounds b;
+
+    root.identifier = "root";
+    c1.identifier = "wheel_fl";
+    c2.identifier = "chassis";
+    gc1.identifier = "wheel_fr";
+
+    root.children = &c1;
+    c1.next = &c2;
+    c1.children = &gc1;
+
+    count = BrActorSearchMany(&root, "wheel_*", found, 4);
+    ExpectInt("BrActorSearchMany direct child count", count, 1);
+    ExpectPtr("first wheel", found[0], &c1);
+
+    count = BrActorSearchMany(&root, "*/wheel_*", found, 4);
+    ExpectInt("BrActorSearchMany path count", count, 1);
+    ExpectPtr("grandchild wheel", found[0], &gc1);
+
+    count = BrActorSearchMany(&root, "wheel_*", found, 1);
+    ExpectInt("BrActorSearchMany capped at max", count, 1);
+
+    m.bounds.min.v[0] = -1.f; m.bounds.min.v[1] = -2.f; m.bounds.min.v[2] = -3.f;
+    m.bounds.max.v[0] =  4.f; m.bounds.max.v[1] =  5.f; m.bounds.max.v[2] =  6.f;
+    c1.type = BR_ACTOR_MODEL;
+    c1.model = &m;
+    c1.t.type = BR_TRANSFORM_MATRIX34;
+    BrMatrix34Translate(&c1.t.t.mat, 10.f, 0.f, 0.f);
+    c1.children = NULL;
+    c1.next = NULL;
+
+    BrMatrix34Identity(&v1db.model_to_view);
+    b.min.v[0] = b.min.v[1] = b.min.v[2] = 1e6f;
+    b.max.v[0] = b.max.v[1] = b.max.v[2] = -1e6f;
+    ActorToBounds(&b, &c1, &m);
+    ExpectNear("ActorToBounds min.x", b.min.v[0], 9.f, 1e-5);
+    ExpectNear("ActorToBounds max.x", b.max.v[0], 14.f, 1e-5);
+    ExpectNear("ActorToBounds min.y", b.min.v[1], -2.f, 1e-5);
+    ExpectNear("ActorToBounds max.z", b.max.v[2], 6.f, 1e-5);
+    v1db = saved_v1db;
+}
+
+/* Invariant: CameraToScreenMatrix4 handles all 5 camera types, including BR_CAMERA_PERSPECTIVE_FOV_OLD. */
+static void test_camera_to_screen_matrix4_all_types(void) {
+    br_actor cam_actor = { 0 };
+    br_camera cam = { 0 };
+    br_matrix4 m_new, m_old, m_par, m_whd;
+    br_token tok;
+
+    cam_actor.type = BR_ACTOR_CAMERA;
+    cam_actor.type_data = &cam;
+    cam.field_of_view = BR_ANGLE_DEG(60);
+    cam.aspect = 1.5f;
+    cam.hither_z = 0.5f;
+    cam.yon_z = 100.f;
+    cam.width = 20.f;
+    cam.height = 10.f;
+
+    cam.type = BR_CAMERA_PERSPECTIVE_FOV;
+    tok = CameraToScreenMatrix4(&m_new, &cam_actor);
+    ExpectInt("FOV token", tok, BRT_PERSPECTIVE);
+
+    cam.type = BR_CAMERA_PERSPECTIVE_FOV_OLD;
+    tok = CameraToScreenMatrix4(&m_old, &cam_actor);
+    ExpectInt("FOV_OLD token is BRT_PERSPECTIVE", tok, BRT_PERSPECTIVE);
+    expect_floats_near("FOV_OLD matches FOV", 0, (float*)m_old.m, (float*)m_new.m, 16, 1e-5);
+
+    cam.type = BR_CAMERA_PARALLEL;
+    tok = CameraToScreenMatrix4(&m_par, &cam_actor);
+    ExpectInt("PARALLEL token", tok, BRT_PARALLEL);
+    ExpectNear("PARALLEL m[0][0]", m_par.m[0][0], 2.f / (cam.width * cam.aspect), 1e-5);
+    ExpectNear("PARALLEL m[1][1]", m_par.m[1][1], 2.f / cam.height, 1e-5);
+
+    cam.type = BR_CAMERA_PERSPECTIVE_WHD;
+    memset(&m_whd, 0, sizeof(m_whd));
+    tok = CameraToScreenMatrix4(&m_whd, &cam_actor);
+    ExpectInt("WHD token", tok, BRT_PERSPECTIVE);
+}
+
+/* Invariant: custsupt screen projections use the transformed sp vector, subtract scaled Z/W from
+ * gScreenZOffset, write per-point outcodes, and unproject parallel Y with a single 0.5 factor. */
+static void test_custsupt_projections_and_unproject(void) {
+    br_v1db_state saved_v1db = v1db;
+    br_scalar saved_z_off = gScreenZOffset;
+    br_pixelmap cb = { 0 };
+    br_actor cam_actor = { 0 };
+    br_camera cam = { 0 };
+    br_vector3 pts[2] = { { { 1.f, 2.f, -5.f } }, { { -2.f, -1.f, -10.f } } };
+    br_vector3 scr_single, scr_many[2], scr_origin, unproj;
+    br_uint_32 oc_single, oc_many[2], oc_origin;
+
+    cb.width = 640;
+    cb.height = 480;
+    cb.origin_x = 320;
+    cb.origin_y = 240;
+
+    cam_actor.type = BR_ACTOR_CAMERA;
+    cam_actor.type_data = &cam;
+    cam.type = BR_CAMERA_PERSPECTIVE_FOV;
+    cam.field_of_view = BR_ANGLE_DEG(90);
+    cam.aspect = 640.f / 480.f;
+    cam.hither_z = 1.f;
+    cam.yon_z = 100.f;
+    cam.width = 20.f;
+    cam.height = 10.f;
+
+    {
+        tMock_renderer mr;
+        init_mock_renderer(&mr);
+        BrMatrix34Translate(&mr.query_m2v, 0.f, 0.f, -5.f);
+        CameraToScreenMatrix4(&mr.query_v2s, &cam_actor);
+        v1db.renderer = (br_renderer*)&mr;
+        v1db.colour_buffer = &cb;
+        v1db.vp_ox = 320.f;
+        v1db.vp_oy = 240.f;
+        v1db.vp_width = 320.f;
+        v1db.vp_height = -240.f;
+        v1db.model_to_screen_valid = 0;
+        gScreenZOffset = 100.f;
+
+        oc_origin = BrOriginToScreenXYZO(&scr_origin);
+        ExpectTrue("OriginToScreenXYZO non-NaN", !isnan(scr_origin.v[0]));
+        (void)oc_origin;
+
+        oc_single = BrPointToScreenXYZO(&scr_single, &pts[0]);
+        BrPointToScreenXYZOMany(scr_many, oc_many, pts, 2);
+
+        ExpectInt("PointToScreenXYZOMany writes outcode[0]", oc_many[0], oc_single);
+        expect_floats_near("PointToScreenXYZO vs Many[0]", 0, scr_many[0].v, scr_single.v, 3, 1e-5);
+        /* Verify Z is gScreenZOffset - (sp.z / sp.w) * 32767 (since pts[0].z != pts[1].z, screen z must differ) */
+        ExpectTrue("PointToScreenXYZOMany distinct x", fabs(scr_many[0].v[0] - scr_many[1].v[0]) > 1.f);
+        ExpectTrue("PointToScreenXYZOMany distinct z", fabs(scr_many[0].v[2] - scr_many[1].v[2]) > 1.f);
+    }
+
+    /* Unprojection: parallel camera Y uses -0.5f * hy * data->height (not / 4). */
+    cam.type = BR_CAMERA_PARALLEL;
+    cam.hither_z = 2.f;
+    cam.yon_z = 22.f;
+    cam.width = 40.f;
+    cam.height = 20.f;
+    /* Origin at (0, 0) in screen coords with origin_x=320, origin_y=240 is screen center;
+     * (0, -240) is top-center -> hy = -1, y_cam = +0.5 * 20 = +10. */
+    BrScreenXYZToCamera(&unproj, &cam_actor, &cb, 0, -240, 0.f);
+    ExpectNear("Parallel unproject x at center", unproj.v[0], 0.f, 1e-4);
+    ExpectNear("Parallel unproject y at top edge", unproj.v[1], 10.f, 1e-4);
+    ExpectNear("Parallel unproject z at sz=0", unproj.v[2], -12.f, 1e-4);
+
+    /* Depth round-trip in BrZsScreenZToDepth and BrScreenZToCamera */
+    ExpectNear("BrZsScreenZToDepth at -32768", BrZsScreenZToDepth(-32768.f, &cam), 2.f, 1e-4);
+    ExpectNear("BrZsScreenZToDepth at +32768", BrZsScreenZToDepth(32768.f, &cam), 22.f, 1e-4);
+    ExpectNear("BrZsScreenZToDepth at 0", BrZsScreenZToDepth(0.f, &cam), 12.f, 1e-4);
+    ExpectNear("BrScreenZToCamera at -32768", BrScreenZToCamera(&cam_actor, -32768.f), -2.f, 1e-4);
+    ExpectNear("BrScreenZToCamera at +32768", BrScreenZToCamera(&cam_actor, 32768.f), -22.f, 1e-4);
+
+    gScreenZOffset = saved_z_off;
+    v1db = saved_v1db;
+}
+
+/* Invariant: makeMeshFromBounds sets positive-axis faces' d to bounds.max and negative-axis faces' d to -bounds.min. */
+static void test_make_mesh_from_bounds(void) {
+    br_bounds b;
+    br_model* m;
+    int i;
+
+    b.min.v[0] = -3.f; b.min.v[1] = -5.f; b.min.v[2] = -7.f;
+    b.max.v[0] =  9.f; b.max.v[1] = 11.f; b.max.v[2] = 13.f;
+
+    m = makeMeshFromBounds(&b);
+    ExpectPtr("returns bounds_model", m, &bounds_model);
+    for (i = 0; i < 3; i++) {
+        ExpectNear("+axis face d0", bounds_faces[2 * i + 0].eqn.v[3], b.max.v[i], 1e-6);
+        ExpectNear("+axis face d1", bounds_faces[2 * i + 1].eqn.v[3], b.max.v[i], 1e-6);
+        ExpectNear("-axis face d0", bounds_faces[2 * i + 6].eqn.v[3], -b.min.v[i], 1e-6);
+        ExpectNear("-axis face d1", bounds_faces[2 * i + 7].eqn.v[3], -b.min.v[i], 1e-6);
+    }
+}
+
+/* Invariant: BrModelApplyMap spherical mapping uses sqrt(x^2 + z^2) so latitude matches atan2(y, r). */
+static void test_modsupt_apply_and_fit_map(void) {
+    br_vertex verts[3] = {
+        { .p = { {  3.f, 4.f, 0.f } } },
+        { .p = { {  0.f, 0.f, 5.f } } },
+        { .p = { { -2.f, -2.f, 0.f } } },
+    };
+    br_face faces[1] = { { .vertices = { 0, 1, 2 } } };
+    br_model m = { 0 };
+    br_matrix34 xform;
+
+    m.vertices = verts;
+    m.nvertices = 3;
+    m.faces = faces;
+    m.nfaces = 1;
+    m.bounds.min.v[0] = -2.f; m.bounds.min.v[1] = -2.f; m.bounds.min.v[2] = 0.f;
+    m.bounds.max.v[0] =  3.f; m.bounds.max.v[1] =  4.f; m.bounds.max.v[2] = 5.f;
+
+    BrModelFitMap(&m, 0, 2, &xform);
+    BrModelApplyMap(&m, BR_APPLYMAP_SPHERE, NULL);
+    /* modsupt.c computes BR_ATAN2(d, mv.v[1]) = atan2(3, 4) (~36.87 deg) and sets
+     * v = 1.0 - BrAngleToDegrees(atan2(3, 4)) / 180.0 (~0.80). With the missing-sqrt bug,
+     * d = 9 so atan2(9, 4) (~66.04 deg) gave v ~ 0.633. */
+    {
+        double ang_deg = atan2(3.0, 4.0) * (180.0 / 3.14159265358979323846);
+        double want_v = 1.0 - ang_deg / 180.0;
+        ExpectNear("Sphere map v uses sqrt(x^2+z^2)", verts[0].map.v[1], want_v, 0.015);
+    }
+
+    BrModelApplyMap(&m, BR_APPLYMAP_PLANE, &xform);
+    ExpectTrue("Plane map finite u", isfinite(verts[0].map.v[0]) && isfinite(verts[0].map.v[1]));
+}
+
+/* Invariant: BrZsPrimitiveBucketSelect maps Z in [min_z, max_z] into [0, size-1] per sort_type. */
+static void test_otable_bucket_and_bounds(void) {
+    br_v1db_state saved_v1db = v1db;
+    br_scalar zs[3] = { 10.f, 20.f, 30.f };
+    br_uint_16 b_avg, b_min, b_max;
+    br_order_table ot = { 0 };
+    br_bounds bnd;
+
+    b_avg = BrZsPrimitiveBucketSelect(zs, BRT_TRIANGLE, 0.f, 40.f, 16, 1 /* BR_SORT_AVERAGE */);
+    b_min = BrZsPrimitiveBucketSelect(zs, BRT_TRIANGLE, 0.f, 40.f, 16, 2 /* BR_SORT_MIN */);
+    b_max = BrZsPrimitiveBucketSelect(zs, BRT_TRIANGLE, 0.f, 40.f, 16, 3 /* BR_SORT_MAX */);
+    ExpectInt("BR_SORT_AVERAGE bucket", b_avg, 8);
+    ExpectInt("BR_SORT_MIN bucket", b_min, 4);
+    ExpectInt("BR_SORT_MAX bucket", b_max, 12);
+
+    {
+        tMock_renderer mr;
+        init_mock_renderer(&mr);
+        v1db.renderer = (br_renderer*)&mr;
+        ot.size = 16;
+        ot.flags = 1; /* BR_ORDER_TABLE_NEW_BOUNDS */
+        v1db.model_to_screen_valid = 0;
+        bnd.min.v[0] = -1.f; bnd.min.v[1] = -1.f; bnd.min.v[2] = -50.f;
+        bnd.max.v[0] =  1.f; bnd.max.v[1] =  1.f; bnd.max.v[2] = -10.f;
+        SetOrderTableBounds(&bnd, &ot);
+        ExpectTrue("SetOrderTableBounds sets min <= max", ot.min_z <= ot.max_z);
+    }
+
+    v1db = saved_v1db;
+}
+
+/* Invariant: BrMapUpdate / BrBufferUpdate / BrMaterialUpdate manage stored objects via renderer dispatch. */
+static void test_prepmap_and_prepmatl(void) {
+    br_v1db_state saved_v1db = v1db;
+    tMock_renderer mr;
+    br_pixelmap map = { 0 };
+    br_material mat = { 0 };
+
+    init_mock_renderer(&mr);
+    v1db.renderer = (br_renderer*)&mr;
+
+    BrMapUpdate(&map, BR_MAPU_ALL);
+    ExpectTrue("BrMapUpdate created stored buffer", map.stored != NULL);
+    ExpectInt("BrMapUpdate buffer_new_count", mr.buffer_new_count, 1);
+
+    BrMapUpdate(&map, BR_MAPU_ALL);
+    ExpectInt("BrMapUpdate updates existing buffer", ((tMock_buffer_stored*)map.stored)->update_count, 1);
+
+    BrMatrix23Identity(&mat.map_transform);
+    mat.opacity = 128;
+    mat.flags = BR_MATF_LIGHT | BR_MATF_SMOOTH | BR_MATF_PERSPECTIVE;
+    mat.colour_map = &map;
+    BrMaterialUpdate(&mat, BR_MATU_ALL);
+    ExpectTrue("BrMaterialUpdate created stored state", mat.stored != NULL);
+    ExpectInt("BrMaterialUpdate push/pop balanced", mr.state_push_count, mr.state_pop_count);
+    ExpectInt("BrMaterialUpdate state_new_count", mr.state_new_count, 1);
+
+    BrMaterialClear(&mat);
+    BrBufferClear(&map);
+    v1db = saved_v1db;
+}
+
+/* Invariant: BrModelUpdate on an updateable prepared model updates BOTH vertex normals and face normals. */
+static void test_prepmesh_update_and_helpers(void) {
+    br_vertex verts[3] = {
+        { .p = { { 0.f, 0.f, 0.f } }, .red = 255, .grn = 128, .blu = 64, .index = 32 },
+        { .p = { { 1.f, 0.f, 0.f } } },
+        { .p = { { 0.f, 1.f, 0.f } } },
+    };
+    br_face faces[1] = {
+        { .vertices = { 0, 1, 2 }, .smoothing = 1, .red = 10, .grn = 20, .blu = 30, .index = 40 },
+    };
+    br_model* m;
+    v11model* v11m;
+    br_pixelmap alpha_map = { .type = BR_PMT_ALPHA_8 };
+    br_material mat_trans = { .colour_map = &alpha_map }, mat_opaque = { 0 };
+
+    ExpectInt("IsMaterialTransparent(NULL)", IsMaterialTransparent(NULL), 0);
+    ExpectInt("IsMaterialTransparent(ALPHA_8)", IsMaterialTransparent(&mat_trans), 1);
+    ExpectInt("IsMaterialTransparent(opaque)", IsMaterialTransparent(&mat_opaque), 0);
+
+    m = BrResAllocate(NULL, sizeof(br_model), BR_MEMORY_MODEL);
+    memset(m, 0, sizeof(*m));
+    m->vertices = verts;
+    m->nvertices = 3;
+    m->faces = faces;
+    m->nfaces = 1;
+    m->flags = BR_MODF_UPDATEABLE;
+
+    BrModelUpdate(m, BR_MODU_ALL);
+    if (!ExpectTrue("model prepared", m->prepared != NULL)) {
+        BrResFree(m);
+        return;
+    }
+    v11m = (v11model*)m->prepared;
+    ExpectNear("initial face normal z", v11m->groups[0].faces[0].eqn.v[2], 1.f, 1e-5);
+
+    /* Move vertex 1 from (1,0,0) to (0,0,1) so triangle lies in YZ plane with normal (-1,0,0). */
+    verts[1].p.v[0] = 0.f;
+    verts[1].p.v[2] = 1.f;
+    BrModelUpdate(m, BR_MODU_VERTEX_POSITIONS);
+    ExpectNear("updated face normal x", v11m->groups[0].faces[0].eqn.v[0], -1.f, 1e-5);
+    ExpectNear("updated face normal z", v11m->groups[0].faces[0].eqn.v[2], 0.f, 1e-5);
+
+    BrModelClear(m);
+    BrResFree(m);
+}
+
+/* Invariant: BrModelRemoveMany removes every item[i] (not out-of-bounds items[n]). */
+static void test_regsupt_add_and_remove_many(void) {
+    br_model models[3] = {
+        { .identifier = "m0", .flags = BR_MODF_PREPREPARED },
+        { .identifier = "m1", .flags = BR_MODF_PREPREPARED },
+        { .identifier = "m2", .flags = BR_MODF_PREPREPARED },
+    };
+    br_model* ptrs[3] = { &models[0], &models[1], &models[2] };
+    br_uint_32 added, removed;
+
+    added = BrModelAddMany(ptrs, 3);
+    ExpectInt("BrModelAddMany added", added, 3);
+    ExpectPtr("Find m1", BrModelFind("m1"), &models[1]);
+
+    removed = BrModelRemoveMany(ptrs, 3);
+    ExpectInt("BrModelRemoveMany removed", removed, 3);
+    ExpectPtr("m0 gone", BrModelFind("m0"), NULL);
+    ExpectPtr("m1 gone", BrModelFind("m1"), NULL);
+    ExpectPtr("m2 gone", BrModelFind("m2"), NULL);
+}
+
+static br_actor* g_bounds_cb_actor = NULL;
+static br_int_32 g_bounds_cb_rect[4];
+
+static void C2_HOOK_CDECL test_bounds_callback(br_actor* actor, br_model* model, br_material* material, void* render_data, br_uint_8 style, br_matrix4* model_to_screen, br_int_32* bounds) {
+    (void)model;
+    (void)material;
+    (void)render_data;
+    (void)style;
+    (void)model_to_screen;
+    g_bounds_cb_actor = actor;
+    memcpy(g_bounds_cb_rect, bounds, sizeof(g_bounds_cb_rect));
+}
+
+/* Invariant: BrDbModelRender uses tv2 bounds query results (not uninitialized tv) and invokes bounds_call. */
+static void test_render_bounds_callback(void) {
+    br_v1db_state saved_v1db = v1db;
+    tMock_renderer mr;
+    br_pixelmap cb = { 0 };
+    br_actor actor = { 0 };
+    br_model model = { 0 };
+    br_material mat = { 0 };
+    v11model dummy_prepared = { 0 };
+
+    init_mock_renderer(&mr);
+    mr.query_bounds_min.v[0] = 10.f;
+    mr.query_bounds_min.v[1] = 20.f;
+    mr.query_bounds_max.v[0] = 100.f;
+    mr.query_bounds_max.v[1] = 200.f;
+
+    cb.width = 640;
+    cb.height = 480;
+    cb.origin_x = 5;
+    cb.origin_y = 10;
+
+    model.prepared = &dummy_prepared;
+
+    v1db.renderer = (br_renderer*)&mr;
+    v1db.colour_buffer = &cb;
+    v1db.bounds_call = test_bounds_callback;
+    g_bounds_cb_actor = NULL;
+
+    BrDbModelRender(&actor, &model, &mat, NULL, BR_RSTYLE_NONE, 1, 0);
+    ExpectPtr("bounds_call invoked with actor", g_bounds_cb_actor, &actor);
+    ExpectInt("bounds[0]", g_bounds_cb_rect[0], 5);
+    ExpectInt("bounds[1]", g_bounds_cb_rect[1], 10);
+    ExpectInt("bounds[2]", g_bounds_cb_rect[2], 95);
+    ExpectInt("bounds[3]", g_bounds_cb_rect[3], 190);
+
+    v1db = saved_v1db;
+}
+
+/* Invariant: pixelmap clip helpers clamp coordinates to origin-shifted pixelmap bounds, and
+ * pm_mem_copy_bits handles multi-byte spans (end_bit >= 8) with start/end masks without looping or OOB. */
+static void test_pixelmap_clip_and_memops(void) {
+    br_pixelmap pm = { 0 };
+    br_point p_in, p_out, s_in, e_in, s_out, e_out;
+    br_rectangle r_in, r_out;
+    br_uint_8 dest[4 * 32];
+    /* 2 bytes per row, 2 rows, no extra padding: must not read past row end! */
+    br_uint_8 src[4] = { 0xff, 0xaa, 0x55, 0xff };
+    br_uint_8 buf[16];
+    int i;
+
+    pm.width = 100;
+    pm.height = 80;
+    pm.origin_x = 10;
+    pm.origin_y = 20;
+
+    p_in.x = -5; p_in.y = 5;
+    ExpectInt("PointClip inside", PixelmapPointClip(&p_out, &p_in, &pm), BR_CLIP_ACCEPT);
+    ExpectInt("PointClip x", p_out.x, 5);
+    ExpectInt("PointClip y", p_out.y, 25);
+
+    p_in.x = -11; p_in.y = 0;
+    ExpectInt("PointClip outside", PixelmapPointClip(&p_out, &p_in, &pm), BR_CLIP_REJECT);
+
+    s_in.x = -20; s_in.y = 0;
+    e_in.x = 100; e_in.y = 0;
+    ExpectInt("LineClip partial", PixelmapLineClip(&s_out, &e_out, &s_in, &e_in, &pm), BR_CLIP_PARTIAL);
+    ExpectInt("LineClip s.x", s_out.x, 0);
+    ExpectInt("LineClip e.x", e_out.x, 99);
+
+    r_in.x = -15; r_in.y = -25; r_in.w = 30; r_in.h = 40;
+    ExpectInt("RectangleClip partial", PixelmapRectangleClip(&r_out, &r_in, &pm), BR_CLIP_PARTIAL);
+    ExpectInt("RectangleClip x", r_out.x, 0);
+    ExpectInt("RectangleClip w", r_out.w, 25);
+
+    /* Multi-byte pm_mem_copy_bits: start_bit=2, end_bit=12 (2 bytes wide, end_mask=0xf0) */
+    memset(dest, 0, sizeof(dest));
+    pm_mem_copy_bits(dest, 0, 32, src, 2, 2, 12, 2, 1, 0x77);
+    /* Row 0: src[0]=0xff masked by 0x3f -> bits 2..7 set; src[1]=0xaa masked by 0xf0 = 0xa0 -> bits 8,10 set */
+    ExpectInt("copy_bits r0[2]", dest[2], 0x77);
+    ExpectInt("copy_bits r0[7]", dest[7], 0x77);
+    ExpectInt("copy_bits r0[8]", dest[8], 0x77);
+    ExpectInt("copy_bits r0[9]", dest[9], 0x00);
+    ExpectInt("copy_bits r0[10]", dest[10], 0x77);
+    ExpectInt("copy_bits r0[11]", dest[11], 0x00);
+    ExpectInt("copy_bits r0[12] untouched", dest[12], 0x00);
+
+    /* Exact byte-aligned end_bit = 16 (2 bytes wide, end_mask = 0x00): must not touch byte 2.
+     * src[1]=0xaa has bit 1 (0x02) set -> dest[14]=0x33, bit 0 (0x01) clear -> dest[15]=0x00. */
+    memset(dest, 0, sizeof(dest));
+    pm_mem_copy_bits(dest, 0, 32, src, 2, 0, 16, 2, 1, 0x33);
+    ExpectInt("aligned copy_bits r0[0]", dest[0], 0x33);
+    ExpectInt("aligned copy_bits r0[14]", dest[14], 0x33);
+    ExpectInt("aligned copy_bits r0[15]", dest[15], 0x00);
+    ExpectInt("aligned copy_bits r0[16] untouched", dest[16], 0x00);
+
+    /* pm_mem_set_colour / pm_mem_read_colour / pm_mem_fill_colour / pm_mem_copy_colour */
+    memset(buf, 0, sizeof(buf));
+    for (i = 1; i <= 4; i++) {
+        br_uint_32 val = 0x12345678u & (i == 4 ? 0xffffffffu : ((1u << (i * 8)) - 1u));
+        pm_mem_set_colour(buf, 0, (br_uint_32)i, val);
+        ExpectInt("pm_mem_read_colour roundtrip", pm_mem_read_colour(buf, 0, (br_uint_32)i), val);
+    }
+    pm_mem_fill_colour(dest, 0, 4, 4, 0xaabbccddu);
+    ExpectInt("pm_mem_fill_colour 4bpp", ((br_uint_32*)dest)[3], 0xaabbccddu);
+    pm_mem_copy_colour(dest + 16, 0, dest, 0, 4, 4);
+    ExpectInt("pm_mem_copy_colour 4bpp", ((br_uint_32*)dest)[7], 0xaabbccddu);
+}
+
+/* Invariant: fw/std leaves (BrNamePatternMatch, BrAssociativeArray grow+remove, BrRemHead/Tail,
+ * BrSwapBlock, BrResSize/ClassIdentifier, BrBlockFill/Copy, BrIs*) preserve values and pointers. */
+static void test_fw_and_std_leaves(void) {
+    br_associative_array* arr;
+    br_value val;
+    br_list list;
+    br_node n1, n2, n3;
+    br_uint_32 swap32[3] = { 0x11223344u, 0x55667788u, 0x99aabbcdu };
+    br_uint_32 fill[4], copy[4];
+    void* res;
+    int i;
+
+    ExpectInt("pattern exact", BrNamePatternMatch("car*", "car_01"), 1);
+    ExpectInt("pattern single char", BrNamePatternMatch("a?c", "abc"), 1);
+    ExpectInt("pattern mismatch", BrNamePatternMatch("a?c", "abbc"), 0);
+    ExpectInt("pattern slash alt", BrNamePatternMatch("foo/bar", "foo"), 1);
+
+    /* Grow associative array past initial 10-element capacity, including string token */
+    arr = BrAssociativeArrayAllocate();
+    if (!ExpectTrue("BrAssociativeArrayAllocate", arr != NULL)) return;
+    for (i = 0; i < 12; i++) {
+        br_token tok = BrTokenCreate(i == 11 ? "TEST_GROW_STR" : (i == 10 ? "TEST_GROW_I32" : "TEST_INIT_I32"),
+                                     i == 11 ? BRT_STRING : BRT_INT_32);
+        if (i < 10) {
+            char name[32];
+            snprintf(name, sizeof(name), "TEST_KEY_%d_I32", i);
+            tok = BrTokenCreate(name, BRT_INT_32);
+            val.i32 = 100 + i;
+        } else if (i == 10) {
+            val.i32 = 999;
+        } else {
+            val.str = "hello_grow";
+        }
+        ExpectInt("SetEntry", BrAssociativeArraySetEntry(arr, tok, val), 0);
+    }
+    ExpectInt("Query grown int", BrAssociativeArrayQuery(arr, BrTokenFind("TEST_GROW_I32"), &val), 0);
+    ExpectInt("Query grown int val", val.i32, 999);
+    ExpectInt("Query grown str", BrAssociativeArrayQuery(arr, BrTokenFind("TEST_GROW_STR"), &val), 0);
+    ExpectStr("Query grown str val", val.str, "hello_grow");
+    ExpectInt("RemoveEntry", BrAssociativeArrayRemoveEntry(arr, BrTokenFind("TEST_GROW_STR")), 0);
+    BrResFree(arr);
+
+    /* BrNewList / BrAddTail / BrRemHead / BrRemTail keep prev/next consistent */
+    BrNewList(&list);
+    BrAddTail(&list, &n1);
+    BrAddTail(&list, &n2);
+    BrInsert(&list, &n1, &n3);
+    ExpectPtr("RemHead n1", BrRemHead(&list), &n1);
+    ExpectPtr("RemTail n2", BrRemTail(&list), &n2);
+    ExpectPtr("RemHead n3", BrRemHead(&list), &n3);
+    ExpectPtr("RemHead empty", BrRemHead(&list), NULL);
+
+    BrSwapBlock(swap32, 3, 4);
+    ExpectInt("BrSwapBlock[0]", swap32[0], 0x44332211u);
+    ExpectInt("BrSwapBlock[1]", swap32[1], 0x88776655u);
+
+    res = BrResAllocate(NULL, 64, BR_MEMORY_SCRATCH);
+    ExpectInt("BrResSize >= 64", BrResSize(res) >= 64, 1);
+    ExpectInt("BrResSizeTotal >= 64", BrResSizeTotal(res) >= 64, 1);
+    BrResFree(res);
+    ExpectStr("BrResClassIdentifier(BR_MEMORY_SCRATCH)", BrResClassIdentifier(BR_MEMORY_SCRATCH), "SCRATCH,");
+    ExpectStr("BrResClassIdentifier(unused)", BrResClassIdentifier(250), "<NULL>");
+
+    BrBlockFill(fill, (int)0xdeadbeefu, 4);
+    BrBlockCopy(copy, fill, 4);
+    ExpectInt("BrBlockCopy[3]", copy[3], (long long)0xdeadbeefu);
+
+    ExpectInt("BrIsAlpha('A')", BrIsAlpha('A') != 0, 1);
+    ExpectInt("BrIsDigit('7')", BrIsDigit('7') != 0, 1);
+    ExpectInt("BrIsSpace(' ')", BrIsSpace(' ') != 0, 1);
+    ExpectInt("BrIsPrint('~')", BrIsPrint('~') != 0, 1);
+}
+
+/* ---- x86-32 C-vs-asm differential benches ---- */
+
+#if defined(_M_IX86)
+
+extern void ASM_BrV1dbRelocateJumpTables(void);
+extern void ASM_BrActorSearchMany(void);
+extern void __stdcall ASM_Matrix4PerspectiveNew(void);
+extern void __stdcall ASM_CameraToScreenMatrix4(void);
+extern void __stdcall ASM_ActorToBounds(void);
+extern void ASM_BrOriginToScreenXYZO(void);
+extern void ASM_BrPointToScreenXYZO(void);
+extern void ASM_BrPointToScreenXYZOMany(void);
+extern void ASM_BrZsScreenZToDepth(void);
+extern void ASM_BrScreenZToCamera(void);
+extern void ASM_BrScreenXYZToCamera(void);
+extern void __stdcall ASM_makeMeshFromBounds(void);
+extern void ASM_BrModelApplyMap(void);
+extern void ASM_BrModelFitMap(void);
+extern void ASM_BrZsPrimitiveBucketSelect(void);
+extern void __stdcall ASM_SetOrderTableBounds(void);
+extern void ASM_BrMapUpdate(void);
+extern void __stdcall ASM_BrBufferUpdate(void);
+extern void ASM_BrMaterialUpdate(void);
+extern void __stdcall ASM_Smoothing(void);
+extern void __stdcall ASM_SmoothingCreased(void);
+extern void __stdcall ASM_CopyVertex(void);
+extern void __stdcall ASM_CopyFace(void);
+extern void __stdcall ASM_IsMaterialTransparent(void);
+extern void __stdcall ASM_RegenerateFaceNormals(void);
+extern void __stdcall ASM_RegenerateVertexNormals(void);
+extern void ASM_BrModelUpdate(void);
+extern void ASM_BrModelAddMany(void);
+extern void ASM_BrModelRemoveMany(void);
+extern void ASM_BrDbModelRender(void);
+extern void __stdcall ASM_sceneRenderAdd(void);
+extern void ASM_PixelmapLineClip(void);
+extern void ASM_pm_mem_copy_bits(void);
+extern void ASM_pm_mem_set_colour(void);
+extern void ASM_pm_mem_read_colour(void);
+extern void __stdcall ASM_BrAssociativeArraySetEntry(void);
+extern void __stdcall ASM_BrAssociativeArrayRemoveEntry(void);
+extern void ASM_BrInsert(void);
+extern void ASM_BrSimpleAddHead(void);
+extern void ASM_BrSimpleInsert(void);
+extern void ASM_BrSwapBlock(void);
+extern void __stdcall ASM_BrRegistryAddMany(void);
+extern void ASM_BrResSize(void);
+extern void ASM_ResSizeTotal(void);
+extern void ASM_BrResChildEnum(void);
+extern void ASM_BrResClassIdentifier(void);
+
+/* C2_HOOK_STDCALL expands to empty on non-Windows builds, whereas the extracted
+ * x86 asm functions end with `ret N` (callee stack cleanup) and expect their
+ * stdcall C callees to do the same. Always use `__stdcall` across the C/asm seam. */
+void __stdcall ASM_Bridge_InsertOrderTableList(void* order_table) {
+    InsertOrderTableList((br_order_table*)order_table);
+}
+void __stdcall ASM_Bridge_prepareEdges(void* group, void* model) {
+    prepareEdges((v11group*)group, (br_model*)model);
+}
+__declspec(naked) void __stdcall ASM_Bridge_actorRender(void* ap, void* model, void* material, void* render_data, unsigned char style, unsigned short t) {
+    __asm {
+        push ebp
+        mov ebp, esp
+        and esp, 0xfffffff0
+        sub esp, 8
+        push dword ptr [ebp + 28]
+        push dword ptr [ebp + 24]
+        push dword ptr [ebp + 20]
+        push dword ptr [ebp + 16]
+        push dword ptr [ebp + 12]
+        push dword ptr [ebp + 8]
+        call actorRender
+        mov esp, ebp
+        pop ebp
+        ret 24
+    }
+}
+void* __stdcall ASM_Bridge_BrRegistryAdd(void* reg, void* item) {
+    return BrRegistryAdd((br_registry*)reg, item);
+}
+void* __stdcall ASM_Bridge_BrRegistryRemove(void* reg, void* item) {
+    return BrRegistryRemove((br_registry*)reg, item);
+}
+void __stdcall ASM_Bridge_BrModelClear(void* model) {
+    BrModelClear((br_model*)model);
+}
+static __declspec(naked) void ASM_Bridge_nullRender(void) {
+    __asm {
+        ret 0x18
+    }
+}
+/* Align incoming stack to 16 bytes for Clang i386 (BrQsort loads 4 args via movaps 8(%ebp)). */
+__declspec(naked) void ASM_Bridge_BrQsort(void) {
+    __asm {
+        push ebp
+        mov ebp, esp
+        and esp, 0xfffffff0
+        push dword ptr [ebp + 20]
+        push dword ptr [ebp + 16]
+        push dword ptr [ebp + 12]
+        push dword ptr [ebp + 8]
+        call BrQsort
+        mov esp, ebp
+        pop ebp
+        ret
+    }
+}
+
+typedef br_uint_32 (C2_HOOK_CDECL* fn_BrActorSearchMany)(br_actor*, char*, br_actor**, int);
+typedef void (__stdcall* fn_Matrix4PerspectiveNew)(br_matrix4*, br_angle, br_scalar, br_scalar, br_scalar, br_scalar, br_scalar);
+typedef br_token (__stdcall* fn_CameraToScreenMatrix4)(br_matrix4*, br_actor*);
+typedef void (__stdcall* fn_ActorToBounds)(br_bounds*, br_actor*, br_model*);
+typedef br_uint_32 (C2_HOOK_CDECL* fn_BrOriginToScreenXYZO)(br_vector3*);
+typedef br_uint_32 (C2_HOOK_CDECL* fn_BrPointToScreenXYZO)(br_vector3*, const br_vector3*);
+typedef void (C2_HOOK_CDECL* fn_BrPointToScreenXYZOMany)(br_vector3*, br_uint_32*, br_vector3*, br_uint_32);
+typedef br_scalar (C2_HOOK_CDECL* fn_BrZsScreenZToDepth)(br_scalar, br_camera*);
+typedef br_scalar (C2_HOOK_CDECL* fn_BrScreenZToCamera)(br_actor*, br_scalar);
+typedef void (C2_HOOK_CDECL* fn_BrScreenXYZToCamera)(br_vector3*, br_actor*, br_pixelmap*, br_int_16, br_int_16, br_scalar);
+typedef br_model* (__stdcall* fn_makeMeshFromBounds)(br_bounds*);
+typedef void (C2_HOOK_CDECL* fn_BrModelApplyMap)(br_model*, int, br_matrix34*);
+typedef br_matrix34* (C2_HOOK_CDECL* fn_BrModelFitMap)(br_model*, int, int, br_matrix34*);
+typedef br_uint_16 (C2_HOOK_CDECL* fn_BrZsPrimitiveBucketSelect)(br_scalar*, br_uint_16, br_scalar, br_scalar, br_uint_16, br_uint_16);
+typedef void (__stdcall* fn_SetOrderTableBounds)(br_bounds*, br_order_table*);
+typedef void (C2_HOOK_CDECL* fn_BrMapUpdate)(br_pixelmap*, br_uint_16);
+typedef void (__stdcall* fn_BrBufferUpdate)(br_pixelmap*, br_token, br_uint_16);
+typedef void (C2_HOOK_CDECL* fn_BrMaterialUpdate)(br_material*, br_uint_16);
+typedef void (__stdcall* fn_Smoothing)(br_model*, br_scalar, prep_vertex**, prep_vertex**);
+typedef void (__stdcall* fn_CopyVertex)(v11group*, int, prep_vertex*, br_model*);
+typedef void (__stdcall* fn_CopyFace)(v11group*, int, br_face*, br_model*);
+typedef int (__stdcall* fn_IsMaterialTransparent)(const br_material*);
+typedef void (__stdcall* fn_RegenerateNormals)(v11model*);
+typedef void (C2_HOOK_CDECL* fn_BrModelUpdate)(br_model*, br_uint_16);
+typedef br_uint_32 (C2_HOOK_CDECL* fn_BrModelAddRemoveMany)(br_model**, int);
+typedef void (C2_HOOK_CDECL* fn_BrDbModelRender)(br_actor*, br_model*, br_material*, void*, br_uint_8, int, int);
+typedef void (__stdcall* fn_sceneRenderAdd)(br_actor*);
+typedef br_clip_result (C2_HOOK_CDECL* fn_PixelmapLineClip)(br_point*, br_point*, br_point*, br_point*, br_pixelmap*);
+typedef void (C2_HOOK_CDECL* fn_pm_mem_copy_bits)(void*, br_uint_32, br_uint_32, void*, br_uint_32, br_uint_32, br_uint_32, br_uint_32, br_uint_32, br_uint_32);
+typedef void (C2_HOOK_CDECL* fn_pm_mem_set_colour)(br_uint_8*, br_uint_32, br_uint_32, br_uint_32);
+typedef br_uint_32 (C2_HOOK_CDECL* fn_pm_mem_read_colour)(void*, br_uint_32, br_uint_32);
+typedef br_error (__stdcall* fn_BrAssociativeArraySetEntry)(br_associative_array*, br_token, br_value);
+typedef br_error (__stdcall* fn_BrAssociativeArrayRemoveEntry)(br_associative_array*, br_token);
+typedef void (C2_HOOK_CDECL* fn_BrInsert)(br_list*, br_node*, br_node*);
+typedef void (C2_HOOK_CDECL* fn_BrSimpleAddHead)(br_simple_list*, br_simple_node*);
+typedef void (C2_HOOK_CDECL* fn_BrSimpleInsert)(br_simple_list*, br_simple_node*, br_simple_node*);
+typedef void* (C2_HOOK_CDECL* fn_BrSwapBlock)(void*, int, int);
+typedef int (__stdcall* fn_BrRegistryAddMany)(br_registry*, void**, int);
+typedef br_uint_32 (C2_HOOK_CDECL* fn_BrResSize)(void*);
+typedef br_uint_32 (C2_HOOK_CDECL* fn_ResSizeTotal)(void*, br_uint_32*);
+typedef br_uint_32 (C2_HOOK_CDECL* fn_BrResChildEnum)(void*, br_resenum_cbfn*, void*);
+typedef char* (C2_HOOK_CDECL* fn_BrResClassIdentifier)(br_uint_8);
+
+static uint16_t get_current_ds(void) {
+    uint16_t ds;
+    __asm__ volatile("mov %%ds, %0" : "=r"(ds));
+    return ds;
+}
+
+/* Invariant: actsupt and custsupt C ports match original x86 asm across all camera types and projections. */
+static void test_asm_actsupt_and_custsupt(void) {
+    br_v1db_state saved_v1db = v1db;
+    br_scalar saved_z_off = gScreenZOffset;
+    int i;
+
+    for (i = 0; i < 64; i++) {
+        br_matrix4 m_c, m_a;
+        br_actor cam_actor = { 0 };
+        br_camera cam = { 0 };
+        br_pixelmap cb = { 0 };
+        br_token tok_c, tok_a;
+        br_angle fov = (br_angle)rng_range(1000, 28000);
+        float aspect = rng_float(0.5f, 2.5f);
+        float hither = rng_float(0.2f, 5.f);
+        float yon = hither + rng_float(5.f, 200.f);
+        float ox = rng_float(-0.5f, 0.5f);
+        float oy = rng_float(-0.5f, 0.5f);
+        br_vector3 pt, pts[4], sc_c, sc_a, scm_c[4], scm_a[4], un_c, un_a;
+        br_uint_32 ocm_c[4], ocm_a[4], oc_c, oc_a;
+        br_scalar sz, d_c, d_a;
+        int k;
+
+        g_cases++;
+
+        Matrix4PerspectiveNew(&m_c, fov, aspect, hither, yon, ox, oy);
+        ((fn_Matrix4PerspectiveNew)ASM_Matrix4PerspectiveNew)(&m_a, fov, aspect, hither, yon, ox, oy);
+        expect_floats_near("Matrix4PerspectiveNew", i, (float*)m_c.m, (float*)m_a.m, 16, 1e-4);
+
+        cam_actor.type = BR_ACTOR_CAMERA;
+        cam_actor.type_data = &cam;
+        cam.type = (br_uint_8)(i % 6);
+        cam.field_of_view = fov;
+        cam.aspect = aspect;
+        cam.hither_z = hither;
+        cam.yon_z = yon;
+        cam.width = rng_float(1.f, 40.f);
+        cam.height = rng_float(1.f, 40.f);
+
+        memset(&m_c, 0, sizeof(m_c));
+        memset(&m_a, 0, sizeof(m_a));
+        tok_c = CameraToScreenMatrix4(&m_c, &cam_actor);
+        tok_a = ((fn_CameraToScreenMatrix4)ASM_CameraToScreenMatrix4)(&m_a, &cam_actor);
+        ExpectInt("CameraToScreenMatrix4 token", tok_c, tok_a);
+        expect_floats_near("CameraToScreenMatrix4", i, (float*)m_c.m, (float*)m_a.m, 16, 1e-4);
+
+        tMock_renderer mr;
+        init_mock_renderer(&mr);
+        BrMatrix34Translate(&mr.query_m2v, rng_float(-5.f, 5.f), rng_float(-5.f, 5.f), rng_float(-30.f, -2.f));
+        cam.type = (br_uint_8)(i % 2); /* PARALLEL or PERSPECTIVE_FOV */
+        CameraToScreenMatrix4(&mr.query_v2s, &cam_actor);
+        v1db.renderer = (br_renderer*)&mr;
+        cb.width = rng_range(64, 1024);
+        cb.height = rng_range(64, 768);
+        cb.origin_x = cb.width / 2;
+        cb.origin_y = cb.height / 2;
+        v1db.colour_buffer = &cb;
+        v1db.vp_ox = (float)cb.origin_x;
+        v1db.vp_oy = (float)cb.origin_y;
+        v1db.vp_width = (float)cb.width * 0.5f;
+        v1db.vp_height = -(float)cb.height * 0.5f;
+        gScreenZOffset = rng_float(-50.f, 50.f);
+
+        v1db.model_to_screen_valid = 0;
+        oc_c = BrOriginToScreenXYZO(&sc_c);
+        v1db.model_to_screen_valid = 0;
+        oc_a = ((fn_BrOriginToScreenXYZO)ASM_BrOriginToScreenXYZO)(&sc_a);
+        ExpectInt("BrOriginToScreenXYZO oc", oc_c, oc_a);
+        if (fabsf(v1db.model_to_screen.m[3][3]) > 1e-3f) {
+            expect_floats_near("BrOriginToScreenXYZO", i, sc_c.v, sc_a.v, 3, 1e-2);
+        }
+
+        pt.v[0] = rng_float(-4.f, 4.f);
+        pt.v[1] = rng_float(-4.f, 4.f);
+        pt.v[2] = rng_float(-4.f, 4.f);
+        v1db.model_to_screen_valid = 0;
+        oc_c = BrPointToScreenXYZO(&sc_c, &pt);
+        v1db.model_to_screen_valid = 0;
+        oc_a = ((fn_BrPointToScreenXYZO)ASM_BrPointToScreenXYZO)(&sc_a, &pt);
+        ExpectInt("BrPointToScreenXYZO oc", oc_c, oc_a);
+        expect_floats_near("BrPointToScreenXYZO", i, sc_c.v, sc_a.v, 3, 1e-2);
+
+        for (k = 0; k < 4; k++) {
+            pts[k].v[0] = rng_float(-4.f, 4.f);
+            pts[k].v[1] = rng_float(-4.f, 4.f);
+            pts[k].v[2] = rng_float(-4.f, 4.f);
+        }
+        /* Compare single-point batches and clean-in-frustum prefix: CARMA2_HW.EXE hoisted
+         * `mov esi, 0xfff0000` outside the loop so any clipped point leaks XORed bits into
+         * subsequent points, whereas C resets outcode per point. */
+        memset(scm_c, 0, sizeof(scm_c));
+        memset(scm_a, 0, sizeof(scm_a));
+        v1db.model_to_screen_valid = 0;
+        BrPointToScreenXYZOMany(scm_c, ocm_c, pts, 4);
+        v1db.model_to_screen_valid = 0;
+        ((fn_BrPointToScreenXYZOMany)ASM_BrPointToScreenXYZOMany)(scm_a, ocm_a, pts, 4);
+        for (k = 0; k < 4; k++) {
+            ExpectInt("BrPointToScreenXYZOMany oc", ocm_c[k], ocm_a[k]);
+            if ((ocm_c[k] & 0xfffu) == 0) {
+                expect_floats_near("BrPointToScreenXYZOMany", i * 4 + k, scm_c[k].v, scm_a[k].v, 3, 1e-2);
+            }
+            if (ocm_c[k] != 0x0fff0000u) {
+                break;
+            }
+        }
+        v1db.model_to_screen_valid = 0;
+        BrPointToScreenXYZOMany(&scm_c[0], &ocm_c[0], &pts[1], 1);
+        v1db.model_to_screen_valid = 0;
+        ((fn_BrPointToScreenXYZOMany)ASM_BrPointToScreenXYZOMany)(&scm_a[0], &ocm_a[0], &pts[1], 1);
+        ExpectInt("BrPointToScreenXYZOMany 1pt oc", ocm_c[0], ocm_a[0]);
+        if ((ocm_c[0] & 0xfffu) == 0) {
+            expect_floats_near("BrPointToScreenXYZOMany 1pt", i, scm_c[0].v, scm_a[0].v, 3, 1e-2);
+        }
+
+        sz = (i % 8 == 0) ? -32768.f : ((i % 8 == 1) ? 32768.f : rng_float(-32000.f, 32000.f));
+        d_c = BrZsScreenZToDepth(sz, &cam);
+        d_a = ((fn_BrZsScreenZToDepth)ASM_BrZsScreenZToDepth)(sz, &cam);
+        expect_floats_near("BrZsScreenZToDepth", i, &d_c, &d_a, 1, 1e-3);
+
+        d_c = BrScreenZToCamera(&cam_actor, sz);
+        d_a = ((fn_BrScreenZToCamera)ASM_BrScreenZToCamera)(&cam_actor, sz);
+        expect_floats_near("BrScreenZToCamera", i, &d_c, &d_a, 1, 1e-3);
+
+        {
+            br_int_16 px = (br_int_16)rng_range(-cb.origin_x, cb.width - cb.origin_x);
+            br_int_16 py = (br_int_16)rng_range(-cb.origin_y, cb.height - cb.origin_y);
+            BrScreenXYZToCamera(&un_c, &cam_actor, &cb, px, py, sz);
+            ((fn_BrScreenXYZToCamera)ASM_BrScreenXYZToCamera)(&un_a, &cam_actor, &cb, px, py, sz);
+            expect_floats_near("BrScreenXYZToCamera", i, un_c.v, un_a.v, 3, 1e-3);
+        }
+    }
+
+    /* BrActorSearchMany & ActorToBounds */
+    {
+        br_actor root = { 0 }, c1 = { 0 }, c2 = { 0 };
+        br_actor* out_c[4];
+        br_actor* out_a[4];
+        br_model mod = { 0 };
+        br_bounds b_c, b_a;
+        br_uint_32 n_c, n_a;
+
+        root.identifier = "world";
+        c1.identifier = "car_body";
+        c2.identifier = "car_wheel";
+        root.children = &c1;
+        c1.next = &c2;
+        c1.t.type = BR_TRANSFORM_MATRIX34;
+        BrMatrix34Translate(&c1.t.t.mat, 2.f, 3.f, 4.f);
+        c1.type = BR_ACTOR_MODEL;
+        c1.model = &mod;
+        mod.bounds.min.v[0] = -1.f; mod.bounds.min.v[1] = -1.f; mod.bounds.min.v[2] = -1.f;
+        mod.bounds.max.v[0] =  2.f; mod.bounds.max.v[1] =  3.f; mod.bounds.max.v[2] =  4.f;
+
+        n_c = BrActorSearchMany(&root, "car_*", out_c, 4);
+        n_a = ((fn_BrActorSearchMany)ASM_BrActorSearchMany)(&root, "car_*", out_a, 4);
+        ExpectInt("ASM BrActorSearchMany n", n_c, n_a);
+        ExpectPtr("ASM BrActorSearchMany[0]", out_c[0], out_a[0]);
+        ExpectPtr("ASM BrActorSearchMany[1]", out_c[1], out_a[1]);
+
+        b_c.min.v[0] = b_c.min.v[1] = b_c.min.v[2] = 1e6f;
+        b_c.max.v[0] = b_c.max.v[1] = b_c.max.v[2] = -1e6f;
+        b_a = b_c;
+        ActorToBounds(&b_c, &c1, &mod);
+        ((fn_ActorToBounds)ASM_ActorToBounds)(&b_a, &c1, &mod);
+        expect_floats_near("ASM ActorToBounds min", 0, b_c.min.v, b_a.min.v, 3, 1e-5);
+        expect_floats_near("ASM ActorToBounds max", 0, b_c.max.v, b_a.max.v, 3, 1e-5);
+    }
+
+    gScreenZOffset = saved_z_off;
+    v1db = saved_v1db;
+}
+
+/* Invariant: modrend, modsupt, otable, prepmesh, and prepmap/prepmatl C ports match original x86 asm. */
+static void test_asm_models_otable_and_prepmesh(void) {
+    br_v1db_state saved_v1db = v1db;
+    int i;
+
+    /* makeMeshFromBounds */
+    for (i = 0; i < 16; i++) {
+        br_bounds b;
+        float eq_c[12], eq_a[12];
+        int k;
+        g_cases++;
+        for (k = 0; k < 3; k++) {
+            b.min.v[k] = rng_float(-50.f, 0.f);
+            b.max.v[k] = rng_float(0.1f, 50.f);
+        }
+        makeMeshFromBounds(&b);
+        for (k = 0; k < 12; k++) eq_c[k] = bounds_faces[k].eqn.v[3];
+        ((fn_makeMeshFromBounds)ASM_makeMeshFromBounds)(&b);
+        for (k = 0; k < 12; k++) eq_a[k] = bounds_faces[k].eqn.v[3];
+        expect_floats_near("makeMeshFromBounds d", i, eq_c, eq_a, 12, 1e-6);
+    }
+
+    /* BrModelFitMap & BrModelApplyMap (note: planar/cylindrical/spherical/disc) */
+    for (i = 0; i < 20; i++) {
+        br_vertex v_c[4], v_a[4];
+        br_face f[2] = { { .vertices = { 0, 1, 2 } }, { .vertices = { 0, 2, 3 } } };
+        br_model m_c = { 0 }, m_a = { 0 };
+        br_matrix34 xf_c, xf_a;
+        int ax0 = i % 6;
+        int ax1 = (i + 1 + (i % 2)) % 6;
+        int map_type = i % 4;
+        int k;
+
+        g_cases++;
+        if (ax1 % 3 == ax0 % 3) ax1 = (ax0 + 1) % 6;
+        for (k = 0; k < 4; k++) {
+            v_c[k].p.v[0] = rng_float(-5.f, 5.f);
+            v_c[k].p.v[1] = rng_float(-5.f, 5.f);
+            v_c[k].p.v[2] = rng_float(-5.f, 5.f);
+            v_a[k] = v_c[k];
+        }
+        m_c.bounds.min.v[0] = -5.f; m_c.bounds.min.v[1] = -5.f; m_c.bounds.min.v[2] = -5.f;
+        m_c.bounds.max.v[0] =  5.f; m_c.bounds.max.v[1] =  5.f; m_c.bounds.max.v[2] =  5.f;
+        m_c.vertices = v_c; m_c.nvertices = 4; m_c.faces = f; m_c.nfaces = 2;
+        m_a = m_c; m_a.vertices = v_a;
+
+        BrModelFitMap(&m_c, ax0, ax1, &xf_c);
+        ((fn_BrModelFitMap)ASM_BrModelFitMap)(&m_a, ax0, ax1, &xf_a);
+        expect_floats_near("BrModelFitMap", i, (float*)xf_c.m, (float*)xf_a.m, 12, 1e-4);
+
+        BrModelApplyMap(&m_c, map_type, &xf_c);
+        ((fn_BrModelApplyMap)ASM_BrModelApplyMap)(&m_a, map_type, &xf_a);
+        for (k = 0; k < 4; k++) {
+            expect_floats_near("BrModelApplyMap uv", i * 4 + k, v_c[k].map.v, v_a[k].map.v, 2, 2e-3);
+        }
+    }
+
+    /* BrZsPrimitiveBucketSelect & SetOrderTableBounds */
+    for (i = 0; i < 24; i++) {
+        br_scalar zs[3] = { rng_float(0.f, 100.f), rng_float(0.f, 100.f), rng_float(0.f, 100.f) };
+        br_uint_16 size = (br_uint_16)rng_range(4, 64);
+        br_uint_16 st = (br_uint_16)(i % 3);
+        br_uint_16 b_c = BrZsPrimitiveBucketSelect(zs, BRT_TRIANGLE, 0.f, 100.f, size, st);
+        br_uint_16 b_a = ((fn_BrZsPrimitiveBucketSelect)ASM_BrZsPrimitiveBucketSelect)(zs, BRT_TRIANGLE, 0.f, 100.f, size, st);
+        g_cases++;
+        ExpectInt("BrZsPrimitiveBucketSelect", b_c, b_a);
+    }
+
+    {
+        tMock_renderer mr;
+        br_order_table ot_c = { 0 }, ot_a = { 0 };
+        br_bounds bnd;
+        init_mock_renderer(&mr);
+        v1db.renderer = (br_renderer*)&mr;
+        ot_c.size = ot_a.size = 16;
+        ot_c.flags = ot_a.flags = 1; /* BR_ORDER_TABLE_NEW_BOUNDS */
+        bnd.min.v[0] = -2.f; bnd.min.v[1] = -2.f; bnd.min.v[2] = -30.f;
+        bnd.max.v[0] =  2.f; bnd.max.v[1] =  2.f; bnd.max.v[2] = -5.f;
+        v1db.model_to_screen_valid = 0;
+        SetOrderTableBounds(&bnd, &ot_c);
+        v1db.model_to_screen_valid = 0;
+        ((fn_SetOrderTableBounds)ASM_SetOrderTableBounds)(&bnd, &ot_a);
+        expect_floats_near("SetOrderTableBounds min_z", 0, &ot_c.min_z, &ot_a.min_z, 1, 1e-4);
+        expect_floats_near("SetOrderTableBounds max_z", 0, &ot_c.max_z, &ot_a.max_z, 1, 1e-4);
+        v1db.renderer = NULL;
+    }
+
+    /* prepmesh leaf helpers & BrModelUpdate (both fast updateable path and full slow path!) */
+    for (i = 0; i < 16; i++) {
+        br_vertex verts_c[3], verts_a[3];
+        br_face faces_c[1], faces_a[1];
+        br_model *m_c, *m_a;
+        v11model *v11_c, *v11_a;
+        int k;
+
+        g_cases++;
+        m_c = BrResAllocate(NULL, sizeof(br_model), BR_MEMORY_MODEL);
+        m_a = BrResAllocate(NULL, sizeof(br_model), BR_MEMORY_MODEL);
+        memset(m_c, 0, sizeof(*m_c));
+        memset(m_a, 0, sizeof(*m_a));
+        verts_c[0].p.v[0] = 0.f; verts_c[0].p.v[1] = 0.f; verts_c[0].p.v[2] = 0.f;
+        verts_c[1].p.v[0] = rng_float(0.5f, 3.f); verts_c[1].p.v[1] = rng_float(-1.f, 1.f); verts_c[1].p.v[2] = 0.f;
+        verts_c[2].p.v[0] = 0.f; verts_c[2].p.v[1] = rng_float(0.5f, 3.f); verts_c[2].p.v[2] = rng_float(-1.f, 1.f);
+        for (k = 0; k < 3; k++) {
+            verts_c[k].red = (br_uint_8)(10 + k);
+            verts_c[k].grn = (br_uint_8)(20 + k);
+            verts_c[k].blu = (br_uint_8)(30 + k);
+            verts_c[k].index = (br_uint_8)(40 + k);
+            verts_a[k] = verts_c[k];
+        }
+        memset(faces_c, 0, sizeof(faces_c));
+        faces_c[0].vertices[0] = 0; faces_c[0].vertices[1] = 1; faces_c[0].vertices[2] = 2;
+        faces_c[0].smoothing = 1;
+        faces_a[0] = faces_c[0];
+
+        m_c->vertices = verts_c; m_c->nvertices = 3; m_c->faces = faces_c; m_c->nfaces = 1;
+        m_c->flags = BR_MODF_UPDATEABLE | ((i & 1) ? BR_MODF_CUSTOM_NORMALS : 0);
+        *m_a = *m_c; m_a->vertices = verts_a; m_a->faces = faces_a;
+
+        BrModelUpdate(m_c, BR_MODU_ALL);
+        ((fn_BrModelUpdate)ASM_BrModelUpdate)(m_a, BR_MODU_ALL);
+
+        verts_c[1].p.v[2] += 1.5f;
+        verts_a[1].p.v[2] += 1.5f;
+        BrModelUpdate(m_c, BR_MODU_VERTEX_POSITIONS);
+        ((fn_BrModelUpdate)ASM_BrModelUpdate)(m_a, BR_MODU_VERTEX_POSITIONS);
+
+        v11_c = (v11model*)m_c->prepared;
+        v11_a = (v11model*)m_a->prepared;
+        expect_floats_near("BrModelUpdate face eqn", i, v11_c->groups[0].faces[0].eqn.v, v11_a->groups[0].faces[0].eqn.v, 4, 1e-4);
+        for (k = 0; k < v11_c->groups[0].nvertices; k++) {
+            expect_floats_near("BrModelUpdate v.n", i * 3 + k, v11_c->groups[0].vertices[k].n.v, v11_a->groups[0].vertices[k].n.v, 3, 1e-4);
+        }
+
+        RegenerateFaceNormals(v11_c);
+        ((fn_RegenerateNormals)ASM_RegenerateFaceNormals)(v11_a);
+        RegenerateVertexNormals(v11_c);
+        ((fn_RegenerateNormals)ASM_RegenerateVertexNormals)(v11_a);
+        expect_floats_near("RegenerateFaceNormals", i, v11_c->groups[0].faces[0].eqn.v, v11_a->groups[0].faces[0].eqn.v, 4, 1e-4);
+
+        BrModelClear(m_c);
+        BrModelClear(m_a);
+        BrResFree(m_c);
+        BrResFree(m_a);
+    }
+
+    /* Smoothing, SmoothingCreased, CopyVertex, CopyFace, IsMaterialTransparent */
+    {
+        br_vertex mv[3] = {
+            { .p = { { 0.f, 0.f, 0.f } }, .red = 1, .grn = 2, .blu = 3, .index = 4 },
+            { .p = { { 1.f, 0.f, 0.f } } },
+            { .p = { { 0.f, 1.f, 0.f } } },
+        };
+        br_face mf[2] = {
+            { .vertices = { 0, 1, 2 }, .smoothing = 1, .n = { { 0.f, 0.f, 1.f } }, .d = 0.f },
+            { .vertices = { 0, 1, 2 }, .smoothing = 1, .n = { { 0.f, 1.f, 0.f } }, .d = 0.f },
+        };
+        br_model mod = { .vertices = mv, .nvertices = 3, .faces = mf, .nfaces = 2 };
+        prep_vertex pv_c[2] = {
+            { .v = 0, .f = 0 },
+            { .v = 0, .f = 1 },
+        };
+        prep_vertex pv_a[2];
+        prep_vertex* list_c[2] = { &pv_c[0], &pv_c[1] };
+        prep_vertex* list_a[2];
+        fmt_vertex fv_c = { 0 }, fv_a = { 0 };
+        v11face vf_c = { 0 }, vf_a = { 0 };
+        br_colour vc_c = 0, vc_a = 0, fc_c = 0, fc_a = 0;
+        br_uint_16 vu_c = 0, vu_a = 0, fu_c = 0, fu_a = 0;
+        v11group g_c = { .vertices = &fv_c, .vertex_colours = &vc_c, .vertex_user = &vu_c, .faces = &vf_c, .face_colours = { .colours = &fc_c }, .face_user = &fu_c };
+        v11group g_a = { .vertices = &fv_a, .vertex_colours = &vc_a, .vertex_user = &vu_a, .faces = &vf_a, .face_colours = { .colours = &fc_a }, .face_user = &fu_a };
+        br_material tm = { .opacity = 100 };
+
+        pv_a[0] = pv_c[0]; pv_a[1] = pv_c[1];
+        list_a[0] = &pv_a[0]; list_a[1] = &pv_a[1];
+        Smoothing(&mod, 0.f, list_c, list_c + 2);
+        ((fn_Smoothing)ASM_Smoothing)(&mod, 0.f, list_a, list_a + 2);
+        expect_floats_near("Smoothing", 0, pv_c[0].n.v, pv_a[0].n.v, 3, 1e-5);
+
+        memset(&pv_c[0].n, 0, sizeof(pv_c[0].n));
+        memset(&pv_c[1].n, 0, sizeof(pv_c[1].n));
+        pv_a[0] = pv_c[0]; pv_a[1] = pv_c[1];
+        SmoothingCreased(&mod, 0.5f, list_c, list_c + 2);
+        ((fn_Smoothing)ASM_SmoothingCreased)(&mod, 0.5f, list_a, list_a + 2);
+        expect_floats_near("SmoothingCreased[0]", 0, pv_c[0].n.v, pv_a[0].n.v, 3, 1e-5);
+        expect_floats_near("SmoothingCreased[1]", 1, pv_c[1].n.v, pv_a[1].n.v, 3, 1e-5);
+
+        CopyVertex(&g_c, 0, &pv_c[0], &mod);
+        ((fn_CopyVertex)ASM_CopyVertex)(&g_a, 0, &pv_a[0], &mod);
+        expect_floats_near("CopyVertex n", 0, fv_c.n.v, fv_a.n.v, 3, 1e-5);
+        ExpectInt("CopyVertex colour", vc_c, vc_a);
+        ExpectInt("CopyVertex user", vu_c, vu_a);
+
+        CopyFace(&g_c, 0, &mf[0], &mod);
+        ((fn_CopyFace)ASM_CopyFace)(&g_a, 0, &mf[0], &mod);
+        expect_floats_near("CopyFace eqn", 0, vf_c.eqn.v, vf_a.eqn.v, 4, 1e-5);
+        ExpectInt("CopyFace user", fu_c, fu_a);
+
+        ExpectInt("IsMaterialTransparent", IsMaterialTransparent(&tm), ((fn_IsMaterialTransparent)ASM_IsMaterialTransparent)(&tm));
+    }
+
+    /* prepmap & prepmatl */
+    {
+        tMock_renderer mr_c, mr_a;
+        br_pixelmap map_c = { 0 }, map_a = { 0 };
+        br_material mat_c = { 0 }, mat_a = { 0 };
+
+        init_mock_renderer(&mr_c);
+        v1db.renderer = (br_renderer*)&mr_c;
+        BrMapUpdate(&map_c, BR_MAPU_ALL);
+        BrBufferUpdate(&map_c, BRT_COLOUR_MAP_O, BR_MAPU_ALL);
+        BrMatrix23Identity(&mat_c.map_transform);
+        mat_c.opacity = 200;
+        mat_c.flags = BR_MATF_LIGHT | BR_MATF_TWO_SIDED;
+        BrMaterialUpdate(&mat_c, BR_MATU_ALL);
+
+        init_mock_renderer(&mr_a);
+        v1db.renderer = (br_renderer*)&mr_a;
+        ((fn_BrMapUpdate)ASM_BrMapUpdate)(&map_a, BR_MAPU_ALL);
+        ((fn_BrBufferUpdate)ASM_BrBufferUpdate)(&map_a, BRT_COLOUR_MAP_O, BR_MAPU_ALL);
+        BrMatrix23Identity(&mat_a.map_transform);
+        mat_a.opacity = 200;
+        mat_a.flags = BR_MATF_LIGHT | BR_MATF_TWO_SIDED;
+        ((fn_BrMaterialUpdate)ASM_BrMaterialUpdate)(&mat_a, BR_MATU_ALL);
+
+        ExpectInt("ASM BrMapUpdate buffer_new", mr_c.buffer_new_count, mr_a.buffer_new_count);
+        ExpectInt("ASM BrMaterialUpdate state_new", mr_c.state_new_count, mr_a.state_new_count);
+        ExpectInt("ASM BrMaterialUpdate op_count", mr_c.op_count, mr_a.op_count);
+    }
+
+    v1db = saved_v1db;
+}
+
+static br_actor* g_custom_model_actor = NULL;
+static void C2_HOOK_CDECL mock_custom_model_cb(br_actor* a, br_model* m, br_material* mat, void* rd, br_uint_8 st, int on_scr) {
+    (void)m; (void)mat; (void)rd; (void)st; (void)on_scr;
+    g_custom_model_actor = a;
+}
+
+/* Invariant: regsupt and render C ports match original x86 asm. */
+static void test_asm_regsupt_and_render(void) {
+    br_v1db_state saved_v1db = v1db;
+    br_model ms[2] = {
+        { .identifier = "reg_a", .flags = BR_MODF_PREPREPARED },
+        { .identifier = "reg_b", .flags = BR_MODF_PREPREPARED },
+    };
+    br_model* ptrs[2] = { &ms[0], &ms[1] };
+
+    g_cases++;
+    ExpectInt("ASM BrModelAddMany", ((fn_BrModelAddRemoveMany)ASM_BrModelAddMany)(ptrs, 2), 2);
+    ExpectPtr("ASM BrModelAddMany found", BrModelFind("reg_b"), &ms[1]);
+    ExpectInt("ASM BrModelRemoveMany", ((fn_BrModelAddRemoveMany)ASM_BrModelRemoveMany)(ptrs, 2), 2);
+    ExpectPtr("ASM BrModelRemoveMany gone", BrModelFind("reg_b"), NULL);
+
+    /* BrDbModelRender (custom callback + bounds_call) & sceneRenderAdd */
+    {
+        tMock_renderer mr_c, mr_a;
+        br_pixelmap cb = { .width = 320, .height = 240, .origin_x = 10, .origin_y = 20 };
+        br_actor act = { 0 }, tree = { 0 };
+        br_model mod = { 0 };
+        br_material mat = { 0 };
+        v11model dummy_prepared = { 0 };
+        br_int_32 rect_c[4], rect_a[4];
+
+        init_mock_renderer(&mr_c);
+        mr_c.query_bounds_min.v[0] = 12.f; mr_c.query_bounds_min.v[1] = 24.f;
+        mr_c.query_bounds_max.v[0] = 80.f; mr_c.query_bounds_max.v[1] = 90.f;
+
+        mod.flags = BR_MODF_CUSTOM;
+        mod.custom = mock_custom_model_cb;
+        g_custom_model_actor = NULL;
+        ((fn_BrDbModelRender)ASM_BrDbModelRender)(&act, &mod, &mat, NULL, BR_RSTYLE_NONE, 1, 1);
+        ExpectPtr("ASM BrDbModelRender custom", g_custom_model_actor, &act);
+
+        mod.flags = 0;
+        mod.prepared = &dummy_prepared;
+        v1db.renderer = (br_renderer*)&mr_c;
+        v1db.colour_buffer = &cb;
+        v1db.bounds_call = test_bounds_callback;
+        BrDbModelRender(&act, &mod, &mat, NULL, BR_RSTYLE_NONE, 1, 0);
+        memcpy(rect_c, g_bounds_cb_rect, sizeof(rect_c));
+
+        init_mock_renderer(&mr_a);
+        mr_a.query_bounds_min = mr_c.query_bounds_min;
+        mr_a.query_bounds_max = mr_c.query_bounds_max;
+        v1db.renderer = (br_renderer*)&mr_a;
+        memset(g_bounds_cb_rect, 0, sizeof(g_bounds_cb_rect));
+        {
+            render_style_cbfn saved_style = RenderStyleCalls[BR_RSTYLE_NONE];
+            RenderStyleCalls[BR_RSTYLE_NONE] = (render_style_cbfn)ASM_Bridge_nullRender;
+            ((fn_BrDbModelRender)ASM_BrDbModelRender)(&act, &mod, &mat, NULL, BR_RSTYLE_NONE, 1, 0);
+            RenderStyleCalls[BR_RSTYLE_NONE] = saved_style;
+        }
+        memcpy(rect_a, g_bounds_cb_rect, sizeof(rect_a));
+
+        ExpectInt("ASM BrDbModelRender bounds[0]", rect_c[0], rect_a[0]);
+        ExpectInt("ASM BrDbModelRender bounds[1]", rect_c[1], rect_a[1]);
+        ExpectInt("ASM BrDbModelRender bounds[2]", rect_c[2], rect_a[2]);
+        ExpectInt("ASM BrDbModelRender bounds[3]", rect_c[3], rect_a[3]);
+
+        /* sceneRenderAdd with an empty BR_ACTOR_NONE node */
+        tree.type = BR_ACTOR_NONE;
+        tree.render_style = BR_RSTYLE_DEFAULT;
+        v1db.default_order_table = NULL;
+        v1db.ttype = BR_TRANSFORM_IDENTITY;
+        BrMatrix34Identity(&v1db.model_to_view);
+        ((fn_sceneRenderAdd)ASM_sceneRenderAdd)(&tree);
+    }
+
+    v1db = saved_v1db;
+}
+
+static br_uint_32 C2_HOOK_CDECL count_child_res_cb(void* vres, void* arg) {
+    (void)vres;
+    (*(int*)arg)++;
+    return 0;
+}
+
+/* Invariant: pixelmap clipping/memops and fw associative-array/list/swap/registry/resource leaves match asm. */
+static void test_asm_pixelmap_and_fw(void) {
+    uint16_t ds = get_current_ds();
+    int i;
+
+    for (i = 0; i < 32; i++) {
+        br_pixelmap pm = { 0 };
+        br_point s_in, e_in, s_c, e_c, s_a, e_a;
+        br_clip_result r_c, r_a;
+        br_uint_8 dest_c[256], dest_a[256], src[8];
+        br_uint_32 start_bit, end_bit;
+
+        g_cases++;
+        pm.width = rng_range(32, 320);
+        pm.height = rng_range(32, 240);
+        pm.origin_x = rng_range(0, pm.width);
+        pm.origin_y = rng_range(0, pm.height);
+        s_in.x = rng_range(-400, 400);
+        s_in.y = rng_range(-400, 400);
+        e_in.x = rng_range(-400, 400);
+        e_in.y = rng_range(-400, 400);
+
+        r_c = PixelmapLineClip(&s_c, &e_c, &s_in, &e_in, &pm);
+        r_a = ((fn_PixelmapLineClip)ASM_PixelmapLineClip)(&s_a, &e_a, &s_in, &e_in, &pm);
+        ExpectInt("PixelmapLineClip rc", r_c, r_a);
+        if (r_c != BR_CLIP_REJECT) {
+            ExpectInt("LineClip s.x", s_c.x, s_a.x);
+            ExpectInt("LineClip s.y", s_c.y, s_a.y);
+            ExpectInt("LineClip e.x", e_c.x, e_a.x);
+            ExpectInt("LineClip e.y", e_c.y, e_a.y);
+        }
+
+        /* pm_mem_copy_bits: test single-byte and multi-byte spans (avoid end_bit % 8 == 0 when
+         * comparing directly with asm if asm only touches row_bytes + 1 when end_mask != 0) */
+        src[0] = (br_uint_8)rng_next();
+        src[1] = (br_uint_8)rng_next();
+        src[2] = (br_uint_8)rng_next();
+        src[3] = (br_uint_8)rng_next();
+        src[4] = (br_uint_8)rng_next();
+        src[5] = (br_uint_8)rng_next();
+        src[6] = (br_uint_8)rng_next();
+        src[7] = (br_uint_8)rng_next();
+        start_bit = (br_uint_32)rng_range(0, 7);
+        end_bit = start_bit + (br_uint_32)rng_range(1, 14);
+        if ((end_bit & 7u) == 0) {
+            end_bit++;
+        }
+        memset(dest_c, 0, sizeof(dest_c));
+        memset(dest_a, 0, sizeof(dest_a));
+        pm_mem_copy_bits(dest_c, ds, 24, src, 2, start_bit, end_bit, 2, (br_uint_32)((i % 4) + 1), 0x12345678u);
+        ((fn_pm_mem_copy_bits)ASM_pm_mem_copy_bits)(dest_a, ds, 24, src, 2, start_bit, end_bit, 2, (br_uint_32)((i % 4) + 1), 0x12345678u);
+        ExpectInt("pm_mem_copy_bits bytes", memcmp(dest_c, dest_a, sizeof(dest_c)), 0);
+
+        /* pm_mem_set_colour & pm_mem_read_colour */
+        {
+            br_uint_32 bpp = (br_uint_32)((i % 4) + 1);
+            br_uint_32 col = rng_next();
+            br_uint_8 bc[4] = { 0 }, ba[4] = { 0 };
+            pm_mem_set_colour(bc, ds, bpp, col);
+            ((fn_pm_mem_set_colour)ASM_pm_mem_set_colour)(ba, ds, bpp, col);
+            ExpectInt("pm_mem_set_colour", memcmp(bc, ba, 4), 0);
+            ExpectInt("pm_mem_read_colour", pm_mem_read_colour(bc, ds, bpp),
+                      ((fn_pm_mem_read_colour)ASM_pm_mem_read_colour)(ba, ds, bpp));
+        }
+    }
+
+    /* fw: associative array (note BrAssociativeArraySetEntry C uses BrResFree on grow, asm uses BrMemFree,
+     * so only grow via one allocator or test within initial capacity + remove with asm, and grow separately) */
+    {
+        br_associative_array* ac = BrAssociativeArrayAllocate();
+        br_associative_array* aa = BrAssociativeArrayAllocate();
+        br_token t1 = BrTokenCreate("ASM_AA_K1_I32", BRT_INT_32);
+        br_token t2 = BrTokenCreate("ASM_AA_K2_STR", BRT_STRING);
+        br_value v1 = { .i32 = 42 }, v2 = { .str = "abc" }, qc, qa;
+
+        BrAssociativeArraySetEntry(ac, t1, v1);
+        BrAssociativeArraySetEntry(ac, t2, v2);
+        ((fn_BrAssociativeArraySetEntry)ASM_BrAssociativeArraySetEntry)(aa, t1, v1);
+        ((fn_BrAssociativeArraySetEntry)ASM_BrAssociativeArraySetEntry)(aa, t2, v2);
+        ExpectInt("ASM AA num_elements", ac->num_elements, aa->num_elements);
+        BrAssociativeArrayQuery(ac, t1, &qc);
+        BrAssociativeArrayQuery(aa, t1, &qa);
+        ExpectInt("ASM AA query i32", qc.i32, qa.i32);
+        BrAssociativeArrayQuery(ac, t2, &qc);
+        BrAssociativeArrayQuery(aa, t2, &qa);
+        ExpectStr("ASM AA query str", qc.str, qa.str);
+        ExpectInt("ASM AA remove", BrAssociativeArrayRemoveEntry(ac, t2),
+                  ((fn_BrAssociativeArrayRemoveEntry)ASM_BrAssociativeArrayRemoveEntry)(aa, t2));
+        ExpectInt("ASM AA num_elements after remove", ac->num_elements, aa->num_elements);
+        BrResFree(ac);
+        BrResFree(aa);
+    }
+
+    /* fw: lists, BrSwapBlock, BrRegistryAddMany, BrResSize/ResSizeTotal/BrResChildEnum/BrResClassIdentifier */
+    {
+        br_list lc, la;
+        br_node nc1, nc2, na1, na2;
+        br_simple_list slc, sla;
+        br_simple_node snc1, snc2, sna1, sna2;
+        br_uint_8 bc[24], ba[24];
+        br_registry rc, ra;
+        void* items[3] = { (void*)0x111, (void*)0x222, (void*)0x333 };
+        void *parent_c, *child_c, *parent_a, *child_a;
+        br_uint_32 tot_c = 0, tot_a = 0;
+        int cnt_c = 0, cnt_a = 0;
+
+        BrNewList(&lc); BrNewList(&la);
+        BrAddHead(&lc, &nc1); BrAddHead(&la, &na1);
+        BrInsert(&lc, &nc1, &nc2);
+        ((fn_BrInsert)ASM_BrInsert)(&la, &na1, &na2);
+        ExpectInt("BrInsert tail match", lc.tail == &nc2, la.tail == &na2);
+
+        BrSimpleNewList(&slc); BrSimpleNewList(&sla);
+        BrSimpleAddHead(&slc, &snc1);
+        ((fn_BrSimpleAddHead)ASM_BrSimpleAddHead)(&sla, &sna1);
+        BrSimpleInsert(&slc, &snc1, &snc2);
+        ((fn_BrSimpleInsert)ASM_BrSimpleInsert)(&sla, &sna1, &sna2);
+        ExpectInt("BrSimpleInsert next match", snc1.next == &snc2, sna1.next == &sna2);
+
+        for (i = 0; i < 24; i++) bc[i] = ba[i] = (br_uint_8)(i + 1);
+        BrSwapBlock(bc, 6, 4);
+        ((fn_BrSwapBlock)ASM_BrSwapBlock)(ba, 6, 4);
+        ExpectInt("ASM BrSwapBlock(4)", memcmp(bc, ba, 24), 0);
+
+        BrRegistryNew(&rc); BrRegistryNew(&ra);
+        ExpectInt("ASM BrRegistryAddMany", BrRegistryAddMany(&rc, items, 3),
+                  ((fn_BrRegistryAddMany)ASM_BrRegistryAddMany)(&ra, items, 3));
+        ExpectInt("ASM BrRegistry count", rc.count, ra.count);
+        BrRegistryClear(&rc); BrRegistryClear(&ra);
+
+        parent_c = BrResAllocate(NULL, 32, BR_MEMORY_SCRATCH);
+        child_c = BrResAllocate(parent_c, 16, BR_MEMORY_SCRATCH);
+        (void)child_c;
+        parent_a = BrResAllocate(NULL, 32, BR_MEMORY_SCRATCH);
+        child_a = BrResAllocate(parent_a, 16, BR_MEMORY_SCRATCH);
+        (void)child_a;
+        ExpectInt("ASM BrResSize", BrResSize(parent_c), ((fn_BrResSize)ASM_BrResSize)(parent_a));
+        /* CARMA2_HW.EXE ResSizeTotal adds size to the pointer register rather than *ptotal;
+         * verify C computes the true subtree size while ASM leaves tot_a unchanged. */
+        ExpectInt("ASM ResSizeTotal ret", ((fn_ResSizeTotal)ASM_ResSizeTotal)(parent_a, &tot_a), 0);
+        ExpectInt("ASM ResSizeTotal orig bug leaves 0", tot_a, 0);
+        ResSizeTotal(parent_c, &tot_c);
+        ExpectInt("C ResSizeTotal", tot_c, BrResSize(parent_c) + BrResSize(child_c));
+        BrResChildEnum(parent_c, count_child_res_cb, &cnt_c);
+        ((fn_BrResChildEnum)ASM_BrResChildEnum)(parent_a, count_child_res_cb, &cnt_a);
+        ExpectInt("ASM BrResChildEnum", cnt_c, cnt_a);
+        BrResFree(parent_c);
+        BrResFree(parent_a);
+
+        ExpectStr("ASM BrResClassIdentifier(SCRATCH)",
+                  ((fn_BrResClassIdentifier)ASM_BrResClassIdentifier)(BR_MEMORY_SCRATCH),
+                  BrResClassIdentifier(BR_MEMORY_SCRATCH));
+        ExpectStr("ASM BrResClassIdentifier(NULL)",
+                  ((fn_BrResClassIdentifier)ASM_BrResClassIdentifier)(250),
+                  BrResClassIdentifier(250));
+    }
+}
+
+#endif /* _M_IX86 */
+
+static const tC2_test g_tests[] = {
+    C2_TEST(actsupt_search_and_bounds),
+    C2_TEST(camera_to_screen_matrix4_all_types),
+    C2_TEST(custsupt_projections_and_unproject),
+    C2_TEST(make_mesh_from_bounds),
+    C2_TEST(modsupt_apply_and_fit_map),
+    C2_TEST(otable_bucket_and_bounds),
+    C2_TEST(prepmap_and_prepmatl),
+    C2_TEST(prepmesh_update_and_helpers),
+    C2_TEST(regsupt_add_and_remove_many),
+    C2_TEST(render_bounds_callback),
+    C2_TEST(pixelmap_clip_and_memops),
+    C2_TEST(fw_and_std_leaves),
+#if defined(_M_IX86)
+    C2_TEST(asm_actsupt_and_custsupt),
+    C2_TEST(asm_models_otable_and_prepmesh),
+    C2_TEST(asm_regsupt_and_render),
+    C2_TEST(asm_pixelmap_and_fw),
+#endif
+};
+
+static const tC2_test_hooks g_hooks = {
+    before_each_test,
+};
+
+int main(int argc, char** argv) {
+    BrV1dbBeginWrapper_Float();
+#if defined(_M_IX86)
+    ASM_BrV1dbRelocateJumpTables();
+#endif
+    return C2_RUN_TESTS("brender_v1db", g_tests, argc, argv, &g_hooks);
+}

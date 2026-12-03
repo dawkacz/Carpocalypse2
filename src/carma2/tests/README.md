@@ -36,6 +36,7 @@ One suite per subsystem. Put a test in the suite of the source module it exercis
 | `controls` | joystick index cycling, actor-list callbacks, nearest-pedestrian search (`controls.c`, `joystick.c`) |
 | `s3` | S3 audio engine: 3D, channels, outlets, samples, sound sources, DRS3 dispatch (`s3/src/*.c`, `sound.c`) |
 | `math_util` | fast trig, matrix rotations, BRender core math, string/path/random/timer helpers (`trig.c`, `utility.c`, `brender/core/math`) |
+| `brender_v1db` | BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`) |
 | `layout` | cross-module struct layout and callback-signature (ABI) checks |
 
 `layout` is only for checks that span modules. A layout check that belongs to one subsystem (for example
