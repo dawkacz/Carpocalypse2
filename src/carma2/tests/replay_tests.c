@@ -29,11 +29,25 @@ extern void C2_HOOK_FASTCALL FUN_004c75b0(uintptr_t pArg1, br_actor* pActor);
 extern void C2_HOOK_FASTCALL FUN_004c7500(uintptr_t pOwner, void* pData, br_material* pArg3);
 extern void C2_HOOK_FASTCALL AddBurningPedToSession(int pIndex, tPedestrian* pPed, br_vector3* pPositions);
 
-static tU8 g_pipe_space[0x4000];
+/* The game's pipe buffers come from malloc, so they start C2_PIPE_ALIGNMENT-aligned; the tests round a
+ * static buffer (declared C2_PIPE_ALIGNMENT bytes larger) up the same way. */
+#define ALIGNED_PIPE_BUFFER(pRaw) ((tU8*)C2_PIPE_PAD((uintptr_t)(pRaw)))
+
+/* Alignment the tPipe_chunk_* reader structs need: that of their widest members, the pointer-sized owner and
+ * pointers (8 on x64, 4 on x86). Spelled out instead of using C2_PIPE_ALIGNMENT so that the checks below
+ * still fail if the pipe stops aligning. */
+struct tPipe_reader_alignment_probe {
+    char c;
+    uintptr_t owner;
+};
+#define PIPE_READER_ALIGNMENT ((uintptr_t)offsetof(struct tPipe_reader_alignment_probe, owner))
+
+static tU8 g_pipe_space_raw[0x4000 + C2_PIPE_ALIGNMENT];
+#define g_pipe_space ALIGNED_PIPE_BUFFER(g_pipe_space_raw)
 
 /* Empties the scratch session; returns where the next subchunk (owner first) will be written. */
 static tU8* BeginPipeSession(int pType) {
-    memset(g_pipe_space, 0xcd, sizeof(g_pipe_space));
+    memset(g_pipe_space, 0xcd, 0x4000);
     gPipe_buffer_start = g_pipe_space;
     gPipe_callbacks = gReplay_callbacks;
     gPed_676914 = 0;
@@ -168,17 +182,19 @@ static void test_replay_chunk_round_trip(void) {
  * reader struct sees the same values as for the ARAdd* writers. It used to store the owner twice, which
  * shifted every field (replayed ped status read a pointer byte as an actor-set index and crashed). */
 static void test_replay_single_session(void) {
-    static tU8 local_buffer[15000];
-    static tU8 record[0x1000];
+    static tU8 local_buffer_raw[15000 + C2_PIPE_ALIGNMENT];
+    static tU8 record_raw[0x1000 + C2_PIPE_ALIGNMENT];
+    tU8* local_buffer = ALIGNED_PIPE_BUFFER(local_buffer_raw);
+    tU8* record = ALIGNED_PIPE_BUFFER(record_raw);
     tU8* chunk;
 
-    memset(record, 0, sizeof(record));
+    memset(record, 0, 0x1000);
     gLocal_buffer = local_buffer;
     gPipe_buffer_start = record;
     gPipe_record_ptr = record;
     gPipe_buffer_oldest = NULL;
     gPipe_buffer_working_end = record;
-    gPipe_buffer_phys_end = record + sizeof(record);
+    gPipe_buffer_phys_end = record + 0x1000;
     gPipe_callbacks = gReplay_callbacks;
     gPed_676914 = 0;
     gProgram_state.racing = 1;
@@ -192,11 +208,11 @@ static void test_replay_single_session(void) {
     ExpectPtr("single flap actor", ((tPipe_chunk_flap*)chunk)->field_0x4, C2TestTaggedPointer(0x30));
     ExpectInt("single flap angle", ((tPipe_chunk_flap*)chunk)->field_0x8, 1234);
     ExpectInt("single session length", (int)(gPipe_record_ptr - record),
-        (int)(sizeof(tPipe_chunk) + LengthOfChunk(chunk, ePipe_chunk_flap_bits) + sizeof(tS16)));
+        (int)(sizeof(tPipe_chunk) + LengthOfChunk(chunk, ePipe_chunk_flap_bits) + C2_PIPE_TRAILER_SIZE));
 
     /* Invariant: the shrapnel shower recorder keeps the full spec, actor and smashed-part pointers (it took them as
      * undefined4, so on x64 the replay read a truncated spec and crashed in WorkerShrapnelShower). */
-    memset(record, 0, sizeof(record));
+    memset(record, 0, 0x1000);
     gPipe_record_ptr = record;
     gPipe_buffer_working_end = record;
     PipeSingleShrapnelShower(7, 100, 5, (uintptr_t)C2TestTaggedPointer(0x70), NULL, NULL, 0.f, NULL, NULL, C2TestTaggedPointer(0x40), NULL,
@@ -214,7 +230,7 @@ static void test_replay_single_session(void) {
         extern void C2_HOOK_FASTCALL FUN_004c8bf0(uintptr_t pId, tU8 pValue_1, char pValue_2, char pValue_3);
         tPipe_chunk_ped_dismember* d = (tPipe_chunk_ped_dismember*)chunk;
 
-        memset(record, 0, sizeof(record));
+        memset(record, 0, 0x1000);
         gPipe_record_ptr = record;
         gPipe_buffer_working_end = record;
         FUN_004c8bf0((uintptr_t)C2TestTaggedPointer(0x60), 7, 3, -2);
@@ -242,23 +258,24 @@ static void test_replay_single_session(void) {
  * thanks to that truncation and failed on 32-bit targets). */
 static void test_find_next_chunk(void) {
     extern tPipe_chunk_data* C2_HOOK_FASTCALL FindNextChunk(tPipe_chunk_type pType, uintptr_t pOwner);
-    static tU8 local_buffer[15000];
-    static tU8 record[0x1000];
+    static tU8 local_buffer_raw[15000 + C2_PIPE_ALIGNMENT];
+    static tU8 record_raw[0x1000 + C2_PIPE_ALIGNMENT];
+    tU8* local_buffer = ALIGNED_PIPE_BUFFER(local_buffer_raw);
+    tU8* record = ALIGNED_PIPE_BUFFER(record_raw);
     uintptr_t owner_a = (uintptr_t)C2TestTaggedPointer(0x30);
     uintptr_t owner_b = (uintptr_t)C2TestTaggedPointer(0x40);
     uintptr_t owner_c = (uintptr_t)C2TestTaggedPointer(0x50);
     tPipe_chunk_data* found;
-    tPipe_chunk_flap flap;
     tU8* chunk;
 
-    memset(record, 0, sizeof(record));
+    memset(record, 0, 0x1000);
     gLocal_buffer = local_buffer;
     gPipe_buffer_start = record;
     gPipe_record_ptr = record;
     gPipe_play_ptr = record;
     gPipe_buffer_oldest = NULL;
     gPipe_buffer_working_end = record;
-    gPipe_buffer_phys_end = record + sizeof(record);
+    gPipe_buffer_phys_end = record + 0x1000;
     gPipe_callbacks = gReplay_callbacks;
     gPed_676914 = 0;
     gProgram_state.racing = 1;
@@ -273,20 +290,19 @@ static void test_find_next_chunk(void) {
     ExpectPtr("first session", found, record + sizeof(tPipe_chunk));
     /* 0x30 is owner_a's low byte (and, on x64, its whole low dword): only the full owner may match. */
     ExpectPtr("low bits of an owner do not match it", FindNextChunk(ePipe_chunk_flap_bits, 0x30), NULL);
-    /* Sessions after the first start 2-byte aligned (each ends with a 2-byte trailer), so the found subchunk is
-     * copied into an aligned tPipe_chunk_flap before its fields are read. */
+    /* Every session and subchunk is pipe-aligned (piping.h), so the found subchunk is read in place. */
     found = FindNextChunk(ePipe_chunk_flap_bits, owner_b);
     ExpectInt("second session found", found != NULL, 1);
     if (found != NULL) {
-        memcpy(&flap, found, sizeof(flap));
-        ExpectInt("second flap angle", flap.field_0x8, 22);
-        ExpectPtr("second owner", (void*)flap.field_0x0, (void*)owner_b);
+        ExpectInt("second subchunk aligned", (int)((uintptr_t)found % PIPE_READER_ALIGNMENT), 0);
+        ExpectInt("second flap angle", ((tPipe_chunk_flap*)found)->field_0x8, 22);
+        ExpectPtr("second owner", (void*)((tPipe_chunk_flap*)found)->field_0x0, (void*)owner_b);
     }
     found = FindNextChunk(ePipe_chunk_flap_bits, owner_c);
     ExpectInt("third session found", found != NULL, 1);
     if (found != NULL) {
-        memcpy(&flap, found, sizeof(flap));
-        ExpectInt("third flap angle", flap.field_0x8, 33);
+        ExpectInt("third subchunk aligned", (int)((uintptr_t)found % PIPE_READER_ALIGNMENT), 0);
+        ExpectInt("third flap angle", ((tPipe_chunk_flap*)found)->field_0x8, 33);
     }
     ExpectPtr("unknown owner", FindNextChunk(ePipe_chunk_flap_bits, (uintptr_t)C2TestTaggedPointer(0x60)), NULL);
     ExpectPtr("other type", FindNextChunk(ePipe_chunk_car, owner_a), NULL);
@@ -396,6 +412,121 @@ static void test_replay_powerup_respawn_worker(void) {
     BrActorFree(actor);
 }
 
+/* Invariant: in non-matching builds every replay session and every subchunk starts aligned for the reader
+ * structs (PIPE_READER_ALIGNMENT), with zeroed padding, so the reader structs can be used in place (no misaligned loads on armv7, nothing for
+ * UBSan); LengthOfSession matches what was recorded, the trailer walks back to each session start, and
+ * ARGetStartTime finds the frame-finish time after a pointer-sized owner. */
+static void test_pipe_sessions_aligned(void) {
+    extern void C2_HOOK_FASTCALL ARDoSingleSession(int pType, uintptr_t pOwner, void* pData, tU32 pSize);
+    extern void C2_HOOK_CDECL ARAddVariedDataToSession(int pType, uintptr_t pOwner, int pCount, ...);
+    extern void C2_HOOK_FASTCALL ARStartPipingSession(tPipe_chunk_type pType);
+    extern void C2_HOOK_FASTCALL AREndPipingSession(void);
+    extern void C2_HOOK_FASTCALL PipeSingleScreenWobble(int pWobble_x, int pWobble_y);
+    extern tU32 C2_HOOK_FASTCALL ARGetStartTime(void);
+    static tU8 local_buffer_raw[15000 + C2_PIPE_ALIGNMENT];
+    static tU8 record_raw[0x1000 + C2_PIPE_ALIGNMENT];
+    tU8* local_buffer = ALIGNED_PIPE_BUFFER(local_buffer_raw);
+    tU8* record = ALIGNED_PIPE_BUFFER(record_raw);
+    tU8* starts[5];
+    tU8* walk;
+    tU32 frame_time = 4321;
+    int count = 0;
+    int i;
+    char name[64];
+
+    memset(record, 0xcd, 0x1000);
+    memset(local_buffer, 0xcd, 15000);
+    gLocal_buffer = local_buffer;
+    gPipe_buffer_start = record;
+    gPipe_record_ptr = record;
+    gPipe_buffer_oldest = NULL;
+    gPipe_buffer_working_end = record;
+    gPipe_buffer_phys_end = record + 0x1000;
+    gPipe_callbacks = gReplay_callbacks;
+    gPed_676914 = 0;
+    gProgram_state.racing = 1;
+
+    /* Data lengths of 2 (wobble), 4 (frame time) and the flap's: none is a multiple of 8 with the owner. */
+    starts[count++] = gPipe_record_ptr;
+    PipeSingleScreenWobble(3, -4);
+    starts[count++] = gPipe_record_ptr;
+    ARDoSingleSession(ePipe_chunk_frame_finish, 0, &frame_time, sizeof(frame_time));
+    starts[count++] = gPipe_record_ptr;
+    PipeSingleFlap(C2TestTaggedPointer(0x30), 11);
+    starts[count++] = gPipe_record_ptr;
+    ARStartPipingSession(ePipe_chunk_flap_bits);
+    for (i = 0; i < 3; i++) {
+        ARAddVariedDataToSession(ePipe_chunk_flap_bits, (uintptr_t)C2TestTaggedPointer(0x40 + i), 2,
+            SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_flap, field_0x4), (uintptr_t)C2TestTaggedPointer(0x40 + i),
+            SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_flap, field_0x8), (uintptr_t)(100 + i));
+    }
+    AREndPipingSession();
+    starts[count] = gPipe_record_ptr;
+
+    for (i = 0; i < count; i++) {
+        tPipe_chunk* session = (tPipe_chunk*)starts[i];
+        tU8* chunk = starts[i] + sizeof(tPipe_chunk);
+        tU8* trailer;
+        tU32 c;
+
+        sprintf(name, "session %d aligned", i);
+        ExpectInt(name, (int)((uintptr_t)starts[i] % PIPE_READER_ALIGNMENT), 0);
+        sprintf(name, "session %d length", i);
+        ExpectInt(name, (int)LengthOfSession(session), (int)(starts[i + 1] - starts[i]));
+        for (c = 0; c < session->count; c++) {
+            int data = LengthOfChunkData(chunk, session->type);
+            int stride = LengthOfChunk(chunk, session->type);
+            int b;
+
+            sprintf(name, "session %d chunk %u aligned", i, (unsigned)c);
+            ExpectInt(name, (int)((uintptr_t)chunk % PIPE_READER_ALIGNMENT), 0);
+            sprintf(name, "session %d chunk %u stride", i, (unsigned)c);
+            ExpectInt(name, stride, (int)C2_PIPE_PAD(sizeof(uintptr_t) + data));
+            for (b = (int)sizeof(uintptr_t) + data; b < stride; b++) {
+                if (chunk[b] != 0) {
+                    C2TestFail("session %d chunk %u padding byte %d is 0x%02x, want 0", i, (unsigned)c, b, chunk[b]);
+                    break;
+                }
+            }
+            chunk += stride;
+        }
+        trailer = starts[i + 1] - C2_PIPE_TRAILER_SIZE;
+        sprintf(name, "session %d trailer slot follows the last chunk", i);
+        ExpectPtr(name, chunk, trailer);
+        sprintf(name, "session %d trailer offset", i);
+        ExpectInt(name, *(tU16*)trailer, (int)(trailer - starts[i]));
+    }
+
+    ExpectInt("wobble x", (tS8)((tPipe_chunk_screen_wobble*)PIPE_CHUNK_DATA(starts[0] + sizeof(tPipe_chunk)))->wobble_x, 3);
+    for (i = 0; i < 3; i++) {
+        tPipe_chunk_flap* flap = (tPipe_chunk_flap*)(starts[3] + sizeof(tPipe_chunk) + i * LengthOfChunk(NULL, ePipe_chunk_flap_bits));
+
+        sprintf(name, "varied flap %d owner", i);
+        ExpectPtr(name, (void*)flap->field_0x0, C2TestTaggedPointer(0x40 + i));
+        sprintf(name, "varied flap %d angle", i);
+        ExpectInt(name, flap->field_0x8, 100 + i);
+    }
+
+    walk = gPipe_record_ptr;
+    for (i = count - 1; i >= 0; i--) {
+        sprintf(name, "step back to session %d", i);
+        ExpectInt(name, MoveSessionPointerBackOne(&walk), 0);
+        ExpectPtr(name, walk, starts[i]);
+    }
+    ExpectInt("oldest session stops the walk", MoveSessionPointerBackOne(&walk), 1);
+
+    /* ARGetStartTime skips the oldest session and returns the first frame-finish time after it. */
+    ExpectInt("start time", (int)ARGetStartTime(), (int)frame_time);
+
+    gPipe_buffer_start = NULL;
+    gPipe_record_ptr = NULL;
+    gPipe_buffer_oldest = NULL;
+    gPipe_buffer_working_end = NULL;
+    gPipe_buffer_phys_end = NULL;
+    gLocal_buffer = NULL;
+    gProgram_state.racing = 0;
+}
+
 static const tC2_test g_tests[] = {
 
     C2_TEST(replay_chunk_lengths),
@@ -404,6 +535,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(replay_apply_car_pos),
     C2_TEST(replay_check_car_pos),
     C2_TEST(find_next_chunk),
+    C2_TEST(pipe_sessions_aligned),
     C2_TEST(replay_powerup_respawn_worker),
 };
 

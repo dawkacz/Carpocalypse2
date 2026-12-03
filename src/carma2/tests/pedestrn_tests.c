@@ -1035,8 +1035,11 @@ static void test_ped_callbacks(void) {
  * completion handler used to hand SetCharacterBoneModel a br_model* as the bone index) and records the full
  * old br_model* pointer in the replay stream; a negative bone index swaps every bone. */
 static void test_character_bone_model_ar(void) {
-    static tU8 local_buffer[15000];
-    static tU8 record[0x1000];
+    /* Pipe buffers start C2_PIPE_ALIGNMENT-aligned in the game (malloc); round the static ones up to match. */
+    static tU8 local_buffer_raw[15000 + C2_PIPE_ALIGNMENT];
+    static tU8 record_raw[0x1000 + C2_PIPE_ALIGNMENT];
+    tU8* local_buffer = (tU8*)C2_PIPE_PAD((uintptr_t)local_buffer_raw);
+    tU8* record = (tU8*)C2_PIPE_PAD((uintptr_t)record_raw);
     static br_actor actors[3];
     static br_actor* actor_ptrs[3];
     static br_model models[3][4][2];
@@ -1068,13 +1071,13 @@ static void test_character_bone_model_ar(void) {
     character.field_0xa = 0;
     character.ped = &ped;
 
-    memset(record, 0, sizeof(record));
+    memset(record, 0, 0x1000);
     gLocal_buffer = local_buffer;
     gPipe_buffer_start = record;
     gPipe_record_ptr = record;
     gPipe_buffer_oldest = NULL;
     gPipe_buffer_working_end = record;
-    gPipe_buffer_phys_end = record + sizeof(record);
+    gPipe_buffer_phys_end = record + 0x1000;
     gPipe_callbacks = gReplay_callbacks;
     gPed_676914 = 0;
     gProgram_state.racing = 1;

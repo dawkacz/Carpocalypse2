@@ -863,26 +863,13 @@ typedef struct tPipe_chunk_data {
     } data;
 } tPipe_chunk_data;
 
-/* GCC/Clang: give the replay session header an alignment of 1. Sessions are stored back to back in the pipe
- * buffer, each ending with a 2-byte length trailer, so every header after the first sits at an address that is
- * only 2-byte aligned. tPipe_chunk has no padding (type @0, count @4, data @8, asserted in LengthOfSession), so
- * packed moves no member and keeps its size: it only makes reads through such a tPipe_chunk* defined behaviour
- * (UBSan) and safe on strict-alignment targets (the Android armv7 build). MSVC x86/x64 load unaligned data
- * natively, and the reccmp matching build must stay byte-identical, so they get no attribute.
- * This covers the session header only. The replay Apply/Undo callbacks (replay_callbacks.c) still read
- * subchunk payloads in place through naturally aligned tPipe_chunk_* structs, which can be misaligned too;
- * gcc's -Waddress-of-packed-member flags the casts it can see (the pPrev_chunk ones). */
-#if defined(__GNUC__) || defined(__clang__)
-#define C2_PIPE_UNALIGNED __attribute__((packed))
-#else
-#define C2_PIPE_UNALIGNED
-#endif
-
+/* Replay session header. Non-matching builds keep every session C2_PIPE_ALIGNMENT-aligned in the pipe
+ * buffer (piping.h), so it is read in place; the original's sessions are only 2-byte aligned. */
 typedef struct tPipe_chunk {
     tPipe_chunk_type type;
     tU32 count;
     char data[];
-} C2_PIPE_UNALIGNED tPipe_chunk;
+} tPipe_chunk;
 
 typedef struct {
     undefined4 field_0x0;
