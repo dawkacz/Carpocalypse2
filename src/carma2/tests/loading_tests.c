@@ -455,7 +455,7 @@ static void test_portable_pack_open_lookup_and_enumerate(void) {
     g_cb_count = 0;
     PFForEveryFile(base, RecordFileC);
     ExpectInt("PFForEveryFile visits every file", g_cb_count, 3);
-    snprintf(path, sizeof(path), "%s/%s", base, names[1]);
+    snprintf(path, sizeof(path), "%s%s%s", base, gDir_separator, names[1]);
     ExpectStr("PFForEveryFile path", g_cb_paths[1], path);
     g_cb_count = 0;
     PFForEveryFile2(base, RecordEnumC, (void*)got);
