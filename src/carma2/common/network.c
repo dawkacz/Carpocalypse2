@@ -10167,6 +10167,12 @@ int C2_NAKED C2_HOOK_FASTCALL NetGetContentsSize(tU8 pType, int pOption) {
             break;
         }
         break;
+    case 0x1b:
+        /* Gameplay message (SendGameplay*): its jump-table slot reuses the "option 0" arm of type 0x1a.
+         * Without this case it fell through to the default size of 4, so the five ints SendGameplay writes
+         * at message + 0x1c..0x2f overran the allocated message. */
+        size = 0x18;
+        break;
     case 0x1c:
         size = 0x40;
         break;
@@ -12602,7 +12608,9 @@ void C2_NAKED C2_HOOK_FASTCALL AddToGuaranteeList(tNet_message* pMessage, void* 
         for (i = 0; i < 10; i++) {
             NetReallyDisposeMessage(NULL, gGuarantee_list[i].message);
         }
-        while (gGuarantee_list[i - 1].message == gGuarantee_list[i].message && i < 200) {
+        /* Bound first: the original compared list[i - 1] with list[i] before testing i, reading one entry past
+         * the end of the list when every tail entry shared a message. */
+        while (i < 200 && gGuarantee_list[i - 1].message == gGuarantee_list[i].message) {
             i++;
         }
         memmove(gGuarantee_list, &gGuarantee_list[i], (200 - i) * sizeof(gGuarantee_list[0]));
