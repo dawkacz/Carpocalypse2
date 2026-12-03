@@ -3095,13 +3095,6 @@ typedef struct tCar_spec {
 } tCar_spec;
 
 typedef struct {
-    int meter;
-    undefined4 field_0x04[12];
-    tCar_spec* car;
-    undefined4 field_0x38[39];
-} tRace_board_entry;
-
-typedef struct {
     br_actor* actor_0x0;
     br_actor* actor_0x4;
     br_actor* actor_0x8;

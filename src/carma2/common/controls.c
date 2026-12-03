@@ -2016,20 +2016,20 @@ void C2_NAKED C2_HOOK_FASTCALL ViewNetPlayer(void) {
         int best;
         int idx;
 
-        car = gRace_board[0].car;
-        best = gRace_board[0].meter;
+        car = gNet_players[0].car;
+        best = gNet_players[0].last_score_index;
         if (gCurrent_net_game->type == eNet_game_type_foxy) {
             idx = gIt_or_fox;
             if (idx >= 0 && idx < gNumber_of_net_players) {
-                car = gRace_board[idx].car;
+                car = gNet_players[idx].car;
                 goto leader_done;
             }
         }
         if (gNumber_of_net_players > 1) {
             for (idx = 1; idx < gNumber_of_net_players; idx++) {
-                if (gRace_board[idx].meter < best) {
-                    best = gRace_board[idx].meter;
-                    car = gRace_board[idx].car;
+                if (gNet_players[idx].last_score_index < best) {
+                    best = gNet_players[idx].last_score_index;
+                    car = gNet_players[idx].car;
                 }
             }
         }
@@ -7607,7 +7607,7 @@ void C2_HOOK_FASTCALL ViewOpponent(void) {
             gView_opponent_index = 0;
         }
         if (gNet_mode == eNet_mode_host) {
-            gCar_to_view = gRace_board[gView_opponent_index].car;
+            gCar_to_view = gNet_players[gView_opponent_index].car;
         } else if (gCar_to_view_id == 0) {
             tNet_message* message;
 

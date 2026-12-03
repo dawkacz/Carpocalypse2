@@ -1,6 +1,7 @@
 /* Gameplay subsystem unit tests (smashing, crush helpers) (c2_common).
  * Runs without game data, window, or renderer.
  */
+#include "car.h"
 #include "carpocalypse2_macros.h"
 #include "crush.h"
 #include "drmem.h"
@@ -9,6 +10,7 @@
 #include "netgame.h"
 #include "network.h"
 #include "oil.h"
+#include "opponent.h"
 #include "physics.h"
 #include "racemem.h"
 #include "smash.h"
@@ -696,6 +698,47 @@ static void test_net_players_changed_same_roster(void) {
     gNet_mode = eNet_mode_none;
 }
 
+/* Regression: the "race board" (GetCarSpec for net players, GetRaceLeader, CalcPlayerScores, ViewOpponent, the
+ * net leader camera) was read through a tRace_board_entry view starting at gNet_players[0].last_score_index.
+ * On x64 that view put car 56 bytes past last_score_index while gNet_players[i].car is 52 bytes past it, so
+ * every race-board car read returned half of car glued to half of field_0xcc. Invariant: those readers return
+ * exactly gNet_players[i].car (full pointer) and rank by gNet_players[i].last_score_index. */
+static void test_race_board_reads_net_players(void) {
+    int i;
+
+    memset(gNet_players, 0, sizeof(gNet_players));
+    for (i = 0; i < 4; i++) {
+        gNet_players[i].car = (tCar_spec*)HighPointer(80 + i);
+        /* Poison the neighbour a misaligned read would have pulled bytes from. */
+        gNet_players[i].field_0xcc = (tNet_message*)HighPointer(90 + i);
+    }
+    gNet_players[0].last_score_index = 5;
+    gNet_players[1].last_score_index = 3;
+    gNet_players[2].last_score_index = 1;
+    gNet_players[3].last_score_index = 4;
+    gNumber_of_net_players = 4;
+    gThis_net_player_index = 1;
+
+    /* Net-player vehicle indices skip the local player: 0 -> player 0, 1 -> player 2, 2 -> player 3. */
+    ExpectPtr("GetCarSpec net 0", GetCarSpec(eVehicle_net_player, 0), HighPointer(80));
+    ExpectPtr("GetCarSpec net 1 skips self", GetCarSpec(eVehicle_net_player, 1), HighPointer(82));
+    ExpectPtr("GetCarSpec net 2", GetCarSpec(eVehicle_net_player, 2), HighPointer(83));
+
+    gCurrent_net_game = &g_test_net_game;
+    g_test_net_game.type = eNet_game_type_fight_to_death;
+    gIt_or_fox = -1;
+    ExpectPtr("leader is lowest meter", GetRaceLeader(), HighPointer(82));
+    g_test_net_game.type = eNet_game_type_foxy;
+    gIt_or_fox = 3;
+    ExpectPtr("foxy leader is the fox", GetRaceLeader(), HighPointer(83));
+
+    memset(gNet_players, 0, sizeof(gNet_players));
+    gNumber_of_net_players = 0;
+    gThis_net_player_index = 0;
+    gIt_or_fox = -1;
+    gCurrent_net_game = NULL;
+}
+
 /* Regression: FUN_00498ab0 copied the compressed physics state to tPhysics_object+0x260/0x294/0x2fc/0x481/0x484/
  * 0x48c by raw offset. tPhysics_object starts with pointers, so on x64 those offsets land in other fields.
  * Invariant: the fields are addressed by name and the 0x34-byte run starting at field_0x260 is contiguous up to
@@ -784,6 +827,7 @@ static const tTest g_tests[] = {
     { "net_guaranteed_send_notify_fail", test_net_guaranteed_send_notify_fail },
     { "net_players_changed_same_roster", test_net_players_changed_same_roster },
     { "net_car_physics_state_unpack", test_net_car_physics_state_unpack },
+    { "race_board_reads_net_players", test_race_board_reads_net_players },
 };
 
 int main(int argc, char** argv) {

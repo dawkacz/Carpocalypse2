@@ -17116,9 +17116,9 @@ tCar_spec* C2_HOOK_FASTCALL GetCarSpec(tVehicle_type pCategory, int pIndex) {
         return &gProgram_state.current_car;
     case eVehicle_net_player:
         if (pIndex < gThis_net_player_index) {
-            return gRace_board[pIndex].car;
+            return gNet_players[pIndex].car;
         } else {
-            return (&gRace_board[1])[pIndex].car;
+            return gNet_players[pIndex + 1].car;
         }
     case eVehicle_opponent:
         return gProgram_state.AI_vehicles.opponents[pIndex].car_spec;
@@ -17138,9 +17138,9 @@ tCar_spec* C2_HOOK_FASTCALL GetCarSpec(tVehicle_type pCategory, int pIndex) {
         return &gProgram_state.current_car;
     case eVehicle_net_player:
         if (pIndex < gThis_net_player_index) {
-            return gRace_board[pIndex].car;
+            return gNet_players[pIndex].car;
         } else {
-            return (&gRace_board[1])[pIndex].car;
+            return gNet_players[pIndex + 1].car;
         }
     case eVehicle_opponent:
         return gProgram_state.AI_vehicles.opponents[pIndex].car_spec;
