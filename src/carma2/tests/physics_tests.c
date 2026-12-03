@@ -1807,12 +1807,58 @@ static void test_asm_physics_leaves(void) {
 }
 #endif
 
+#define EXPECT_SAME_OFFSET(A, fa, B, fb) \
+    ExpectNear(#A "." #fa " offset == " #B "." #fb, (double)offsetof(A, fa), (double)offsetof(B, fb), 0.0)
+
+/* Invariant: tCollision_contact, tQuickHinge_record, tPhysics_joint_force and
+ * tPhysics_joint_data are views of one constraint record (contacts and joint
+ * limits share a buffer that the solver walks with a single stride), so they
+ * have the same size and every field shared between them sits at the same
+ * offset on every target. tQuickHinge_record's slot at 0x0c used to be a float,
+ * which on 64-bit shifted everything after it by 4 bytes against the other views. */
+static void test_constraint_record_views_share_layout(void) {
+    ExpectNear("sizeof tQuickHinge_record == sizeof tCollision_contact",
+        (double)sizeof(tQuickHinge_record), (double)sizeof(tCollision_contact), 0.0);
+    ExpectNear("sizeof tPhysics_joint_force == sizeof tCollision_contact",
+        (double)sizeof(tPhysics_joint_force), (double)sizeof(tCollision_contact), 0.0);
+    ExpectNear("sizeof tPhysics_joint_data == sizeof tCollision_contact",
+        (double)sizeof(tPhysics_joint_data), (double)sizeof(tCollision_contact), 0.0);
+    if (sizeof(void*) == 4) {
+        ExpectNear("sizeof tCollision_contact is the original 0x60", (double)sizeof(tCollision_contact), 0x60, 0.0);
+    }
+
+    EXPECT_SAME_OFFSET(tQuickHinge_record, object1, tCollision_contact, object1);
+    EXPECT_SAME_OFFSET(tQuickHinge_record, object2, tCollision_contact, object2);
+    EXPECT_SAME_OFFSET(tQuickHinge_record, field_0x0c, tCollision_contact, field_0xc);
+    EXPECT_SAME_OFFSET(tQuickHinge_record, field_0x10, tCollision_contact, field_0x10);
+    EXPECT_SAME_OFFSET(tQuickHinge_record, field_0x14, tCollision_contact, r1);
+    EXPECT_SAME_OFFSET(tQuickHinge_record, field_0x20, tCollision_contact, r2);
+    EXPECT_SAME_OFFSET(tQuickHinge_record, field_0x2c, tCollision_contact, normal);
+    EXPECT_SAME_OFFSET(tQuickHinge_record, field_0x38, tCollision_contact, field_0x38);
+    EXPECT_SAME_OFFSET(tQuickHinge_record, field_0x44, tCollision_contact, impulse1);
+    EXPECT_SAME_OFFSET(tQuickHinge_record, type, tCollision_contact, type);
+
+    EXPECT_SAME_OFFSET(tPhysics_joint_force, object_a, tCollision_contact, object1);
+    EXPECT_SAME_OFFSET(tPhysics_joint_force, field_0xc, tCollision_contact, field_0xc);
+    EXPECT_SAME_OFFSET(tPhysics_joint_force, point_a, tCollision_contact, r1);
+    EXPECT_SAME_OFFSET(tPhysics_joint_force, direction_a, tCollision_contact, normal);
+    EXPECT_SAME_OFFSET(tPhysics_joint_force, field_0x44, tCollision_contact, impulse1);
+    EXPECT_SAME_OFFSET(tPhysics_joint_force, type, tCollision_contact, type);
+
+    EXPECT_SAME_OFFSET(tPhysics_joint_data, object1, tCollision_contact, object1);
+    EXPECT_SAME_OFFSET(tPhysics_joint_data, field_0x0c, tCollision_contact, field_0xc);
+    EXPECT_SAME_OFFSET(tPhysics_joint_data, anchor1, tCollision_contact, r1);
+    EXPECT_SAME_OFFSET(tPhysics_joint_data, axis1, tCollision_contact, normal);
+    EXPECT_SAME_OFFSET(tPhysics_joint_data, field_0x5c, tCollision_contact, type);
+}
+
 typedef struct {
     const char* name;
     void (*fn)(void);
 } tTest;
 
 static const tTest g_tests[] = {
+    { "constraint_record_views_share_layout", test_constraint_record_views_share_layout },
     { "ray_hit_normal_is_face_normal", test_ray_hit_normal_is_face_normal },
     { "ray_matches_original", test_ray_matches_original },
     { "apply_impulse_matches_original", test_apply_impulse_matches_original },

@@ -428,6 +428,20 @@ static void test_world_callback_signatures(void) {
     ExpectInt("joint callback returns 0", joint(NULL, solution, 0), 0);
 }
 
+/* tCamera_key_flags packs eight one-bit flags into the original's 4-byte word. Invariant: a flag set to 1
+ * reads back as exactly 1 (a signed 1-bit field reads back -1, which broke `== 1` style tests and was a
+ * constant-conversion warning at every `= 1` store) and does not disturb its neighbours. */
+static void test_camera_key_flags_store_one(void) {
+    tCamera_key_flags flags;
+
+    memset(&flags, 0, sizeof(flags));
+    flags.field_0x0_bit3 = 1;
+    ExpectInt("bit3 reads back 1", (int)flags.field_0x0_bit3, 1);
+    ExpectInt("bit4 untouched", (int)flags.field_0x0_bit4, 0);
+    ExpectInt("bit2 untouched", (int)flags.field_0x0_bit2, 0);
+    ExpectInt("size unchanged", (int)sizeof(tCamera_key_flags), 4);
+}
+
 typedef struct {
     const char* name;
     void (*fn)(void);
@@ -448,6 +462,7 @@ static const tTest g_tests[] = {
     { "net_message_shrapnel_non_car_layout", test_net_message_shrapnel_non_car_layout },
     { "replay_powerup_respawn_worker", test_replay_powerup_respawn_worker },
     { "world_callback_signatures", test_world_callback_signatures },
+    { "camera_key_flags_store_one", test_camera_key_flags_store_one },
 };
 
 int main(int argc, char** argv) {

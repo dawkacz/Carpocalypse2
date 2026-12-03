@@ -9057,6 +9057,9 @@ void C2_HOOK_FASTCALL ReceivedPowerup(tNet_message_chunk_powerup* pMessage) {
             case ePowerup_whole_race:
                 car->powerups[pMessage->powerup_index] = -1;
                 return;
+            case ePowerup_dummy:
+                /* Placeholder type: no expiry to record. */
+                break;
             }
         }
     }

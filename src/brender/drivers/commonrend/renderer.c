@@ -410,8 +410,8 @@ static void BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), free)(br_object* _self)
     BrResFreeNoCallback(self);
 }
 
-static char* BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), identifier)(br_object* self) {
-    return (char*)((br_renderer*)self)->identifier;
+static const char* BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), identifier)(br_object* self) {
+    return ((br_renderer*)self)->identifier;
 }
 
 static br_token BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), type)(br_object* self) {
@@ -543,7 +543,7 @@ static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), partSetMany)(br_ren
  * Reading current state
  */
 static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), partQuery)(br_renderer* self, br_token part, br_int_32 index,
-    void* pvalue, br_token t) {
+    br_uint_32* pvalue, br_token t) {
     struct br_tv_template* tp;
 
     if ((tp = BREND_FN(State, GetStateTemplate)(&self->state, part, index)) == NULL)
@@ -553,7 +553,7 @@ static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), partQuery)(br_rende
 }
 
 static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), partQueryBuffer)(br_renderer* self, br_token part, br_int_32 index,
-    void* pvalue, void* buffer, br_size_t buffer_size, br_token t) {
+    br_uint_32* pvalue, br_uint_32* buffer, br_size_t buffer_size, br_token t) {
     struct br_tv_template* tp;
 
     if ((tp = BREND_FN(State, GetStateTemplate)(&self->state, part, index)) == NULL)

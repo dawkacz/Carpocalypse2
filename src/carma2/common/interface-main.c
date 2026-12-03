@@ -1739,7 +1739,7 @@ int C2_NAKED C2_HOOK_FASTCALL MainMenuSelectRace(tFrontend_spec* pFrontend) {
         MungeMetaCharactersNum(str, gRace_list[race_index].count_laps, 'L');
     }
     gCurrent_race_group = gRace_list[race_index].group;
-    sprintf(group_name, "%s %d", IString_Get(78), (gCurrent_race_group - gRace_groups) % 10 + 1);
+    sprintf(group_name, "%s %d", IString_Get(78), (int)(gCurrent_race_group - gRace_groups) % 10 + 1);
     strcpy(pFrontend->items[2].text, group_name);
     FuckWithWidths(pFrontend);
     return 0;

@@ -2855,8 +2855,8 @@ void C2_HOOK_STDCALL DumpMatrixFloat(br_float* fp, int rows, int cols, char* pre
 
 void C2_HOOK_STDCALL DumpObject(br_object* h, char* prefix, char* info, br_putline_cbfn* putline, void* arg) {
     char value[128];
-    char* dev_ident;
-    char* h_ident;
+    const char* dev_ident;
+    const char* h_ident;
     br_object* dev;
 
     if (h == NULL) {

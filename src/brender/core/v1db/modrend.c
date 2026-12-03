@@ -89,14 +89,17 @@ void C2_HOOK_STDCALL renderFaces(br_actor* actor, br_model* model, br_material* 
          * render call takes the actor material's stored state as the default
          * state for groups without their own. The 1.2 call passes only two
          * arguments, so the hardware drivers (glrend/sdl3gpurend) received a
-         * garbage default state and drew every group untextured. */
+         * garbage default state and drew every group untextured. The
+         * non-matching br_geometry_stored_dispatch declares the 1.4 shape. */
         {
-            typedef br_error C2_HOOK_CDECL stored_render_fn(br_geometry_stored*, br_renderer*, void*);
             br_geometry_stored* gs = (br_geometry_stored*)model->stored;
-            stored_render_fn* fn = (stored_render_fn*)(on_screen == BRT_ACCEPT
-                    ? (void*)gs->dispatch->_renderOnScreen
-                    : (void*)gs->dispatch->_render);
-            fn(gs, v1db.renderer, material != NULL ? material->stored : NULL);
+            br_renderer_state_stored* default_state = material != NULL ? material->stored : NULL;
+
+            if (on_screen == BRT_ACCEPT) {
+                gs->dispatch->_renderOnScreen(gs, v1db.renderer, default_state);
+            } else {
+                gs->dispatch->_render(gs, v1db.renderer, default_state);
+            }
         }
 #else
         if (on_screen == BRT_ACCEPT) {

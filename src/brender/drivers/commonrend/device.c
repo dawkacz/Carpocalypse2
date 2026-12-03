@@ -156,7 +156,7 @@ static br_device* BREND_CMETHOD_DECL(BREND_CLASS(br_device_), device)(struct br_
     return ((br_device*)self)->device;
 }
 
-static br_size_t BREND_CMETHOD_DECL(BREND_CLASS(br_device_), space)(struct br_object* self) {
+static br_int_32 BREND_CMETHOD_DECL(BREND_CLASS(br_device_), space)(struct br_object* self) {
     (void)self;
     return sizeof(br_device);
 }
@@ -175,7 +175,9 @@ static void* BREND_CMETHOD_DECL(BREND_CLASS(br_device_), listQuery)(struct br_ob
     return ((br_device*)self)->object_list;
 }
 
-void* BREND_CMETHOD_DECL(BREND_CLASS(br_device_), tokensMatchBegin)(struct br_device* self, br_token t, br_token_value* tv) {
+/* Takes the br_object_container* its dispatch slot declares; the device is the container. */
+void* BREND_CMETHOD_DECL(BREND_CLASS(br_device_), tokensMatchBegin)(struct br_object_container* _self, br_token t, br_token_value* tv) {
+    struct br_device* self = (struct br_device*)_self;
     struct token_match* tm;
     br_int_32 i;
 

@@ -19,11 +19,18 @@ typedef struct tCollision_contact {
     int type;                   /* 0x5c: contact type (0xe = skip) */
 } tCollision_contact;
 
+/*
+ * Joint-limit view of the shared 0x60-byte constraint record: CollectJointLimitsIntoBuffer
+ * writes these into the same buffer SetUpQuickHingeData then reads as tCollision_contact
+ * (and the solver as tPhysics_joint_force), so every field must sit at the same offset as
+ * its tCollision_contact counterpart on every target (checked by
+ * test_constraint_record_views_share_layout in physics_tests.c).
+ */
 typedef struct {
     float depth;                 // 0x00
     tPhysics_object* object1;    // 0x04
     tPhysics_object* object2;    // 0x08
-    float field_0x0c;            // 0x0c
+    void* field_0x0c;            // 0x0c: tCollision_contact.field_0xc (world face); NULL for joint limits
     float field_0x10;            // 0x10
     br_vector3 field_0x14;       // 0x14
     br_vector3 field_0x20;       // 0x20

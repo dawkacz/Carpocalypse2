@@ -151,8 +151,8 @@ static void C2_HOOK_CDECL lighting_null_free(br_object* self) {
     ObjectContainerRemove(l->renderer_facility, self);
     BrResFreeNoCallback(self);
 }
-static char* C2_HOOK_CDECL lighting_null_identifier(br_object* self) {
-    return (char*)((br_geometry_lighting_null*)self)->identifier;
+static const char* C2_HOOK_CDECL lighting_null_identifier(br_object* self) {
+    return ((br_geometry_lighting_null*)self)->identifier;
 }
 static br_token C2_HOOK_CDECL lighting_null_type(br_object* self) {
     return BRT_GEOMETRY_LIGHTING;
@@ -177,7 +177,20 @@ static br_tv_template* C2_HOOK_CDECL lighting_null_templateQuery(br_object* self
     }
     return lightingNullTemplate;
 }
-static br_error C2_HOOK_CDECL lighting_null_render(void) {
+/* The null lighting geometry lights nothing: both entry points accept their
+ * slot's exact arguments and succeed without touching them. */
+static br_error C2_HOOK_CDECL lighting_null_renderF(br_geometry_lighting* self, br_renderer* renderer,
+    br_vector3_f* points, br_vector3_f* normals, br_colour* colour_in, br_colour* colour_out,
+    br_uint_16* redirect, int pstride, int nstride, int cinstride, int coutstride, int nvertices) {
+    (void)self, (void)renderer, (void)points, (void)normals, (void)colour_in, (void)colour_out;
+    (void)redirect, (void)pstride, (void)nstride, (void)cinstride, (void)coutstride, (void)nvertices;
+    return BRE_OK;
+}
+static br_error C2_HOOK_CDECL lighting_null_renderX(br_geometry_lighting* self, br_renderer* renderer,
+    br_vector3_x* points, br_vector3_x* normals, br_colour* colour_in, br_colour* colour_out,
+    br_uint_16* redirect, int pstride, int nstride, int cinstride, int coutstride, int nvertices) {
+    (void)self, (void)renderer, (void)points, (void)normals, (void)colour_in, (void)colour_out;
+    (void)redirect, (void)pstride, (void)nstride, (void)cinstride, (void)coutstride, (void)nvertices;
     return BRE_OK;
 }
 
@@ -190,14 +203,14 @@ static const br_geometry_lighting_dispatch lightingNullDispatch = {
     lighting_null_device,
     lighting_null_space,
     lighting_null_templateQuery,
-    (void*)_M_br_object_query,
-    (void*)_M_br_object_queryBuffer,
-    (void*)_M_br_object_queryMany,
-    (void*)_M_br_object_queryManySize,
-    (void*)_M_br_object_queryAll,
-    (void*)_M_br_object_queryAllSize,
-    (void*)lighting_null_render,
-    (void*)lighting_null_render,
+    _M_br_object_query,
+    _M_br_object_queryBuffer,
+    _M_br_object_queryMany,
+    _M_br_object_queryManySize,
+    _M_br_object_queryAll,
+    _M_br_object_queryAllSize,
+    lighting_null_renderF,
+    lighting_null_renderX,
 };
 
 br_geometry_lighting* GeometryLightingNullAllocate(br_renderer_facility* type, const char* id) {

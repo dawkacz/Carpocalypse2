@@ -19,7 +19,13 @@
  */
 static const struct br_device_pixelmap_dispatch devicePixelmapDispatch;
 
-static br_error custom_query(br_value* pvalue, void** extra, br_size_t* pextra_size, void* block, struct br_tv_template_entry* tep) {
+/*
+ * br_tv_custom_query_cbfn takes a br_uint_32*, but ValueQuery (core/fw/tokenval.c)
+ * passes &tv->v.u32: the address of the whole br_value union, which is pointer-wide
+ * on 64-bit hosts. Viewing it as br_value is what lets a pointer be stored intact.
+ */
+static br_error custom_query(br_uint_32* pvalue_u32, void** extra, br_size_t* pextra_size, void* block, struct br_tv_template_entry* tep) {
+    br_value* pvalue = (br_value*)pvalue_u32;
     const br_device_pixelmap* self = block;
 
     if (tep->token == BRT_OPENGL_TEXTURE_U32) {

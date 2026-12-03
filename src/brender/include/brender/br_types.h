@@ -1796,7 +1796,7 @@ typedef struct br_object_container_dispatch {
     void (C2_HOOK_CDECL*__reserved2)(br_object*);
     void (C2_HOOK_CDECL*__reserved3)(br_object*);
     void (C2_HOOK_CDECL*_free)(br_object*);
-    char* (C2_HOOK_CDECL*_identifier)(br_object*);
+    const char* (C2_HOOK_CDECL*_identifier)(br_object*);
     br_token (C2_HOOK_CDECL*_type)(br_object*);
     br_boolean (C2_HOOK_CDECL*_isType)(br_object*, br_token);
     br_device* (C2_HOOK_CDECL*_device)(br_object*);
@@ -1826,7 +1826,7 @@ typedef struct br_device_dispatch {
     void (C2_HOOK_CDECL*__reserved2)(br_object*);
     void (C2_HOOK_CDECL*__reserved3)(br_object*);
     void (C2_HOOK_CDECL*_free)(br_object*);
-    char* (C2_HOOK_CDECL*_identifier)(br_object*);
+    const char* (C2_HOOK_CDECL*_identifier)(br_object*);
     br_token (C2_HOOK_CDECL*_type)(br_object*);
     br_boolean (C2_HOOK_CDECL*_isType)(br_object*, br_token);
     br_device* (C2_HOOK_CDECL*_device)(br_object*);
@@ -1865,7 +1865,7 @@ typedef struct br_object_dispatch {
     void (C2_HOOK_CDECL*__reserved2)(br_object*);
     void (C2_HOOK_CDECL*__reserved3)(br_object*);
     void (C2_HOOK_CDECL*_free)(br_object*);
-    char* (C2_HOOK_CDECL*_identifier)(br_object*);
+    const char* (C2_HOOK_CDECL*_identifier)(br_object*);
     br_token (C2_HOOK_CDECL*_type)(br_object*);
     br_boolean (C2_HOOK_CDECL*_isType)(br_object*, br_token);
     br_device* (C2_HOOK_CDECL*_device)(br_object*);
@@ -1894,7 +1894,7 @@ typedef struct br_renderer_state_stored_dispatch {
     void (C2_HOOK_CDECL*__reserved2)(br_object*);
     void (C2_HOOK_CDECL*__reserved3)(br_object*);
     void (C2_HOOK_CDECL*_free)(br_object*);
-    char* (C2_HOOK_CDECL*_identifier)(br_object*);
+    const char* (C2_HOOK_CDECL*_identifier)(br_object*);
     br_token (C2_HOOK_CDECL*_type)(br_object*);
     br_boolean (C2_HOOK_CDECL*_isType)(br_object*, br_token);
     br_device* (C2_HOOK_CDECL*_device)(br_object*);
@@ -1931,13 +1931,13 @@ typedef struct br_device_pixelmap_dispatch {                                    
     void (C2_HOOK_CDECL*__reserved2)(br_object*);                                                                               // @0x8
     void (C2_HOOK_CDECL*__reserved3)(br_object*);                                                                               // @0xc
     void (C2_HOOK_CDECL*_free)(br_object*);                                                                                     // @0x10
-    char* (C2_HOOK_CDECL*_identifier)(br_object*);                                                                              // @0x14
+    const char* (C2_HOOK_CDECL*_identifier)(br_object*);                                                                              // @0x14
     br_token (C2_HOOK_CDECL*_type)(br_object*);                                                                                 // @0x18
     br_boolean (C2_HOOK_CDECL*_isType)(br_object*, br_token);                                                                   // @0x1c
     br_device* (C2_HOOK_CDECL*_device)(br_object*);                                                                             // @0x20
     br_int_32 (C2_HOOK_CDECL*_space)(br_object*);                                                                               // @0x24
     br_tv_template* (C2_HOOK_CDECL*_templateQuery)(br_object*);                                                                 // @0x28
-    br_error (C2_HOOK_CDECL*_query)(br_object*, void*, br_token);                                                               // @0x2c
+    br_error (C2_HOOK_CDECL*_query)(br_object*, br_uint_32*, br_token);                                                        // @0x2c
     br_error (C2_HOOK_CDECL*_queryBuffer)(br_object*, br_uint_32*, void*, br_size_t, br_token);                                 // @0x30
     br_error (C2_HOOK_CDECL*_queryMany)(br_object*, br_token_value*, void*, br_size_t, br_int_32*);                             // @0x34
     br_error (C2_HOOK_CDECL*_queryManySize)(br_object*, br_size_t*, br_token_value*);                                           // @0x38
@@ -1990,7 +1990,7 @@ typedef struct br_buffer_stored_dispatch {
     void (C2_HOOK_CDECL*__reserved2)(br_object*);
     void (C2_HOOK_CDECL*__reserved3)(br_object*);
     void (C2_HOOK_CDECL*_free)(br_object*);
-    char* (C2_HOOK_CDECL*_identifier)(br_object*);
+    const char* (C2_HOOK_CDECL*_identifier)(br_object*);
     br_token (C2_HOOK_CDECL*_type)(br_object*);
     br_boolean (C2_HOOK_CDECL*_isType)(br_object*, br_token);
     br_device* (C2_HOOK_CDECL*_device)(br_object*);
@@ -2042,13 +2042,13 @@ typedef struct br_renderer_dispatch {
     void (C2_HOOK_CDECL *__reserved2)(br_object*);
     void (C2_HOOK_CDECL *__reserved3)(br_object*);
     void (C2_HOOK_CDECL *_free)(br_object*);
-    char* (C2_HOOK_CDECL *_identifier)(br_object*);
+    const char* (C2_HOOK_CDECL *_identifier)(br_object*);
     br_token (C2_HOOK_CDECL *_type)(br_object*);
     br_boolean (C2_HOOK_CDECL *_isType)(br_object*, br_token);
     br_device* (C2_HOOK_CDECL *_device)(br_object*);
     br_int_32 (C2_HOOK_CDECL *_space)(br_object*);
     br_tv_template* (C2_HOOK_CDECL *_templateQuery)(br_object*);
-    br_error (C2_HOOK_CDECL *_query)(br_object*, void*, br_token);
+    br_error (C2_HOOK_CDECL *_query)(br_object*, br_uint_32*, br_token);
     br_error (C2_HOOK_CDECL *_queryBuffer)(br_object*, br_uint_32*, void*, br_size_t, br_token);
     br_error (C2_HOOK_CDECL *_queryMany)(br_object*, br_token_value*, void*, br_size_t, br_int_32*);
     br_error (C2_HOOK_CDECL *_queryManySize)(br_object*, br_size_t*, br_token_value*);
@@ -2122,7 +2122,7 @@ typedef struct br_geometry_stored_dispatch {
     void (C2_HOOK_CDECL*__reserved2)(br_object*);
     void (C2_HOOK_CDECL*__reserved3)(br_object*);
     void (C2_HOOK_CDECL*_free)(br_object*);
-    char* (C2_HOOK_CDECL*_identifier)(br_object*);
+    const char* (C2_HOOK_CDECL*_identifier)(br_object*);
     br_token (C2_HOOK_CDECL*_type)(br_object*);
     br_boolean (C2_HOOK_CDECL*_isType)(br_object*, br_token);
     br_device* (C2_HOOK_CDECL*_device)(br_object*);
@@ -2134,8 +2134,17 @@ typedef struct br_geometry_stored_dispatch {
     br_error (C2_HOOK_CDECL*_queryManySize)(br_object*, br_size_t*, br_token_value*);
     br_error (C2_HOOK_CDECL*_queryAll)(br_object*, br_token_value*, br_size_t);
     br_error (C2_HOOK_CDECL*_queryAllSize)(br_object*, br_size_t*);
+#ifdef CARPOCALYPSE2_MATCHING
     br_error (C2_HOOK_CDECL*_render)(br_geometry_stored*, br_renderer*);
     br_error (C2_HOOK_CDECL*_renderOnScreen)(br_geometry_stored*, br_renderer*);
+#else
+    /* BRender 1.4 shape. The only implementation is commonrend's (the
+     * glrend / sdl3gpurend hardware drivers): default_state is the actor
+     * material's stored state, applied to groups that have none of their
+     * own; NULL means "no default". See renderFaces (core/v1db/modrend.c). */
+    br_error (C2_HOOK_CDECL*_render)(br_geometry_stored*, br_renderer*, br_renderer_state_stored* default_state);
+    br_error (C2_HOOK_CDECL*_renderOnScreen)(br_geometry_stored*, br_renderer*, br_renderer_state_stored* default_state);
+#endif
 } br_geometry_stored_dispatch;
 
 typedef struct br_geometry_v1_model_dispatch br_geometry_v1_model_dispatch;
@@ -2154,18 +2163,18 @@ struct br_geometry_v1_model_dispatch {
     void (C2_HOOK_CDECL *__reserved2)(br_object*);
     void (C2_HOOK_CDECL *__reserved3)(br_object*);
     void (C2_HOOK_CDECL *_free)(br_object*);
-    char* (C2_HOOK_CDECL *_identifier)(br_object*);
+    const char* (C2_HOOK_CDECL *_identifier)(br_object*);
     br_token (C2_HOOK_CDECL *_type)(br_object*);
     br_boolean (C2_HOOK_CDECL *_isType)(br_object*, br_token);
     br_device* (C2_HOOK_CDECL *_device)(br_object*);
     br_int_32 (C2_HOOK_CDECL *_space)(br_object*);
     struct br_tv_template*  (C2_HOOK_CDECL *_templateQuery)(br_object*);
     br_error (C2_HOOK_CDECL *_query)(br_object*, br_uint_32*, br_token);
-    br_error (C2_HOOK_CDECL *_queryBuffer)(br_object*, br_uint_32*, br_uint_32*, br_token);
-    br_error (C2_HOOK_CDECL *_queryMany)(br_object*, br_token_value*, void*, size_t, br_int_32*);
-    br_error (C2_HOOK_CDECL *_queryManySize)(br_object*, size_t*, br_token_value*);
-    br_error (C2_HOOK_CDECL *_queryAll)(br_object*, br_token_value*, size_t);
-    br_error (C2_HOOK_CDECL *_queryAllSize)(br_object*, size_t*);
+    br_error (C2_HOOK_CDECL *_queryBuffer)(br_object*, br_uint_32*, void*, br_size_t, br_token);
+    br_error (C2_HOOK_CDECL *_queryMany)(br_object*, br_token_value*, void*, br_size_t, br_int_32*);
+    br_error (C2_HOOK_CDECL *_queryManySize)(br_object*, br_size_t*, br_token_value*);
+    br_error (C2_HOOK_CDECL *_queryAll)(br_object*, br_token_value*, br_size_t);
+    br_error (C2_HOOK_CDECL *_queryAllSize)(br_object*, br_size_t*);
     br_error (C2_HOOK_CDECL *_renderF)(br_geometry_v1_model*, br_renderer*, v11model*, br_renderer_state_stored*, br_token);
     br_error (C2_HOOK_CDECL *_renderX)(br_geometry_v1_model*, br_renderer*, v11model*, br_renderer_state_stored*, br_token);
     br_error (C2_HOOK_CDECL *_renderOnScreenF)(br_geometry_v1_model*, br_renderer*, v11model*, br_renderer_state_stored*, br_token);
@@ -2183,14 +2192,14 @@ typedef struct br_geometry_v1_buckets_dispatch {
     void (C2_HOOK_CDECL *_reserved2)(br_object*);
     void (C2_HOOK_CDECL *_reserved3)(br_object*);
     void (C2_HOOK_CDECL *_free)(br_object*);
-    char* (C2_HOOK_CDECL *_identifier)(br_object*);
+    const char* (C2_HOOK_CDECL *_identifier)(br_object*);
     br_token (C2_HOOK_CDECL *_type)(br_object*);
     br_boolean (C2_HOOK_CDECL *_isType)(br_object*, br_token);
     br_device* (C2_HOOK_CDECL *_device)(br_object*);
     br_int_32 (C2_HOOK_CDECL *_space)(br_object*);
     br_tv_template* (C2_HOOK_CDECL *_templateQuery)(br_object*);
     br_error (C2_HOOK_CDECL *_query)(br_object*, br_uint_32*, br_token);
-    br_error (C2_HOOK_CDECL *_queryBuffer)(br_object*, br_uint_32*, br_uint_32* ,br_size_t, br_token);
+    br_error (C2_HOOK_CDECL *_queryBuffer)(br_object*, br_uint_32*, void*, br_size_t, br_token);
     br_error (C2_HOOK_CDECL *_queryMany)(br_object*, br_token_value*, void*, br_size_t, br_int_32*);
     br_error (C2_HOOK_CDECL *_queryManySize)(br_object*, br_size_t*, br_token_value*);
     br_error (C2_HOOK_CDECL *_queryAll)(br_object*, br_token_value*, br_size_t);
@@ -2284,7 +2293,7 @@ typedef struct br_device_clut_dispatch {
     void (C2_HOOK_CDECL*__reserved2)(br_object*);
     void (C2_HOOK_CDECL*__reserved3)(br_object*);
     void (C2_HOOK_CDECL*_free)(br_object*);
-    char* (C2_HOOK_CDECL*_identifier)(br_object*);
+    const char* (C2_HOOK_CDECL*_identifier)(br_object*);
     br_token (C2_HOOK_CDECL*_type)(br_object*);
     br_boolean (C2_HOOK_CDECL*_isType)(br_object*, br_token);
     br_device* (C2_HOOK_CDECL*_device)(br_object*);
@@ -2308,7 +2317,7 @@ typedef struct br_geometry_dispatch {
     void (C2_HOOK_CDECL*__reserved2)(br_object*);
     void (C2_HOOK_CDECL*__reserved3)(br_object*);
     void (C2_HOOK_CDECL*_free)(br_object*);
-    char* (C2_HOOK_CDECL*_identifier)(br_object*);
+    const char* (C2_HOOK_CDECL*_identifier)(br_object*);
     br_token (C2_HOOK_CDECL*_type)(br_object*);
     br_boolean (C2_HOOK_CDECL*_isType)(br_object*, br_token);
     br_device* (C2_HOOK_CDECL*_device)(br_object*);
@@ -2333,7 +2342,7 @@ typedef struct br_geometry_lighting_dispatch {
     void (C2_HOOK_CDECL*__reserved2)(br_object*);
     void (C2_HOOK_CDECL*__reserved3)(br_object*);
     void (C2_HOOK_CDECL*_free)(br_object*);
-    char* (C2_HOOK_CDECL*_identifier)(br_object*);
+    const char* (C2_HOOK_CDECL*_identifier)(br_object*);
     br_token (C2_HOOK_CDECL*_type)(br_object*);
     br_boolean (C2_HOOK_CDECL*_isType)(br_object*, br_token);
     br_device* (C2_HOOK_CDECL*_device)(br_object*);
@@ -2421,7 +2430,7 @@ typedef struct br_renderer_facility_dispatch {
     void (C2_HOOK_CDECL*__reserved2)(br_object*);
     void (C2_HOOK_CDECL*__reserved3)(br_object*);
     void (C2_HOOK_CDECL*_free)(br_object*);
-    char* (C2_HOOK_CDECL*_identifier)(br_object*);
+    const char* (C2_HOOK_CDECL*_identifier)(br_object*);
     br_token (C2_HOOK_CDECL*_type)(br_object*);
     br_boolean (C2_HOOK_CDECL*_isType)(br_object*, br_token);
     br_device* (C2_HOOK_CDECL*_device)(br_object*);
@@ -2462,13 +2471,13 @@ typedef struct br_output_facility_dispatch {
     void (C2_HOOK_CDECL*__reserved2)(br_object*);
     void (C2_HOOK_CDECL*__reserved3)(br_object*);
     void (C2_HOOK_CDECL*_free)(br_object*);
-    char* (C2_HOOK_CDECL*_identifier)(br_object*);
+    const char* (C2_HOOK_CDECL*_identifier)(br_object*);
     br_token (C2_HOOK_CDECL*_type)(br_object*);
     br_boolean (C2_HOOK_CDECL*_isType)(br_object*, br_token);
     br_device* (C2_HOOK_CDECL*_device)(br_object*);
     br_int_32 (C2_HOOK_CDECL*_space)(br_object*);
     br_tv_template* (C2_HOOK_CDECL*_templateQuery)(br_object*);
-    br_error (C2_HOOK_CDECL*_query)(br_object*, void*, br_token);
+    br_error (C2_HOOK_CDECL*_query)(br_object*, br_uint_32*, br_token);
     br_error (C2_HOOK_CDECL*_queryBuffer)(br_object*, br_uint_32*, void*, br_size_t, br_token);
     br_error (C2_HOOK_CDECL*_queryMany)(br_object*, br_token_value*, void*, br_size_t, br_int_32*);
     br_error (C2_HOOK_CDECL*_queryManySize)(br_object*, br_size_t*, br_token_value*);
@@ -2516,7 +2525,7 @@ typedef struct br_primitive_state_dispatch {
     void (C2_HOOK_CDECL*__reserved2)(br_object*);
     void (C2_HOOK_CDECL*__reserved3)(br_object*);
     void (C2_HOOK_CDECL*_free)(br_object*);
-    char* (C2_HOOK_CDECL*_identifier)(br_object*);
+    const char* (C2_HOOK_CDECL*_identifier)(br_object*);
     br_token (C2_HOOK_CDECL*_type)(br_object*);
     br_boolean (C2_HOOK_CDECL*_isType)(br_object*, br_token);
     br_device* (C2_HOOK_CDECL*_device)(br_object*);
@@ -2553,7 +2562,7 @@ typedef struct br_primitive_library_dispatch {
     void (C2_HOOK_CDECL*__reserved2)(br_object*);
     void (C2_HOOK_CDECL*__reserved3)(br_object*);
     void (C2_HOOK_CDECL*_free)(br_object*);
-    char* (C2_HOOK_CDECL*_identifier)(br_object*);
+    const char* (C2_HOOK_CDECL*_identifier)(br_object*);
     br_token (C2_HOOK_CDECL*_type)(br_object*);
     br_boolean (C2_HOOK_CDECL*_isType)(br_object*, br_token);
     br_device* (C2_HOOK_CDECL*_device)(br_object*);
