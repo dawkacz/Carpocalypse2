@@ -209,6 +209,14 @@ if(NOT CARPOCALYPSE2_MATCHING)
         target_link_options(c2_pedestrn_tests PRIVATE "-MAP:$<TARGET_FILE_DIR:c2_pedestrn_tests>/c2_pedestrn_tests.map")
     endif()
     add_test(NAME pedestrn_tests COMMAND c2_pedestrn_tests)
+    # opponent AI / drone leaves: C ports vs the original asm (asm_ai_leaves.c from tests/regen_asm_ai_leaves.sh)
+    add_executable(c2_ai_tests ../tests/ai_tests.c ../tests/asm_ai_leaves.c)
+    target_link_libraries(c2_ai_tests PRIVATE c2_common BRender::BRender)
+    add_test(NAME ai_tests COMMAND c2_ai_tests)
+    # powerups / spark leaves: C ports vs the original asm (asm_powerups_spark.c from tests/regen_asm_powerups_spark.sh)
+    add_executable(c2_powerup_spark_tests ../tests/powerup_spark_tests.c ../tests/asm_powerups_spark.c)
+    target_link_libraries(c2_powerup_spark_tests PRIVATE c2_common BRender::BRender)
+    add_test(NAME powerup_spark_tests COMMAND c2_powerup_spark_tests)
 endif()
 if(CARPOCALYPSE2_PLATFORM_SDL3 AND UNIX AND NOT APPLE)
     # Interpose fopen() with a case-insensitive resolver; the game requests its
@@ -225,7 +233,8 @@ if(CARPOCALYPSE2_PLATFORM_SDL3 AND UNIX AND NOT APPLE)
     # resolve __real_fopen/__real_open or the link fails on Linux.
     foreach(c2_test_target
             c2_element_tests c2_physics_tests c2_damage_tests c2_collision_tests
-            c2_math_util_tests c2_car_tests c2_gameplay_tests c2_pedestrn_tests)
+            c2_math_util_tests c2_car_tests c2_gameplay_tests c2_pedestrn_tests
+            c2_ai_tests c2_powerup_spark_tests)
         if(TARGET ${c2_test_target})
             target_link_options(${c2_test_target} PRIVATE
                 "-Wl,--wrap=fopen" "-Wl,--wrap=open" "-Wl,--wrap=open64")

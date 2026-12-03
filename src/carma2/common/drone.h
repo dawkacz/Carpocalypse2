@@ -267,6 +267,11 @@ void C2_HOOK_FASTCALL InitDroneSpec(tDrone_spec* pDrone_spec, int pNode);
 
 void C2_HOOK_FASTCALL PreprocessDronePaths(void);
 
+/* Steps pDrone onto its next path section: picks a random outgoing section of its current node (or takes the
+ * one queued in field_0x14), updates field_0xa/0xc/0xe/0x10/0x14 and looks one section ahead.
+ * Returns 1 when the drone has a section to follow, 0 when the path ended (field_0xc < 0). */
+int C2_HOOK_FASTCALL AdvanceDroneSection(tDrone_spec* pDrone);
+
 void C2_HOOK_FASTCALL AllocateAndInitDrones(void);
 
 void C2_HOOK_FASTCALL LoadInDronePaths(FILE* pF);
