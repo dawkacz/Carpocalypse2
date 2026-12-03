@@ -25928,6 +25928,13 @@ void __cdecl _chkstk(void);
 const char gTooManyLoopsText[] = "Too many loops in DoCollisions";
 #endif
 
+tCollision_contact* C2_HOOK_FASTCALL InitContactScratch(tContact_scratch* pScratch) {
+    memset(&pScratch->records[0], 0, C2_CONTACT_SCRATCH_GUARD * sizeof(tCollision_contact));
+    memset(&pScratch->records[C2_CONTACT_SCRATCH_GUARD + C2_CONTACT_SCRATCH_CAPACITY], 0,
+        C2_CONTACT_SCRATCH_TAIL * sizeof(tCollision_contact));
+    return &pScratch->records[C2_CONTACT_SCRATCH_GUARD];
+}
+
 // FUNCTION: CARMA2_HW 0x004ba6b0
 void C2_NAKED C2_HOOK_FASTCALL DoCollisions(tPhysics_object** pObject_list, tWorld_callbacks* pWorld_callbacks) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -25948,11 +25955,12 @@ void C2_NAKED C2_HOOK_FASTCALL DoCollisions(tPhysics_object** pObject_list, tWor
     int loops;
     int i;
     int r;
-    char bufB[0x28 * sizeof(tCollision_contact)];
-    char bufA[0x28 * sizeof(tCollision_contact)];
+    tContact_scratch bufB;
+    tContact_scratch bufA;
 
-    pBuf1 = bufA;
-    pBuf2 = bufB;
+    /* Both buffers carry guard/tail records around the 0x28 contacts, see tContact_scratch. */
+    pBuf1 = (char*)InitContactScratch(&bufA);
+    pBuf2 = (char*)InitContactScratch(&bufB);
 
     ClearPhysicsScratchSpace();
 

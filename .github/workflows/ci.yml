@@ -226,6 +226,28 @@ jobs:
         run: |
           ctest --test-dir build --output-on-failure
 
+      # The ctest suites again under AddressSanitizer, so a stack/heap overflow in
+      # the ported physics (e.g. DoCollisions' contact buffers, which test_head_on
+      # once overran) fails the build instead of passing by luck of the stack
+      # layout. Test executables only: no game, renderer or shaders are built.
+      # Leak detection is off because the tests intentionally do not free their
+      # worlds.
+      - name: Test under AddressSanitizer (CTest, Linux)
+        if: ${{ runner.os == 'Linux' }}
+        env:
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=0
+        run: |
+          cmake -S . -B build-asan -GNinja \
+            ${{ matrix.platform.cmake-args }} \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_FLAGS="-fsanitize=address -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address" \
+            -DCMAKE_PREFIX_PATH="${{ steps.sdl.outputs.prefix }}" \
+            -DCARPOCALYPSE2_VENDORED=ON
+          cmake --build build-asan --target c2_element_tests c2_physics_tests c2_damage_tests \
+            c2_collision_tests c2_math_util_tests c2_car_tests c2_gameplay_tests
+          ctest --test-dir build-asan --output-on-failure
+
       # -- Zip packaging: tags and manual dispatch only -----------------------
       # Both legs link SDL3 shared (setup-sdl3 builds nothing else), so each
       # zip carries the runtime next to the binary: SDL3.dll plus the
