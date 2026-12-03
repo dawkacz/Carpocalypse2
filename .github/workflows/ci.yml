@@ -245,7 +245,7 @@ jobs:
             -DCMAKE_PREFIX_PATH="${{ steps.sdl.outputs.prefix }}" \
             -DCARPOCALYPSE2_VENDORED=ON
           cmake --build build-asan --target c2_element_tests c2_physics_tests c2_damage_tests \
-            c2_collision_tests c2_math_util_tests c2_car_tests c2_gameplay_tests
+            c2_collision_tests c2_math_util_tests c2_car_tests c2_gameplay_tests c2_pedestrn_tests
           ctest --test-dir build-asan --output-on-failure
 
       # -- Zip packaging: tags and manual dispatch only -----------------------
