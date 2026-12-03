@@ -18,7 +18,7 @@ tTwatVfsFile gTwatVfsFiles[51];
 int gDisableTiffConversionStackPos;
 
 // GLOBAL: CARMA2_HW 0x00692068
-int gDisableTiffConversionStack[2];
+int gDisableTiffConversionStack[C2_TIFF_CONVERSION_STACK_SIZE];
 
 // GLOBAL: CARMA2_HW 0x0068c724
 int gDisableTiffConversion;
@@ -603,6 +603,8 @@ int C2_NAKED C2_HOOK_FASTCALL PFfgetc(FILE* pFile) {
 
 // PFgetc
 
+/* fgets() for pack files: reads at most size - 1 bytes up to and including a '\n' into buffer and
+ * NUL-terminates it. Returns buffer, or NULL (with an empty buffer) when a byte reads as EOF. */
 // FUNCTION: CARMA2_HW 0x004b4900
 C2_NAKED char* C2_HOOK_FASTCALL PFfgets(char* buffer, br_size_t size, FILE* pFile) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -616,8 +618,10 @@ C2_NAKED char* C2_HOOK_FASTCALL PFfgets(char* buffer, br_size_t size, FILE* pFil
     }
     twtFile = &gTwatVfsFiles[(uintptr_t)pFile];
     writePtr = buffer;
+    /* Like the original, the first byte is read without checking pos against end, and the bytes are
+     * sign-extended (movsx): a 0xff byte reads as -1 and ends the line as end-of-file. */
     for (i = 0; i < (int)size - 1; i++) {
-        c = (int)*twtFile->pos++;
+        c = (int)*(tS8*)twtFile->pos++;
         if (c == -1) {
             *writePtr = '\0';
             twtFile->error = -1;
@@ -774,6 +778,8 @@ int C2_NAKED C2_HOOK_FASTCALL PFungetc(int ch, FILE* pFile) {
 #endif
 }
 
+/* fread() for pack files: copies up to n elements of size bytes from f into buf and returns the number of
+ * elements read. A short read leaves the file at its end. */
 // FUNCTION: CARMA2_HW 0x004b49f0
 br_size_t C2_NAKED C2_HOOK_FASTCALL PFfread(void* buf, br_size_t size, unsigned int n, void* f) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -781,7 +787,7 @@ br_size_t C2_NAKED C2_HOOK_FASTCALL PFfread(void* buf, br_size_t size, unsigned 
     tU8 *pos;
     tU8 *end;
 
-    if ((uintptr_t)f >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles) + 1) {
+    if ((uintptr_t)f >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
         return fread(buf, size, n, f);
     }
     read_size = size * n;
@@ -790,8 +796,15 @@ br_size_t C2_NAKED C2_HOOK_FASTCALL PFfread(void* buf, br_size_t size, unsigned 
     if (end - pos >= read_size) {
         end = pos + read_size;
     } else {
+#if defined(CARPOCALYPSE2_FIX_BUGS)
+        n = (end - pos) / size;
+#else
+        /* The original multiplies by size twice: it returns a byte count instead of an element count and
+         * copies size times too many bytes, past the end of buf whenever size > 1 and a whole element is
+         * left. Only a size of 1 gives the right answer. */
         n = ((end - pos) / size) * size;
-        read_size = size * n;//
+#endif
+        read_size = size * n;
     }
     memcpy(buf, gTwatVfsFiles[(uintptr_t)f].pos, read_size);
     gTwatVfsFiles[(uintptr_t)f].pos = end;
@@ -911,6 +924,8 @@ int C2_NAKED C2_HOOK_FASTCALL PFftell(FILE* pF) {
 #endif
 }
 
+/* fseek() for pack files: moves to start/pos/end + offset for SEEK_SET/SEEK_CUR/SEEK_END. Returns 0, or -1
+ * (position unchanged, error set) when the target lies outside [start, end]. */
 // FUNCTION: CARMA2_HW 0x004b4b70
 int C2_NAKED C2_HOOK_FASTCALL PFfseek(FILE* pF, int offset, int whence) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -930,6 +945,11 @@ int C2_NAKED C2_HOOK_FASTCALL PFfseek(FILE* pF, int offset, int whence) {
         break;
     case SEEK_CUR:
         newpos = twtFile->pos + offset;
+        break;
+    default:
+        /* The original takes whence itself as the new position, which then fails the range check below
+         * (unless it happens to point into the file). */
+        newpos = (tU8*)(intptr_t)whence;
         break;
     }
     if (newpos >= twtFile->start && newpos <= twtFile->end) {

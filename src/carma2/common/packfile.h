@@ -8,6 +8,25 @@
 
 extern int gDisableTiffConversion;
 
+/* Entries in gDisableTiffConversionStack. The original has 2, but PackFileRevertTiffLoading and
+ * PackFileRerevertTiffLoading touch entry [gDisableTiffConversionStackPos], which is [2] while a car pack is
+ * open on top of the application DATA.TWT (LoadCar). In the exe that slot is gTwatVfsFiles[0].start, which
+ * nothing uses; in a native build it would be whatever the linker placed next, so give it a real slot. */
+#ifdef CARPOCALYPSE2_MATCHING
+#define C2_TIFF_CONVERSION_STACK_SIZE 2
+#else
+#define C2_TIFF_CONVERSION_STACK_SIZE 3
+#endif
+
+/* Pack-file (.TWT) mount table and virtual file table. A FILE* below CARPOCALYPSE2_ASIZE(gTwatVfsFiles) is an
+ * index into gTwatVfsFiles (slot 0 is never handed out); anything else is a real stdio FILE*. */
+extern tTwatVfsMountPoint gTwatVfsMountPoints[5];
+extern tTwatVfsFile gTwatVfsFiles[51];
+/* Saved gDisableTiffConversion values, pushed by OpenPackFileAndSetTiffLoading. */
+extern int gDisableTiffConversionStack[C2_TIFF_CONVERSION_STACK_SIZE];
+/* Number of entries pushed on gDisableTiffConversionStack. */
+extern int gDisableTiffConversionStackPos;
+
 extern void C2_HOOK_FASTCALL InitPackFiles(void);
 
 extern tTWTVFS C2_HOOK_FASTCALL OpenPackFile(const char* path);

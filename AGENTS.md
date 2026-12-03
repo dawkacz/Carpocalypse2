@@ -23,6 +23,7 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `math_util_tests.c`: fast trig, matrix rotations, BRender math, and string/path/random helpers (`trig.c`, `utility.c`, BRender core math).
    - `brender_v1db_tests.c`: BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`).
    - `layout_tests.c`: cross-module struct layout and callback-signature (ABI) checks; a check that belongs to one subsystem goes in that subsystem's suite.
+   - `loading_tests.c`: pack files and VFS streams, text-line readers, file encoding, save records, and gzip skipping (`packfile.c`, `loading.c`, `loading1.c`, `loadsave.c`, `loadtif_zlib.c`, `drfile.c`, `options.c`).
    Write tests with the shared `test_harness.h` (`C2_TEST`, `Expect*`, `C2_RUN_TESTS`). A new subsystem gets its own suite: one `c2_add_test_suite(<name>)` line in `src/carma2/platform/CMakeLists.txt`.
 3. **Keep tests self-contained and portable**: tests must run via `ctest` without game data, a window, or a renderer, and compile cleanly on both 32-bit and 64-bit targets (guard x86-only inline asm differential tests with `#if defined(_M_IX86)`).
 4. **Verify before finishing**: build the `c2_all_tests` target and run `ctest --test-dir <build-dir> --output-on-failure` after your final edit.

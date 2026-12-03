@@ -48,7 +48,7 @@ extern tTwatVfsFile gTwatVfsFiles[51];
 // GLOBAL: CARMA2_HW 0x006923a0
 extern int gDisableTiffConversionStackPos;
 // GLOBAL: CARMA2_HW 0x00692068
-extern int gDisableTiffConversionStack[2];
+extern int gDisableTiffConversionStack[]; /* C2_TIFF_CONVERSION_STACK_SIZE entries, see packfile.h */
 // GLOBAL: CARMA2_HW 0x0068c6ec
 extern FILE* gTempFile;
 // GLOBAL: CARMA2_HW 0x00763530
@@ -896,9 +896,10 @@ int C2_NAKED C2_HOOK_FASTCALL DRfgetpos(FILE* pFile, fpos_t* pos) {
     if ((uintptr_t)pFile >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
         return fgetpos(pFile, pos);
     }
-    /* Through uintptr_t: a direct pointer -> 64-bit cast is a different-size cast on 32-bit targets. DRfsetpos
-     * reads the low pointer-sized bytes back, which is the same value on little-endian x86 and x64. */
-    *(br_uint_64*)pos = (br_uint_64)(uintptr_t)gTwatVfsFiles[(uintptr_t)pFile].pos;
+    /* Through intptr_t: a direct pointer -> 64-bit cast is a different-size cast on 32-bit targets, and the
+     * original sign-extends the 32-bit pointer (cdq). DRfsetpos reads the low pointer-sized bytes back, which
+     * is the same value on little-endian x86 and x64. */
+    *(br_int_64*)pos = (br_int_64)(intptr_t)gTwatVfsFiles[(uintptr_t)pFile].pos;
     gTwatVfsFiles[(uintptr_t)pFile].error = 0;
     return 0;
 #else
@@ -1031,20 +1032,30 @@ int C2_NAKED C2_HOOK_FASTCALL DRfgetc2(FILE* pFile) {
 #endif
 }
 
+/* fsetpos() for pack files: moves to the position DRfgetpos stored in *pos. Returns 0, or -1 (error set) when
+ * it lies outside the file. */
 // FUNCTION: CARMA2_HW 0x004b4b30
 int C2_NAKED C2_HOOK_FASTCALL DRfsetpos(FILE* pF, fpos_t* pos) {
 #ifndef CARPOCALYPSE2_MATCHING
     tTwatVfsFile* twtFile;
+    tU8* new_pos;
 
     if ((uintptr_t)pF >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
         return fsetpos(pF, pos);
     }
     twtFile = &gTwatVfsFiles[(uintptr_t)pF];
-    if (*(tU8**)pos < twtFile->start || *(tU8**)pos > twtFile->end) {
+#if defined(CARPOCALYPSE2_FIX_BUGS)
+    new_pos = *(tU8**)pos;
+#else
+    /* The original never dereferences pos: it range-checks and stores the address of the fpos_t itself, so
+     * restoring a position saved by DRfgetpos always fails. Nothing calls it. */
+    new_pos = (tU8*)pos;
+#endif
+    if (new_pos < twtFile->start || new_pos > twtFile->end) {
         twtFile->error = -1;
         return -1;
     }
-    twtFile->pos = *(tU8**)pos;
+    twtFile->pos = new_pos;
     twtFile->error = 0;
     return 0;
 #else

@@ -626,15 +626,17 @@ void C2_HOOK_FASTCALL DisposeKeyNames(void) {
 }
 
 // FUNCTION: CARMA2_HW 0x004b4070
+/* Frees the key names DoOptions loaded into gOptions_key_names (not gKey_names, which LoadKeyNames owns and
+ * Controls_Outfunc frees). */
 void C2_NAKED C2_HOOK_FASTCALL FUN_004b4070(void) {
 #ifndef CARPOCALYPSE2_MATCHING
     char** p;
 
-    p = gKey_names;
+    p = gOptions_key_names;
     do {
         BrMemFree(*p);
         p++;
-    } while (p < &gKey_names[CARPOCALYPSE2_ASIZE(gKey_names)]);
+    } while (p < &gOptions_key_names[CARPOCALYPSE2_ASIZE(gOptions_key_names)]);
 #else
     __asm {
             push esi
