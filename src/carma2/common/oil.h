@@ -32,6 +32,8 @@ void C2_HOOK_FASTCALL FUN_004a78e0(tNet_message_chunk* pChunk);
 
 // OKToSpillOil
 
+extern void C2_HOOK_FASTCALL GetOilSpillRayDirection(const br_bounds* pBounds, br_vector3* pRay_dir);
+
 // MungeOilsHeightAboveGround
 
 // MungeIndexedOilsHeightAboveGround
