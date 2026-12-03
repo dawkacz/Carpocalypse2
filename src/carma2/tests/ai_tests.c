@@ -1010,8 +1010,10 @@ static void test_portable_top_up_respects_one_way_and_cheat_only(void) {
     w->opp.cheating = 1;
     {
         int seen_cheat = 0;
-        for (trial = 0; trial < 60; trial++) {
-            srand((unsigned int)trial);
+        /* Seeds are spread out: the first rand() after srand() of consecutive small seeds is nearly constant
+         * with the MSVC generator, which would never pick the other fork. */
+        for (trial = 0; trial < 200; trial++) {
+            srand((unsigned int)trial * 1103515245u + 12345u);
             w->opp.nnext_sections = 0;
             SetRoute(w, 0, 0, 1);
             TopUpRandomRoute(&w->opp, 1);
