@@ -51,13 +51,13 @@ extern int gINT_00692dc8;
 tU16 gSplit_polyhedron_edge_map[2560];
 
 // GLOBAL: CARMA2_HW 0x00679444
-float* gSplit_polyhedron_source_vertices;
+br_vertex* gSplit_polyhedron_source_vertices;
 
 // GLOBAL: CARMA2_HW 0x006796c0
-float* gSplit_polyhedron_positive_vertices;
+br_vertex* gSplit_polyhedron_positive_vertices;
 
 // GLOBAL: CARMA2_HW 0x006796c4
-float* gSplit_polyhedron_negative_vertices;
+br_vertex* gSplit_polyhedron_negative_vertices;
 
 // GLOBAL: CARMA2_HW 0x0067be70
 br_face* gSplit_polyhedron_source_faces;
@@ -2584,10 +2584,7 @@ intptr_t C2_NAKED C2_HOOK_FASTCALL FlapBit(br_actor* pActor, br_matrix34* pMat, 
     tUser_crush_data* user_crush_data;
     tCar_crush_buffer_entry* crush_data;
     tCar_crush_flap_data* flap_data;
-    br_model* model;
     br_vertex* hinge0_vertex;
-    br_vertex* hinge1_vertex;
-    br_vertex* hinge2_vertex;
     br_vertex* parent_vertex;
     br_vector3 hinge_axis;
     br_vector3 hinge2_offset;
@@ -3503,7 +3500,7 @@ void C2_HOOK_FASTCALL FullyDetachBit(tCar_spec* pCar, tPhysics_object* pObject) 
             edge_slot[1] = (pVertex_b); \
             edge_slot[2] = positive_vertex_count; \
             edge_slot[3] = negative_vertex_count; \
-            *(tU8*)(edge_slot + 4) = 1; \
+            *(tU8*)&edge_slot[4] = 1; \
             positive_vertex_count++; \
             negative_vertex_count++; \
         } \
@@ -3563,7 +3560,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0042f5d0(br_model* pSource_model, br_model** 
     source_faces = pSource_model->faces;
     nvertices = pSource_model->nvertices;
     nfaces = pSource_model->nfaces;
-    gSplit_polyhedron_source_vertices = (float*)source_vertices;
+    gSplit_polyhedron_source_vertices = source_vertices;
     gSplit_polyhedron_source_faces = source_faces;
 
     positive_vertex_count = 0;
@@ -3652,8 +3649,8 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0042f5d0(br_model* pSource_model, br_model** 
     negative_model = *pModel_out2;
     positive_model->flags |= 0x880;
     negative_model->flags |= 0x880;
-    gSplit_polyhedron_positive_vertices = (float*)positive_model->vertices;
-    gSplit_polyhedron_negative_vertices = (float*)negative_model->vertices;
+    gSplit_polyhedron_positive_vertices = positive_model->vertices;
+    gSplit_polyhedron_negative_vertices = negative_model->vertices;
 
     positive_vertex_index = 0;
     negative_vertex_index = 0;
@@ -4912,7 +4909,7 @@ int C2_NAKED C2_HOOK_FASTCALL FullyDetachSnappedBits(tCollision_contact* pContac
 int C2_NAKED C2_HOOK_FASTCALL TrySplitCarOnVerticalForce(tPhysics_joint_data* pJoint_data, float* pForces, int pCount) {
 #ifndef CARPOCALYPSE2_MATCHING
     int force_processed[40];
-    float split_plane[4];
+    br_vector4 split_plane;
     int split_joint_indices[40];
     int force_index;
     int scan_index;
@@ -4993,9 +4990,9 @@ int C2_NAKED C2_HOOK_FASTCALL TrySplitCarOnVerticalForce(tPhysics_joint_data* pJ
                 force_threshold = (car->collision_info->M * gMin_force_to_split_Y_per_tonne)
                     / (crush_spec->snappability_factor * car->softness_factor);
                 if (force_threshold < total_force
-                        && SplitCheck(car, 1, NULL, crush_spec->split_y_pos, split_plane) != 0) {
+                        && SplitCheck(car, 1, NULL, crush_spec->split_y_pos, &split_plane) != 0) {
                     ScaleCollisionImpulses((tCollision_contact*)joint_base, pForces, pCount, split_joint_indices, split_joint_count, force_threshold);
-                    FUN_0042e2e0(car, split_plane, 1);
+                    FUN_0042e2e0(car, split_plane.v, 1);
                     return 1;
                 }
             }
@@ -5276,8 +5273,8 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_00430e30(tPhysics_joint_data* pJoint_data, flo
     br_vector3 edge;
     br_vector3 transformed_edge;
     br_vector3 split_normal;
-    float split_input[3];
-    float split_plane[4];
+    br_vector3 split_input;
+    br_vector4 split_plane;
     float magnitude;
     float force_threshold;
     float component;
@@ -5380,12 +5377,12 @@ found_two_faces:
                                     horizontal_x = horizontal_length * split_normal.v[0];
                                     horizontal_z = horizontal_length * split_normal.v[2];
                                 }
-                                split_input[0] = horizontal_x;
-                                split_input[1] = horizontal_z;
-                                split_input[2] = horizontal_z * centre_z + horizontal_x * centre_x;
-                                if (SplitCheck(car, 0, split_input, 0.0f, split_plane) != 0) {
+                                split_input.v[0] = horizontal_x;
+                                split_input.v[1] = horizontal_z;
+                                split_input.v[2] = horizontal_z * centre_z + horizontal_x * centre_x;
+                                if (SplitCheck(car, 0, &split_input, 0.0f, &split_plane) != 0) {
                                     ScaleCollisionImpulses((tCollision_contact*)pJoint_data, pForces, pCount, &joint_index, 1, force_threshold);
-                                    FUN_0042e2e0(car, split_plane, 1);
+                                    FUN_0042e2e0(car, split_plane.v, 1);
                                     return 1;
                                 }
                             }
@@ -5996,7 +5993,7 @@ void C2_NAKED C2_HOOK_FASTCALL DoFullyDetaching(void) {
                     int dt;
 
                     /* field_0xc type unresolved; index 9 matches jump table (cases 0,1,2,4) */
-                    switch (bit_car->field_0xc->type) {
+                    switch ((int)bit_car->field_0xc->type) { /* 4 is a retail value missing from tDetach_type */
                     case 2:
                     case 4:
                         detach = 1;
@@ -6264,7 +6261,7 @@ void C2_NAKED C2_HOOK_FASTCALL BendCar(tCar_spec* pCar, br_angle pAngle_x, br_an
     tCrush_bend_context bend;
     float scratch_min_y;
     float scratch_min_z;
-    float* crush_values;
+    tCrush_bend_bounds* crush_values;
 
     crush_spec = pCar->car_crush_spec;
     if (crush_spec == NULL || pCar->invulnerable_no_crushage != 0 || crush_spec->field_0x144 != 0) {
@@ -6276,14 +6273,14 @@ void C2_NAKED C2_HOOK_FASTCALL BendCar(tCar_spec* pCar, br_angle pAngle_x, br_an
     MungeDetachLists(crush_spec);
 
     FUN_00435550(pCar, pCar->car_master_actor, pAngle_x, pAngle_y, pAngle_z, pArg5, pArg6,
-            (float*)&crush_spec->field_0x154[0]);
-    crush_values = (float*)&crush_spec->field_0x154[0];
+            CRUSH_BEND_BOUNDS(crush_spec));
+    crush_values = CRUSH_BEND_BOUNDS(crush_spec);
     bend.bounds = crush_values;
 
     BrMatrix34Translate(&bend.matrix,
-            -crush_values[6],
-            -crush_values[7],
-            -crush_values[8]);
+            -crush_values->pivot.v[0],
+            -crush_values->pivot.v[1],
+            -crush_values->pivot.v[2]);
     if (crush_spec->field_0x192 != 0) {
         BrMatrix34PostRotateY(&bend.matrix, crush_spec->field_0x192);
     }
@@ -6294,9 +6291,9 @@ void C2_NAKED C2_HOOK_FASTCALL BendCar(tCar_spec* pCar, br_angle pAngle_x, br_an
         BrMatrix34PostRotateZ(&bend.matrix, crush_spec->field_0x194);
     }
     BrMatrix34PostTranslate(&bend.matrix,
-            crush_values[6],
-            crush_values[7],
-            crush_values[8]);
+            crush_values->pivot.v[0],
+            crush_values->pivot.v[1],
+            crush_values->pivot.v[2]);
     LoseCarPowerups(pCar);
     if (crush_spec->expand_bounding_box != 0) {
         SwapShapesIfPossible(pCar);
@@ -7790,15 +7787,12 @@ increment_counter:
 void C2_NAKED C2_HOOK_FASTCALL FUN_00430150(tU16 pVertex_a, tU16 pVertex_b, tU16* pOutput_a, tU16* pOutput_b, float* pDistances) {
 #ifndef CARPOCALYPSE2_MATCHING
     tU16* puVar1;
-    float* pfVar2;
     float fVar3;
     float fVar4;
     float fVar5;
     float fVar6;
     tU32 uVar7;
     tU16* puVar8;
-    int iVar9;
-    int iVar10;
     double fVar11;
     double fVar12;
 
@@ -7813,9 +7807,13 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_00430150(tU16 pVertex_a, tU16 pVertex_b, tU16
         }
         *pOutput_a = puVar8[2];
         *pOutput_b = puVar8[3];
-        if ((char)puVar8[4] != '\0') {
+        if ((tU8)puVar8[4] != 0) {
+            br_vertex* source_a = &gSplit_polyhedron_source_vertices[pVertex_a];
+            br_vertex* source_b = &gSplit_polyhedron_source_vertices[pVertex_b];
+            br_vertex* positive_vertex = &gSplit_polyhedron_positive_vertices[*pOutput_a];
+            br_vertex* negative_vertex = &gSplit_polyhedron_negative_vertices[*pOutput_b];
+
             uVar7 = (tU32)pVertex_b;
-            pfVar2 = gSplit_polyhedron_positive_vertices + (tU32)*pOutput_a * 10;
             fVar11 = SRandomBetween(-0.028985507786273956f, 0.028985507786273956f);
             fVar11 = fabs((pDistances[uVar7] + fVar11) / (pDistances[(tU32)pVertex_a] - pDistances[uVar7]));
             if (gCrushZero < fVar11) {
@@ -7825,33 +7823,25 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_00430150(tU16 pVertex_a, tU16 pVertex_b, tU16
             } else {
                 fVar11 = gFLOAT_00589a98;
             }
-            iVar9 = uVar7 * 0x28;
             fVar12 = gFLOAT_00589a54 - fVar11;
-            fVar3 = *(float*)((tU8*)gSplit_polyhedron_source_vertices + 8 + iVar9);
-            iVar10 = (tU32)pVertex_a * 0x28;
-            fVar4 = *(float*)((tU8*)gSplit_polyhedron_source_vertices + 8 + iVar10);
-            fVar5 = *(float*)((tU8*)gSplit_polyhedron_source_vertices + iVar10);
-            fVar6 = *(float*)((tU8*)gSplit_polyhedron_source_vertices + iVar9);
-            pfVar2[1] = (float)(*(float*)((tU8*)gSplit_polyhedron_source_vertices + 4 + iVar9) * fVar12
-                    + (float)(*(float*)((tU8*)gSplit_polyhedron_source_vertices + 4 + iVar10) * fVar11));
-            pfVar2[2] = (float)(fVar3 * fVar12 + (float)(fVar4 * fVar11));
-            pfVar2[0] = (float)(fVar6 * fVar12 + fVar5 * fVar11);
-            fVar3 = *(float*)((tU8*)gSplit_polyhedron_source_vertices + 0xc + iVar9);
-            fVar4 = *(float*)((tU8*)gSplit_polyhedron_source_vertices + 0xc + iVar10);
-            pfVar2[4] = (float)(*(float*)((tU8*)gSplit_polyhedron_source_vertices + 0x10 + iVar9) * fVar12
-                    + (float)(*(float*)((tU8*)gSplit_polyhedron_source_vertices + 0x10 + iVar10) * fVar11));
-            pfVar2[3] = (float)(fVar4 * fVar11 + fVar3 * fVar12);
-            *(tU32*)((tU8*)gSplit_polyhedron_negative_vertices + (tU32)*pOutput_b * 0x28)
-                    = *(tU32*)((tU8*)gSplit_polyhedron_positive_vertices + (tU32)*pOutput_a * 0x28);
-            *(tU32*)((tU8*)gSplit_polyhedron_negative_vertices + 4 + (tU32)*pOutput_b * 0x28)
-                    = *(tU32*)((tU8*)gSplit_polyhedron_positive_vertices + 4 + (tU32)*pOutput_a * 0x28);
-            *(tU32*)((tU8*)gSplit_polyhedron_negative_vertices + 8 + (tU32)*pOutput_b * 0x28)
-                    = *(tU32*)((tU8*)gSplit_polyhedron_positive_vertices + 8 + (tU32)*pOutput_a * 0x28);
-            *(tU32*)((tU8*)gSplit_polyhedron_negative_vertices + 0xc + (tU32)*pOutput_b * 0x28)
-                    = *(tU32*)((tU8*)gSplit_polyhedron_positive_vertices + 0xc + (tU32)*pOutput_a * 0x28);
-            *(tU32*)((tU8*)gSplit_polyhedron_negative_vertices + 0x10 + (tU32)*pOutput_b * 0x28)
-                    = *(tU32*)((tU8*)gSplit_polyhedron_positive_vertices + 0x10 + (tU32)*pOutput_a * 0x28);
-            ((tU8*)puVar8)[8] = 0;
+            fVar3 = source_b->p.v[2];
+            fVar4 = source_a->p.v[2];
+            fVar5 = source_a->p.v[0];
+            fVar6 = source_b->p.v[0];
+            positive_vertex->p.v[1] = (float)(source_b->p.v[1] * fVar12
+                    + (float)(source_a->p.v[1] * fVar11));
+            positive_vertex->p.v[2] = (float)(fVar3 * fVar12 + (float)(fVar4 * fVar11));
+            positive_vertex->p.v[0] = (float)(fVar6 * fVar12 + fVar5 * fVar11);
+            fVar3 = source_b->map.v[0];
+            fVar4 = source_a->map.v[0];
+            positive_vertex->map.v[1] = (float)(source_b->map.v[1] * fVar12
+                    + (float)(source_a->map.v[1] * fVar11));
+            positive_vertex->map.v[0] = (float)(fVar4 * fVar11 + fVar3 * fVar12);
+            /* The negative half gets the same new vertex: position and mapping only. */
+            negative_vertex->p = positive_vertex->p;
+            negative_vertex->map = positive_vertex->map;
+            /* Clear only the "needs a vertex" flag byte of the edge slot. */
+            *(tU8*)&puVar8[4] = 0;
         }
     }
 #else

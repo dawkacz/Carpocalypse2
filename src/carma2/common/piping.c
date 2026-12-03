@@ -39,6 +39,9 @@ extern const br_scalar gFLOAT_00589330;
 #include "c2_string.h"
 
 #include <stdarg.h>
+
+/* Sample length in ms (s3/src/sample.c); declared outside the MATCHING block because the C body of the replay session walker calls it. */
+int C2_HOOK_FASTCALL FUN_00564e5e(int pSample_id);
 #include "piping.h"
 
 #define CRUSH_SPACE_SIZE 0x4000

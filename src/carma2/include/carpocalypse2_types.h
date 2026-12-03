@@ -2374,7 +2374,7 @@ typedef struct {
     undefined field_0x28[0x38 - 0x28];
     tFace_ref face;
     undefined4 field_0x88;
-    tSmashable_item_spec* field_0x8c;
+    float field_0x8c; /* impulse handed to SmashEnvironment/BashObject when the delayed smash fires */
     tPhysics_object* field_0x90;
     undefined field_0x94[0xc0 - 0x94];
 } tDelayed_smash;
