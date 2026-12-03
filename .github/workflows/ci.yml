@@ -351,6 +351,63 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
 
+  # The test suites built as 32-bit code (gcc -m32, Linux i386). Every other
+  # leg is 64-bit, so a test or port that only works because something is
+  # 8 bytes wide -- a compare that truncates an owner pointer to 32 bits, a
+  # pointer cast to a 64-bit integer -- passed everywhere until now. Test
+  # executables only (c2_all_tests): no game, renderer or shaders are built,
+  # and SDL3 is a console-only i386 build (.github/actions/setup-sdl3-i386).
+  #
+  # The C-vs-asm benches stay out: they need _M_IX86 and MSVC-style inline
+  # asm, which gcc does not provide, so only the portable tests run here.
+  # .agents/skills/carpocalypse2-port-verification/scripts/clang32_benches.sh
+  # runs the benches locally.
+  tests-i386:
+    name: "CI Linux i386 tests"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: sh
+    steps:
+      - name: Fetch carpocalypse2 sources
+        uses: actions/checkout@v6
+
+      - name: Set up Ninja
+        uses: ./.github/actions/setup-ninja
+
+      - name: Install SDL3 (i386) and the multilib toolchain
+        id: sdl
+        uses: ./.github/actions/setup-sdl3-i386
+
+      # CMake configures sdl3gpurend even when only the tests are built, and
+      # that needs a GLSL compiler on PATH (a host tool, so the amd64 one).
+      # The SDL3 action has already refreshed the package lists.
+      - name: Install glslang
+        run: |
+          sudo apt-get install -y --no-install-recommends glslang-tools
+
+      # CMath: libtiff's probe for pow() fails in a -m32 configure (the
+      # clang32_benches.sh script hits the same), so point it at the 32-bit
+      # libm directly.
+      - name: Configure (CMake, -m32)
+        run: |
+          cmake -S . -B build-i386 -GNinja \
+            -DCARPOCALYPSE2_PLATFORM=SDL3 -DCMAKE_BUILD_TYPE=Release \
+            -DCARPOCALYPSE2_VENDORED=ON \
+            -DCMAKE_C_FLAGS="-m32 -msse2 -mfpmath=sse" -DCMAKE_CXX_FLAGS=-m32 \
+            -DCMAKE_EXE_LINKER_FLAGS=-m32 -DCMAKE_SHARED_LINKER_FLAGS=-m32 \
+            -DCMath_HAVE_LIBC_POW=1 -DCMath_LIBRARY=/usr/lib32/libm.so \
+            -DCMAKE_PREFIX_PATH="${{ steps.sdl.outputs.prefix }}"
+
+      - name: Build the tests
+        run: |
+          cmake --build build-i386 --target c2_all_tests
+
+      - name: Test (CTest, i386)
+        run: |
+          ctest --test-dir build-i386 --output-on-failure
+
   # Android, in its own job rather than the matrix: it is a cross-build
   # against a different libc (Bionic), a different clang and a 32-bit as well
   # as a 64-bit ABI, none of which the desktop legs see, so it brings its own
