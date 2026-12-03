@@ -10,6 +10,9 @@
 #include "pedestrn.h"
 #include "joystick.h"
 #include "win95net.h"
+#include "network.h"
+#include "globvrpb.h"
+#include "carpocalypse2_macros.h"
 #include "powerup.h"
 
 #include <math.h>
@@ -678,6 +681,65 @@ static void test_replay_single_session(void) {
     gProgram_state.racing = 0;
 }
 
+/* Invariant: FindNextChunk walks the recorded sessions from the play pointer, skipping non-matching
+ * sessions by their recorded length (header + chunks + owner words + 2-byte trailer), and returns the
+ * chunk (owner word first) of the first session of the requested type whose owner matches, or NULL once
+ * it reaches the record pointer. */
+static void test_find_next_chunk(void) {
+    extern tPipe_chunk_data* C2_HOOK_FASTCALL FindNextChunk(tPipe_chunk_type pType, uintptr_t pOwner);
+    static tU8 local_buffer[15000];
+    static tU8 record[0x1000];
+    tPipe_chunk_data* found;
+    tU8* chunk;
+
+    memset(record, 0, sizeof(record));
+    gLocal_buffer = local_buffer;
+    gPipe_buffer_start = record;
+    gPipe_record_ptr = record;
+    gPipe_play_ptr = record;
+    gPipe_buffer_oldest = NULL;
+    gPipe_buffer_working_end = record;
+    gPipe_buffer_phys_end = record + sizeof(record);
+    gPipe_callbacks = gReplay_callbacks;
+    gPed_676914 = 0;
+    gProgram_state.racing = 1;
+
+    expect_ptr("empty buffer", FindNextChunk(ePipe_chunk_flap_bits, 0x30), NULL);
+
+    PipeSingleFlap(FakePointer(0x30), 11);
+    PipeSingleFlap(FakePointer(0x40), 22);
+    PipeSingleFlap(FakePointer(0x50), 33);
+
+    found = FindNextChunk(ePipe_chunk_flap_bits, 0x30);
+    expect_ptr("first session", found, record + sizeof(tPipe_chunk));
+    found = FindNextChunk(ePipe_chunk_flap_bits, 0x40);
+    expect_int("second session found", found != NULL, 1);
+    if (found != NULL) {
+        expect_int("second flap angle", ((tPipe_chunk_flap*)found)->field_0x8, 22);
+        expect_ptr("second owner", (void*)((tPipe_chunk_flap*)found)->field_0x0, FakePointer(0x40));
+    }
+    found = FindNextChunk(ePipe_chunk_flap_bits, 0x50);
+    expect_int("third session found", found != NULL, 1);
+    if (found != NULL) {
+        expect_int("third flap angle", ((tPipe_chunk_flap*)found)->field_0x8, 33);
+    }
+    expect_ptr("unknown owner", FindNextChunk(ePipe_chunk_flap_bits, 0x60), NULL);
+    expect_ptr("other type", FindNextChunk(ePipe_chunk_car, 0x30), NULL);
+
+    chunk = gPipe_record_ptr;
+    gPipe_play_ptr = chunk;
+    expect_ptr("play == record", FindNextChunk(ePipe_chunk_flap_bits, 0x30), NULL);
+
+    gPipe_buffer_start = NULL;
+    gPipe_record_ptr = NULL;
+    gPipe_play_ptr = NULL;
+    gPipe_buffer_working_end = NULL;
+    gPipe_buffer_phys_end = NULL;
+    gLocal_buffer = NULL;
+    gMr_chunky = NULL;
+    gProgram_state.racing = 0;
+}
+
 /* Invariant: replaying a car chunk sets the car's pos to the recorded translation plus the rotated centre of
  * mass offset (world scale / 6.9), x to x, y to y, z to z. It used to add garbage, which shook the replay
  * cameras aimed at the car. */
@@ -1326,6 +1388,420 @@ static void test_net_player_id(void) {
     expect_int("net id xor-to-zero guard", PDNetMakeLocalPlayerID(0x9e3779b1u, 1, 0), 1);
 }
 
+/* ---- network.c: wire sizes, guaranteed-message building and score sorting (WS-P3-E) ----
+ * These routines are C2_NAKED: the game runs the C body, while the original asm only exists for the
+ * matching build. The expectations below were read out of the original asm (the jump table at
+ * 0x49f580 for NetGetContentsSize, the compare chains for the score sorts and for AddToGuaranteeList),
+ * not out of the C. See also the C-vs-asm bench (test_asm_net_leaves, x86 only, needs asm_net_replay.c). */
+
+extern int C2_HOOK_CDECL SortNetScoresAscending(const void* pFirst, const void* pSecond);
+extern int C2_HOOK_CDECL SortNetScoresDescending(const void* pFirst, const void* pSecond);
+extern int gMessage_header_size;
+
+typedef enum {
+    NCS_CONST,       /* size is a constant */
+    NCS_OPTION,      /* size is pOption */
+    NCS_OPTION_PLUS, /* size is pOption + value */
+    NCS_BY_OPTION,   /* type 0x1a: 0x18 / 0x24 / 0x3c for option 0 / 1 / 2 */
+} tNcsKind;
+
+/* Message type -> contents size, decoded from the original's jump table (CARMA2_HW 0x0049f580,
+ * regenerable with the decoder in .agents/skills/carpocalypse2-port-verification). Types above 0x33 and
+ * the holes (0x04, 0x0b, 0x30) take the default of 4. The result is then rounded up to even. */
+static const struct {
+    tNcsKind kind;
+    int value;
+} gNet_contents_size_table[0x34] = {
+    /* 0x00 */ { NCS_CONST, 2 },
+    /* 0x01 */ { NCS_CONST, 0x7c },
+    /* 0x02 */ { NCS_CONST, 0xd8 },
+    /* 0x03 */ { NCS_CONST, 0xe4 },
+    /* 0x04 */ { NCS_CONST, 4 },
+    /* 0x05 */ { NCS_OPTION_PLUS, 4 },
+    /* 0x06 */ { NCS_CONST, 2 },
+    /* 0x07 */ { NCS_CONST, 0xf8 },
+    /* 0x08 */ { NCS_CONST, 2 },
+    /* 0x09 */ { NCS_CONST, 2 },
+    /* 0x0a */ { NCS_CONST, 8 },
+    /* 0x0b */ { NCS_CONST, 4 },
+    /* 0x0c */ { NCS_CONST, 0xf6 },
+    /* 0x0d */ { NCS_CONST, 0x82 },
+    /* 0x0e */ { NCS_CONST, 2 },
+    /* 0x0f */ { NCS_CONST, 0x10 },
+    /* 0x10 */ { NCS_OPTION, 0 },
+    /* 0x11 */ { NCS_OPTION, 0 },
+    /* 0x12 */ { NCS_CONST, 8 },
+    /* 0x13 */ { NCS_CONST, 8 },
+    /* 0x14 */ { NCS_CONST, 8 },
+    /* 0x15 */ { NCS_CONST, 8 },
+    /* 0x16 */ { NCS_CONST, 0x14 },
+    /* 0x17 */ { NCS_CONST, 0xc },
+    /* 0x18 */ { NCS_CONST, 0x38 },
+    /* 0x19 */ { NCS_CONST, 0xc },
+    /* 0x1a */ { NCS_BY_OPTION, 0 },
+    /* 0x1b */ { NCS_CONST, 0x18 },
+    /* 0x1c */ { NCS_CONST, 0x40 },
+    /* 0x1d */ { NCS_CONST, 0x68 },
+    /* 0x1e */ { NCS_CONST, 0x94 },
+    /* 0x1f */ { NCS_CONST, 0x14 },
+    /* 0x20 */ { NCS_CONST, 0x30 },
+    /* 0x21 */ { NCS_CONST, 0x38 },
+    /* 0x22 */ { NCS_CONST, 0x64 },
+    /* 0x23 */ { NCS_CONST, 0xc },
+    /* 0x24 */ { NCS_CONST, 0x30 },
+    /* 0x25 */ { NCS_CONST, 0x30 },
+    /* 0x26 */ { NCS_CONST, 0x10 },
+    /* 0x27 */ { NCS_OPTION, 0 },
+    /* 0x28 */ { NCS_CONST, 0x3c },
+    /* 0x29 */ { NCS_OPTION, 0 },
+    /* 0x2a */ { NCS_OPTION, 0 },
+    /* 0x2b */ { NCS_CONST, 0xc },
+    /* 0x2c */ { NCS_CONST, 8 },
+    /* 0x2d */ { NCS_CONST, 0x14 },
+    /* 0x2e */ { NCS_OPTION_PLUS, 0xc },
+    /* 0x2f */ { NCS_CONST, 8 },
+    /* 0x30 */ { NCS_CONST, 4 },
+    /* 0x31 */ { NCS_OPTION, 0 },
+    /* 0x32 */ { NCS_CONST, 0x20 },
+    /* 0x33 */ { NCS_CONST, 0x1c },
+};
+
+/* Invariant: NetGetContentsSize matches the original's jump table for every message type and for
+ * option values that exercise the "+ option" and odd-size rounding paths. The gameplay message
+ * (type 0x1b) used to fall through to 4 bytes although SendGameplay* write 0x18 bytes of contents. */
+static void test_net_get_contents_size_matches_jump_table(void) {
+    static const int options[] = { 0, 1, 2, 6, 0x21 };
+    int type;
+    size_t o;
+    char name[64];
+
+    for (type = 0; type < 0x34; type++) {
+        for (o = 0; o < sizeof(options) / sizeof(options[0]); o++) {
+            int option = options[o];
+            int want;
+
+            switch (gNet_contents_size_table[type].kind) {
+            case NCS_OPTION:
+                want = option;
+                break;
+            case NCS_OPTION_PLUS:
+                want = option + gNet_contents_size_table[type].value;
+                break;
+            case NCS_BY_OPTION:
+                if (option > 2) {
+                    continue; /* the original reads an uninitialised stack byte here */
+                }
+                want = option == 0 ? 0x18 : (option == 1 ? 0x24 : 0x3c);
+                break;
+            default:
+                want = gNet_contents_size_table[type].value;
+                break;
+            }
+            want += want & 1;
+            snprintf(name, sizeof(name), "NetGetContentsSize(0x%02x, %d)", type, option);
+            expect_int(name, NetGetContentsSize((tU8)type, option), want);
+        }
+    }
+    expect_int("NetGetContentsSize(0x34) default", NetGetContentsSize(0x34, 0), 4);
+    expect_int("NetGetContentsSize(0xff) default", NetGetContentsSize(0xff, 99), 4);
+}
+
+/* Hands the message allocator small private pools (the game builds them in NetInitialise). */
+static void SetUpNetMessagePools(void) {
+    int i;
+
+    gMessage_header_size = 0;
+    gMin_messages = calloc(MIN_MESSAGES_CAPACITY, sizeof(tMin_message));
+    gMid_messages = calloc(MID_MESSAGES_CAPACITY, sizeof(tMid_message));
+    gMax_messages = calloc(MAX_MESSAGES_CAPACITY, sizeof(tMax_message));
+    for (i = 0; i < MIN_MESSAGES_CAPACITY; i++) {
+        ((tNet_message*)gMin_messages[i].buffer)->contents.raw.header.type = eNetMsg_none;
+    }
+    for (i = 0; i < MID_MESSAGES_CAPACITY; i++) {
+        ((tNet_message*)gMid_messages[i].buffer)->contents.raw.header.type = eNetMsg_none;
+    }
+    for (i = 0; i < MAX_MESSAGES_CAPACITY; i++) {
+        ((tNet_message*)gMax_messages[i].buffer)->contents.raw.header.type = eNetMsg_none;
+    }
+}
+
+static void TearDownNetMessagePools(void) {
+    free(gMin_messages);
+    free(gMid_messages);
+    free(gMax_messages);
+    gMin_messages = NULL;
+    gMid_messages = NULL;
+    gMax_messages = NULL;
+}
+
+/* Invariant: a guaranteed message is "contents, then a type-5 trailer": the allocation covers the
+ * header (0x18), the contents and the 4-byte trailer, the header carries the 0xff guarantee marker, and
+ * the trailer sits straight after the contents. The five ints SendGameplay stores at message + 0x1c
+ * .. 0x2f must fit inside the allocation (type 0x1b used to be sized 4, a heap overflow). */
+static void test_net_build_guaranteed_message(void) {
+    static const struct {
+        tU8 type;
+        int option;
+        int contents;
+    } cases[] = { { 0x1b, 0, 0x18 }, { 0x0c, 0, 0xf6 }, { 0x16, 0, 0x14 }, { 0x10, 40, 40 }, { 0x1a, 2, 0x3c } };
+    size_t c;
+    char name[64];
+
+    SetUpNetMessagePools();
+    for (c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        tNet_message* m = NetBuildGuaranteedMessage(cases[c].type, cases[c].option);
+        tU8* contents;
+        int total;
+
+        snprintf(name, sizeof(name), "build type 0x%02x", cases[c].type);
+        expect_int(name, m != NULL, 1);
+        if (m == NULL) {
+            continue;
+        }
+        contents = (tU8*)&m->contents;
+        total = 0x18 + cases[c].contents + 4;
+        expect_int("guarantee marker", m->header.field_0x14, 0xff);
+        expect_int("total size", m->header.field_0x16, total);
+        expect_int("contents size byte", contents[0], cases[c].contents);
+        expect_int("contents type byte", contents[1], cases[c].type);
+        expect_int("trailer size byte", contents[cases[c].contents], 4);
+        expect_int("trailer type byte", contents[cases[c].contents + 1], 5);
+    }
+
+    /* The gameplay chunk's last int ends at message + 0x30, inside the 0x34 byte allocation. */
+    {
+        tNet_message* m = NetBuildGuaranteedMessage(0x1b, 0);
+
+        expect_int("gameplay message holds its five ints", m != NULL && m->header.field_0x16 >= 0x30, 1);
+        if (m != NULL) {
+            expect_int("gameplay total size", m->header.field_0x16, 0x34);
+        }
+    }
+    TearDownNetMessagePools();
+}
+
+/* Invariant: both sorts put players still in the game before those who left, and break score ties by
+ * last_score_index (the first player to reach the score wins). Left players order by out_of_game.
+ * Ascending sorts by score up, descending by score down. */
+static void test_net_sort_net_scores(void) {
+    struct {
+        int player_index;
+        int score;
+        int out_of_game;
+    } e[6];
+    int i;
+    int saved_index[12];
+
+    for (i = 0; i < 12; i++) {
+        saved_index[i] = gNet_players[i].last_score_index;
+        gNet_players[i].last_score_index = 100 - i;
+    }
+    /* [0] in game, score 5 ; [1] in game, score 9 ; [2] in game, score 5 (same as [0]) ;
+     * [3] left at 10 ; [4] left at 20 ; [5] in game, score -3 */
+    e[0].player_index = 0; e[0].score = 5;  e[0].out_of_game = 0;
+    e[1].player_index = 1; e[1].score = 9;  e[1].out_of_game = 0;
+    e[2].player_index = 2; e[2].score = 5;  e[2].out_of_game = 0;
+    e[3].player_index = 3; e[3].score = 50; e[3].out_of_game = 10;
+    e[4].player_index = 4; e[4].score = 60; e[4].out_of_game = 20;
+    e[5].player_index = 5; e[5].score = -3; e[5].out_of_game = 0;
+
+    expect_int("asc: lower score first", SortNetScoresAscending(&e[5], &e[0]) < 0, 1);
+    expect_int("asc: higher score last", SortNetScoresAscending(&e[1], &e[0]) > 0, 1);
+    expect_int("desc: higher score first", SortNetScoresDescending(&e[1], &e[0]) < 0, 1);
+    expect_int("desc: lower score last", SortNetScoresDescending(&e[5], &e[0]) > 0, 1);
+    expect_int("asc: score 5 tie by last_score_index (0 has the larger index)", SortNetScoresAscending(&e[0], &e[2]),
+        gNet_players[0].last_score_index - gNet_players[2].last_score_index);
+    expect_int("desc: same tie rule", SortNetScoresDescending(&e[0], &e[2]),
+        gNet_players[0].last_score_index - gNet_players[2].last_score_index);
+    expect_int("asc: in game before left", SortNetScoresAscending(&e[1], &e[3]), -2147483647);
+    expect_int("asc: left after in game", SortNetScoresAscending(&e[3], &e[1]), 0x7fffffff);
+    expect_int("desc: in game before left", SortNetScoresDescending(&e[1], &e[3]), -2147483647);
+    expect_int("desc: left after in game", SortNetScoresDescending(&e[3], &e[1]), 0x7fffffff);
+    expect_int("both left: earlier departure first", SortNetScoresAscending(&e[3], &e[4]), -10);
+    expect_int("both left: same for descending", SortNetScoresDescending(&e[4], &e[3]), 10);
+
+    qsort(e, 6, sizeof(e[0]), SortNetScoresDescending);
+    expect_int("desc order [0] best", e[0].player_index, 1);
+    expect_int("desc order [3] lowest in game", e[3].player_index, 5);
+    expect_int("desc order [4] first to leave", e[4].player_index, 3);
+    expect_int("desc order [5] last to leave", e[5].player_index, 4);
+    qsort(e, 6, sizeof(e[0]), SortNetScoresAscending);
+    expect_int("asc order [0] lowest", e[0].player_index, 5);
+    expect_int("asc order [3] best in game", e[3].player_index, 1);
+    expect_int("asc order [4] first to leave", e[4].player_index, 3);
+
+    for (i = 0; i < 12; i++) {
+        gNet_players[i].last_score_index = saved_index[i];
+    }
+}
+
+/* Invariant: AddToGuaranteeList stamps the guarantee number after the message contents, numbers
+ * entries from 1 (0 is skipped when the counter wraps), copies the 14-byte transport address, and when the
+ * list is full it recycles the oldest 10 entries plus any run of entries sharing the tenth's message,
+ * shifting the rest down. The recycled messages are marked free (type 0xff). */
+static void test_net_add_to_guarantee_list(void) {
+    static const tU8 address[14] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 };
+    tNet_message* a;
+    tNet_message* many[40];
+    tGuaranteed_message saved[200];
+    int saved_next = gNext_guarantee;
+    tU16 saved_number = gGuarantee_number;
+    int i;
+
+    memcpy(saved, gGuarantee_list, sizeof(saved));
+    SetUpNetMessagePools();
+
+    gNext_guarantee = 0;
+    gGuarantee_number = 0xffff;
+    a = NetBuildGuaranteedMessage(0x0c, 0);
+    AddToGuaranteeList(a, (void*)address, 77, NULL);
+    expect_int("entry added", gNext_guarantee, 1);
+    expect_ptr("entry message", gGuarantee_list[0].message, a);
+    expect_int("entry number stored after contents",
+        *(tU16*)((tU8*)&a->contents + ((tU8*)&a->contents)[0] + 2), 0xffff);
+    expect_int("entry number field", gGuarantee_list[0].field_0x2c, 0xffff);
+    expect_int("counter wraps past 0 to 1", gGuarantee_number, 1);
+    expect_int("entry resend period", (int)gGuarantee_list[0].resend_period, 100);
+    expect_int("entry resend time is send + 100", (int)(gGuarantee_list[0].next_resend_time - gGuarantee_list[0].send_time), 100);
+    expect_int("entry has address", gGuarantee_list[0].field_0x30, 1);
+    expect_int("entry address copied", memcmp(gGuarantee_list[0].pd_address, address, 14), 0);
+    expect_int("entry local id", (int)gGuarantee_list[0].local_id, 77);
+    expect_int("entry not yet received", (int)gGuarantee_list[0].recieved, 0);
+
+    AddToGuaranteeList(NetBuildGuaranteedMessage(0x0c, 0), NULL, 5, NULL);
+    expect_int("second entry added", gNext_guarantee, 2);
+    expect_int("second entry has no address", gGuarantee_list[1].field_0x30, 0);
+    expect_int("second entry number", gGuarantee_list[1].field_0x2c, 1);
+
+    /* Full list, all messages distinct: the oldest 10 are recycled. */
+    for (i = 0; i < 40; i++) {
+        many[i] = NetBuildGuaranteedMessage(0x0c, 0);
+    }
+    memset(gGuarantee_list, 0, sizeof(gGuarantee_list));
+    for (i = 0; i < 200; i++) {
+        gGuarantee_list[i].message = many[i % 40];
+        gGuarantee_list[i].field_0x2c = (undefined2)(1000 + i);
+    }
+    /* Make every entry's message distinct from its neighbours (i % 40 differs for adjacent i). */
+    gNext_guarantee = 200;
+    {
+        tNet_message* last = NetBuildGuaranteedMessage(0x0c, 0);
+
+        AddToGuaranteeList(last, NULL, 9, NULL);
+        expect_int("full list: 10 recycled, 1 added", gNext_guarantee, 191);
+        for (i = 0; i < 10; i++) {
+            expect_int("full list: recycled message is marked free", ((tU8*)&many[i]->contents)[1], eNetMsg_none);
+        }
+        expect_int("full list: survivor message untouched", ((tU8*)&many[10]->contents)[1], 0x0c);
+        expect_int("full list: entry 10 moved to front", gGuarantee_list[0].field_0x2c, 1010);
+        expect_ptr("full list: new entry last", gGuarantee_list[190].message, last);
+    }
+    {
+        /* Entries 9..13 share one message: all of them go (the run is consumed up to its last element). */
+        tNet_message* shared = many[0];
+        tNet_message* tenth;
+
+        memset(gGuarantee_list, 0, sizeof(gGuarantee_list));
+        for (i = 0; i < 200; i++) {
+            gGuarantee_list[i].message = many[1 + (i % 39)];
+            gGuarantee_list[i].field_0x2c = (undefined2)(2000 + i);
+        }
+        for (i = 9; i <= 13; i++) {
+            gGuarantee_list[i].message = shared;
+        }
+        gNext_guarantee = 200;
+        tenth = NetBuildGuaranteedMessage(0x0c, 0);
+        AddToGuaranteeList(tenth, NULL, 9, NULL);
+        expect_int("shared-message run recycled with the oldest ten", gNext_guarantee, 200 - 14 + 1);
+        expect_int("shared-message run: next survivor moved to front", gGuarantee_list[0].field_0x2c, 2014);
+    }
+    {
+        /* Every entry shares a message: the whole list goes, and the scan must not read past entry 199. */
+        tNet_message* only = NetBuildGuaranteedMessage(0x0c, 0);
+        tNet_message* fresh;
+
+        for (i = 0; i < 200; i++) {
+            gGuarantee_list[i].message = only;
+        }
+        gNext_guarantee = 200;
+        fresh = NetBuildGuaranteedMessage(0x0c, 0);
+        AddToGuaranteeList(fresh, NULL, 9, NULL);
+        expect_int("all-shared list is emptied then refilled", gNext_guarantee, 1);
+        expect_ptr("all-shared list new entry", gGuarantee_list[0].message, fresh);
+    }
+
+    memcpy(gGuarantee_list, saved, sizeof(saved));
+    gNext_guarantee = saved_next;
+    gGuarantee_number = saved_number;
+    TearDownNetMessagePools();
+}
+
+#if defined(_M_IX86) && defined(C2_HAVE_ASM_NET_LEAVES)
+/* ---- C-vs-asm bench for the network leaves (asm_net_leaves.c from regen_asm_net_leaves.sh) ----
+ * NOT RUN in CI: needs an x86 MSVC build and the original CARMA2_HW.EXE to generate asm_net_leaves.c. The portable
+ * companion tests above run everywhere. */
+extern int ASM_RelocateJumpTables(void);
+extern int CALL_ASM_NetGetContentsSize(int pType, int pOption);
+extern int CALL_ASM_SortNetScoresAscending(int pUnused1, int pUnused2, const void* pFirst, const void* pSecond);
+extern int CALL_ASM_SortNetScoresDescending(int pUnused1, int pUnused2, const void* pFirst, const void* pSecond);
+extern int C2_HOOK_CDECL SortNetScoresAscending(const void* pFirst, const void* pSecond);
+extern int C2_HOOK_CDECL SortNetScoresDescending(const void* pFirst, const void* pSecond);
+
+/* Invariant: the C NetGetContentsSize returns exactly the original's size for every message type and
+ * option, and both score comparators return the original's value (not just its sign) for random
+ * in-game / left-the-game mixes. */
+static void test_asm_net_leaves(void) {
+    static const int options[] = { 0, 1, 2, 3, 4, 5, 9, 100 };
+    typedef struct {
+        int player_index;
+        int score;
+        int out_of_game;
+    } tEntry;
+    int type;
+    int o;
+    int i;
+    int saved_index[12];
+
+    expect_int("jump tables relocated", ASM_RelocateJumpTables(), 0);
+
+    for (type = 0; type <= 0x33; type++) {
+        for (o = 0; o < (int)(sizeof(options) / sizeof(options[0])); o++) {
+            int option = options[o];
+            char name[48];
+
+            /* option arms of 0x1a only define 0..2 (the original aborts otherwise) */
+            if (type == 0x1a && option > 2) {
+                continue;
+            }
+            snprintf(name, sizeof(name), "NetGetContentsSize(0x%x, %d)", type, option);
+            expect_int(name, NetGetContentsSize((tU8)type, option), CALL_ASM_NetGetContentsSize(type, option));
+        }
+    }
+
+    for (i = 0; i < 12; i++) {
+        saved_index[i] = gNet_players[i].last_score_index;
+        gNet_players[i].last_score_index = (i * 7) % 5;
+    }
+    srand(99);
+    for (i = 0; i < 20000; i++) {
+        tEntry a;
+        tEntry b;
+
+        a.player_index = rand() % 12;
+        b.player_index = rand() % 12;
+        a.score = rand() % 7 - 3;
+        b.score = rand() % 7 - 3;
+        a.out_of_game = (rand() % 3 == 0) ? rand() % 5 + 1 : 0;
+        b.out_of_game = (rand() % 3 == 0) ? rand() % 5 + 1 : 0;
+        expect_int("SortNetScoresAscending", SortNetScoresAscending(&a, &b), CALL_ASM_SortNetScoresAscending(0, 0, &a, &b));
+        expect_int("SortNetScoresDescending", SortNetScoresDescending(&a, &b), CALL_ASM_SortNetScoresDescending(0, 0, &a, &b));
+    }
+    for (i = 0; i < 12; i++) {
+        gNet_players[i].last_score_index = saved_index[i];
+    }
+}
+#endif
+
 /* ---- Opponent portable arithmetic (OpponentFloatDifference / OpponentSqrt, ex-x87 helpers) ---- */
 
 /* Returns the IEEE-754 bit pattern of a double. */
@@ -1429,6 +1905,14 @@ int main(void) {
     test_character_bone_model_ar();
     test_cycle_joystick_index();
     test_net_player_id();
+    test_find_next_chunk();
+    test_net_get_contents_size_matches_jump_table();
+    test_net_build_guaranteed_message();
+    test_net_sort_net_scores();
+    test_net_add_to_guarantee_list();
+#if defined(_M_IX86) && defined(C2_HAVE_ASM_NET_LEAVES)
+    test_asm_net_leaves();
+#endif
     if (g_failed) {
         printf("element tests failed\n");
         return 1;

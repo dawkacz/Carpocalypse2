@@ -4,7 +4,9 @@
 #include "carpocalypse2_types.h"
 #include "drmem.h"
 #include "globvars.h"
+#include "globvrpb.h"
 #include "loading.h"
+#include "mainloop.h"
 #include "oppoproc.h"
 #include "trig.h"
 #include "utility.h"
@@ -23,6 +25,7 @@
 #include <string.h>
 
 extern int gCurrent_dropped_actor_index;
+extern tU32 gLost_time;
 
 /* Path separator, normally set by the platform layer (globvars.c). */
 extern const char* gDir_separator;
@@ -302,6 +305,425 @@ static void test_plane_timer_colour_and_actors(void) {
     ExpectTrue("CloneActor non-null", cloned != NULL);
     ExpectTrue("CloneActor clones child", DRActorFindRecurse(cloned, "WHEEL_FL") != NULL);
 }
+
+/* ---- utility.c leaf functions that are C2_NAKED (C body checked against the original asm by reading
+ * and, on x86 MSVC with CARMA2_HW.EXE, by asm_utility_leaves.c) ---- */
+
+/* Reference for the original's 16-bit quantisation: clamp, subtract min, scale, +0.5, truncate, all in
+ * double like the x87 stack. pScale == 0 selects the (v - min) * 65535 / (max - min) form used by
+ * DRScalarToU16; otherwise the precomputed multiplier form used by CompressMatrix34. */
+static tU16 ReferenceQuantise(float pValue, float pMin, float pMax, float pScale) {
+    double v = pValue;
+
+    if (v < (double)pMin) {
+        v = pMin;
+    } else if (v > (double)pMax) {
+        v = pMax;
+    }
+    if (pScale == 0.f) {
+        return (tU16)(int)((v - (double)pMin) * 65535.0 / ((double)pMax - (double)pMin) + 0.5);
+    }
+    return (tU16)(int)((v - (double)pMin) * (double)pScale + 0.5);
+}
+
+static float FloatFromBits(tU32 pBits) {
+    float f;
+
+    memcpy(&f, &pBits, sizeof(f));
+    return f;
+}
+
+/* Invariant: DRScalarToU16 maps [min, max] onto [0, 65535], clamps outside it, and rounds exactly like
+ * the original's double-precision x87 sequence (a float-precision port was one LSB off for ~0.15% of
+ * inputs). */
+static void test_dr_scalar_to_u16(void) {
+    int i;
+    int mismatches = 0;
+
+    ExpectInt("min", DRScalarToU16(-1.f, -1.f, 1.f), 0);
+    ExpectInt("max", DRScalarToU16(1.f, -1.f, 1.f), 65535);
+    ExpectInt("mid", DRScalarToU16(0.f, -1.f, 1.f), 32768);
+    ExpectInt("below min clamps", DRScalarToU16(-9.f, -1.f, 1.f), 0);
+    ExpectInt("above max clamps", DRScalarToU16(9.f, -1.f, 1.f), 65535);
+    ExpectInt("offset range", DRScalarToU16(150.f, 100.f, 200.f), 32768);
+
+    srand(4242);
+    for (i = 0; i < 200000; i++) {
+        float v = ((float)(rand() % 200001) / 100000.f - 1.f) * 2.5f;
+
+        if (DRScalarToU16(v, -2.5f, 2.5f) != ReferenceQuantise(v, -2.5f, 2.5f, 0.f)) {
+            mismatches++;
+        }
+    }
+    ExpectInt("matches x87-precision reference", mismatches, 0);
+}
+
+/* Invariant: CompressMatrix34 quantises the two rotation rows over [-1.1, 1.1] and the position over
+ * [-300, 300] with the original's precomputed scale factors (0x46e8b946, 0x42da7333), flags positions at or
+ * above 500 as inactive (and subtracts 1000 first), and ExpandMatrix34 inverts it to within a quantisation
+ * step. */
+static void test_compress_expand_matrix34(void) {
+    const float rot_scale = FloatFromBits(0x46e8b946u);
+    const float pos_scale = FloatFromBits(0x42da7333u);
+    br_matrix34 m;
+    br_matrix34 back;
+    tCompressed_matrix3 c;
+    int inactive;
+    int i;
+    int mismatches = 0;
+
+    memset(&m, 0, sizeof(m));
+    m.m[0][0] = 1.f;
+    m.m[1][2] = 1.f;
+    m.m[2][1] = -1.f;
+    m.m[3][0] = 12.5f;
+    m.m[3][1] = -250.25f;
+    m.m[3][2] = 299.f;
+
+    CompressMatrix34(&c, &inactive, &m);
+    ExpectInt("active", inactive, 0);
+    ExpectInt("m0.x", c.m0.v[0], ReferenceQuantise(1.f, -1.1f, 1.1f, rot_scale));
+    ExpectInt("m1.z", c.m1.v[2], ReferenceQuantise(1.f, -1.1f, 1.1f, rot_scale));
+    ExpectInt("p.y", c.p.v[1], ReferenceQuantise(-250.25f, -300.f, 300.f, pos_scale));
+
+    ExpandMatrix34(&back, &c, inactive);
+    for (i = 0; i < 12; i++) {
+        ExpectNear("round trip", ((float*)back.m)[i], ((float*)m.m)[i], 0.02);
+    }
+
+    srand(77);
+    for (i = 0; i < 100000; i++) {
+        br_matrix34 r;
+        tCompressed_matrix3 rc;
+        int k;
+        int dummy;
+
+        memset(&r, 0, sizeof(r));
+        for (k = 0; k < 3; k++) {
+            r.m[0][k] = ((float)(rand() % 2001) / 1000.f - 1.f) * 1.1f;
+            r.m[1][k] = ((float)(rand() % 2001) / 1000.f - 1.f) * 1.1f;
+            r.m[3][k] = ((float)(rand() % 60001) / 100.f - 300.f);
+        }
+        CompressMatrix34(&rc, &dummy, &r);
+        for (k = 0; k < 3; k++) {
+            mismatches += rc.m0.v[k] != ReferenceQuantise(r.m[0][k], -1.1f, 1.1f, rot_scale);
+            mismatches += rc.m1.v[k] != ReferenceQuantise(r.m[1][k], -1.1f, 1.1f, rot_scale);
+            mismatches += rc.p.v[k] != ReferenceQuantise(r.m[3][k], -300.f, 300.f, pos_scale);
+        }
+    }
+    ExpectInt("random matrices match original scale factors", mismatches, 0);
+
+    m.m[3][0] = 1100.f;
+    m.m[3][1] = 1000.f;
+    m.m[3][2] = 500.f;
+    CompressMatrix34(&c, &inactive, &m);
+    ExpectInt("inactive flag", inactive, 1);
+    ExpectInt("inactive p.x (100 -> offset)", c.p.v[0], ReferenceQuantise(100.f, -300.f, 300.f, pos_scale));
+    ExpectInt("inactive p.z (-500 clamps)", c.p.v[2], 0);
+    ExpandMatrix34(&back, &c, inactive);
+    ExpectNear("inactive expand x", back.m[3][0], 1100.f, 0.02);
+    ExpectNear("inactive expand y", back.m[3][1], 1000.f, 0.02);
+}
+
+/* Invariant: DRPlaneEquation stores the normal and the (positive, non-negated) dot product of the point and
+ * the normal; DistanceFromFace/ND compute n.p - d with the face's own normal/d. */
+static void test_plane_and_face_distance(void) {
+    br_vector4 plane;
+    br_vector3 n = { { 0.f, 0.6f, 0.8f } };
+    br_vector3 p = { { 3.f, 2.f, 1.f } };
+    tFace_ref face;
+
+    DRPlaneEquation(&plane, &n, &p);
+    ExpectNear("plane.x", plane.v[0], 0.0, 1e-6);
+    ExpectNear("plane.y", plane.v[1], 0.6, 1e-6);
+    ExpectNear("plane.z", plane.v[2], 0.8, 1e-6);
+    ExpectNear("plane.d = p.n", plane.v[3], 2.0, 1e-6);
+
+    ExpectNear("DistanceFromFaceND", DistanceFromFaceND(&p, &n, 0.5f), 1.5, 1e-6);
+
+    memset(&face, 0, sizeof(face));
+    face.normal = n;
+    face.d = 0.5f;
+    ExpectNear("DistanceFromFace", DistanceFromFace(&p, &face), 1.5, 1e-6);
+}
+
+/* Invariant: GetTotalTime returns the replay clock in replay mode, tick+period in a network game, and
+ * tick+period-lost otherwise. */
+static void test_get_total_time(void) {
+    int saved_replay = gAction_replay_mode;
+    tNet_mode saved_net = gNet_mode;
+    tU32 saved_replay_time = gLast_replay_frame_time;
+    tU32 saved_tick = gLast_tick_count;
+    tU32 saved_period = gFrame_period;
+    tU32 saved_lost = gLost_time;
+
+    gLast_replay_frame_time = 777;
+    gLast_tick_count = 1000;
+    gFrame_period = 40;
+    gLost_time = 300;
+
+    gAction_replay_mode = 0;
+    gNet_mode = eNet_mode_none;
+    ExpectInt("single player", (int)GetTotalTime(), 740);
+    gNet_mode = eNet_mode_host;
+    ExpectInt("network ignores lost time", (int)GetTotalTime(), 1040);
+    gAction_replay_mode = 1;
+    ExpectInt("replay wins over network", (int)GetTotalTime(), 777);
+
+    gAction_replay_mode = saved_replay;
+    gNet_mode = saved_net;
+    gLast_replay_frame_time = saved_replay_time;
+    gLast_tick_count = saved_tick;
+    gFrame_period = saved_period;
+    gLost_time = saved_lost;
+}
+
+/* Invariant: FindExceptionInList walks the list and matches texture_name case-insensitively, returning
+ * the first matching node or NULL. */
+static void test_find_exception_in_list(void) {
+    tMaterial_exception c = { NULL, "Cobble.PIX", 3 };
+    tMaterial_exception b = { &c, "grass.pix", 2 };
+    tMaterial_exception a = { &b, "ROAD.pix", 1 };
+
+    ExpectTrue("first, other case", FindExceptionInList("road.PIX", &a) == &a);
+    ExpectTrue("middle", FindExceptionInList("GRASS.PIX", &a) == &b);
+    ExpectTrue("last", FindExceptionInList("cobble.pix", &a) == &c);
+    ExpectTrue("prefix is not a match", FindExceptionInList("cobble", &a) == NULL);
+    ExpectTrue("longer is not a match", FindExceptionInList("cobble.pix2", &a) == NULL);
+    ExpectTrue("empty list", FindExceptionInList("road.pix", NULL) == NULL);
+}
+
+/* Invariant: MungeCommas inserts the locale separator (gMisc_strings[294][0]) every three digits counted
+ * from the right of the "%i" text. The original does not treat '-' specially, so the sign counts as a
+ * digit (a quirk the port must keep). */
+static void test_munge_commas(void) {
+    char* saved = gMisc_strings[294];
+
+    gMisc_strings[294] = (char*)",";
+    ExpectStr("0", MungeCommas(0), "0");
+    ExpectStr("999", MungeCommas(999), "999");
+    ExpectStr("1000", MungeCommas(1000), "1,000");
+    ExpectStr("1234567", MungeCommas(1234567), "1,234,567");
+    ExpectStr("100000", MungeCommas(100000), "100,000");
+    ExpectStr("-1234 (sign counts as a digit)", MungeCommas(-1234), "-1,234");
+    ExpectStr("-123456 (quirk: comma after the sign)", MungeCommas(-123456), "-,123,456");
+    gMisc_strings[294] = (char*)".";
+    ExpectStr("other separator", MungeCommas(12345), "12.345");
+    gMisc_strings[294] = saved;
+}
+
+/* Invariant: MungeMetaCharacters replaces each "@<meta>" with the replacement text, shifting the tail;
+ * after a replacement the scan skips one extra character (original quirk). */
+static void test_munge_meta_characters(void) {
+    char text[64];
+
+    strcpy(text, "Hello @n, bye");
+    MungeMetaCharacters(text, 'n', "World");
+    ExpectStr("longer replacement", text, "Hello World, bye");
+
+    strcpy(text, "a@xb");
+    MungeMetaCharacters(text, 'x', "");
+    ExpectStr("empty replacement", text, "ab");
+
+    strcpy(text, "@a and @a");
+    MungeMetaCharacters(text, 'a', "Q");
+    ExpectStr("two occurrences", text, "Q and Q");
+
+    strcpy(text, "x@b@c");
+    MungeMetaCharacters(text, 'q', "ZZ");
+    ExpectStr("other meta untouched", text, "x@b@c");
+
+    strcpy(text, "Score @s!");
+    MungeMetaCharactersNum(text, 's', -4217);
+    ExpectStr("number", text, "Score -4217!");
+
+    strcpy(text, "Key @k.");
+    MungeMetaCharactersChar(text, 'k', 'Z');
+    ExpectStr("char", text, "Key Z.");
+}
+
+/* Invariant: Colour24BitTo16Bit packs 0x00RRGGBB into the back buffer's 565 or 555 layout. */
+static void test_colour_24_to_16(void) {
+    br_pixelmap fake;
+    br_pixelmap* saved = gBack_screen;
+
+    memset(&fake, 0, sizeof(fake));
+    gBack_screen = &fake;
+
+    fake.type = BR_PMT_RGB_565;
+    ExpectInt("565 white", Colour24BitTo16Bit(0xffffff), 0xffff);
+    ExpectInt("565 red", Colour24BitTo16Bit(0xff0000), 0xf800);
+    ExpectInt("565 green", Colour24BitTo16Bit(0x00ff00), 0x07e0);
+    ExpectInt("565 blue", Colour24BitTo16Bit(0x0000ff), 0x001f);
+    ExpectInt("565 mixed", Colour24BitTo16Bit(0x80c040), 0x8608);
+
+    fake.type = BR_PMT_RGB_555;
+    ExpectInt("555 white", Colour24BitTo16Bit(0xffffff), 0x7fff);
+    ExpectInt("555 red", Colour24BitTo16Bit(0xff0000), 0x7c00);
+    ExpectInt("555 green", Colour24BitTo16Bit(0x00ff00), 0x03e0);
+    ExpectInt("555 blue", Colour24BitTo16Bit(0x0000ff), 0x001f);
+    ExpectInt("555 mixed", Colour24BitTo16Bit(0x80c040), 0x4308);
+
+    gBack_screen = saved;
+}
+
+#if defined(_M_IX86) && defined(C2_HAVE_ASM_UTILITY_LEAVES)
+/* ---- C-vs-asm bench for the utility.c leaves (asm_utility_leaves.c from regen_asm_utility_leaves.sh) ----
+ * NOT RUN in CI: needs an x86 MSVC build and the original CARMA2_HW.EXE to generate asm_utility_leaves.c. The portable
+ * companion tests above run everywhere. Not benched: MungeCommas (its asm uses raw exe data addresses for the
+ * result buffer and the "%i" format; covered by test_munge_commas only). */
+extern int CALL_ASM_DRScalarToU16(int pUnused1, int pUnused2, float pValue, float pMin, float pMax);
+extern void CALL_ASM_CompressMatrix34(tCompressed_matrix3* pDest, int* pInactive, const br_matrix34* pMatrix);
+extern void CALL_ASM_ExpandMatrix34(br_matrix34* pMatrix, const tCompressed_matrix3* pCompressed, int pInactive);
+extern void CALL_ASM_DRPlaneEquation(br_vector4* pDst, const br_vector3* pN, const br_vector3* pP);
+extern float CALL_ASM_DistanceFromFace(const br_vector3* pP, const tFace_ref* pFace);
+extern float CALL_ASM_DistanceFromFaceND(const br_vector3* pP, const br_vector3* pN, float pF);
+extern tU32 CALL_ASM_GetTotalTime(void);
+extern tMaterial_exception* CALL_ASM_FindExceptionInList(const char* pIdentifier, tMaterial_exception* pList);
+extern void CALL_ASM_MungeMetaCharacters(char* pText, char pMeta, const char* pRepl);
+extern tU16 CALL_ASM_Colour24BitTo16Bit(br_colour pColour, int pUnused);
+
+/* Float words equal exactly, or within 1e-5 absolute + 1e-4 relative (the original keeps intermediates on
+ * the x87 stack). */
+static int FloatClose(float pGot, float pWant) {
+    return fabs((double)pGot - (double)pWant) <= 1e-5 + 1e-4 * fabs((double)pWant);
+}
+
+/* Invariant: every benched utility.c leaf produces the original's result for random valid inputs: integer
+ * results (quantisation, flags, colours, strings, list nodes, time) identically, float results within x87
+ * noise. */
+static void test_asm_utility_leaves(void) {
+    int i;
+    int k;
+    br_pixelmap fake;
+    br_pixelmap* saved_screen = gBack_screen;
+    int saved_replay = gAction_replay_mode;
+    tNet_mode saved_net = gNet_mode;
+
+    memset(&fake, 0, sizeof(fake));
+    srand(2024);
+
+    for (i = 0; i < 200000; i++) {
+        float v = ((float)(rand() % 300001) / 100000.f - 1.5f) * 2.5f;
+        ExpectInt("DRScalarToU16", DRScalarToU16(v, -2.5f, 2.5f), CALL_ASM_DRScalarToU16(0, 0, v, -2.5f, 2.5f) & 0xffff);
+    }
+
+    for (i = 0; i < 20000; i++) {
+        br_matrix34 m;
+        br_matrix34 back_c;
+        br_matrix34 back_asm;
+        tCompressed_matrix3 c_c;
+        tCompressed_matrix3 c_asm;
+        int inactive_c = -1;
+        int inactive_asm = -2;
+
+        for (k = 0; k < 12; k++) {
+            ((float*)m.m)[k] = ((float)(rand() % 20001) / 10000.f - 1.f) * 1.1f;
+        }
+        for (k = 0; k < 3; k++) {
+            m.m[3][k] = (float)(rand() % 140000) / 100.f - 300.f + ((rand() % 4 == 0) ? 1000.f : 0.f);
+        }
+        m.m[3][0] = (rand() % 4 == 0) ? 500.f + (float)(rand() % 300) : m.m[3][0];
+        CompressMatrix34(&c_c, &inactive_c, &m);
+        CALL_ASM_CompressMatrix34(&c_asm, &inactive_asm, &m);
+        ExpectInt("CompressMatrix34 inactive", inactive_c, inactive_asm);
+        ExpectTrue("CompressMatrix34 words", memcmp(&c_c, &c_asm, sizeof(c_c)) == 0);
+
+        ExpandMatrix34(&back_c, &c_c, inactive_c);
+        CALL_ASM_ExpandMatrix34(&back_asm, &c_c, inactive_c);
+        for (k = 0; k < 12; k++) {
+            ExpectTrue("ExpandMatrix34", FloatClose(((float*)back_c.m)[k], ((float*)back_asm.m)[k]));
+        }
+    }
+
+    for (i = 0; i < 20000; i++) {
+        br_vector3 n;
+        br_vector3 p;
+        br_vector4 plane_c;
+        br_vector4 plane_asm;
+        tFace_ref face;
+        float d = (float)(rand() % 2001) / 100.f - 10.f;
+
+        for (k = 0; k < 3; k++) {
+            n.v[k] = (float)(rand() % 2001) / 1000.f - 1.f;
+            p.v[k] = (float)(rand() % 20001) / 100.f - 100.f;
+        }
+        DRPlaneEquation(&plane_c, &n, &p);
+        CALL_ASM_DRPlaneEquation(&plane_asm, &n, &p);
+        for (k = 0; k < 4; k++) {
+            ExpectTrue("DRPlaneEquation", FloatClose(plane_c.v[k], plane_asm.v[k]));
+        }
+        memset(&face, 0, sizeof(face));
+        face.normal = n;
+        face.d = d;
+        ExpectTrue("DistanceFromFace", FloatClose(DistanceFromFace(&p, &face), CALL_ASM_DistanceFromFace(&p, &face)));
+        ExpectTrue("DistanceFromFaceND", FloatClose(DistanceFromFaceND(&p, &n, d), CALL_ASM_DistanceFromFaceND(&p, &n, d)));
+    }
+
+    for (i = 0; i < 8; i++) {
+        gAction_replay_mode = i & 1;
+        gNet_mode = (i & 2) ? eNet_mode_host : eNet_mode_none;
+        gLast_replay_frame_time = 1000 + i;
+        gLast_tick_count = 5000 + i * 3;
+        gFrame_period = 33 + i;
+        gLost_time = 17 * i;
+        ExpectInt("GetTotalTime", (int)GetTotalTime(), (int)CALL_ASM_GetTotalTime());
+    }
+    gAction_replay_mode = saved_replay;
+    gNet_mode = saved_net;
+
+    {
+        static const char* names[] = { "ROAD.pix", "Grass.PIX", "cobble.pix", "x" };
+        static const char* queries[] = { "road.pix", "GRASS.pix", "COBBLE.PIX", "cobble", "x", "xx", "", "road.pixx" };
+        tMaterial_exception list[4];
+
+        for (k = 0; k < 4; k++) {
+            list[k].next = (k < 3) ? &list[k + 1] : NULL;
+            list[k].texture_name = (char*)names[k];
+            list[k].flags = k;
+        }
+        for (k = 0; k < (int)(sizeof(queries) / sizeof(queries[0])); k++) {
+            ExpectTrue("FindExceptionInList", FindExceptionInList(queries[k], list) == CALL_ASM_FindExceptionInList(queries[k], list));
+        }
+        ExpectTrue("FindExceptionInList NULL", FindExceptionInList("x", NULL) == CALL_ASM_FindExceptionInList("x", NULL));
+    }
+
+    {
+        static const struct { const char* text; char meta; const char* repl; } cases[] = {
+            { "Hello @n, bye", 'n', "World" },
+            { "a@xb", 'x', "" },
+            { "@a and @a", 'a', "Q" },
+            { "x@b@c", 'q', "ZZ" },
+            { "@@a@a@a", 'a', "123456" },
+            { "no meta here", 'a', "long replacement" },
+            { "tail@", 'a', "ZZ" },
+        };
+        char buf_c[96];
+        char buf_asm[96];
+
+        for (k = 0; k < (int)(sizeof(cases) / sizeof(cases[0])); k++) {
+            memset(buf_c, 0x55, sizeof(buf_c));
+            memset(buf_asm, 0x55, sizeof(buf_asm));
+            strcpy(buf_c, cases[k].text);
+            strcpy(buf_asm, cases[k].text);
+            MungeMetaCharacters(buf_c, cases[k].meta, cases[k].repl);
+            CALL_ASM_MungeMetaCharacters(buf_asm, cases[k].meta, cases[k].repl);
+            ExpectTrue("MungeMetaCharacters", memcmp(buf_c, buf_asm, sizeof(buf_c)) == 0);
+        }
+    }
+
+    gBack_screen = &fake;
+    for (k = 0; k < 2; k++) {
+        fake.type = k ? BR_PMT_RGB_555 : BR_PMT_RGB_565;
+        for (i = 0; i < 20000; i++) {
+            br_colour c = (br_colour)(((unsigned)rand() << 8) ^ (unsigned)rand()) & 0xffffff;
+
+            ExpectInt("Colour24BitTo16Bit", Colour24BitTo16Bit(c), CALL_ASM_Colour24BitTo16Bit(c, 0) & 0xffff);
+        }
+    }
+    gBack_screen = saved_screen;
+}
+#endif
 
 /* ---- world.c / world2.c / loading.c: enum callbacks and net-message layouts ---- */
 
@@ -780,6 +1202,17 @@ static const tTest g_tests[] = {
     { "navigation_arithmetic", test_navigation_arithmetic },
     { "navigation_compare_and_truncate", test_navigation_compare_and_truncate },
     { "dr_matrix34_t_apply_p", test_dr_matrix34_t_apply_p },
+    { "dr_scalar_to_u16", test_dr_scalar_to_u16 },
+    { "compress_expand_matrix34", test_compress_expand_matrix34 },
+    { "plane_and_face_distance", test_plane_and_face_distance },
+    { "get_total_time", test_get_total_time },
+    { "find_exception_in_list", test_find_exception_in_list },
+    { "munge_commas", test_munge_commas },
+    { "munge_meta_characters", test_munge_meta_characters },
+    { "colour_24_to_16", test_colour_24_to_16 },
+#if defined(_M_IX86) && defined(C2_HAVE_ASM_UTILITY_LEAVES)
+    { "asm_utility_leaves", test_asm_utility_leaves },
+#endif
 #if defined(_M_IX86)
     { "asm_fast_trig", test_asm_fast_trig },
     { "asm_dr_matrix_rotations", test_asm_dr_matrix_rotations },

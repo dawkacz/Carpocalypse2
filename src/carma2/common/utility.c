@@ -4491,15 +4491,17 @@ void C2_NAKED C2_HOOK_FASTCALL DRVector3Diminish(br_vector3* pV1, const br_vecto
 // FUNCTION: CARMA2_HW 0x00516410
 tU16 C2_NAKED C2_HOOK_FASTCALL DRScalarToU16(float pValue, float pMin, float pMax) {
 #ifndef CARPOCALYPSE2_MATCHING
-    float scaled;
+    double value = pValue;
 
-    if (pValue < pMin) {
-        pValue = pMin;
-    } else if (pValue > pMax) {
-        pValue = pMax;
+    /* The original keeps every intermediate on the x87 stack (53-bit precision): clamp, subtract the
+     * minimum, multiply by 65535, divide by the range, add 0.5, truncate. Doing this in float rounded
+     * differently and was one LSB off for about 0.15% of inputs. */
+    if (value < (double)pMin) {
+        value = pMin;
+    } else if (value > (double)pMax) {
+        value = pMax;
     }
-    scaled = (pValue - pMin) * 65535.0f / (pMax - pMin);
-    return (tU16)(scaled + 0.5f);
+    return (tU16)(int)((value - (double)pMin) * 65535.0 / ((double)pMax - (double)pMin) + 0.5);
 #else
     __asm {
             fld dword ptr [esp + 4]
@@ -4808,6 +4810,38 @@ void C2_NAKED C2_HOOK_FASTCALL ExpandVector3(br_vector3* pDest, const tCompresse
 #endif
 }
 
+/* Bit patterns of the two 16-bit-per-unit scale factors the original CompressMatrix34 multiplies by
+ * (floats at CARMA2_HW 0x0058b2e4 = 65535 / 2.2 and 0x0058b2f0 = 65535 / 600). Unlike CompressVector3 it does
+ * not divide by the range, so the quantisation can differ by one LSB from DRScalarToU16's. */
+static const tU32 kCompressMatrixRotationScaleBits = 0x46e8b946u;
+static const tU32 kCompressMatrixPositionScaleBits = 0x42da7333u;
+static float ScaleFromBits(tU32 pBits) {
+    float f;
+
+    memcpy(&f, &pBits, sizeof(f));
+    return f;
+}
+
+#define kCompressMatrixRotationScale (ScaleFromBits(kCompressMatrixRotationScaleBits))
+#define kCompressMatrixPositionScale (ScaleFromBits(kCompressMatrixPositionScaleBits))
+
+/* Quantises the three components of pSrc to 16 bits the way the original CompressMatrix34 does: clamp to
+ * [pMin, pMax], subtract pMin, multiply by pScale, add 0.5, truncate, all in double (x87 53-bit). */
+static void CompressScalarWithScale3(tCompressed_vector3* pDest, const br_vector3* pSrc, float pMin, float pMax, float pScale) {
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        double value = pSrc->v[i];
+
+        if (value < (double)pMin) {
+            value = pMin;
+        } else if (value > (double)pMax) {
+            value = pMax;
+        }
+        pDest->v[i] = (tU16)(int)((value - (double)pMin) * (double)pScale + 0.5);
+    }
+}
+
 // FUNCTION: CARMA2_HW 0x005165e0
 void C2_NAKED C2_HOOK_FASTCALL CompressMatrix34(tCompressed_matrix3* pCompressed_matrix3, int* pInactive, const br_matrix34* pMatrix) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -4823,9 +4857,9 @@ void C2_NAKED C2_HOOK_FASTCALL CompressMatrix34(tCompressed_matrix3* pCompressed
         *pInactive = 0;
         BrVector3Copy(&pos, (const br_vector3*)pMatrix->m[3]);
     }
-    CompressVector3(&pCompressed_matrix3->m0, (const br_vector3*)pMatrix->m[0], -1.1f, 1.1f);
-    CompressVector3(&pCompressed_matrix3->m1, (const br_vector3*)pMatrix->m[1], -1.1f, 1.1f);
-    CompressVector3(&pCompressed_matrix3->p, &pos, -300.0f, 300.0f);
+    CompressScalarWithScale3(&pCompressed_matrix3->m0, (const br_vector3*)pMatrix->m[0], -1.1f, 1.1f, kCompressMatrixRotationScale);
+    CompressScalarWithScale3(&pCompressed_matrix3->m1, (const br_vector3*)pMatrix->m[1], -1.1f, 1.1f, kCompressMatrixRotationScale);
+    CompressScalarWithScale3(&pCompressed_matrix3->p, &pos, -300.0f, 300.0f, kCompressMatrixPositionScale);
 #else
     __asm {
             sub esp, 0xc
