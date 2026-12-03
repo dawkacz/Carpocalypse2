@@ -161,6 +161,13 @@ endif()
 
 if(NOT CARPOCALYPSE2_MATCHING)
     enable_testing()
+    # Regression tests for the C-vs-asm bench generator (entry-thunk calling convention, harvest checks).
+    # Plain Python 3, no game data or compiler involved; skipped where there is no interpreter.
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME asm_extract_tests
+                 COMMAND ${Python3_EXECUTABLE} -W ignore "${CMAKE_CURRENT_SOURCE_DIR}/../tests/asm_extract_tests.py")
+    endif()
     # Shared assertion helpers and runner for every c2_*_tests executable (tests/test_harness.h).
     add_library(c2_test_harness STATIC ../tests/test_harness.c)
     # c2_all_tests builds every suite: `cmake --build <dir> --target c2_all_tests && ctest --test-dir <dir>`.

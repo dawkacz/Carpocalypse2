@@ -154,24 +154,60 @@ class HarvestedImage:
 
     WINDOW = re.compile(r"static const unsigned char ORIG_([0-9a-f]{8})\[(\d+)\] = \{([0-9,]*)\};")
 
-    def __init__(self, paths):
+    MATCH_DATA = re.compile(r"const unsigned char gMatch\w+?_([0-9a-f]{8})\[(\d+)\] = \{([^}]*)\};")
+
+    def __init__(self, paths, exclude=(), globals_file=None):
         import glob
-        self.bytes, self.missing = {}, set()
+        self.bytes, self.source, self.missing = {}, {}, set()
+        skipped = {os.path.abspath(f) for pattern in exclude for f in glob.glob(pattern)}
         for pattern in paths:
             for path in sorted(glob.glob(pattern)):
-                for m in self.WINDOW.finditer(open(path, encoding="latin-1").read()):
-                    va, data = int(m.group(1), 16), [int(b) for b in m.group(3).split(",")]
-                    start = va - len(data) // 2
-                    for k, b in enumerate(data):
-                        old = self.bytes.setdefault(start + k, b)
-                        if old != b:
-                            sys.exit("harvested exe bytes disagree at 0x%x (%s)" % (start + k, path))
+                if os.path.abspath(path) in skipped:
+                    continue
+                text = open(path, encoding="latin-1").read()
+                for m in self.WINDOW.finditer(text):
+                    data = [int(b) for b in m.group(3).split(",")]
+                    self.add(int(m.group(1), 16) - len(data) // 2, data, path)
+        if globals_file and os.path.exists(globals_file):
+            # matching_globals.c holds the original bytes of every gMatch* symbol: exact data, not windows
+            for m in self.MATCH_DATA.finditer(open(globals_file, encoding="latin-1").read()):
+                data = [int(b, 16) for b in m.group(3).replace(" ", "").split(",") if b]
+                self.add(int(m.group(1), 16), data, globals_file)
+
+    def add(self, start, data, path):
+        for k, b in enumerate(data):
+            old = self.bytes.setdefault(start + k, b)
+            self.source.setdefault(start + k, path)
+            if old != b:
+                hint = ""
+                if 0 in (old, b):
+                    hint = ("; a zero on one side usually means that harvest had no data there (its "
+                            "windows are zero-filled): leave the bad bench out with --orig-exclude '<file>'")
+                sys.exit("harvested exe bytes disagree at 0x%x: 0x%02x in %s, 0x%02x in %s%s"
+                         % (start + k, old, self.source[start + k], b, path, hint))
+
+    def extent(self, va):
+        """How many consecutive original bytes from va the harvest knows (the rest reads as zeros)."""
+        n = 0
+        while va + n in self.bytes:
+            n += 1
+        return n
+
+    def covered(self, va, width=8):
+        return all(a in self.bytes for a in range(va, va + width))
+
+    def require(self, va, width=8):
+        """Note that the asm reads `width` bytes at va; an address outside every harvested window would
+        otherwise be copied as zeros (around() fills what the harvest lacks), so it is recorded in
+        `missing` and the run fails."""
+        if not self.covered(va, width):
+            self.missing.add(va)
 
     def contains(self, va):
         # the exe image spans 0x400000..0x800000; anything else is a float bit pattern or a size
         if not 0x580000 <= va < 0x800000:
             return False
-        if all(a in self.bytes for a in range(va, va + 8)):
+        if self.covered(va):
             return True
         self.missing.add(va)
         return False
@@ -180,10 +216,12 @@ class HarvestedImage:
         return bytes(self.bytes.get(a, 0) for a in range(va - ORIG_SPAN, va + ORIG_SPAN))
 
 
-def orig_ref(exe, va):
+def orig_ref(exe, va, width=8):
     """Symbol expression standing for original address va: the middle of a copy of the exe's bytes
     there, so the asm can index forwards and backwards from it (tables addressed through an interior
     pointer, e.g. `[eax*4 + 0x6610c8]` = sine table - 180 entries)."""
+    if hasattr(exe, "require"):
+        exe.require(va, width)
     ORIG_USED.setdefault(va, exe.around(va))
     return "ORIG_%08x + 0x%x" % (va, ORIG_SPAN)
 
@@ -193,8 +231,7 @@ def decode_emits(lines, fn, exe):
     `dc 0d 18 b2 58 00` = fmul qword ptr [0x58b218]) read ORIGINAL addresses; rewrite those
     instructions as text pointing at copied exe bytes. This changes the byte layout, so it is only
     safe in functions without relocated jump tables (warned about)."""
-    from capstone import Cs, CS_ARCH_X86, CS_MODE_32
-    md = Cs(CS_ARCH_X86, CS_MODE_32)
+    md = None
     out, i = [], 0
     while i < len(lines):
         if not re.match(r"\s*_emit 0x", lines[i]):
@@ -206,6 +243,15 @@ def decode_emits(lines, fn, exe):
             run.append(lines[i])
             i += 1
         data = bytes(int(l.split()[1], 16) for l in run)
+        if md is None:
+            # Capstone is only needed once a function actually contains an `_emit` run, so extraction of
+            # asm without them (and the portable ctest suite that exercises it) works without capstone.
+            try:
+                from capstone import Cs, CS_ARCH_X86, CS_MODE_32
+            except ImportError:
+                sys.exit("%s: the asm contains `_emit` byte runs, which need the capstone module to decode "
+                         "(pip install capstone)" % fn)
+            md = Cs(CS_ARCH_X86, CS_MODE_32)
         insns = list(md.disasm(data, 0))
         if sum(x.size for x in insns) != len(data) or not any(
                 re.search(r"\[0x[0-9a-f]{6,8}\]|\+ 0x[0-9a-f]{6,8}\]", x.op_str) for x in insns):
@@ -223,16 +269,41 @@ def decode_emits(lines, fn, exe):
     return out
 
 
-MATCH_SYM = re.compile(r"\bgMatch[A-Za-z]*_([0-9a-fA-F]{8})\b")
+MATCH_SYM = re.compile(r"\bgMatch([A-Za-z]*)_([0-9a-fA-F]{8})\b")
+DEFAULT_GLOBALS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..",
+                               "src", "carma2", "common", "matching_globals.c")
+MATCH_WIDTH = {"Float": 4, "Double": 8}  # bytes the asm reads through a gMatch<Kind>_ symbol (else 1)
 RAW_MEM = re.compile(r"(\[[^\]]*?)(?<![\w$])0x([0-9a-fA-F]{6,8})(?=\s*\])")
+
+
+INDEXED_MATCH = re.compile(r"\[[^\]]*\b(?:e[abcd]x|e[sd]i|ebp)\b[^\]]*\bgMatch[A-Za-z]*_([0-9a-fA-F]{8})\b"
+                           r"|\[[^\]]*\bgMatch[A-Za-z]*_([0-9a-fA-F]{8})\b[^\]]*\b(?:e[abcd]x|e[sd]i|ebp)\b")
+RAW_MAP = {}  # original address -> native symbol expression, from --raw (wins over copied exe bytes)
+
+
+def warn_indexed_harvest(line, fn, exe):
+    """`[esi + gMatchData_X]` walks a table whose length the asm does not state. A harvest only knows the
+    bytes of matching_globals.c's gMatch array and the bench windows around X; past them the copy is
+    zeros, so a bench can fail (or pass) for reasons that are not in the port. The exe has the table."""
+    if not isinstance(exe, HarvestedImage):
+        return
+    m = INDEXED_MATCH.search(line)
+    if m:
+        va = int(m.group(1) or m.group(2), 16)
+        if va not in RAW_MAP:
+            print("warning: %s: indexed read of the table at 0x%x, of which only %d bytes are known from the "
+                  "harvest (the rest is zero-filled): %s; use --exe, or --raw 0x%x=<native table>"
+                  % (fn, va, exe.extent(va), line.strip(), va), file=sys.stderr)
 
 
 def resolve_original_data(line, fn, exe):
     """Matching-only gMatch*_ADDR symbols are dummy arrays in the native build, and raw original
-    addresses mean nothing there: point both at copied exe bytes."""
+    addresses mean nothing there: point both at copied exe bytes (or at the --raw symbol)."""
     if "_emit" in line:
         return line
-    line = MATCH_SYM.sub(lambda m: orig_ref(exe, int(m.group(1), 16)), line)
+    warn_indexed_harvest(line, fn, exe)
+    line = MATCH_SYM.sub(lambda m: RAW_MAP.get(int(m.group(2), 16)) or
+                         orig_ref(exe, int(m.group(2), 16), MATCH_WIDTH.get(m.group(1), 1)), line)
     line = RAW_MEM.sub(lambda m: m.group(1) + orig_ref(exe, int(m.group(2), 16))
                        if exe.contains(int(m.group(2), 16)) else m.group(0), line)
 
@@ -320,9 +391,64 @@ def calls_in(body):
     return out - SKIP_CALLS
 
 
-def thunks(thunk_specs, entry_specs):
+def ret_operands(body):
+    """Stack bytes popped by each `ret` of an asm body, in source order: 0 for a bare `ret` (the caller
+    cleans up: cdecl), N for `ret N` (the callee pops N bytes: stdcall / fastcall). `_emit 0xc3` /
+    `_emit 0xc2 lo hi` count too. A body can hold the code of a neighbouring original function after
+    its own (see FUN_004227a0), so the list may mix forms."""
+    out, emit = [], []
+    for line in body:
+        m = re.match(r"\s*ret(?:\s+(0x[0-9a-fA-F]+|\d+))?\s*$", line)
+        if m:
+            out.append(int(m.group(1), 0) if m.group(1) else 0)
+        e = re.match(r"\s*_emit (0x[0-9a-fA-F]{1,2})\s*$", line)
+        emit = emit + [int(e.group(1), 16)] if e else []
+        if emit[-1:] == [0xc3] and len(emit) == 1:
+            out.append(0)
+        elif len(emit) == 3 and emit[0] == 0xc2:
+            out.append(emit[1] | emit[2] << 8)
+    return out
+
+
+def entry_convention(name, n, body, forced=None):
+    """Who removes the n stack dwords that CALL_ASM_<name> pushes before calling ASM_<name>?
+    Returns "callee" (the asm ends in `ret 4n`: stdcall or fastcall, both pop their own arguments) or
+    "cdecl" (bare `ret`: the generated thunk must `add esp, 4n` itself, or every call leaks 4n bytes of
+    stack and the cdecl caller's own cleanup then lands in the wrong place). Inferred from the asm's
+    `ret`s unless forced (`NAME=N:cdecl` / `NAME=N:callee`); exits when the asm contradicts n."""
+    rets = ret_operands(body)
+    shown = ", ".join("ret" + (" %d" % r if r else "") for r in rets) or "no ret"
+    if forced:
+        if forced == "cdecl" and rets and any(r for r in rets) and 0 not in rets:
+            sys.exit("--entry %s=%d:cdecl, but the asm pops its arguments (%s)" % (name, n, shown))
+        if forced == "callee" and n and rets and 4 * n not in rets:
+            sys.exit("--entry %s=%d:callee, but the asm does not `ret %d` (%s)" % (name, n, 4 * n, shown))
+        return forced
+    if n == 0:
+        if any(rets):
+            sys.exit("--entry %s=0 pushes no stack arguments, but the asm pops some (%s): give the real "
+                     "number of stack dwords" % (name, shown))
+        return "callee"
+    callee, cdecl = 4 * n in rets, 0 in rets
+    if callee and cdecl:
+        first = next(r for r in rets if r in (0, 4 * n))
+        print("warning: %s: the asm has both `ret` and `ret %d` (%s); using the first, %s"
+              % (name, 4 * n, shown, "ret" if first == 0 else "ret %d" % first), file=sys.stderr)
+        return "cdecl" if first == 0 else "callee"
+    if callee:
+        return "callee"
+    if cdecl:
+        print("note: %s: the asm ends in a bare `ret` (cdecl): CALL_ASM_%s cleans its %d stack dwords"
+              % (name, name, n), file=sys.stderr)
+        return "cdecl"
+    sys.exit("--entry %s=%d: the asm returns with %s, which is neither `ret` nor `ret %d`; fix N, or say "
+             "who cleans the stack with %s=%d:cdecl / :callee" % (name, n, shown, 4 * n, name, n))
+
+
+def thunks(thunk_specs, entry_specs, bodies):
     """Calling-convention bridges between the original fastcall asm and native cdecl C.
-    Copying the N stack args: each `push [esp + k]` moves esp by 4, so the same k reaches the next one."""
+    Copying the N stack args: each `push [esp + k]` moves esp by 4, so the same k reaches the next one.
+    `bodies` maps each extracted function to its asm lines (entry_convention reads the `ret`s)."""
     out = []
     for spec in thunk_specs:
         name, n = spec.split("=")
@@ -334,11 +460,22 @@ def thunks(thunk_specs, entry_specs):
                 "    add esp, %d" % (4 * (n + 2)), "    ret %d" % (4 * n) if n else "    ret", "}", "}"]
     for spec in entry_specs:
         name, n = spec.split("=")
+        forced = None
+        if ":" in n:
+            n, forced = n.split(":")
+            if forced not in ("cdecl", "callee"):
+                sys.exit("--entry %s: unknown convention %r (use cdecl or callee)" % (spec, forced))
         n = int(n)
+        if name not in bodies:
+            sys.exit("--entry %s: no asm was extracted for it" % name)
+        conv = entry_convention(name, n, bodies[name], forced)
         out += ["__declspec(naked) int CALL_ASM_%s(void) {" % name, "__asm {",
                 "    mov ecx, dword ptr [esp + 4]", "    mov edx, dword ptr [esp + 8]"]
         out += ["    push dword ptr [esp + %d]" % (8 + 4 * n)] * n
-        out += ["    call ASM_%s" % name, "    ret", "}", "}"]
+        out += ["    call ASM_%s" % name]
+        if conv == "cdecl" and n:
+            out += ["    add esp, %d" % (4 * n)]
+        out += ["    ret", "}", "}"]
     return out
 
 
@@ -353,9 +490,17 @@ def main():
     ap.add_argument("--thunk", action="append", default=[], metavar="NAME=N",
                     help="C-only fastcall callee taking ECX, EDX and N stack dwords: the asm calls a generated "
                          "FC_NAME bridge to the native cdecl NAME(ecx, edx, stack...)")
-    ap.add_argument("--raw", action="append", default=[], metavar="0xADDR=NAME",
-                    help="map a raw original data address the asm uses as a number (one with no "
-                         "// GLOBAL marker, e.g. a string) to a symbol you define in your driver")
+    ap.add_argument("--raw", action="append", default=[], metavar="0xADDR=NAME[+K]",
+                    help="map an original data address (a raw number with no // GLOBAL marker, e.g. a "
+                         "string, or a gMatch*_ADDR symbol) to a native symbol, optionally plus a byte "
+                         "offset, that you or the port define: use it for a table the harvest cannot "
+                         "supply in full")
+    ap.add_argument("--orig-exclude", metavar="GLOB", action="append", default=[],
+                    help="with --orig-from-benches: leave these benches out of the harvest (one that holds "
+                         "zero-filled bytes where its own harvest had no data contradicts the others)")
+    ap.add_argument("--orig-globals", metavar="FILE", default=DEFAULT_GLOBALS,
+                    help="with --orig-from-benches: also take the original bytes of the gMatch* symbols from "
+                         "this file (default: src/carma2/common/matching_globals.c)")
     ap.add_argument("--exe", metavar="PATH",
                     help="original CARMA2_HW.EXE: resolve original absolute data addresses (raw numbers, "
                          "_emit-encoded operands, matching-only gMatch*_ADDR symbols) to copies of its bytes")
@@ -363,9 +508,12 @@ def main():
                     help="no exe at hand: take original bytes from the ORIG_ windows already embedded in "
                          "committed benches (e.g. '../tests/asm_*.c'); addresses outside them are listed "
                          "and left raw. Prefer --exe whenever the exe is available")
-    ap.add_argument("--entry", action="append", default=[], metavar="NAME=N",
+    ap.add_argument("--entry", action="append", default=[], metavar="NAME=N[:cdecl|:callee]",
                     help="generate cdecl `int CALL_ASM_NAME(a1, a2, s1..sN)` that calls ASM_NAME with "
-                         "a1/a2 in ECX/EDX and N stack dwords, so C code can call the original asm")
+                         "a1/a2 in ECX/EDX and N stack dwords, so C code can call the original asm. "
+                         "The thunk cleans the N dwords itself when the asm is cdecl (bare `ret`) and "
+                         "leaves them to the asm when it ends in `ret 4N` (stdcall/fastcall); which one "
+                         "is read from the asm, or forced with the :cdecl / :callee suffix")
     a = ap.parse_args()
 
     srcs = [open(f, encoding="latin-1").read().split("\n") for f in a.source.split(",")]
@@ -393,23 +541,29 @@ def main():
     for spec in a.raw:
         addr, name = spec.split("=")
         globals_by_addr[int(addr, 16)] = name
+        RAW_MAP[int(addr, 16)] = name
     exe = None
     if a.mode == "harness":
         if a.exe:
             exe = OriginalExe(a.exe)
         elif a.orig_from_benches:
-            exe = HarvestedImage(a.orig_from_benches)
+            exe = HarvestedImage(a.orig_from_benches, a.orig_exclude, a.orig_globals)
     tnames = [t.split("=")[0] for t in a.thunk]
     thunked = re.compile(r"(\b(?:call|offset)\s+)(%s)\b" % "|".join(map(re.escape, tnames))) if tnames else None
     bodies, external_calls = [], set()
-    data = set(spec.split("=")[1] for spec in a.raw)
+    data = set(re.split(r"[+-]", spec.split("=")[1])[0] for spec in a.raw)
     for fn in names:
-        external_calls |= calls_in(raw[fn]) - set(names)
+        # a recursive call is `call L<own original address>`; MSVC resolves it to the function's entry
+        # label, clang's MS inline asm does not (undefined symbol), so call ASM_<fn> by name instead
+        own = "L%08x" % ORIG_ADDR[fn] if fn in ORIG_ADDR else None
+        external_calls |= calls_in(raw[fn]) - set(names) - {own}
         body = []
         src_lines = decode_emits(raw[fn], fn, exe) if exe else raw[fn]
         for line in src_lines:
             if not re.match(r"\s*call\s", line):
                 data.update(re.findall(r"\b(g[A-Za-z_0-9]+)\b", line))
+            if own:
+                line = re.sub(r"(\bcall\s+)%s\b" % own, lambda m: m.group(1) + fn, line)
             line = original_esp_operand(original_padding(rename.sub(lambda m: "ASM_" + m.group(1), line)))
             if a.mode == "harness":
                 line = symbolize_globals(line, fn, globals_by_addr)
@@ -439,15 +593,16 @@ def main():
     out += [l for l in jt if l.startswith("void* JT_")]
     for fn, body in bodies:
         out += ["__declspec(naked) void ASM_%s(void) {" % fn, "__asm {"] + body + ["}", "}"]
-    out += thunks(a.thunk, a.entry)
+    out += thunks(a.thunk, a.entry, dict(raw))
     if a.mode == "harness" and JUMP_TABLES:  # no tables: no function, so two harnesses can link together
         out += [l for l in jt if not l.startswith("void* JT_")]
+    if isinstance(exe, HarvestedImage) and exe.missing:
+        # nothing is written: a file with zero-filled constants would link and run, quietly wrong
+        sys.exit("error: original addresses not in any harvested window (%s not written; regenerate with "
+                 "--exe): %s" % (a.output, ", ".join("0x%x" % v for v in sorted(exe.missing))))
     open(a.output, "w", encoding="latin-1", newline="\r\n").write("\n".join(out) + "\n")
 
     print("wrote %s: %d functions, %d data symbols" % (a.output, len(names), len(data)))
-    if isinstance(exe, HarvestedImage) and exe.missing:
-        sys.exit("error: original addresses not in any harvested window (left raw; regenerate with --exe): "
-                 + ", ".join("0x%x" % v for v in sorted(exe.missing)))
     if external_calls and a.mode == "harness":
         print("calls to functions not extracted (check their calling convention): " + ", ".join(sorted(external_calls)))
 
