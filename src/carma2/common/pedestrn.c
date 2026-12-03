@@ -5534,7 +5534,8 @@ void C2_NAKED C2_HOOK_FASTCALL SetCharacterDirection(tPed_character_instance* pP
     OrthogonalVector(&local_138, &local_114, &local_fc);
     BrVector3Normalise(&local_120, &local_138);
     DRMatrix34RotateCos(&pPed->field_0x8c, &local_120, BrVector3Dot(&local_fc, &local_114));
-    BrVector3Set(&local_138, -norm_up.v[0], 0.f, norm_up.v[2]);
+    /* retail 0x40ad0e: the axis is (up.z, 0, -up.x), i.e. y x up (sign and component order matter) */
+    BrVector3Set(&local_138, norm_up.v[2], 0.f, -norm_up.v[0]);
     BrVector3Normalise(&local_120, &local_138);
     local_120.v[1] = 0.0;
     DRMatrix34RotateCos(&local_60, &local_120, norm_up.v[1]);
@@ -7965,20 +7966,22 @@ void C2_NAKED C2_HOOK_FASTCALL ScalePedPersonality(tPed_personality* pPersonalit
             for (a = 0; a < 2; a++) {
                 for (j = 0; j < 4; j++) {
                     br_model* model = (*bone).models[j].models[a];
+                    br_vertex* v;
+                    int n;
 
-                    if (model != NULL) {
-                        br_vertex* v;
-                        int n;
-
-                        v = model->vertices;
-                        for (n = 0; n < model->nvertices; n++) {
-                            v->p.v[0] *= s[0];
-                            v->p.v[1] *= s[1];
-                            v->p.v[2] *= s[2];
-                            v++;
-                        }
-                        BrModelUpdate(model, BR_MODU_VERTEX_POSITIONS);
+                    /* retail 0x40bbea: a missing model ends this model set (`je` to the outer loop's tail),
+                     * it is not skipped; later poses are only present when earlier ones are. */
+                    if (model == NULL) {
+                        break;
                     }
+                    v = model->vertices;
+                    for (n = 0; n < model->nvertices; n++) {
+                        v->p.v[0] *= s[0];
+                        v->p.v[1] *= s[1];
+                        v->p.v[2] *= s[2];
+                        v++;
+                    }
+                    BrModelUpdate(model, BR_MODU_VERTEX_POSITIONS);
                 }
             }
 

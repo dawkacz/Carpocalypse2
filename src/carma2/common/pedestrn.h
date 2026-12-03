@@ -897,6 +897,13 @@ br_model* C2_HOOK_FASTCALL GetCharacterBoneModel(tPed_character_instance* pChara
 
 int C2_HOOK_FASTCALL GetCharacterModelSet(tPed_character_instance* pCharacter);
 
+/* Returns the id of the character's current move (form->moves[field_0x7].id) plus one, so that 0 means "no move". */
+int C2_HOOK_FASTCALL GetCharacterMoveIdPlusOne(tPed_character_instance* pCharacter);
+
+/* Scales the bone models, bone offsets and attachment points of personality pPersonality (one bone, or every bone
+ * when pIndex is -1) by the per-axis factors pScale[3], remapping axes through the form's powerup_axis table. */
+void C2_HOOK_FASTCALL ScalePedPersonality(tPed_personality* pPersonality, int pIndex, br_scalar* pScale, int pMode);
+
 int C2_HOOK_FASTCALL GetCharacterBoneIndexByName(tPed_character_instance* pCharacter, const char* pBone_name);
 
 int C2_HOOK_FASTCALL SetCharacterBoneModel(tPed_character_instance* pCharacter, int pArg2, int pArg3, int pArg4);

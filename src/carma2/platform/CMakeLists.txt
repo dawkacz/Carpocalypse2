@@ -189,6 +189,14 @@ if(NOT CARPOCALYPSE2_MATCHING)
     add_executable(c2_gameplay_tests ../tests/gameplay_tests.c)
     target_link_libraries(c2_gameplay_tests PRIVATE c2_common BRender::BRender)
     add_test(NAME gameplay_tests COMMAND c2_gameplay_tests)
+    # pedestrn.c: C ports vs the original asm (asm_pedestrn.c from tests/regen_asm_pedestrn.sh) plus
+    # portable 64-bit behaviour tests
+    add_executable(c2_pedestrn_tests ../tests/pedestrn_tests.c ../tests/asm_pedestrn.c)
+    target_link_libraries(c2_pedestrn_tests PRIVATE c2_common BRender::BRender)
+    if(MSVC)
+        target_link_options(c2_pedestrn_tests PRIVATE "-MAP:$<TARGET_FILE_DIR:c2_pedestrn_tests>/c2_pedestrn_tests.map")
+    endif()
+    add_test(NAME pedestrn_tests COMMAND c2_pedestrn_tests)
 endif()
 if(CARPOCALYPSE2_PLATFORM_SDL3 AND UNIX AND NOT APPLE)
     # Interpose fopen() with a case-insensitive resolver; the game requests its
@@ -205,7 +213,7 @@ if(CARPOCALYPSE2_PLATFORM_SDL3 AND UNIX AND NOT APPLE)
     # resolve __real_fopen/__real_open or the link fails on Linux.
     foreach(c2_test_target
             c2_element_tests c2_physics_tests c2_damage_tests c2_collision_tests
-            c2_math_util_tests c2_car_tests c2_gameplay_tests)
+            c2_math_util_tests c2_car_tests c2_gameplay_tests c2_pedestrn_tests)
         if(TARGET ${c2_test_target})
             target_link_options(${c2_test_target} PRIVATE
                 "-Wl,--wrap=fopen" "-Wl,--wrap=open" "-Wl,--wrap=open64")
