@@ -3135,7 +3135,9 @@ void C2_NAKED C2_HOOK_FASTCALL UpdateFramePeriod(tU32* pCamera_period) {
     }
     /* A 10ms floor billed every fast frame as 10ms of race time once the
      * display stopped waiting on the monitor. Keep a 1ms floor only so a
-     * zero-length frame does not divide by zero. */
+     * zero-length frame does not divide by zero.
+     * Intentional departure from the original (0x00492680): it clamps both periods to [10, 1000] ms and also
+     * resyncs gLast_tick_count when it raises a short frame to the 10 ms floor; here the lower bound is 1 ms. */
     if (gFrame_period < 1) {
         gFrame_period = 1;
     } else if (gFrame_period > 1000) {

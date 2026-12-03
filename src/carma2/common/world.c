@@ -14646,7 +14646,9 @@ float C2_NAKED C2_HOOK_FAKE_THISCALL ControlBoundFunkGroovePlus(int pSlot_number
         FatalError(kFatalError_UsedRefNumOfControlledGroovidelicFunkotronicIsOutOfRange);
     }
     if (!gGroove_funk_bindings[pSlot_number].field_0x4) {
-        *gGroove_funk_bindings[pSlot_number].v = fmodf(*gGroove_funk_bindings[pSlot_number].v + pValue, 1.f);
+        /* The original adds in the x87 (53-bit precision, so exact for two floats) and calls the double fmod
+         * before narrowing to float; summing and reducing in float would round the value twice. */
+        *gGroove_funk_bindings[pSlot_number].v = (float)fmod((double)*gGroove_funk_bindings[pSlot_number].v + (double)pValue, 1.0);
     }
     return *gGroove_funk_bindings[pSlot_number].v;
 #else
@@ -14799,9 +14801,11 @@ intptr_t C2_NAKED C2_HOOK_CDECL DuplicatePowerupActorModel(br_actor* pActor, int
             new_model = BrModelAllocate(model_name, model->nvertices, model->nfaces);
             memcpy(new_model->vertices, model->vertices, model->nvertices * sizeof(br_vertex));
             memcpy(new_model->faces, model->faces, model->nfaces * sizeof(br_face));
-            new_model->flags |= BR_MODF_UPDATEABLE;
+            /* The original copies the whole 16-bit flag word from the source model (custom bounds, keep-original,
+             * ...) and relies on BrModelAdd to do the BR_MODU_ALL update; it neither forces UPDATEABLE nor updates
+             * a second time. */
+            new_model->flags = model->flags;
             BrModelAdd(new_model);
-            BrModelUpdate(new_model, BR_MODU_ALL);
             pActor->model = new_model;
             gAdditional_models[gNumber_of_additional_models] = new_model;
             gNumber_of_additional_models++;
@@ -16650,6 +16654,8 @@ void C2_NAKED C2_HOOK_CDECL MurderLastActor(void) {
         DRActorEnumRecurse(gLast_actor, (br_actor_enum_cbfn*)DelGrooveRef, NULL);
         BrActorRemove(gLast_actor);
         BrActorFree(gLast_actor);
+        /* The original measures gAdditional_actor_path for both lengths (model_path_length is not taken from
+         * gAdditional_model_path), so the model path is truncated using the actor path's length. Kept as-is. */
         actor_path_length = strlen(gAdditional_actor_path);
         model_path_length = strlen(gAdditional_actor_path);
         strcat(gAdditional_actor_path, " autosave");

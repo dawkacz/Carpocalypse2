@@ -371,6 +371,27 @@ void C2_HOOK_FASTCALL MungeOilsHeightAeGround(tOil_spill_info* pThe_spill) {
     BrVector3Copy(&pThe_spill->actor->t.t.translate.t, &pThe_spill->position);
 }
 
+/**
+ * Computes the direction of the ray OKToSpillOil casts to find the ground under a car.
+ *
+ * The original builds (0, min.y - max.y, 0) from the spill's search box and normalises it, so the ray always
+ * points straight down (-Y) through the box. When the box is flat (|height| <= 2 * BR_SCALAR_EPSILON) it falls
+ * back to +X, matching the original's degenerate-vector guard.
+ *
+ * @param pBounds   Search box in the car's local space (min.y is below max.y for a valid box).
+ * @param pRay_dir  Receives the unit ray direction.
+ */
+void C2_HOOK_FASTCALL GetOilSpillRayDirection(const br_bounds* pBounds, br_vector3* pRay_dir) {
+    br_scalar height;
+
+    height = pBounds->min.v[1] - pBounds->max.v[1];
+    if (fabsf(height) > 2 * BR_SCALAR_EPSILON) {
+        BrVector3Set(pRay_dir, 0.f, height < 0.f ? -1.f : 1.f, 0.f);
+    } else {
+        BrVector3Set(pRay_dir, 1.f, 0.f, 0.f);
+    }
+}
+
 int C2_HOOK_FASTCALL OKToSpillOil(tOil_spill_info* pOil) {
     br_scalar distance;
     br_scalar mr_dotty;
@@ -406,11 +427,9 @@ int C2_HOOK_FASTCALL OKToSpillOil(tOil_spill_info* pOil) {
     face_count = FindFacesInBox(&kev_bounds, the_list, CARPOCALYPSE2_ASIZE(the_list), NULL);
     BrVector3Set(&v, .0f, .2f, .0f);
     BrVector3Add(&ray_pos, &pOil->car_actor->t.t.translate.t, &v);
-    if (ray_dir.v[1] * ray_dir.v[1] <= 2 * BR_SCALAR_EPSILON) {
-        BrVector3Set(&ray_dir, 1.f, 0.f, 0.f);
-    } else {
-        BrVector3Set(&ray_dir, 0.f, 1.f, 0.f);
-    }
+    /* The original (0x004a6e50, inlined) casts straight down through the car's bounding-box height. The earlier C
+     * read an uninitialised ray_dir and, when it did resolve, pointed the ray up. */
+    GetOilSpillRayDirection(&kev_bounds.original_bounds, &ray_dir);
     if (face_count == 0) {
         return 0;
     }
@@ -526,9 +545,12 @@ void C2_NAKED C2_HOOK_FASTCALL ProcessOilSpills(tU32 pFrame_period) {
 
                     int grow = 1;
                     if (oil->car != NULL) {
+                        /* A car's slick keeps growing only while the car stays within sqrt(0.2) of where it
+                         * spilled (0x004a72b6); once it has moved away the spill is frozen by recording
+                         * stop_time. An already-frozen slick (stop_time != 0) is handled by the outer test. */
                         BrVector3Sub(&v, &oil->original_pos, &oil->car->pos);
                         grow_amount = BrVector3LengthSquared(&v);
-                        grow = oil->stop_time == 0 || grow_amount <= 0.2f;
+                        grow = oil->stop_time != 0 || grow_amount <= 0.2f;
                     }
                     if (grow) {
                         this_size = oil->field_0x20 + (time - oil->spill_time) * oil->grow_rate;
