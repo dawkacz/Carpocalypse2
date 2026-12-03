@@ -7346,13 +7346,11 @@ void C2_HOOK_FASTCALL ToggleJoystickDPad(void) {
 
 // FUNCTION: CARMA2_HW 0x00511270
 void C2_HOOK_FASTCALL CycleJoystick(void) {
-#ifdef CARPOCALYPSE2_PLATFORM_WIN32
+    /* Same sequence on every platform: persist the current joystick's settings, switch to the next
+     * device (DirectInput on Win32, the SDL3 gamepad list elsewhere), load the new device's settings. */
     SaveAllJoystickData();
     FUN_0045c420();
     LoadJoystickPreferences();
-#else
-    NOT_IMPLEMENTED();
-#endif
 }
 
 // FUNCTION: CARMA2_HW 0x005112d0

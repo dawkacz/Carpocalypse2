@@ -16,6 +16,7 @@
 #include "errors.h"
 #include "globvrpb.h"
 #include "network.h"
+#include "win95net.h"
 
 #include <SDL3/SDL.h>
 
@@ -220,15 +221,30 @@ tU32 PDNetExtractGameID(tNet_game_details* pDetails) {
     return pDetails->host_ID;
 }
 
+/*
+ * Local player ID (original: 0x0051a130 derives it from the local IPX address,
+ * see PDNetPackAddressBytes). The UDP socket is bound to the wildcard address,
+ * so after getsockname() gLocal_address holds 0.0.0.0 and only the ephemeral
+ * port identifies this instance; with no usable address a per-process random
+ * salt stands in for it. pDetails is unused, as in the original: the ID is
+ * always the local one.
+ */
 tPlayer_ID PDNetExtractPlayerID(tNet_game_details* pDetails) {
+    static tU32 salt;
+    tU32 address_id;
+    tU32 port;
 
     (void)pDetails;
-    /* shortcut: the original (0x0051a130, not recovered) derived the ID from the local address;
-     * a random non-zero one only has to differ between the players of one game */
-    if (gLocal_net_ID == 0) {
-        gLocal_net_ID = SDL_rand_bits() | 1;
+    while (salt == 0) {
+        salt = SDL_rand_bits();
     }
-    return gLocal_net_ID;
+    address_id = 0;
+    port = 0;
+    if (gPtr_local_address != NULL) {
+        address_id = PDNetPackAddressBytes((const tU8*)&gPtr_local_address->sin_addr);
+        port = ntohs(gPtr_local_address->sin_port);
+    }
+    return PDNetMakeLocalPlayerID(address_id, port, salt);
 }
 
 void MakeMessageToSend(int pMessage_type) {

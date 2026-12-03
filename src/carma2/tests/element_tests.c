@@ -8,6 +8,8 @@
 #include "globvrme.h"
 #include "loading.h"
 #include "pedestrn.h"
+#include "joystick.h"
+#include "win95net.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -998,6 +1000,57 @@ static void test_character_bone_model_ar(void) {
     gProgram_state.racing = 0;
 }
 
+/* Invariant: cycling visits every attached gamepad once and wraps to 0; a disabled joystick (-1)
+ * or an empty device list is never switched on or changed by cycling. */
+static void test_cycle_joystick_index(void) {
+    int i;
+    int index;
+
+    expect_int("joystick next 0 of 3", GetNextJoystickIndex(0, 3), 1);
+    expect_int("joystick next 1 of 3", GetNextJoystickIndex(1, 3), 2);
+    expect_int("joystick wrap 2 of 3", GetNextJoystickIndex(2, 3), 0);
+    expect_int("joystick single pad wraps to itself", GetNextJoystickIndex(0, 1), 0);
+    expect_int("joystick disabled stays disabled", GetNextJoystickIndex(-1, 3), -1);
+    expect_int("joystick no devices keeps index", GetNextJoystickIndex(0, 0), 0);
+    expect_int("joystick no devices, disabled", GetNextJoystickIndex(-1, 0), -1);
+    expect_int("joystick unplugged pad restarts at 0", GetNextJoystickIndex(4, 2), 0);
+    /* the original tables hold 16 devices: slot 15 always wraps */
+    expect_int("joystick slot 14 of 20", GetNextJoystickIndex(14, 20), 15);
+    expect_int("joystick slot 15 of 20 wraps", GetNextJoystickIndex(15, 20), 0);
+
+    index = 0;
+    for (i = 0; i < 5; i++) {
+        index = GetNextJoystickIndex(index, 5);
+    }
+    expect_int("joystick full cycle of 5 returns to start", index, 0);
+}
+
+/* Invariant: the packed ID is the big-endian composition of the four address bytes (the
+ * GameID/PlayerID layout) and the local player ID is non-zero, deterministic and separates
+ * instances by port and by salt when no local address is known. */
+static void test_net_player_id(void) {
+    static const tU8 node[6] = { 0x00, 0xa0, 0x24, 0x0f, 0x9f, 0xac };
+    static const tU8 zero[4] = { 0, 0, 0, 0 };
+    tU32 packed;
+    tPlayer_ID a;
+    tPlayer_ID b;
+
+    packed = PDNetPackAddressBytes(&node[2]);
+    expect_int("net pack node bytes 2..5", (int)packed, 0x240f9fac);
+    expect_int("net pack zero", (int)PDNetPackAddressBytes(zero), 0);
+
+    a = PDNetMakeLocalPlayerID(packed, 4000, 0x1234);
+    expect_int("net id deterministic", (int)PDNetMakeLocalPlayerID(packed, 4000, 0x1234), (int)a);
+    expect_int("net id ignores salt when address known", (int)PDNetMakeLocalPlayerID(packed, 4000, 0x9999), (int)a);
+    b = PDNetMakeLocalPlayerID(packed, 4001, 0x1234);
+    expect_int("net id differs by port", a != b, 1);
+    a = PDNetMakeLocalPlayerID(0, 4000, 0x1234);
+    b = PDNetMakeLocalPlayerID(0, 4000, 0x5678);
+    expect_int("net id differs by salt without address", a != b, 1);
+    expect_int("net id never zero", PDNetMakeLocalPlayerID(0, 0, 0) != 0, 1);
+    expect_int("net id xor-to-zero guard", PDNetMakeLocalPlayerID(0x9e3779b1u, 1, 0), 1);
+}
+
 int main(void) {
     test_collectible_index();
     test_skid();
@@ -1021,6 +1074,8 @@ int main(void) {
     test_ped_table_walks();
     test_ped_callbacks();
     test_character_bone_model_ar();
+    test_cycle_joystick_index();
+    test_net_player_id();
     if (g_failed) {
         printf("element tests failed\n");
         return 1;

@@ -125,6 +125,10 @@ void C2_HOOK_FASTCALL MungeJoystickHeadups(void);
 
 int C2_HOOK_FASTCALL HasCurrentJoystick(void);
 
+/* Next joystick index for CycleJoystick: pCurrent + 1 wrapped to 0 past the last of pCount devices
+ * (or slot 15); -1 (disabled) and pCount <= 0 are returned unchanged. */
+int C2_HOOK_FASTCALL GetNextJoystickIndex(int pCurrent, int pCount);
+
 int C2_HOOK_FASTCALL FUN_0045a920(tHeadup_text_buffer* pText_buffer, tHeadup_text* pText, int pSorted);
 
 #endif /* CARPOCALYPSE2_JOYSTICK_H */
