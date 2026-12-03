@@ -124,7 +124,8 @@ br_uint_32 C2_NAKED C2_HOOK_CDECL BrOriginToScreenXYZO(br_vector3* screen) {
     if ((outcode & 0x00000fff) == 0) {
         screen->v[0] = v1db.vp_ox + v1db.vp_width * v1db.model_to_screen.m[3][0] / v1db.model_to_screen.m[3][3];
         screen->v[1] = v1db.vp_oy + v1db.vp_height * v1db.model_to_screen.m[3][1] / v1db.model_to_screen.m[3][3];
-        screen->v[2] = gScreenZOffset + v1db.model_to_screen.m[3][3] / v1db.model_to_screen.m[3][2] * 32767.f;
+        /* Screen Z is negated relative to NDC z/w and scaled to [-32767, +32767] around gScreenZOffset. */
+        screen->v[2] = gScreenZOffset - (v1db.model_to_screen.m[3][2] * 32767.0f / v1db.model_to_screen.m[3][3]);
     }
     return outcode;
 #else
@@ -279,9 +280,9 @@ br_uint_32 C2_NAKED C2_HOOK_CDECL BrPointToScreenXYZO(br_vector3* screen, const 
     outcode = calculate_outcode(&sp);
 
     if ((outcode & 0x00000fff) == 0) {
-        screen->v[0] = v1db.vp_ox + v1db.vp_width * v1db.model_to_screen.m[3][0] / v1db.model_to_screen.m[3][3];
-        screen->v[1] = v1db.vp_oy + v1db.vp_height * v1db.model_to_screen.m[3][1] / v1db.model_to_screen.m[3][3];
-        screen->v[2] = gScreenZOffset + v1db.model_to_screen.m[3][3] / v1db.model_to_screen.m[3][2] * 32767.f;
+        screen->v[0] = v1db.vp_ox + v1db.vp_width * sp.v[0] / sp.v[3];
+        screen->v[1] = v1db.vp_oy + v1db.vp_height * sp.v[1] / sp.v[3];
+        screen->v[2] = gScreenZOffset - (sp.v[2] * 32767.0f / sp.v[3]);
     }
     return outcode;
 #else
@@ -453,14 +454,17 @@ void C2_NAKED C2_HOOK_CDECL BrPointToScreenXYZOMany(br_vector3* screens, br_uint
         v1db.model_to_screen_valid = 1;
     }
 
+    /* Note: CARMA2_HW.EXE hoisted `outcode = 0xfff0000` outside the loop so clipped points
+     * leaked XORed bits into subsequent points. C intentionally resets per point. */
     for (i = 0; i < npoints; i++) {
         BrMatrix4ApplyP(&sp, &points[i], &v1db.model_to_screen);
         outcode = calculate_outcode(&sp);
+        outcodes[i] = outcode;
 
         if ((outcode & 0x00000fff) == 0) {
-            screens[i].v[0] = v1db.vp_ox + v1db.vp_width * v1db.model_to_screen.m[3][0] / v1db.model_to_screen.m[3][3];
-            screens[i].v[1] = v1db.vp_oy + v1db.vp_height * v1db.model_to_screen.m[3][1] / v1db.model_to_screen.m[3][3];
-            screens[i].v[2] = gScreenZOffset + v1db.model_to_screen.m[3][3] / v1db.model_to_screen.m[3][2] * 32767.f;
+            screens[i].v[0] = v1db.vp_ox + v1db.vp_width * sp.v[0] / sp.v[3];
+            screens[i].v[1] = v1db.vp_oy + v1db.vp_height * sp.v[1] / sp.v[3];
+            screens[i].v[2] = gScreenZOffset - (sp.v[2] * 32767.0f / sp.v[3]);
         }
     }
 #else
@@ -927,7 +931,7 @@ void C2_NAKED C2_HOOK_CDECL BrScreenXYZToCamera(br_vector3* point, br_actor* cam
     switch (data->type) {
     case BR_CAMERA_PARALLEL:
         point->v[0] = -0.5f * hx * data->width * data->aspect;
-        point->v[1] = -0.5f * hy * data->height / 2;
+        point->v[1] = -0.5f * hy * data->height;
         point->v[2] = vz;
         break;
     case BR_CAMERA_PERSPECTIVE_FOV:

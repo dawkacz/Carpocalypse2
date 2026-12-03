@@ -124,8 +124,8 @@ br_uint_32 C2_NAKED C2_HOOK_CDECL BrModelRemoveMany(br_model** items, int n) {
 
     r = 0;
     for (i = 0; i < n; i++) {
-        BrModelClear(items[n]);
-        if (BrRegistryRemove(&v1db.reg_models, items[n]) != NULL) {
+        BrModelClear(items[i]);
+        if (BrRegistryRemove(&v1db.reg_models, items[i]) != NULL) {
             r++;
         }
     }

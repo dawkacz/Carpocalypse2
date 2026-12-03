@@ -249,7 +249,9 @@ br_uint_32 C2_NAKED C2_HOOK_CDECL BrResSize(void* vres) {
 // FUNCTION: CARMA2_HW 0x00527ad0
 br_uint_32 C2_NAKED C2_HOOK_CDECL ResSizeTotal(void* vres, br_uint_32* ptotal) {
 #ifndef CARPOCALYPSE2_MATCHING
-
+    /* Intentional fix over CARMA2_HW.EXE: the original x86 binary added the block
+     * size to the pointer value `ptotal` in a register instead of `*ptotal`,
+     * leaving the caller's total at 0. */
     *ptotal += BrResSize(vres);
     BrResChildEnum(vres, (br_resenum_cbfn*)ResSizeTotal, ptotal);
     return 0;

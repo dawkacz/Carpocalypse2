@@ -67,24 +67,36 @@ br_uint_8 g_endMasks[9] = {
         }                                                       \
     } while (0)
 
-#define COLOR_BITS_BLOCK(SIZE, WRITE, SRC, DEST, COLOUR)                                                    \
-    do {                                                                                                    \
-        br_uint_8* src_ptr = (SRC);                                                                         \
-        void* dest_ptr = (DEST);                                                                            \
-        for (; height != 0; height--, src_ptr += s_stride, dest_ptr = (br_uint_8*)dest_ptr + dest_stride) { \
-            br_uint_32 remaining_row = row_bytes;                                                           \
-            br_uint_8 bits = *src_ptr & start_mask;                                                         \
-                                                                                                            \
-            for (; remaining_row >= 0; remaining_row--) {                                                   \
-                COLOR_BITS_BYTE((SIZE), WRITE, bits, dest_ptr, src_ptr, (COLOUR));                          \
-                ++src_ptr;                                                                                  \
-                dest_ptr = (br_uint_8*)dest_ptr + 8 * (SIZE);                                               \
-                bits = *src_ptr;                                                                            \
-                if (remaining_row == 0) {                                                                   \
-                    bits &= end_mask;                                                                       \
-                }                                                                                           \
-            }                                                                                               \
-        }                                                                                                   \
+#define COLOR_BITS_BLOCK(SIZE, WRITE, SRC, DEST, COLOUR)                                                        \
+    do {                                                                                                        \
+        br_uint_8* row_src = (SRC);                                                                             \
+        br_uint_8* row_dest = (DEST);                                                                           \
+        for (; height != 0; height--, row_src += s_stride, row_dest += dest_stride) {                           \
+            br_uint_8* src_ptr = row_src;                                                                       \
+            br_uint_8* dest_ptr = row_dest;                                                                     \
+            br_uint_32 remaining_row = row_bytes;                                                               \
+            br_uint_8 bits = *src_ptr & start_mask;                                                             \
+                                                                                                                \
+            /* Byte 0 uses start_mask, middle bytes are unmasked, and byte row_bytes uses end_mask.             \
+             * Skip reading byte row_bytes when end_mask == 0 (exact byte boundary) to avoid an OOB read. */    \
+            for (;;) {                                                                                          \
+                COLOR_BITS_BYTE((SIZE), WRITE, bits, dest_ptr, src_ptr, (COLOUR));                              \
+                ++src_ptr;                                                                                      \
+                dest_ptr += 8 * (SIZE);                                                                         \
+                if (remaining_row == 0) {                                                                       \
+                    break;                                                                                      \
+                }                                                                                               \
+                --remaining_row;                                                                                \
+                if (remaining_row == 0) {                                                                       \
+                    if (end_mask == 0) {                                                                        \
+                        break;                                                                                  \
+                    }                                                                                           \
+                    bits = *src_ptr & end_mask;                                                                 \
+                } else {                                                                                        \
+                    bits = *src_ptr;                                                                            \
+                }                                                                                               \
+            }                                                                                                   \
+        }                                                                                                       \
     } while (0)
 
 #ifdef CARPOCALYPSE2_MATCHING

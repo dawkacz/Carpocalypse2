@@ -531,6 +531,14 @@ br_token C2_NAKED C2_HOOK_STDCALL CameraToScreenMatrix4(br_matrix4* mat, br_acto
 			v1db.origin.v[0],
             v1db.origin.v[1]);
 		return BRT_PERSPECTIVE;
+	case BR_CAMERA_PERSPECTIVE_FOV_OLD:
+		/* Legacy FOV camera type omits viewport origin offset, matching 0x0051e520 jump table case 4. */
+		BrMatrix4Perspective(mat,
+			camera_type->field_of_view,
+			camera_type->aspect,
+			-camera_type->hither_z,
+			-camera_type->yon_z);
+		return BRT_PERSPECTIVE;
     case BR_CAMERA_PERSPECTIVE_WHD:
         return BRT_PERSPECTIVE;
 	case BR_CAMERA_PARALLEL_OLD:

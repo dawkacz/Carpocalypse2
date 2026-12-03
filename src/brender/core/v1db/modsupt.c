@@ -71,16 +71,18 @@ void C2_NAKED C2_HOOK_CDECL BrModelApplyMap(br_model* model, int map_type, br_ma
             vp->map.v[1] = (mv.v[1] + 1.f) * 0.5f;
             break;
         case BR_APPLYMAP_SPHERE:
-            vp->map.v[0] = BrAngleToDegrees(BR_ATAN2(-mv.v[2], mv.v[0])) / 360.f;
-            d = BR_MAC2(mv.v[0], mv.v[0], mv.v[2], mv.v[2]);
-            vp->map.v[1] = 1.f - BrAngleToDegrees(BR_ATAN2(d, mv.v[1])) / 180.f;
+            /* Match original x86 asm: br_angle is converted in float degrees (angle * 360 / 65536)
+             * rather than integer-truncated BrAngleToDegrees. */
+            vp->map.v[0] = (float)BR_ATAN2(-mv.v[2], mv.v[0]) * (360.0f / 65536.0f) / 360.f;
+            d = (br_scalar)sqrt(BR_MAC2(mv.v[0], mv.v[0], mv.v[2], mv.v[2]));
+            vp->map.v[1] = 1.f - (float)BR_ATAN2(d, mv.v[1]) * (360.0f / 65536.0f) / 180.f;
             break;
         case BR_APPLYMAP_CYLINDER:
-            vp->map.v[0] = BrAngleToDegrees(BR_ATAN2(-mv.v[2], mv.v[0])) / 360.f;
+            vp->map.v[0] = (float)BR_ATAN2(-mv.v[2], mv.v[0]) * (360.0f / 65536.0f) / 360.f;
             vp->map.v[1] = (mv.v[1] + 1.f) * 0.5f;
             break;
         case BR_APPLYMAP_DISC:
-            vp->map.v[0] = BrAngleToDegrees(BR_ATAN2(-mv.v[1], mv.v[0])) / 360.f;
+            vp->map.v[0] = (float)BR_ATAN2(-mv.v[1], mv.v[0]) * (360.0f / 65536.0f) / 360.f;
             vp->map.v[1] = (br_scalar)sqrt(BR_MAC2(mv.v[0], mv.v[0], mv.v[1], mv.v[1]));
             break;
         case BR_APPLYMAP_NONE:

@@ -219,6 +219,8 @@ if(NOT CARPOCALYPSE2_MATCHING)
     c2_add_test_suite(s3 OPTIONAL_ASM asm_wave4_f_s3.c C2_HAVE_ASM_WAVE4_F_S3)
     c2_add_test_suite(math_util ASM asm_trig.c asm_brender_math.c
         OPTIONAL_ASM asm_utility_leaves.c C2_HAVE_ASM_UTILITY_LEAVES asm_wave4_f_math.c C2_HAVE_ASM_WAVE4_F_MATH)
+    c2_add_test_suite(brender_v1db ASM asm_brender_v1db.c)
+    target_link_libraries(c2_brender_v1db_tests PRIVATE BRender::DDI)
     c2_add_test_suite(layout)
 endif()
 if(CARPOCALYPSE2_PLATFORM_SDL3 AND UNIX AND NOT APPLE)

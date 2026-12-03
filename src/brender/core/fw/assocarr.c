@@ -70,13 +70,15 @@ br_error C2_NAKED C2_HOOK_STDCALL BrAssociativeArraySetEntry(br_associative_arra
         return 0;
     }
     temp = BrResAllocate(pArray, (pArray->max_elements + 10) * sizeof(br_token_value), BR_MEMORY_APPLICATION);
-    BrMemCpy(temp, pArray->tv, pArray->max_elements * sizeof(br_token_value));
-    BrResFree(pArray->tv);
-    pArray->tv = temp;
     if (temp == NULL) {
         return 0x1002;
     }
+    BrMemCpy(temp, pArray->tv, pArray->max_elements * sizeof(br_token_value));
+    BrResFree(pArray->tv);
+    pArray->tv = temp;
     pArray->max_elements += 10;
+    pArray->tv[pArray->num_elements].t = t;
+    pArray->tv[pArray->num_elements].v.p = NULL;
     Set_Associative_Array_Value(pArray, pArray->num_elements, v);
     pArray->num_elements += 1;
     return 0;
