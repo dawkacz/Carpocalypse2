@@ -33,7 +33,8 @@ One suite per subsystem. Put a test in the suite of the source module it exercis
 | `world_fx` | world and actor helpers, oil spills, depth and sky, explosions, skid marks, lighting, graphics, frame timing (`world*.c`, `oil.c`, `depth.c`, `explosions.c`, `skidmark.c`, `lighting.c`, `graphics.c`, `mainloop.c`) |
 | `net` | wire-message layouts and sizes, guaranteed messages, scores, player bookkeeping (`network.c`, `netgame.c`, `win95net.c`) |
 | `replay` | action-replay pipe chunks, sessions, car-position replay, replay workers (`piping.c`, `replay*.c`) |
-| `controls` | joystick index cycling, actor-list callbacks, nearest-pedestrian search (`controls.c`, `joystick.c`) |
+| `controls` | joystick index cycling, actor-list callbacks, nearest-pedestrian search, key polling, headup text lists (`controls.c`, `input.c`, `joystick.c`) |
+| `hud` | headups and opponent status, cockpit hands, DR font widths, graf data, 2D pixelmap copies and fades, shadow clip planes, frame timers (`displays.c`, `font.c`, `grafdata.c`, `graphics.c` / `graphics2.c` 2D leaves, `timer.c`) |
 | `s3` | S3 audio engine: 3D, channels, outlets, samples, sound sources, DRS3 dispatch (`s3/src/*.c`, `sound.c`) |
 | `math_util` | fast trig, matrix rotations, BRender core math, string/path/random/timer helpers (`trig.c`, `utility.c`, `brender/core/math`) |
 | `brender_v1db` | BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`) |

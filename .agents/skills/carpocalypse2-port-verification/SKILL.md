@@ -63,6 +63,7 @@ read it before adding a batch.**
 | `physics_tests asm_physics_batch` | same script | contact correction factors `FUN_004c0430`, `CullPlacementFaces`, `TestPairOverlap`, group marks `FUN_004bddd0`, joint frames `FUN_004b73a0`, the scratch allocator (`Get`/`IncreasePhysicsScratchPointer`) |
 | `physics_tests asm_physics_solver` | same script | the joint solver's row updates `FUN_004c4850`, `FUN_004c4f40`, `FUN_004c5220` (100-wide systems, 1500 seeds) |
 | `damage_tests`, `physics_tests` | see gameplay-diagnostics references | car damage, solver pieces |
+| `hud_tests asm_*`, `controls_tests asm_*` | `sh src/carma2/tests/regen_asm_hud_leaves.sh` | 18 displays/font/grafdata/graphics/graphics2/timer leaves (opponent status, headups, cockpit hands, clever text width, 2D pixelmap copies, faded palette, shadow clip plane, rotated map copies, frame timers) and 4 input/joystick leaves (key polling, edge-triggered keys, headup text lists) |
 
 **No Windows / MSVC at hand?** `sh .agents/skills/carpocalypse2-port-verification/scripts/clang32_benches.sh [targets]`
 builds and runs the x86 benches on Linux with `clang -m32 -fasm-blocks` (MSVC-style inline asm). It

@@ -271,6 +271,67 @@ class TableAndRecursion(unittest.TestCase):
             self.assertNotIn("ORIG_00600020", text)
 
 
+EMIT_SOURCE = """\
+// FUNCTION: CARMA2_HW 0x00500000
+C2_NAKED int C2_HOOK_CDECL BrEmit(void) {
+#ifndef CARPOCALYPSE2_MATCHING
+    return 0;
+#else
+    __asm {
+        fldz
+        _emit 0xdc
+        _emit 0x0d
+        _emit 0x40
+        _emit 0x00
+        _emit 0x60
+        _emit 0x00
+        ret
+    }
+#endif
+}
+"""
+
+
+def have_capstone():
+    try:
+        import capstone  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+@unittest.skipUnless(have_capstone(), "decoding _emit runs needs capstone")
+class EmitRunAddresses(unittest.TestCase):
+    """An original address hidden in an `_emit` run (`dc 0d 40 00 60 00` = fmul qword ptr [0x600040])."""
+
+    def run_extract(self, tmp, *extra):
+        src = os.path.join(tmp, "emit.c")
+        open(src, "w").write(EMIT_SOURCE)
+        bench = os.path.join(tmp, "bench.c")
+        open(bench, "w").write("/* none */\n")
+        out = os.path.join(tmp, "asm_emit.c")
+        cmd = [sys.executable, os.path.join(SCRIPTS, "asm_extract.py"), src, "BrEmit", "--entry", "BrEmit=0",
+               "--orig-from-benches", bench, "--orig-globals", "", "-o", out] + list(extra)
+        return subprocess.run(cmd, capture_output=True, text=True), out
+
+    def test_unharvested_address_aborts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r, out = self.run_extract(tmp)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("0x600040", r.stderr)
+            self.assertFalse(os.path.exists(out))
+
+    def test_raw_mapping_names_the_address(self):
+        # --raw is how a regen script names an address the harvest lacks; it must apply to decoded _emit
+        # operands as it does to plain asm text.
+        with tempfile.TemporaryDirectory() as tmp:
+            r, out = self.run_extract(tmp, "--raw", "0x600040=gNativeDouble")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            text = open(out, encoding="latin-1").read()
+            self.assertIn("fmul qword ptr [gNativeDouble]", text)
+            self.assertNotIn("0x600040", text)
+
+
 class WithoutCapstone(unittest.TestCase):
     """asm_extract must not need capstone unless a function has `_emit` runs (CI has no capstone)."""
 
