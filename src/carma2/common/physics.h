@@ -20,6 +20,40 @@ typedef struct tCollision_contact {
 } tCollision_contact;
 
 /*
+ * Contact scratch buffer of DoCollisions (one of the two SetUpQuickHingeData ping-pong buffers).
+ *
+ * The usable contacts are records[C2_CONTACT_SCRATCH_GUARD ..] (C2_CONTACT_SCRATCH_CAPACITY of
+ * them); AddObjectObjectForce, which fills them in, touches memory just outside that range:
+ *  - Its insertion shift is `for (j = min(3, n); j >= i; j--) f[j] = f[j - 1]` (the `>=` is how
+ *    the original exe does it, so it is kept bit for bit). Inserting at slot 0 therefore reads
+ *    f[-1], i.e. one record BEFORE the first contact whenever the list starts at the buffer start
+ *    (a track-face / object-pair list that begins with no contacts in front of it).
+ *  - It writes its end-of-list sentinel (t = 2.0) at f[n], n <= 3, which for a list that starts at
+ *    the last contact slots lies up to 3 records after the capacity.
+ * The original exe got away with this because its two buffers sat next to each other on a huge
+ * stack frame, so those neighbours were other live stack bytes. On this port the buffers are plain
+ * stack arrays and the read was a stack-buffer-overflow under AddressSanitizer (test_head_on), and
+ * the sentinel could land on the neighbouring local. The guard record in front and the tail slack
+ * behind keep both accesses inside the object. The record size is 0x60 on 32-bit and larger on
+ * 64-bit (pointer fields), so the sizes are in records, never in bytes.
+ */
+#define C2_CONTACT_SCRATCH_CAPACITY 0x28
+#define C2_CONTACT_SCRATCH_GUARD 1
+#define C2_CONTACT_SCRATCH_TAIL 4
+
+typedef struct {
+    tCollision_contact records[C2_CONTACT_SCRATCH_GUARD + C2_CONTACT_SCRATCH_CAPACITY + C2_CONTACT_SCRATCH_TAIL];
+} tContact_scratch;
+
+/*
+ * Clears the guard and tail records of pScratch (so AddObjectObjectForce's out-of-list reads are
+ * deterministic rather than stack garbage) and returns the first usable contact record,
+ * &pScratch->records[C2_CONTACT_SCRATCH_GUARD], which is the pointer to hand to
+ * SetUpQuickHingeData. The capacity records themselves are not touched.
+ */
+tCollision_contact* C2_HOOK_FASTCALL InitContactScratch(tContact_scratch* pScratch);
+
+/*
  * Joint-limit view of the shared 0x60-byte constraint record: CollectJointLimitsIntoBuffer
  * writes these into the same buffer SetUpQuickHingeData then reads as tCollision_contact
  * (and the solver as tPhysics_joint_force), so every field must sit at the same offset as

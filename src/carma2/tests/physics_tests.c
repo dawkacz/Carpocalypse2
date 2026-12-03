@@ -1987,6 +1987,84 @@ static void test_constraint_record_views_share_layout(void) {
     EXPECT_SAME_OFFSET(tPhysics_joint_data, field_0x5c, tCollision_contact, type);
 }
 
+/* Insert one contact at t into the sorted list pForces (n records so far) of two identity-placed
+ * objects; returns the new record count. */
+static int InsertTestContact(tPhysics_joint_force* pForces, int pCount, float pT, tPhysics_object* pA, tPhysics_object* pB) {
+    br_vector3 point = { { 0.f, 0.f, 0.f } };
+    br_vector3 normal = { { 0.f, 1.f, 0.f } };
+
+    return AddObjectObjectForce(pForces, &point, pT, &point, &normal, pCount, pA, pB, 5, NULL, 0.f);
+}
+
+/* Invariant: the buffers DoCollisions hands to SetUpQuickHingeData keep every access of
+ * AddObjectObjectForce inside the buffer object. That function shifts the contact list with
+ * `j >= i` (original behaviour), so inserting at slot 0 reads the record in front of the list, and
+ * it writes a sentinel up to 3 records after the list start. Regression for the
+ * stack-buffer-overflow AddressSanitizer reported in test_head_on (DoCollisions' plain 0x28-record
+ * buffers had nothing in front of the first contact). This test pins the buffer contract (guard
+ * record read by the slot-0 insert, tail slack for the sentinel, nothing written outside); the
+ * end-to-end check that DoCollisions really uses such buffers is test_head_on under
+ * AddressSanitizer (see the CI "ASan physics" step). */
+static void test_contact_scratch_bounds(void) {
+    static tPhysics_object obj_a, obj_b;
+    const size_t pad = 4 * sizeof(tCollision_contact);
+    const size_t scratch_size = sizeof(tContact_scratch);
+    unsigned char* block = (unsigned char*)malloc(pad + scratch_size + pad);
+    tContact_scratch* scratch;
+    tCollision_contact* contacts;
+    tPhysics_joint_force* forces;
+    size_t i;
+    int count;
+    int canaries_intact = 1;
+
+    if (block == NULL) {
+        Fail("allocate scratch block", "malloc failed (%g, %g)", 0, 0);
+        return;
+    }
+    memset(block, 0xa5, pad + scratch_size + pad);
+    BrMatrix34Identity(&obj_a.transform_matrix);
+    BrMatrix34Identity(&obj_b.transform_matrix);
+    scratch = (tContact_scratch*)(block + pad);
+    memset(scratch, 0, scratch_size);
+    contacts = InitContactScratch(scratch);
+
+    ExpectNear("usable contacts start after the guard record",
+        (double)((unsigned char*)contacts - (unsigned char*)scratch), (double)sizeof(tCollision_contact), 0.0);
+    ExpectNear("guard + capacity + tail records",
+        (double)scratch_size, (double)((1 + 0x28 + 4) * sizeof(tCollision_contact)), 0.0);
+
+    /* the record in front of the list is what an insertion at slot 0 reads: it has to be ours */
+    scratch->records[0].impulse1.v[0] = 123.f;
+    forces = (tPhysics_joint_force*)contacts;
+    count = InsertTestContact(forces, 0, .5f, &obj_a, &obj_b);
+    ExpectNear("first insert: count", count, 1, 0.0);
+    count = InsertTestContact(forces, count, .25f, &obj_a, &obj_b);
+    ExpectNear("insert before the first: count", count, 2, 0.0);
+    count = InsertTestContact(forces, count, .75f, &obj_a, &obj_b);
+    ExpectNear("insert at the end: count", count, 3, 0.0);
+    ExpectNear("sorted: slot 0", forces[0].field_0x0, .25, 1e-6);
+    ExpectNear("sorted: slot 1", forces[1].field_0x0, .5, 1e-6);
+    ExpectNear("sorted: slot 2", forces[2].field_0x0, .75, 1e-6);
+    ExpectNear("end-of-list sentinel", forces[3].field_0x0, 2., 1e-6);
+    ExpectNear("slot 0 took its untouched field from the guard record in front", forces[0].field_0x44.v[0], 123., 0.0);
+
+    /* a list that starts at the last contact slot puts its sentinel into the tail records */
+    forces = (tPhysics_joint_force*)&contacts[0x28 - 1];
+    count = InsertTestContact(forces, 0, .5f, &obj_a, &obj_b);
+    count = InsertTestContact(forces, count, .25f, &obj_a, &obj_b);
+    count = InsertTestContact(forces, count, .75f, &obj_a, &obj_b);
+    ExpectNear("list at the end of the buffer: count", count, 3, 0.0);
+    ExpectNear("list at the end: sentinel lands in the tail slack", ((tPhysics_joint_force*)&contacts[0x28 - 1])[3].field_0x0, 2., 1e-6);
+
+    for (i = 0; i < pad; i++) {
+        if (block[i] != 0xa5 || block[pad + scratch_size + i] != 0xa5) {
+            canaries_intact = 0;
+        }
+    }
+    ExpectNear("nothing written outside the scratch object", canaries_intact, 1, 0.0);
+    free(block);
+}
+
 typedef struct {
     const char* name;
     void (*fn)(void);
@@ -1994,6 +2072,7 @@ typedef struct {
 
 static const tTest g_tests[] = {
     { "constraint_record_views_share_layout", test_constraint_record_views_share_layout },
+    { "contact_scratch_bounds", test_contact_scratch_bounds },
     { "ray_hit_normal_is_face_normal", test_ray_hit_normal_is_face_normal },
     { "ray_matches_original", test_ray_matches_original },
     { "apply_impulse_matches_original", test_apply_impulse_matches_original },
