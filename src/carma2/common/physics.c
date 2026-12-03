@@ -8361,21 +8361,26 @@ int C2_NAKED C2_HOOK_FASTCALL CullPlacementFaces(tPhysics_object* pObject, tPhys
 }
 
 // UNLABELED: CARMA2_HW 0x004228b0
-// Object-vs-track-face contact generator. The retail function (0x4228b0) walks
-// the shape chain and dispatches to per-shape helpers (0x4236a0/0x423ed0/
-// 0x424140, and the type-4 face scan via 0x423c00) which append
-// tCollision_contact records at pContacts + pCount and return how many were
-// added. We reproduce the outer contract and record layout (contact plane test
-// against gFace_list__car over [box_face_start, box_face_end), normal and r1 in
-// transform_matrix space) with a single-box corner approximation:
-//  - box_face_start == box_face_end -> 0,
-//  - pCount > 0x24 -> 0, appends stop at 0x28 contacts (matches 0x422900/
-//    0x422cec `0x28-count` limits),
-//  - field_0xed receives the accumulated per-shape flags byte (0 here),
-//  - omega is reloaded from rotate_omega when contacts were appended
-//    (0x422fa1), impulsive response is left to the PFC callback.
-#ifdef CARPOCALYPSE2_MATCHING
+// Object-vs-track-face contact generator for every shape of pObject (box,
+// polyhedron, wireframe, wireframe polyhedron and sphere) against the track
+// faces gathered in gFace_list__car[box_face_start, box_face_end). The asm
+// below is a second copy of raycast.c's FUN_004228b0 (identical text; the
+// original has one function at 0x004228b0), so the C path forwards to that
+// port instead of keeping a second C body.
+//  pContacts: the caller's contact array; records are appended from
+//             pContacts[pCount], at most 0x28 - pCount of them.
+//  pCount:    records already in pContacts; > 0x24 returns 0 at once.
+// Returns 0 when nothing touched (no faces, or no contact), else the index of
+// the first appended contact whose normal turns away from the first one's
+// (or the appended count when all agree). With gSensible_place_collect_active
+// set (TestForObjectInSensiblePlace) every shape point is swept from the world
+// centre of mass instead of from its previous position. Side effects:
+// field_0xed gets the edge-contact flag of the shapes, and omega is reloaded
+// from rotate_omega when contacts were made.
 int C2_NAKED C2_HOOK_FASTCALL CollectPlacementFaces(tPhysics_object* pObject, tCollision_contact* pContacts, int pCount) {
+#ifndef CARPOCALYPSE2_MATCHING
+    return FUN_004228b0(pObject, pContacts, pCount);
+#else
     __asm {
             sub esp, 0x7d8
             push ebx
@@ -8959,8 +8964,8 @@ int C2_NAKED C2_HOOK_FASTCALL CollectPlacementFaces(tPhysics_object* pObject, tC
             _emit 0x42
             _emit 0x00
     }
-}
 #endif
+}
 
 #pragma auto_inline(off)
 #pragma inline_depth(0)
@@ -19616,20 +19621,21 @@ void C2_NAKED C2_HOOK_FAKE_THISCALL FUN_004bc8e0(tPhysics_object* pObject, br_sc
 }
 
 // UNLABELED: CARMA2_HW 0x004bc8e0
-// Spin-damping application, FASTCALL(pObject, float factor) ret 4:
-// scales pObject->I and pObject->field_0x21c by factor, and the same
-// fields of the object linked through pObject->field_0x1e4 (+4). Then
-// calls 0x4b8cf0(pObject) (unnamed, ~0x1f0, itself calling 0x4b8c20,
-// 0x4b8e10, 0x4be350, 0x4b77b0, 0x4b7960, BrMatrix34ApplyV ...), then
-// walks parents (0x228) up to the first object whose field_0x218 != 0,
-// takes group = that field and, when non-NULL, builds an array of
-// `group[0].count` pointers (base group[4], stride 0x60) and calls
-// 0x4bf490(group[0x18], array, count) and 0x4c5b50(group[0x18],
-// group[0x14], count). Only reached at extreme spin (see ClampObjectSpin).
-// Body still to be ported.
+// Spin-damping application: ClampObjectSpin's asm calls 0x004bc8e0, which is
+// FUN_004bc8e0 above (C and asm bodies of the same original function, same
+// fastcall ABI: pObject in ECX, the float on the stack, ret 4). This is the
+// name ClampObjectSpin's C path calls, so it forwards there unchanged:
+//  - scales pObject->I and pObject->field_0x21c by pFactor;
+//  - when pObject has quick-hinge data (field_0x1e4), scales the partner's
+//    I / field_0x21c too and refreshes the hinge (FUN_004b8cf0);
+//  - finds the nearest object up the parent chain (pObject included) that
+//    owns a joint group (field_0x218) and rebuilds that group's solver
+//    matrix from its constraint rows (FUN_004bf490, then MatrixProcess),
+//    so the joint solve sees the new inertia.
+// pFactor is dimensionless; ClampObjectSpin passes a*a (> 1) after dividing
+// the spin by 2a. Only reached at extreme spin.
 extern void C2_HOOK_FASTCALL ApplySpinDampingFactor(tPhysics_object* pObject, float pFactor) {
-    (void)pObject;
-    (void)pFactor;
+    FUN_004bc8e0(pObject, pFactor);
 }
 
 // Runs CollectJointLimitsIntoBuffer over pObject and its following siblings,

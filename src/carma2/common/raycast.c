@@ -1984,29 +1984,48 @@ C2_NAKED tFace_ref* C2_HOOK_FASTCALL FUN_004226d0(const br_vector3* pRay_pos, co
 
 // FindYVerticallyBelow2
 
+// Contacts of every shape of pObject (box, polyhedron, wireframe, wireframe
+// polyhedron, sphere) with the track faces gathered in
+// gFace_list__car[box_face_start, box_face_end). Each shape's points are swept
+// from where transform_matrix puts them (points[i], start of the step) to
+// where the shape transform puts them (points[64 + i]: the actor matrix, or
+// transform_matrix during a sensible-place test, when the start points are
+// the world centre of mass instead). Records are appended from
+// pCollision_buffer[pIndex] (tCollision_contact), at most 0x28 - pIndex.
+// Returns 0 when nothing touched (no faces, pIndex > 0x24, or no contact),
+// else the index of the first appended contact whose normal turns away from
+// the first one's (dot <= 0.95), or the appended count. Writes the shapes'
+// edge-contact flag to field_0xed and, on contact, reloads omega from
+// rotate_omega. CollectPlacementFaces (physics.c) is the same function.
 // FUNCTION: CARMA2_HW 0x004228b0
 int C2_NAKED C2_HOOK_FASTCALL FUN_004228b0(tPhysics_object* pObject, void* pCollision_buffer, int pIndex) {
 #ifndef CARPOCALYPSE2_MATCHING
     int collision_count;
+    int sphere_count;
     int has_collision;
     int has_any_collision;
     int point_index;
-    register int result_index;
-    register tPhysics_shape* pShape;
+    int result_index;
+    tPhysics_shape* pShape;
     tFace_ref* closest_face;
     tCollision_shape_test_data shape_data;
     br_vector3 local_point;
-    br_vector3 object_center;
     br_vector3 scratch[8];
-    br_vector3 closest_point;
-    br_vector3 closest_normal;
-    br_vector3 world_point;
+    br_vector3 unused_point;
+    br_vector3 face_normal;
+    br_vector3 closest_face_normal;
+    br_vector3 normal_in_object;
+    br_vector3 normal_in_actor;
+    br_vector3 contact_point;
     br_scalar distance;
     br_scalar closest_distance;
     br_matrix34 inverse_actor_matrix;
     br_matrix34 object_to_actor_matrix;
     br_matrix34* pShape_transform;
 
+    /* The final normal scan always starts at 1: the asm keeps this in ebx, which every shape
+     * iteration reuses (shape matrix, sphere data, remaining slots) and the loop exit reloads
+     * from [esp + 0x64]. */
     result_index = 1;
     collision_count = 0;
     has_any_collision = 0;
@@ -2079,9 +2098,12 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004228b0(tPhysics_object* pObject, void* pColl
         }
 
         if (gSensible_place_collect_active != 0) {
-            BrMatrix34ApplyP(&object_center, &pObject->cmpos, &pObject->transform_matrix);
+            /* Placement test (L00422c11): every point starts at the world centre of mass, so the
+             * sweep centre -> point catches any point already inside a face. The asm overwrites the
+             * start points [0, n), not the end points. */
+            BrMatrix34ApplyP(&shape_data.points[0], &pObject->cmpos, &pObject->transform_matrix);
             for (point_index = 1; point_index < shape_data.point_count; point_index++) {
-                shape_data.points[64 + point_index] = object_center;
+                shape_data.points[point_index] = shape_data.points[0];
             }
         }
 
@@ -2090,28 +2112,33 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004228b0(tPhysics_object* pObject, void* pColl
             closest_face = NULL;
             for (point_index = pObject->box_face_start; point_index < pObject->box_face_end; point_index++) {
                 SphereFaceCollide(&gFace_list__car[point_index], &shape_data.points[0], &shape_data.points[64],
-                        pShape->sphere.sphere.radius, &closest_normal, &closest_point, &distance);
+                        pShape->sphere.sphere.radius, &unused_point, &face_normal, &distance);
                 if (distance < closest_distance) {
                     closest_distance = distance;
                     closest_face = &gFace_list__car[point_index];
-                    object_center = closest_point;
+                    closest_face_normal = face_normal;
                 }
             }
+            sphere_count = collision_count;
             if (closest_distance <= gFLOAT_0058996c) {
-                BrMatrix34TApplyV(&world_point, &object_center, pShape_transform);
-                BrMatrix34TApplyV(&local_point, &object_center, &pObject->actor->t.t.mat);
-                closest_normal.v[0] = pShape->sphere.sphere.center.v[0] - pShape->sphere.sphere.radius * world_point.v[0];
-                closest_normal.v[1] = pShape->sphere.sphere.center.v[1] - pShape->sphere.sphere.radius * world_point.v[1];
-                closest_normal.v[2] = pShape->sphere.sphere.center.v[2] - pShape->sphere.sphere.radius * world_point.v[2];
-                collision_count = FUN_00422fe0((tCollision_contact*)pCollision_buffer + pIndex, (float*)&closest_normal,
-                        closest_distance, (float*)&object_center, 0, collision_count, pObject, 3,
+                /* As FUN_00423ce0 does for edges: the contact normal is the world face normal in
+                 * the transform_matrix frame, the contact point is the sphere centre pushed back by
+                 * the radius along the same normal in the actor frame (L00422e20..L00422edc). */
+                BrMatrix34TApplyV(&normal_in_object, &closest_face_normal, &pObject->transform_matrix);
+                BrMatrix34TApplyV(&normal_in_actor, &closest_face_normal, &pObject->actor->t.t.mat);
+                contact_point.v[0] = pShape->sphere.sphere.center.v[0] - pShape->sphere.sphere.radius * normal_in_actor.v[0];
+                contact_point.v[1] = pShape->sphere.sphere.center.v[1] - pShape->sphere.sphere.radius * normal_in_actor.v[1];
+                contact_point.v[2] = pShape->sphere.sphere.center.v[2] - pShape->sphere.sphere.radius * normal_in_actor.v[2];
+                sphere_count = FUN_00422fe0((tCollision_contact*)pCollision_buffer + pIndex, (float*)&contact_point,
+                        closest_distance, (float*)&normal_in_object, 0, collision_count, pObject, 3,
                         closest_face, NULL);
             }
-            has_collision = collision_count;
-            result_index = FUN_00423c00(pObject, &pShape->sphere.sphere.radius,
-                    (tCollision_contact*)pCollision_buffer + pIndex, collision_count, 0x28 - pIndex,
+            sphere_count = FUN_00423c00(pObject, &pShape->sphere.sphere.radius,
+                    (tCollision_contact*)pCollision_buffer + pIndex, sphere_count, 0x28 - pIndex,
                     &shape_data.points[0], &shape_data.points[64], scratch);
-            collision_count = has_collision + (has_collision < result_index);
+            /* Original quirk (just before L00422f29): the running count only grows by one per sphere
+             * shape, however many records the face and edge scans wrote past it. */
+            collision_count += sphere_count > collision_count;
         } else {
             has_collision = 0;
             if (pObject->field_0xed != 0) {
