@@ -231,8 +231,7 @@ def decode_emits(lines, fn, exe):
     `dc 0d 18 b2 58 00` = fmul qword ptr [0x58b218]) read ORIGINAL addresses; rewrite those
     instructions as text pointing at copied exe bytes. This changes the byte layout, so it is only
     safe in functions without relocated jump tables (warned about)."""
-    from capstone import Cs, CS_ARCH_X86, CS_MODE_32
-    md = Cs(CS_ARCH_X86, CS_MODE_32)
+    md = None
     out, i = [], 0
     while i < len(lines):
         if not re.match(r"\s*_emit 0x", lines[i]):
@@ -244,6 +243,15 @@ def decode_emits(lines, fn, exe):
             run.append(lines[i])
             i += 1
         data = bytes(int(l.split()[1], 16) for l in run)
+        if md is None:
+            # Capstone is only needed once a function actually contains an `_emit` run, so extraction of
+            # asm without them (and the portable ctest suite that exercises it) works without capstone.
+            try:
+                from capstone import Cs, CS_ARCH_X86, CS_MODE_32
+            except ImportError:
+                sys.exit("%s: the asm contains `_emit` byte runs, which need the capstone module to decode "
+                         "(pip install capstone)" % fn)
+            md = Cs(CS_ARCH_X86, CS_MODE_32)
         insns = list(md.disasm(data, 0))
         if sum(x.size for x in insns) != len(data) or not any(
                 re.search(r"\[0x[0-9a-f]{6,8}\]|\+ 0x[0-9a-f]{6,8}\]", x.op_str) for x in insns):

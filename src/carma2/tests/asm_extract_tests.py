@@ -271,6 +271,47 @@ class TableAndRecursion(unittest.TestCase):
             self.assertNotIn("ORIG_00600020", text)
 
 
+class WithoutCapstone(unittest.TestCase):
+    """asm_extract must not need capstone unless a function has `_emit` runs (CI has no capstone)."""
+
+    EMIT_SOURCE = FAKE_SOURCE.replace("        ret\n", "        _emit 0xdc\n        _emit 0x0d\n        _emit 0x10\n"
+                                      "        _emit 0x00\n        _emit 0x60\n        _emit 0x00\n        ret\n")
+
+    def run_blocked(self, tmp, source):
+        """Runs the extractor with an importable `capstone` that always fails, as on a machine without it."""
+        os.makedirs(os.path.join(tmp, "block"))
+        with open(os.path.join(tmp, "block", "capstone.py"), "w") as f:
+            f.write("raise ImportError('capstone blocked by the test')\n")
+        src = os.path.join(tmp, "fake.c")
+        with open(src, "w") as f:
+            f.write(source)
+        bench = os.path.join(tmp, "bench.c")
+        with open(bench, "w") as f:
+            f.write("/* none */\n")
+        glob_c = os.path.join(tmp, "matching_globals.c")
+        with open(glob_c, "w") as f:
+            f.write("const unsigned char gMatchFloat_00600010[4] = { 0x00, 0x00, 0x80, 0x3f };\n")
+        out = os.path.join(tmp, "asm_fake.c")
+        env = dict(os.environ, PYTHONPATH=os.path.join(tmp, "block"))
+        cmd = [sys.executable, os.path.join(SCRIPTS, "asm_extract.py"), src, "BrFake", "--entry", "BrFake=2",
+               "--orig-from-benches", bench, "--orig-globals", glob_c, "-o", out]
+        return subprocess.run(cmd, capture_output=True, text=True, env=env), out
+
+    def test_asm_without_emit_runs_never_imports_capstone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r, out = self.run_blocked(tmp, FAKE_SOURCE)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(os.path.exists(out))
+
+    def test_emit_runs_without_capstone_fail_with_a_clear_message(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r, out = self.run_blocked(tmp, self.EMIT_SOURCE)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("pip install capstone", r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertFalse(os.path.exists(out))
+
+
 class Harvest(unittest.TestCase):
     """HarvestedImage: window merging, contradictions and exclusion."""
 
