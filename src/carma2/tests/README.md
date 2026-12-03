@@ -1,0 +1,106 @@
+# Carpocalypse2 tests
+
+Every suite is one executable, `c2_<name>_tests`, built from `<name>_tests.c` and registered with CTest as
+`<name>_tests`. All suites link `c2_common` and BRender and run without game data, a window, a renderer, an
+audio device or a socket.
+
+```sh
+cmake --build <build-dir> --target c2_all_tests
+ctest --test-dir <build-dir> --output-on-failure
+```
+
+## Suites
+
+One suite per subsystem. Put a test in the suite of the source module it exercises.
+
+| Suite | Covers |
+| --- | --- |
+| `physics` | PHIL rigid-body simulation: forces, gravity, friction, joints, the solver (`physics.c`) |
+| `collision` | ray casts, box/sphere/polyhedron/face intersections, bounds, hulls, contact builders (`finteray.c`, `raycast.c`, `hull.c`, `physics_collision.c`) |
+| `damage` | car crush, dents, detaching, flaps, bending, splitting (`crush.c`, `crush1.c`, `flap.c`) |
+| `car` | damage units, suspension, bounds, skids, APO upgrades, pointer-holding `tCar_spec` fields (`car.c`, `apo.c`) |
+| `ai` | opponent routes, pursuit, respawn, cops, drone paths, navigation arithmetic (`opponent.c`, `oppoproc.c`, `drone.c`) |
+| `pedestrn` | pedestrian bones, movement, scaling, tables and callbacks (`pedestrn.c`) |
+| `powerup_spark` | powerups and repulse links, sparks, flames, smoke columns, replay splashes (`powerups.c`, `powerup.c`, `spark.c`) |
+| `smash` | smash targets and materials, glass fragments, repair animations, collectibles (`smashing.c`, `smash.c`) |
+| `world_fx` | world and actor helpers, oil spills, depth and sky, explosions, skid marks, lighting, graphics, frame timing (`world*.c`, `oil.c`, `depth.c`, `explosions.c`, `skidmark.c`, `lighting.c`, `graphics.c`, `mainloop.c`) |
+| `net` | wire-message layouts and sizes, guaranteed messages, scores, player bookkeeping (`network.c`, `netgame.c`, `win95net.c`) |
+| `replay` | action-replay pipe chunks, sessions, car-position replay, replay workers (`piping.c`, `replay*.c`) |
+| `controls` | joystick index cycling, actor-list callbacks, nearest-pedestrian search (`controls.c`, `joystick.c`) |
+| `s3` | S3 audio engine: 3D, channels, outlets, samples, sound sources, DRS3 dispatch (`s3/src/*.c`, `sound.c`) |
+| `math_util` | fast trig, matrix rotations, BRender core math, string/path/random/timer helpers (`trig.c`, `utility.c`, `brender/core/math`) |
+| `layout` | cross-module struct layout and callback-signature (ABI) checks |
+
+`layout` is only for checks that span modules. A layout check that belongs to one subsystem (for example
+the `tCar_spec` pointer fields) goes in that subsystem's suite.
+
+## Kinds of tests
+
+- **Behavioural tests** (most tests): hand-computed expectations for the C port. Where a port could
+  truncate a pointer on 64-bit targets, the inputs use pointers above 4 GiB (`C2TestHighPointer`,
+  `C2TestTaggedPointer`, or the damage suite's `P_Alloc` arena), so the truncation fails the test.
+- **Differential benches** (`asm_*` and `*_matches_original` tests): run a `C2_NAKED` function's C body
+  and the original asm on the same randomised inputs and compare everything either can write. The asm is
+  x86 code, so these only run in 32-bit x86 builds (`#if defined(_M_IX86)`). Some suites build them in
+  dry-run mode elsewhere, comparing the C port with itself, which ASan can still check. The asm comes from
+  `regen_asm_*.sh`, which extracts it from the original executable.
+  - The committed `asm_*.c` files are listed per suite in `c2_add_test_suite(... ASM ...)`.
+  - `asm_net_leaves.c`, `asm_wave4_f_*.c` and `asm_utility_leaves.c` are generated only on machines that
+    have the original executable. They are linked (with their `C2_HAVE_ASM_*` define) only when present:
+    `OPTIONAL_ASM` in `c2_add_test_suite`.
+  - `.agents/skills/carpocalypse2-port-verification/scripts/clang32_benches.sh` runs the benches on Linux
+    with clang targeting i386.
+
+## Writing a test
+
+Each suite uses `test_harness.h`:
+
+```c
+#include "test_harness.h"
+
+/* Invariant: <what the code under test guarantees>. */
+static void test_free_fall(void) {
+    ...
+    ExpectNear("height after 1 s", pos.v[1], 5.1f, 1e-3);
+    ExpectPtr("owner kept", obj->owner, car);
+}
+
+static const tC2_test g_tests[] = {
+    C2_TEST(free_fall),
+};
+
+int main(int argc, char** argv) {
+    BrV1dbBeginWrapper_Float();
+    return C2_RUN_TESTS("physics", g_tests, argc, argv, NULL);
+}
+```
+
+- Start each test with a comment stating the invariant it checks.
+- `ExpectTrue`, `ExpectInt`, `ExpectNear`, `ExpectAtMost`, `ExpectPtr` and `ExpectStr` report a failure as
+  `FAIL <test>: <what>: <details>` and let the test continue. Each returns 0 on failure, so a test can stop
+  with `if (!ExpectTrue(...)) return;`. `C2TestFail` reports a free-form failure.
+- Differential tests count their random cases in `g_cases`, which is printed next to the result. A
+  `before_each` hook (`tC2_test_hooks`) reseeds the generator, so a test's inputs do not depend on which
+  tests ran before it.
+- Keep fixtures and helpers next to the tests that use them. A helper that several suites need goes in
+  `test_harness.{h,c}`, but only if it knows nothing about the game.
+- Guard x86-only code with `#if defined(_M_IX86)`. Guard tests that need an optional generated file with
+  its `C2_HAVE_ASM_*` define as well, in the test table too.
+
+Every executable takes the same command line:
+
+```sh
+c2_physics_tests              # run every test
+c2_physics_tests head bump    # run the tests whose name contains "head" or "bump"
+c2_physics_tests --list       # print the test names
+```
+
+## Adding a suite
+
+1. Create `<name>_tests.c` with a header comment that says which modules it covers, a `g_tests[]` table
+   and a `main` that calls `C2_RUN_TESTS("<name>", ...)`.
+2. Add one line to `src/carma2/platform/CMakeLists.txt`: `c2_add_test_suite(<name>)`, with `ASM` /
+   `OPTIONAL_ASM` / `MAP` as needed. The function adds the executable, the CTest entry, the
+   `c2_all_tests` dependency and the Linux `--wrap` link options. CI's AddressSanitizer job builds
+   `c2_all_tests`, so it picks up the new suite automatically.
+3. Add the suite to the table above and to the list in `AGENTS.md`.

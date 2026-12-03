@@ -163,86 +163,56 @@ if(NOT CARPOCALYPSE2_MATCHING)
     enable_testing()
     # Shared assertion helpers and runner for every c2_*_tests executable (tests/test_harness.h).
     add_library(c2_test_harness STATIC ../tests/test_harness.c)
-    add_executable(c2_element_tests ../tests/element_tests.c)
-    # network.c leaf benches: asm_net_leaves.c is generated from the original exe (regen_asm_net_leaves.sh) and only
-    # exists on machines that have it.
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/asm_net_leaves.c")
-        target_sources(c2_element_tests PRIVATE ../tests/asm_net_leaves.c)
-        target_compile_definitions(c2_element_tests PRIVATE C2_HAVE_ASM_NET_LEAVES)
-    endif()
-    # WS-P3-F Batch 1 common/S3 leaf benches (regen_asm_wave4_f.sh).
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/asm_wave4_f_elem.c")
-        target_sources(c2_element_tests PRIVATE ../tests/asm_wave4_f_elem.c)
-        target_compile_definitions(c2_element_tests PRIVATE C2_HAVE_ASM_WAVE4_F_ELEM)
-    endif()
-    target_link_libraries(c2_element_tests PRIVATE c2_test_harness c2_common BRender::BRender)
-    add_test(NAME element_tests COMMAND c2_element_tests)
-    # WS-P3-F Batch 2 S3/audio leaf tests; asm_wave4_f_s3.c comes from regen_asm_wave4_f_batch2.sh and only exists
-    # on machines that have the original exe.
-    add_executable(c2_s3_tests ../tests/s3_tests.c)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/asm_wave4_f_s3.c")
-        target_sources(c2_s3_tests PRIVATE ../tests/asm_wave4_f_s3.c)
-        target_compile_definitions(c2_s3_tests PRIVATE C2_HAVE_ASM_WAVE4_F_S3)
-    endif()
-    target_link_libraries(c2_s3_tests PRIVATE c2_test_harness c2_common BRender::BRender)
-    add_test(NAME s3_tests COMMAND c2_s3_tests)
-    add_executable(c2_physics_tests ../tests/physics_tests.c ../tests/asm_check_single_face.c ../tests/asm_apply_impulse.c ../tests/asm_rotate_object.c ../tests/asm_friction.c ../tests/asm_physics_leaves.c)
-    target_link_libraries(c2_physics_tests PRIVATE c2_test_harness c2_common BRender::BRender)
-    if(MSVC)
-        target_link_options(c2_physics_tests PRIVATE "-MAP:$<TARGET_FILE_DIR:c2_physics_tests>/c2_physics_tests.map")
-    endif()
-    add_test(NAME physics_tests COMMAND c2_physics_tests)
-    # car damage: C ports vs the original asm (asm_damage.c from tests/regen_asm_damage.sh)
-    add_executable(c2_damage_tests ../tests/damage_tests.c ../tests/asm_damage.c ../tests/asm_damage_leaves.c)
-    target_link_libraries(c2_damage_tests PRIVATE c2_test_harness c2_common BRender::BRender)
-    if(MSVC)
-        target_link_options(c2_damage_tests PRIVATE "-MAP:$<TARGET_FILE_DIR:c2_damage_tests>/c2_damage_tests.map")
-    endif()
-    add_test(NAME damage_tests COMMAND c2_damage_tests)
-    add_executable(c2_collision_tests ../tests/collision_tests.c ../tests/asm_collision.c ../tests/asm_hull.c)
-    target_link_libraries(c2_collision_tests PRIVATE c2_test_harness c2_common BRender::BRender)
-    add_test(NAME collision_tests COMMAND c2_collision_tests)
-    # asm_brender_math.c: BRender core math leaves vs the original asm (tests/regen_asm_brender_math.sh)
-    add_executable(c2_math_util_tests ../tests/math_util_tests.c ../tests/asm_trig.c ../tests/asm_brender_math.c)
-    # utility.c leaf benches: asm_utility_leaves.c is generated from the original exe (regen_asm_utility_leaves.sh)
-    # and only exists on machines that have it.
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/asm_utility_leaves.c")
-        target_sources(c2_math_util_tests PRIVATE ../tests/asm_utility_leaves.c)
-        target_compile_definitions(c2_math_util_tests PRIVATE C2_HAVE_ASM_UTILITY_LEAVES)
-    endif()
-    # WS-P3-F Batch 1 BRender math leaf benches (regen_asm_wave4_f.sh).
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/asm_wave4_f_math.c")
-        target_sources(c2_math_util_tests PRIVATE ../tests/asm_wave4_f_math.c)
-        target_compile_definitions(c2_math_util_tests PRIVATE C2_HAVE_ASM_WAVE4_F_MATH)
-    endif()
-    target_link_libraries(c2_math_util_tests PRIVATE c2_test_harness c2_common BRender::BRender)
-    add_test(NAME math_util_tests COMMAND c2_math_util_tests)
-    add_executable(c2_car_tests ../tests/car_tests.c)
-    target_link_libraries(c2_car_tests PRIVATE c2_test_harness c2_common BRender::BRender)
-    add_test(NAME car_tests COMMAND c2_car_tests)
-    add_executable(c2_gameplay_tests ../tests/gameplay_tests.c)
-    target_link_libraries(c2_gameplay_tests PRIVATE c2_test_harness c2_common BRender::BRender)
-    add_test(NAME gameplay_tests COMMAND c2_gameplay_tests)
-    # pedestrn.c: C ports vs the original asm (asm_pedestrn.c from tests/regen_asm_pedestrn.sh) plus
-    # portable 64-bit behaviour tests
-    add_executable(c2_pedestrn_tests ../tests/pedestrn_tests.c ../tests/asm_pedestrn.c)
-    target_link_libraries(c2_pedestrn_tests PRIVATE c2_test_harness c2_common BRender::BRender)
-    if(MSVC)
-        target_link_options(c2_pedestrn_tests PRIVATE "-MAP:$<TARGET_FILE_DIR:c2_pedestrn_tests>/c2_pedestrn_tests.map")
-    endif()
-    add_test(NAME pedestrn_tests COMMAND c2_pedestrn_tests)
-    # opponent AI / drone leaves: C ports vs the original asm (asm_ai_leaves.c from tests/regen_asm_ai_leaves.sh)
-    add_executable(c2_ai_tests ../tests/ai_tests.c ../tests/asm_ai_leaves.c)
-    target_link_libraries(c2_ai_tests PRIVATE c2_test_harness c2_common BRender::BRender)
-    add_test(NAME ai_tests COMMAND c2_ai_tests)
-    # powerups / spark leaves: C ports vs the original asm (asm_powerups_spark.c from tests/regen_asm_powerups_spark.sh)
-    add_executable(c2_powerup_spark_tests ../tests/powerup_spark_tests.c ../tests/asm_powerups_spark.c)
-    target_link_libraries(c2_powerup_spark_tests PRIVATE c2_test_harness c2_common BRender::BRender)
-    add_test(NAME powerup_spark_tests COMMAND c2_powerup_spark_tests)
-    # Wave 4 Batch 2: world / oil / FX leaves (oil.c, world*.c, depth.c, skidmark.c, lighting.c, ...)
-    add_executable(c2_world_fx_tests ../tests/world_fx_tests.c)
-    target_link_libraries(c2_world_fx_tests PRIVATE c2_test_harness c2_common BRender::BRender)
-    add_test(NAME world_fx_tests COMMAND c2_world_fx_tests)
+    # c2_all_tests builds every suite: `cmake --build <dir> --target c2_all_tests && ctest --test-dir <dir>`.
+    add_custom_target(c2_all_tests)
+
+    # c2_add_test_suite(<name> [ASM <asm_*.c>...] [OPTIONAL_ASM <asm_*.c> <define>]... [MAP])
+    #
+    # Adds the c2_<name>_tests executable from tests/<name>_tests.c and registers it with CTest as <name>_tests.
+    #   ASM           generated C-vs-asm bench sources that are committed (only active on _M_IX86 builds).
+    #   OPTIONAL_ASM  pairs of a generated bench source and the define the suite tests for: these are generated
+    #                 from the original executable by tests/regen_asm_*.sh and exist only on machines that have it,
+    #                 so each is linked (and its define set) only when the file is present.
+    #   MAP           also write an MSVC link map (used to locate the relocated asm jump tables).
+    function(c2_add_test_suite NAME)
+        cmake_parse_arguments(PARSE_ARGV 1 SUITE "MAP" "" "ASM;OPTIONAL_ASM")
+        set(target c2_${NAME}_tests)
+        list(TRANSFORM SUITE_ASM PREPEND ../tests/)
+        add_executable(${target} ../tests/${NAME}_tests.c ${SUITE_ASM})
+        while(SUITE_OPTIONAL_ASM)
+            list(POP_FRONT SUITE_OPTIONAL_ASM asm_source asm_define)
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/${asm_source}")
+                target_sources(${target} PRIVATE ../tests/${asm_source})
+                target_compile_definitions(${target} PRIVATE ${asm_define})
+            endif()
+        endwhile()
+        target_link_libraries(${target} PRIVATE c2_test_harness c2_common BRender::BRender)
+        if(MSVC AND SUITE_MAP)
+            target_link_options(${target} PRIVATE "-MAP:$<TARGET_FILE_DIR:${target}>/${target}.map")
+        endif()
+        add_test(NAME ${NAME}_tests COMMAND ${target})
+        add_dependencies(c2_all_tests ${target})
+        set_property(GLOBAL APPEND PROPERTY C2_TEST_TARGETS ${target})
+    endfunction()
+
+    # One suite per subsystem; tests/README.md lists what each covers.
+    c2_add_test_suite(physics MAP
+        ASM asm_check_single_face.c asm_apply_impulse.c asm_rotate_object.c asm_friction.c asm_physics_leaves.c)
+    c2_add_test_suite(collision ASM asm_collision.c asm_hull.c)
+    c2_add_test_suite(damage MAP ASM asm_damage.c asm_damage_leaves.c)
+    c2_add_test_suite(car)
+    c2_add_test_suite(ai ASM asm_ai_leaves.c)
+    c2_add_test_suite(pedestrn MAP ASM asm_pedestrn.c)
+    c2_add_test_suite(powerup_spark ASM asm_powerups_spark.c)
+    c2_add_test_suite(smash)
+    c2_add_test_suite(world_fx OPTIONAL_ASM asm_wave4_f_elem.c C2_HAVE_ASM_WAVE4_F_ELEM)
+    c2_add_test_suite(net OPTIONAL_ASM asm_net_leaves.c C2_HAVE_ASM_NET_LEAVES)
+    c2_add_test_suite(replay)
+    c2_add_test_suite(controls)
+    c2_add_test_suite(s3 OPTIONAL_ASM asm_wave4_f_s3.c C2_HAVE_ASM_WAVE4_F_S3)
+    c2_add_test_suite(math_util ASM asm_trig.c asm_brender_math.c
+        OPTIONAL_ASM asm_utility_leaves.c C2_HAVE_ASM_UTILITY_LEAVES asm_wave4_f_math.c C2_HAVE_ASM_WAVE4_F_MATH)
+    c2_add_test_suite(layout)
 endif()
 if(CARPOCALYPSE2_PLATFORM_SDL3 AND UNIX AND NOT APPLE)
     # Interpose fopen() with a case-insensitive resolver; the game requests its
@@ -257,14 +227,10 @@ if(CARPOCALYPSE2_PLATFORM_SDL3 AND UNIX AND NOT APPLE)
     # The test executables pull in c2_platform's sdl3_casefix.c through
     # c2_common, so their __wrap_* symbols need the matching --wrap flags to
     # resolve __real_fopen/__real_open or the link fails on Linux.
-    foreach(c2_test_target
-            c2_element_tests c2_physics_tests c2_damage_tests c2_collision_tests
-            c2_math_util_tests c2_car_tests c2_gameplay_tests c2_pedestrn_tests
-            c2_ai_tests c2_powerup_spark_tests c2_world_fx_tests c2_s3_tests)
-        if(TARGET ${c2_test_target})
-            target_link_options(${c2_test_target} PRIVATE
-                "-Wl,--wrap=fopen" "-Wl,--wrap=open" "-Wl,--wrap=open64")
-        endif()
+    get_property(c2_test_targets GLOBAL PROPERTY C2_TEST_TARGETS)
+    foreach(c2_test_target IN LISTS c2_test_targets)
+        target_link_options(${c2_test_target} PRIVATE
+            "-Wl,--wrap=fopen" "-Wl,--wrap=open" "-Wl,--wrap=open64")
     endforeach()
 endif()
 if(CARPOCALYPSE2_MATCHING)

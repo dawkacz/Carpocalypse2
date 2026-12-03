@@ -1,6 +1,6 @@
 #!/bin/sh
 # Regenerates asm_wave4_f_math.c and asm_wave4_f_elem.c: original x86 asm for
-# the WS-P3-F Batch 1 benches in math_util_tests.c and element_tests.c.
+# the WS-P3-F Batch 1 benches in math_util_tests.c and world_fx_tests.c.
 #
 # Needs the original CARMA2_HW.EXE in the repo root plus Python with pefile
 # and capstone, and builds only in an x86 MSVC tree.
@@ -9,7 +9,7 @@
 #
 # platform/CMakeLists.txt links asm_wave4_f_math.c into c2_math_util_tests
 # (defining C2_HAVE_ASM_WAVE4_F_MATH) and asm_wave4_f_elem.c into
-# c2_element_tests (defining C2_HAVE_ASM_WAVE4_F_ELEM) only when those files
+# c2_world_fx_tests (defining C2_HAVE_ASM_WAVE4_F_ELEM) only when those files
 # exist, so portable 64-bit builds and CI run without CARMA2_HW.EXE.
 set -e
 REPO_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -40,5 +40,5 @@ python "$EXTRACT" \
     --entry LollipopizeActor=1 --entry FindNearestPed=0 --entry FoundSoundSource=0 \
     --entry S3GetDescriptorByID=0 --entry S3CheckWavHeader=2 \
     -o "$REPO_ROOT/src/carma2/tests/asm_wave4_f_elem.c"
-sed -i '1i /* Original asm of WS-P3-F Batch 1 common/S3 leaves, for element_tests.c. Regenerate: sh src/carma2/tests/regen_asm_wave4_f.sh */\n#if defined(_M_IX86)' "$REPO_ROOT/src/carma2/tests/asm_wave4_f_elem.c"
+sed -i '1i /* Original asm of WS-P3-F Batch 1 common/S3 leaves, for world_fx_tests.c. Regenerate: sh src/carma2/tests/regen_asm_wave4_f.sh */\n#if defined(_M_IX86)' "$REPO_ROOT/src/carma2/tests/asm_wave4_f_elem.c"
 echo '#endif' >> "$REPO_ROOT/src/carma2/tests/asm_wave4_f_elem.c"

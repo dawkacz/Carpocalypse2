@@ -754,6 +754,42 @@ static void test_portable_delayed_smash_impulse_is_float(void) {
 
 #include "damage_leaf_portable.inc"
 
+extern int C2_HOOK_FASTCALL ScaleCollisionImpulses(tCollision_contact* pContacts, float* pImpulses, int pCount, int* pIndices, int pNum_impacts, float pThreshold);
+extern int C2_HOOK_FASTCALL TooFarToCrush(const br_model* pModel, int pCount, const br_vector3* pVertices, float pMax_dist_sq);
+
+/* Invariant: TooFarToCrush rejects only points outside the model's bounds reach, and ScaleCollisionImpulses
+ * leaves impacts under the threshold alone but scales larger ones down to exactly the threshold (retyping
+ * their contacts). */
+static void test_crush_helpers(void) {
+    br_model model;
+    br_vector3 vertex;
+    tCollision_contact contacts[2];
+    float impulses[2];
+    int indices[2] = { 0, 1 };
+
+    /* TooFarToCrush: a crush point is in range when both model bounds
+     * corners lie within (bounds diagonal^2 + max_dist_sq) of it. */
+    memset(&model, 0, sizeof(model));
+    BrVector3Set(&model.bounds.min, -1.f, -1.f, -1.f);
+    BrVector3Set(&model.bounds.max, 1.f, 1.f, 1.f);
+    BrVector3Set(&vertex, 0.f, 0.f, 0.f);
+    ExpectInt("centre point not too far", TooFarToCrush(&model, 1, &vertex, 0.f), 0);
+    BrVector3Set(&vertex, 10.f, 0.f, 0.f);
+    ExpectInt("far point is too far", TooFarToCrush(&model, 1, &vertex, 0.f), 1);
+
+    /* ScaleCollisionImpulses: impacts summing above the threshold are scaled
+     * down proportionally so their total equals it, and contacts retyped. */
+    memset(contacts, 0, sizeof(contacts));
+    impulses[0] = 4.f;
+    impulses[1] = 6.f;
+    ExpectInt("total under threshold is left alone", ScaleCollisionImpulses(contacts, impulses, 2, indices, 2, 20.f), 0);
+    ExpectNear("unscaled impulse 0", impulses[0], 4.f, 1e-6);
+    ExpectInt("total over threshold is scaled", ScaleCollisionImpulses(contacts, impulses, 2, indices, 2, 5.f), 1);
+    ExpectNear("scaled impulse 0", impulses[0], 2.f, 1e-5);
+    ExpectNear("scaled impulse 1", impulses[1], 3.f, 1e-5);
+    ExpectInt("contact retyped", contacts[0].type, 9);
+}
+
 static const tC2_test gPortable_tests[] = {
     C2_TEST(portable_net_bit_list_layouts),
     C2_TEST(portable_enum_callbacks_return_intptr),
@@ -771,6 +807,7 @@ static const tC2_test gPortable_tests[] = {
     C2_TEST(portable_split_polyhedron_vertex_stride),
     C2_TEST(portable_delayed_smash_impulse_is_float),
     LEAF_PORTABLE_TESTS,
+    C2_TEST(crush_helpers),
 };
 
 #if defined(_M_IX86)
@@ -947,7 +984,6 @@ typedef struct {
     size_t size;
 } tMember;
 #define MEMBER(type, m) { #m, offsetof(type, m), sizeof(((type*)0)->m) }
-
 
 static const char* MemberAt(const tMember* pMembers, size_t pOffset, size_t* pInner) {
     for (; pMembers->name != NULL; pMembers++) {

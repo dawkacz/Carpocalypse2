@@ -578,7 +578,7 @@ void C2_HOOK_FASTCALL ARPowerupLose(tPowerup* pPowerup, tCar_spec* pCar);
 #define SIZE_OFFSET_PIPE_CHUNK(T, M) ((int)sizeof(((T*)NULL)->M)), ((int)(offsetof(T, M) - sizeof(uintptr_t)))
 
 /* Data length (gReplay_callbacks[].length) of a chunk whose reader struct is T: everything after the owner.
- * Equal to the original constant on x86 (checked in c2_element_tests), larger on x64 when T holds pointers. */
+ * Equal to the original constant on x86 (checked in c2_replay_tests), larger on x64 when T holds pointers. */
 #define PIPE_CHUNK_LENGTH(T) ((tU32)(sizeof(T) - sizeof(uintptr_t)))
 
 extern undefined4* gCrush_space;

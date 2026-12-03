@@ -1471,6 +1471,148 @@ static void test_asm_wave4_f_s3(void) {
 }
 #endif
 
+extern tS3_descriptor* C2_HOOK_FASTCALL S3GetDescriptorByID(int pSample_id);
+extern int C2_HOOK_FASTCALL S3CheckWavHeader(tS3_wav_file* pWav_buffer, tS3_wav_chunk_info_header** pWav_format_info_header, void** pSamples, int* pSample_size);
+
+extern int gAmbient_sound;
+
+static void test_env_sound_off(void) {
+    gAmbient_sound = 0;
+    DoEnvSound(NULL, NULL, kSoundFx_Saturated, NULL, 0.f, NULL);
+    gAmbient_sound = 1;
+    DoEnvSound(NULL, NULL, kSoundFx_None, NULL, 0.f, NULL);
+    gAmbient_sound = 0;
+}
+
+/* Invariant: FoundSoundSource parses 2-digit track generator indices from
+ * actor->model->identifier, selects fx2_noncar when type==noncar && id[3]=='!',
+ * and caps collection at 20 (0x14) entries. */
+static void test_found_sound_source(void) {
+    tTrackSoundGenerator generators[16];
+    tEnvironment_sound_generator_info entries[22];
+    tEnvironment_sound_generator_vector vec;
+    tTrackSoundGenerator* saved_gens = gProgram_state.track_sound_generators;
+    br_actor actor;
+    br_model model;
+
+    memset(generators, 0, sizeof(generators));
+    memset(entries, 0, sizeof(entries));
+    memset(&actor, 0, sizeof(actor));
+    memset(&model, 0, sizeof(model));
+
+    generators[12].type = kSoundGeneratorType_noncar;
+    generators[12].fx.sound_alternatives[0] = 111;
+    generators[12].fx2_noncar.sound_alternatives[0] = 222;
+    generators[3].type = kSoundGeneratorType_actor;
+    generators[3].fx.sound_alternatives[0] = 333;
+    generators[3].fx2_noncar.sound_alternatives[0] = 444;
+
+    gProgram_state.track_sound_generators = generators;
+    vec.count = 0;
+    vec.sources = entries;
+
+    model.identifier = "&12SRC";
+    actor.model = &model;
+    actor.identifier = "SND_A";
+    BrVector3Set(&actor.t.t.translate.t, 1.f, 2.f, 3.f);
+    FoundSoundSource(&actor, &vec);
+    ExpectInt("count incremented to 1", vec.count, 1);
+    ExpectInt("noncar normal chooses fx", entries[0].soundfx.sound_alternatives[0], 111);
+    ExpectNear("copied actor pos x", entries[0].pos.v[0], 1.f, 1e-4);
+
+    actor.identifier = "SND!A";
+    FoundSoundSource(&actor, &vec);
+    ExpectInt("noncar '!' chooses fx2_noncar", entries[1].soundfx.sound_alternatives[0], 222);
+
+    model.identifier = "&03SRC";
+    actor.identifier = "SND!A";
+    FoundSoundSource(&actor, &vec);
+    ExpectInt("non-noncar '!' still chooses fx", entries[2].soundfx.sound_alternatives[0], 333);
+
+    vec.count = 0x14;
+    FoundSoundSource(&actor, &vec);
+    ExpectInt("cap at 0x14 entries", vec.count, 0x14);
+
+    gProgram_state.track_sound_generators = saved_gens;
+}
+
+/* Invariant: S3GetDescriptorByID walks descriptors and follows low_memory_alternative,
+ * and S3CheckWavHeader validates RIFF/WAVE headers, skips non-fmt/data chunks, and
+ * rejects truncated fmt or missing data chunks. */
+static void test_s3_descriptor_and_wav_header(void) {
+    tS3_state saved_state = gS3_state;
+    tS3_descriptor d1;
+    tS3_descriptor d2;
+    tS3_descriptor d3;
+    struct {
+        tS3_riff_chunk_header riff_header;
+        char wave_magic[4];
+        tS3_riff_chunk_header fmt_hdr;
+        tS3_wav_chunk_info_header fmt_body;
+        tS3_riff_chunk_header junk_hdr;
+        br_uint_8 junk_data[4];
+        tS3_riff_chunk_header data_hdr;
+        br_uint_8 samples[8];
+    } wav;
+    tS3_wav_chunk_info_header* out_fmt = NULL;
+    void* out_samples = NULL;
+    int out_size = 0;
+
+    memset(&d1, 0, sizeof(d1));
+    memset(&d2, 0, sizeof(d2));
+    memset(&d3, 0, sizeof(d3));
+    d1.sample_id = 10;
+    d1.low_memory_alternative = -1;
+    d1.next = &d2;
+    d2.sample_id = 20;
+    d2.low_memory_alternative = 30;
+    d2.next = &d3;
+    d3.sample_id = 30;
+    d3.low_memory_alternative = -1;
+    gS3_state.descriptors = &d1;
+
+    ExpectInt("find direct descriptor", S3GetDescriptorByID(10) == &d1, 1);
+    ExpectInt("follow low_memory_alternative", S3GetDescriptorByID(20) == &d3, 1);
+    ExpectInt("missing descriptor returns NULL", S3GetDescriptorByID(999) == NULL, 1);
+
+    memset(&wav, 0, sizeof(wav));
+    memcpy(wav.riff_header.magic, "RIFF", 4);
+    wav.riff_header.chunk_size = (br_uint_32)(sizeof(wav) - sizeof(tS3_riff_chunk_header));
+    memcpy(wav.wave_magic, "WAVE", 4);
+    memcpy(wav.fmt_hdr.magic, "fmt ", 4);
+    wav.fmt_hdr.chunk_size = sizeof(tS3_wav_chunk_info_header);
+    wav.fmt_body.type_format = 1;
+    wav.fmt_body.number_of_channels = 2;
+    wav.fmt_body.sample_rate = 22050;
+    wav.fmt_body.bits_per_sample = 16;
+    memcpy(wav.junk_hdr.magic, "JUNK", 4);
+    wav.junk_hdr.chunk_size = sizeof(wav.junk_data);
+    memcpy(wav.data_hdr.magic, "data", 4);
+    wav.data_hdr.chunk_size = sizeof(wav.samples);
+
+    ExpectInt("valid WAV header succeeds",
+        S3CheckWavHeader((tS3_wav_file*)&wav, &out_fmt, &out_samples, &out_size), 1);
+    ExpectInt("WAV fmt pointer", out_fmt == &wav.fmt_body, 1);
+    ExpectInt("WAV samples pointer", out_samples == wav.samples, 1);
+    ExpectInt("WAV sample size", out_size, (int)sizeof(wav.samples));
+
+    /* Truncated fmt chunk fails. */
+    wav.fmt_hdr.chunk_size = 8;
+    ExpectInt("truncated fmt chunk fails",
+        S3CheckWavHeader((tS3_wav_file*)&wav, &out_fmt, &out_samples, &out_size), 0);
+    wav.fmt_hdr.chunk_size = sizeof(tS3_wav_chunk_info_header);
+
+    /* Bad WAVE magic fails and clears outputs. */
+    memcpy(wav.wave_magic, "NOPE", 4);
+    ExpectInt("bad WAVE magic fails",
+        S3CheckWavHeader((tS3_wav_file*)&wav, &out_fmt, &out_samples, &out_size), 0);
+    ExpectInt("failed check clears fmt", out_fmt == NULL, 1);
+    ExpectInt("failed check clears samples", out_samples == NULL, 1);
+    ExpectInt("failed check clears size", out_size, 0);
+
+    gS3_state = saved_state;
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(listener_vectors),
     C2_TEST(3d_environment),
@@ -1495,6 +1637,9 @@ static const tC2_test g_tests[] = {
 #if defined(_M_IX86) && defined(C2_HAVE_ASM_WAVE4_F_S3)
     C2_TEST(asm_wave4_f_s3),
 #endif
+    C2_TEST(env_sound_off),
+    C2_TEST(found_sound_source),
+    C2_TEST(s3_descriptor_and_wav_header),
 };
 
 int main(int argc, char** argv) {

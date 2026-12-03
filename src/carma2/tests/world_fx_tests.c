@@ -1,16 +1,21 @@
-/* Wave 4 triage Batch 2: world / oil / FX leaf tests (c2_common).
+/* World and effects tests (world.c, world2.c, oil.c, depth.c, explosions.c, skidmark.c, lighting.c, graphics.c,
+ * mainloop.c): oil spills, actor and model helpers, world enumeration callbacks, road materials, sky and camera
+ * wobble, explosions, skid marks, lighting, map checkpoints, lollipop actors and the frame/replay timing.
  *
- * Behavioural regression tests for small C2_NAKED leaves in oil.c, world.c, world2.c, depth.c, explosions.c,
- * skidmark.c, lighting.c and mainloop.c. Each test states the invariant it enforces; the expected values were
- * derived by hand from the original x86 asm (the CARPOCALYPSE2_MATCHING __asm blocks) because the original exe
- * and an MSVC toolchain are not available to CI. Runs without game data, a window or a renderer.
+ * Mostly behavioural regression tests for small C2_NAKED leaves. Each test states the invariant it enforces; the
+ * expected values were derived by hand from the original x86 asm (the CARPOCALYPSE2_MATCHING __asm blocks) because
+ * the original exe and an MSVC toolchain are not available to CI. On 32-bit x86 builds that have the generated
+ * asm_wave4_f_elem.c (regen_asm_wave4_f.sh), test_asm_wave4_f_elem also compares the oil/plane leaves with the asm.
+ * Runs without game data, a window or a renderer.
  */
 #include "carpocalypse2_macros.h"
 #include "depth.h"
 #include "explosions.h"
 #include "globvars.h"
 #include "globvrpb.h"
+#include "graphics.h"
 #include "lighting.h"
+#include "loading.h"
 #include "mainloop.h"
 #include "oil.h"
 #include "skidmark.h"
@@ -18,10 +23,13 @@
 #include "trig.h"
 #include "world.h"
 #include "world2.h"
+
 #include "test_harness.h"
 
 #include <brender/brender.h>
 
+#include <float.h>
+#include <limits.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -1023,6 +1031,377 @@ static void test_update_frame_period_replay(void) {
     gOld_camera_time = saved_old_camera;
 }
 
+extern const br_scalar gFloat_0058a46c;
+
+/* ---- WS-P3-F Batch 1: world / oil / graphics / controls / sound / S3 leaves ---- */
+
+/* Invariant: ResetOilSpills clears all 32 oil spill slots' render_style, car,
+ * car_actor, and stop_time. */
+static void test_oil_spills_reset_and_point_in_spill(void) {
+    br_actor actors[32];
+    tCar_spec dummy_car;
+    br_vector3 pt;
+    int i;
+
+    memset(actors, 0, sizeof(actors));
+    memset(&dummy_car, 0, sizeof(dummy_car));
+    for (i = 0; i < 32; i++) {
+        actors[i].render_style = BR_RSTYLE_FACES;
+        gOily_spills[i].actor = &actors[i];
+        gOily_spills[i].car = &dummy_car;
+        gOily_spills[i].car_actor = &actors[i];
+        gOily_spills[i].stop_time = 12345u;
+    }
+
+    ResetOilSpills();
+    for (i = 0; i < 32; i++) {
+        ExpectInt("oil actor render_style reset", actors[i].render_style, BR_RSTYLE_NONE);
+        ExpectInt("oil car reset", gOily_spills[i].car == NULL, 1);
+        ExpectInt("oil car_actor reset", gOily_spills[i].car_actor == NULL, 1);
+        ExpectInt("oil stop_time reset", (int)gOily_spills[i].stop_time, 0);
+    }
+
+    /* PointInSpill: scales pPoint by gFloat_0058a46c and compares against actor->t.t.mat.m[3]. */
+    actors[0].t.t.mat.m[3][0] = 2.0f;
+    actors[0].t.t.mat.m[3][1] = 1.0f;
+    actors[0].t.t.mat.m[3][2] = 3.0f;
+    gOily_spills[0].current_size = 1.0f; /* range_squared = 1.0 * 0.8 = 0.8 */
+
+    BrVector3Set(&pt, 2.0f / gFloat_0058a46c, 1.0f / gFloat_0058a46c, 3.0f / gFloat_0058a46c);
+    ExpectInt("point at oil center", PointInSpill(&pt, 0), 1);
+
+    BrVector3Set(&pt, (2.0f + 0.5f) / gFloat_0058a46c, (1.0f + 0.05f) / gFloat_0058a46c, (3.0f - 0.5f) / gFloat_0058a46c);
+    ExpectInt("point inside oil radius & height", PointInSpill(&pt, 0), 1);
+
+    BrVector3Set(&pt, (2.0f + 0.95f) / gFloat_0058a46c, 1.0f / gFloat_0058a46c, 3.0f / gFloat_0058a46c);
+    ExpectInt("point outside oil X", PointInSpill(&pt, 0), 0);
+
+    BrVector3Set(&pt, 2.0f / gFloat_0058a46c, 1.0f / gFloat_0058a46c, (3.0f - 0.95f) / gFloat_0058a46c);
+    ExpectInt("point outside oil Z", PointInSpill(&pt, 0), 0);
+
+    BrVector3Set(&pt, 2.0f / gFloat_0058a46c, (1.0f + 0.15f) / gFloat_0058a46c, 3.0f / gFloat_0058a46c);
+    ExpectInt("point outside oil Y (>= 0.1)", PointInSpill(&pt, 0), 0);
+}
+
+/* Invariant: DistanceFromPlane computes |dot(pPos, n) + d| / |n|^2, and
+ * CalcMapCheckpoint applies gCurrent_race.map_transformation to checkpoint pos. */
+static void test_graphics_plane_and_map_checkpoint(void) {
+    br_vector3 pos;
+    tRace_info saved_race;
+
+    BrVector3Set(&pos, 3.f, 4.f, 5.f);
+    ExpectNear("DistanceFromPlane axis plane", DistanceFromPlane(&pos, 0.f, 0.f, 1.f, 0.f, -10.f), 6.f, 1e-4);
+    /* (1*3 + 2*4 + 2*5 - 3) / (1+4+4) = 18 / 9 = 2 */
+    ExpectNear("DistanceFromPlane general plane", DistanceFromPlane(&pos, 0.f, 1.f, 2.f, 2.f, -3.f), 2.f, 1e-4);
+    /* Negative side is returned as non-negative magnitude. */
+    ExpectNear("DistanceFromPlane negative side abs", DistanceFromPlane(&pos, 0.f, 1.f, 2.f, 2.f, -39.f), 2.f, 1e-4);
+
+    saved_race = gCurrent_race;
+    memset(&gCurrent_race, 0, sizeof(gCurrent_race));
+    BrMatrix34Identity(&gCurrent_race.map_transformation);
+    gCurrent_race.map_transformation.m[0][0] = 2.f;
+    gCurrent_race.map_transformation.m[1][1] = 0.5f;
+    gCurrent_race.map_transformation.m[3][0] = 100.f;
+    gCurrent_race.map_transformation.m[3][1] = 50.f;
+    BrVector3Set(&gCurrent_race.checkpoints[2].pos, 10.f, 20.f, 5.f);
+    CalcMapCheckpoint(NULL, 2, 0, 0);
+    ExpectNear("CalcMapCheckpoint x", gCurrent_race.checkpoints[2].map_position.v[0], 120.f, 1e-4);
+    ExpectNear("CalcMapCheckpoint y", gCurrent_race.checkpoints[2].map_position.v[1], 60.f, 1e-4);
+    gCurrent_race = saved_race;
+}
+
+/* Invariant: LollipopizeActor rotates subject_actor around the selected world
+ * axis to face ref_to_world's translation via BrMatrix34Pre, preserving a
+ * unit determinant right-handed basis. */
+static void test_lollipopize_actor(void) {
+    br_actor* saved_non_track;
+    br_actor non_track;
+    br_actor subject;
+    br_matrix34 ref_to_world;
+
+    saved_non_track = gNon_track_actor;
+    memset(&non_track, 0, sizeof(non_track));
+    memset(&subject, 0, sizeof(subject));
+    BrMatrix34Identity(&non_track.t.t.mat);
+    non_track.t.type = BR_TRANSFORM_MATRIX34;
+    subject.parent = &non_track;
+    subject.t.type = BR_TRANSFORM_MATRIX34;
+    BrMatrix34Identity(&subject.t.t.mat);
+    BrVector3Set((br_vector3*)subject.t.t.mat.m[3], 0.f, 0.f, 0.f);
+    gNon_track_actor = &non_track;
+
+    BrMatrix34Identity(&ref_to_world);
+    BrVector3Set((br_vector3*)ref_to_world.m[3], 10.f, 0.f, 0.f);
+    LollipopizeActor(&subject, &ref_to_world, eLollipop_y_match);
+    /* Y column stays (0,1,0); Z faces +X (1,0,0); X = cross(Y, Z) or cross(ref, Y). */
+    ExpectNear("lollipop Y col x", subject.t.t.mat.m[0][1], 0.f, 1e-4);
+    ExpectNear("lollipop Y col y", subject.t.t.mat.m[1][1], 1.f, 1e-4);
+    ExpectNear("lollipop Y col z", subject.t.t.mat.m[2][1], 0.f, 1e-4);
+    ExpectNear("lollipop Z col length",
+        subject.t.t.mat.m[0][2] * subject.t.t.mat.m[0][2]
+        + subject.t.t.mat.m[1][2] * subject.t.t.mat.m[1][2]
+        + subject.t.t.mat.m[2][2] * subject.t.t.mat.m[2][2], 1.f, 1e-4);
+
+    BrMatrix34Identity(&subject.t.t.mat);
+    BrVector3Set((br_vector3*)ref_to_world.m[3], 0.f, 5.f, 5.f);
+    LollipopizeActor(&subject, &ref_to_world, eLollipop_x_match);
+    ExpectNear("lollipop X col x", subject.t.t.mat.m[0][0], 1.f, 1e-4);
+    ExpectNear("lollipop X col y", subject.t.t.mat.m[1][0], 0.f, 1e-4);
+    ExpectNear("lollipop X col z", subject.t.t.mat.m[2][0], 0.f, 1e-4);
+
+    BrMatrix34Identity(&subject.t.t.mat);
+    BrVector3Set((br_vector3*)ref_to_world.m[3], 3.f, 4.f, 0.f);
+    LollipopizeActor(&subject, &ref_to_world, eLollipop_z_match);
+    ExpectNear("lollipop Z col x", subject.t.t.mat.m[0][2], 0.f, 1e-4);
+    ExpectNear("lollipop Z col y", subject.t.t.mat.m[1][2], 0.f, 1e-4);
+    ExpectNear("lollipop Z col z", subject.t.t.mat.m[2][2], 1.f, 1e-4);
+
+    gNon_track_actor = saved_non_track;
+}
+
+#if defined(_M_IX86) && defined(C2_HAVE_ASM_WAVE4_F_ELEM)
+/* Differential bench for WS-P3-F Batch 1 common/S3 leaves (asm_wave4_f_elem.c).
+ * NOT RUN in non-x86 / no-EXE builds; regenerate with sh src/carma2/tests/regen_asm_wave4_f.sh. */
+void CALL_ASM_ResetOilSpills(void);
+int CALL_ASM_PointInSpill(br_vector3* pPoint, int pIndex);
+br_scalar CALL_ASM_DistanceFromPlane(br_vector3* pPos, br_scalar arg2, br_scalar pA, br_scalar pB, br_scalar pC, br_scalar pD);
+
+static void test_asm_wave4_f_elem(void) {
+    br_vector3 pos;
+    br_actor oil_actors[32];
+    tCar_spec dummy_car;
+    int i;
+
+    memset(oil_actors, 0, sizeof(oil_actors));
+    memset(&dummy_car, 0, sizeof(dummy_car));
+    for (i = 0; i < 32; i++) {
+        oil_actors[i].render_style = BR_RSTYLE_FACES;
+        gOily_spills[i].actor = &oil_actors[i];
+        gOily_spills[i].car = &dummy_car;
+        gOily_spills[i].car_actor = &oil_actors[i];
+        gOily_spills[i].stop_time = 99u;
+    }
+    CALL_ASM_ResetOilSpills();
+    for (i = 0; i < 32; i++) {
+        ExpectInt("asm ResetOilSpills render_style", oil_actors[i].render_style, BR_RSTYLE_NONE);
+        ExpectInt("asm ResetOilSpills stop_time", (int)gOily_spills[i].stop_time, 0);
+    }
+
+    oil_actors[0].t.t.mat.m[3][0] = 1.f;
+    oil_actors[0].t.t.mat.m[3][1] = 2.f;
+    oil_actors[0].t.t.mat.m[3][2] = 3.f;
+    gOily_spills[0].current_size = 2.f;
+    BrVector3Set(&pos, 1.f / gFloat_0058a46c, 2.f / gFloat_0058a46c, 3.f / gFloat_0058a46c);
+    ExpectInt("asm PointInSpill match", CALL_ASM_PointInSpill(&pos, 0), PointInSpill(&pos, 0));
+    ExpectNear("asm DistanceFromPlane match",
+        CALL_ASM_DistanceFromPlane(&pos, 0.f, 1.f, 2.f, 2.f, -5.f),
+        DistanceFromPlane(&pos, 0.f, 1.f, 2.f, 2.f, -5.f), 1e-4);
+}
+
+#endif
+
+/* Regression: tOil_spill_info.field_0x50 was undefined4 and QueueOilSpill2 took it as int, so the wheel material was
+ * truncated on x64 before GetOilFrictionFactors copied it into tCar_spec.field_0x16fc[]. Uses >4 GiB fake material
+ * pointers (never dereferenced) and a real tCar_spec whose wheels sit inside the spill. */
+static void test_oil_spill_material_pointer(void) {
+    static br_actor spill_actors[32];
+    static br_actor car_master;
+    static br_model car_model;
+    br_material* spill_material = (br_material*)C2TestHighPointer(7);
+    br_material* wheel_material = (br_material*)C2TestHighPointer(9);
+    tCar_spec* car;
+    br_scalar fl, fr, rl, rr;
+    int i;
+    int slot;
+
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gOily_spills); i++) {
+        memset(&gOily_spills[i], 0, sizeof(gOily_spills[i]));
+        memset(&spill_actors[i], 0, sizeof(spill_actors[i]));
+        gOily_spills[i].actor = &spill_actors[i];
+    }
+    memset(&car_master, 0, sizeof(car_master));
+    BrMatrix34Identity(&car_master.t.t.mat);
+
+    car = (tCar_spec*)calloc(1, sizeof(*car));
+    ExpectTrue("allocated car spec", car != NULL);
+    if (car == NULL) {
+        return;
+    }
+    car->driver = eDriver_local_human;
+    car->car_master_actor = &car_master;
+
+    QueueOilSpill2(NULL, &car_master, &car_model, 500,
+        0.35f, 0.6f, 0.00003f, 0.0001f, 1.0f, 1.5f, 2.5f, 0.01f, 0.15f,
+        spill_material, wheel_material);
+
+    slot = -1;
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gOily_spills); i++) {
+        if (gOily_spills[i].car_actor == &car_master) {
+            slot = i;
+            break;
+        }
+    }
+    ExpectTrue("spill queued into a free slot", slot >= 0);
+    if (slot >= 0) {
+        ExpectPtr("spill actor material set", gOily_spills[slot].actor->material, spill_material);
+        ExpectPtr("wheel material stored untruncated", gOily_spills[slot].field_0x50, wheel_material);
+        ExpectPtr("car model stored", gOily_spills[slot].car_model, &car_model);
+
+        /* All four wheels at the spill centre, so each must pick up the spill's wheel material. */
+        car->shadow_intersection_flags = 1 << slot;
+        GetOilFrictionFactors(car, &fl, &fr, &rl, &rr);
+        for (i = 0; i < 4; i++) {
+            ExpectPtr("wheel material copied to the car without truncation", car->field_0x16fc[i], wheel_material);
+        }
+    }
+
+    /* Re-queuing the same actor within 5 s is ignored (keeps the first spill's material). */
+    QueueOilSpill2(NULL, &car_master, &car_model, 500,
+        0.35f, 0.6f, 0.00003f, 0.0001f, 1.0f, 1.5f, 2.5f, 0.01f, 0.15f,
+        spill_material, (br_material*)C2TestHighPointer(11));
+    if (slot >= 0) {
+        ExpectPtr("duplicate spill does not overwrite the wheel material", gOily_spills[slot].field_0x50, wheel_material);
+    }
+    free(car);
+}
+
+extern int gCurrent_dropped_actor_index;
+
+/* ---- world.c / world2.c / loading.c: enum callbacks and net-message layouts ---- */
+
+/* The world/loading enum callbacks are br_actor_enum_cbfn (intptr_t return, void* user data), so
+ * DRActorEnumRecurse never reads garbage upper bits of the return register and the user data can
+ * carry a full 64-bit pointer. Assigning them to the typedef also fails to compile cleanly if a
+ * callback drifts back to an int return or a typed second parameter. */
+static void test_world_enum_callbacks(void) {
+    br_actor_enum_cbfn* attach_groove_cb = AttachGroovidelic;
+    br_actor_enum_cbfn* attach_crush_cb = ActorModelAttachCrushData;
+    br_actor_enum_cbfn* linky_cb = LinkyCallback;
+    br_actor_enum_cbfn* move_cb = MoveModelVertices;
+    br_actor* actor;
+    br_model* model;
+    br_model* drone_models[2];
+    br_vector3 offset = { { 1.f, -2.f, 0.5f } };
+    tUser_crush_data user;
+    tLinkyCallback_context ctx;
+    tBrender_storage saved_storage;
+    br_vector3 before;
+
+    ExpectTrue("AttachGroovidelic is an enum callback", attach_groove_cb != NULL);
+
+    /* MoveModelVertices: the offset reaches the callback through the void* user data. */
+    actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+    model = BrModelAllocate("move", 2, 1);
+    model->vertices[0].p.v[0] = 10.f;
+    model->vertices[0].p.v[1] = 10.f;
+    model->vertices[0].p.v[2] = 10.f;
+    model->vertices[1].p.v[0] = 0.f;
+    model->vertices[1].p.v[1] = 0.f;
+    model->vertices[1].p.v[2] = 0.f;
+    actor->model = model;
+    ExpectTrue("MoveModelVertices returns 0 (continue)", move_cb(actor, &offset) == 0);
+    ExpectNear("vertex 0 x moved", model->vertices[0].p.v[0], 11.0, 1e-6);
+    ExpectNear("vertex 0 y moved", model->vertices[0].p.v[1], 8.0, 1e-6);
+    ExpectNear("vertex 1 z moved", model->vertices[1].p.v[2], 0.5, 1e-6);
+    actor->model = NULL;
+    before = offset;
+    ExpectTrue("MoveModelVertices without a model continues", move_cb(actor, &offset) == 0);
+    ExpectNear("offset untouched", offset.v[0], before.v[0], 0.0);
+
+    /* ActorModelAttachCrushData: only model actors without crush data/groove get a default entry. */
+    memset(&user, 0, sizeof(user));
+    actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+    actor->identifier = BrResStrDup(actor, "BODY");
+    actor->user = &user;
+    ExpectTrue("ActorModelAttachCrushData continues", attach_crush_cb(actor, NULL) == 0);
+    ExpectTrue("crush data attached", user.crush_data != NULL);
+    if (user.crush_data != NULL) {
+        ExpectInt("default crush id", user.crush_data->id, 0xe9);
+        ExpectStr("crush actor name", user.crush_data->actor_name, "BODY");
+        ExpectNear("default softness", user.crush_data->softness_factor, 1.0, 1e-6);
+    }
+    actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    ExpectTrue("non-model actors are skipped", attach_crush_cb(actor, NULL) == 0);
+
+    /* LinkyCallback: the drone model range travels in the void* context; matching models are swapped in. */
+    saved_storage = gDroneStorage;
+    drone_models[0] = BrModelAllocate("other", 1, 1);
+    drone_models[0]->identifier = BrResStrDup(drone_models[0], "OTHER");
+    drone_models[1] = BrModelAllocate("hull", 1, 1);
+    drone_models[1]->identifier = BrResStrDup(drone_models[1], "HULL");
+    gDroneStorage.models = drone_models;
+    ctx.drone = NULL;
+    ctx.model_start = 0;
+    ctx.model_end = 2;
+    actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+    actor->model = BrModelAllocate("hull", 1, 1);
+    actor->model->identifier = BrResStrDup(actor->model, "hull");
+    ExpectTrue("LinkyCallback continues", linky_cb(actor, &ctx) == 0);
+    ExpectTrue("LinkyCallback relinks to the drone's model", actor->model == drone_models[1]);
+    gDroneStorage = saved_storage;
+}
+
+/* The spawned-actor renumbering passes the actor number through the callback's void* argument,
+ * so it must survive a pointer-sized round trip and be read back as a plain int. */
+static void test_rename_special_actor_number(void) {
+    br_actor_enum_cbfn* rename_cb = RenameSpecialActor;
+    br_actor* actor;
+    int saved_index = gCurrent_dropped_actor_index;
+
+    actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    actor->identifier = BrResStrDup(actor, "AB.ACT");
+    gCurrent_dropped_actor_index = -1;
+    ExpectTrue("RenameSpecialActor continues", rename_cb(actor, (void*)(intptr_t)42) == 0);
+    ExpectStr("number embedded in the identifier", actor->identifier, "AB000042.ACT");
+
+    gCurrent_dropped_actor_index = saved_index;
+}
+
+/* FUN_00448480 (a tPMFMCB) must read the face material through br_face (stride 0x28 on x86,
+ * wider on 64-bit), not through raw x86 offsets: an upward-facing textured face gets a cloned
+ * "<name>.road" material without a colour map; others get none. */
+static void test_road_material_callback(void) {
+    br_pixelmap fake_texture;
+    br_model* model;
+    br_material* textured;
+    br_material* road;
+
+    memset(&fake_texture, 0, sizeof(fake_texture));
+    textured = BrMaterialAllocate("roadsrf");
+    textured->identifier = BrResStrDup(textured, "roadsrf");
+    textured->colour_map = &fake_texture;
+    model = BrModelAllocate("road", 3, 2);
+    model->vertices[0].p.v[0] = 0.f;
+    model->vertices[0].p.v[1] = 0.f;
+    model->vertices[0].p.v[2] = 0.f;
+    model->vertices[1].p.v[0] = 1.f;
+    model->vertices[1].p.v[1] = 0.f;
+    model->vertices[1].p.v[2] = 0.f;
+    model->vertices[2].p.v[0] = 0.f;
+    model->vertices[2].p.v[1] = 0.f;
+    model->vertices[2].p.v[2] = 1.f;
+    /* Face 0 winds so its edge cross product points straight up; face 1 is the reverse (points down). */
+    model->faces[0].vertices[0] = 0;
+    model->faces[0].vertices[1] = 2;
+    model->faces[0].vertices[2] = 1;
+    model->faces[0].material = textured;
+    model->faces[1] = model->faces[0];
+    model->faces[1].vertices[1] = 1;
+    model->faces[1].vertices[2] = 2;
+
+    ExpectTrue("downward face is not a road", FUN_00448480(model, 1) == NULL);
+    road = FUN_00448480(model, 0);
+    ExpectTrue("upward textured face gets a road material", road != NULL);
+    if (road != NULL) {
+        ExpectStr("road material name", road->identifier, "roadsrf.road");
+        ExpectTrue("road material is untextured", road->colour_map == NULL);
+        ExpectTrue("source material keeps its texture", textured->colour_map == &fake_texture);
+        ExpectTrue("second request reuses the registered material", FUN_00448480(model, 0) == road);
+    }
+    textured->colour_map = NULL;
+    ExpectTrue("an untextured face needs no road material", FUN_00448480(model, 0) == NULL);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(queue_oil_spill2_slot_selection),
     C2_TEST(oil_remove_cars_slicks_and_details),
@@ -1045,6 +1424,16 @@ static const tC2_test g_tests[] = {
     C2_TEST(smoothificate_materials),
     C2_TEST(queue_wasted_message),
     C2_TEST(update_frame_period_replay),
+    C2_TEST(oil_spills_reset_and_point_in_spill),
+    C2_TEST(graphics_plane_and_map_checkpoint),
+    C2_TEST(lollipopize_actor),
+#if defined(_M_IX86) && defined(C2_HAVE_ASM_WAVE4_F_ELEM)
+    C2_TEST(asm_wave4_f_elem),
+#endif
+    C2_TEST(oil_spill_material_pointer),
+    C2_TEST(world_enum_callbacks),
+    C2_TEST(rename_special_actor_number),
+    C2_TEST(road_material_callback),
 };
 
 int main(int argc, char** argv) {

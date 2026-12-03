@@ -9,6 +9,8 @@
 
 #include "globvars.h"
 #include "physics.h"
+#include "piping.h"
+
 #include "test_harness.h"
 
 #include <math.h>
@@ -921,6 +923,188 @@ static void test_asm_pedestrn(void) {
 }
 #endif
 
+extern int gPed_676914;
+
+extern const tReplay_callback gReplay_callbacks[70];
+
+extern void C2_HOOK_FAKE_THISCALL FUN_004d6c10(tPed_character_instance* pCharacter, br_matrix34* pArg2, char* pX, char* pY, char* pZ);
+extern tPedForms_vtable gPed_forms_vtable;
+extern tPed_morph gPed_morphs[20];
+extern tPed_personality* gPed_personalities[50];
+extern tPed_remap* gPed_remaps[10];
+
+/* Invariant: the pedestrian pointer walks compare real pointers (they cast to int, which truncates on x64), so
+ * ClearOutMorphs clears every morph, and the personality / remap lookups find entries and return the same pointer. */
+static void test_ped_table_walks(void) {
+    static tPed_personality personality;
+    static tPed_remap remap;
+    int i;
+
+    for (i = 0; i < (int)(sizeof(gPed_morphs) / sizeof(gPed_morphs[0])); i++) {
+        gPed_morphs[i].field_0x4 = 1.f;
+    }
+    ClearOutMorphs();
+    for (i = 0; i < (int)(sizeof(gPed_morphs) / sizeof(gPed_morphs[0])); i++) {
+        ExpectNear("morph cleared", gPed_morphs[i].field_0x4, 0.f, 1e-4);
+    }
+
+    strcpy(personality.name, "WALKER");
+    gPed_personalities[49] = &personality;
+    ExpectPtr("personality found in the last slot", FindOrOpenPersonality("WALKER"), &personality);
+    gPed_personalities[49] = NULL;
+
+    strcpy(remap.name, "REMAPPED");
+    gPed_remaps[9] = &remap;
+    ExpectPtr("remap found in the last slot", FindOrOpenRemap("REMAPPED"), &remap);
+    gPed_remaps[9] = NULL;
+}
+
+/* Invariant: the ped form vtable carries correctly typed callbacks (dispose_form / dispose_personality used
+ * undefined4*), AddPedToDistanceList only lists peds with a cache and no napalm bolt, and a dead ped's bone
+ * angles are jittered by at most +-30 while the matrix argument (a pointer, not undefined4) is never read. */
+static void test_ped_callbacks(void) {
+    void (C2_HOOK_FASTCALL* dispose_form)(tPed_form*) = gPed_forms_vtable.dispose_form;
+    void (C2_HOOK_FASTCALL* dispose_personality)(tPed_personality*) = gPed_forms_vtable.dispose_personality;
+    int (C2_HOOK_FASTCALL* active_halted)(tPed_character_instance*, tPhysics_object*, const tFace_ref*) = CBActiveHaltedInternal;
+    static tPedestrian ped;
+    static tPed_cache_006944c0 cache;
+    static tPed_character_instance character;
+    static struct {
+        int count;
+        struct {
+            float distance;
+            tPedestrian* ped;
+        } entries[4];
+    } list;
+    char x = 10;
+    char y = 20;
+    char z = 30;
+    int i;
+    int changed;
+
+    ExpectInt("dispose_form callback", dispose_form == CBDisposeForm, 1);
+    ExpectInt("dispose_personality callback", dispose_personality == CBDisposePersonality, 1);
+    ExpectInt("active halted takes a face ref", active_halted != NULL, 1);
+
+    ped.field_0x0c = NULL;
+    list.count = 0;
+    ExpectInt("ped without a cache is skipped", AddPedToDistanceList(&ped, NULL, 1.f, 0, (tPedestrian_distances*)&list), 0);
+    ExpectInt("skipped ped is not listed", list.count, 0);
+    ped.field_0x0c = &cache;
+    cache.field_0x98 = 0;
+    ExpectInt("ped with a cache is listed", AddPedToDistanceList(&ped, NULL, 2.5f, 0, (tPedestrian_distances*)&list), 1);
+    ExpectInt("listed ped count", list.count, 1);
+    ExpectPtr("listed ped", list.entries[0].ped, &ped);
+    ExpectNear("listed distance", list.entries[0].distance, 2.5f, 1e-4);
+    cache.field_0x98 = -1;
+    ExpectInt("ped hit by napalm is reported but not listed", AddPedToDistanceList(&ped, NULL, 1.f, 0, (tPedestrian_distances*)&list) != 0, 1);
+    ExpectInt("napalm ped not listed again", list.count, 1);
+
+    character.ped = &ped;
+    ped.hit_points = 10;
+    gPeds_already_munged = 0;
+    FUN_004d6c10(&character, C2TestTaggedPointer(0x40), &x, &y, &z);
+    ExpectInt("living ped keeps its bone angles", x == 10 && y == 20 && z == 30, 1);
+
+    ped.hit_points = 0;
+    ped.action = ePed_action_dead;
+    changed = 0;
+    for (i = 0; i < 50; i++) {
+        x = 10;
+        y = 20;
+        z = 30;
+        FUN_004d6c10(&character, C2TestTaggedPointer(0x40), &x, &y, &z);
+        if (x != 10 || y != 20 || z != 30) {
+            changed = 1;
+        }
+        ExpectInt("dead ped x jitter in range", x >= 10 - 30 && x <= 10 + 30, 1);
+        ExpectInt("dead ped y jitter in range", y >= 20 - 30 && y <= 20 + 30, 1);
+        ExpectInt("dead ped z jitter in range", z >= 30 - 30 && z <= 30 + 30, 1);
+    }
+    ExpectInt("dead ped bone angles are munged", changed, 1);
+    gPeds_already_munged = 1;
+    x = 10;
+    y = 20;
+    z = 30;
+    FUN_004d6c10(&character, C2TestTaggedPointer(0x40), &x, &y, &z);
+    ExpectInt("already munged ped is left alone", x == 10 && y == 20 && z == 30, 1);
+    gPeds_already_munged = 0;
+}
+
+/* Invariant: SetCharacterBoneModelAR swaps the bone actor to bones[bone].models[pose].models[set] (the move
+ * completion handler used to hand SetCharacterBoneModel a br_model* as the bone index) and records the full
+ * old br_model* pointer in the replay stream; a negative bone index swaps every bone. */
+static void test_character_bone_model_ar(void) {
+    static tU8 local_buffer[15000];
+    static tU8 record[0x1000];
+    static br_actor actors[3];
+    static br_actor* actor_ptrs[3];
+    static br_model models[3][4][2];
+    static tPed_personality_bone bones[3];
+    static tPed_form_actor_set actor_set;
+    static tPed_form form;
+    static tPed_personality personality;
+    static tPed_character_instance character;
+    static tPedestrian ped;
+    tPipe_chunk_ped_model_change* chunk;
+    int b;
+    int p;
+
+    for (b = 0; b < 3; b++) {
+        actor_ptrs[b] = &actors[b];
+        actors[b].model = &models[b][0][0];
+        for (p = 0; p < 4; p++) {
+            bones[b].models[p].models[0] = &models[b][p][0];
+            bones[b].models[p].models[1] = &models[b][p][1];
+        }
+    }
+    actor_set.actors = actor_ptrs;
+    form.count_bones = 3;
+    form.actor_sets = &actor_set;
+    personality.form = &form;
+    personality.bones = bones;
+    character.personality = &personality;
+    character.field_0x4 = 0;
+    character.field_0xa = 0;
+    character.ped = &ped;
+
+    memset(record, 0, sizeof(record));
+    gLocal_buffer = local_buffer;
+    gPipe_buffer_start = record;
+    gPipe_record_ptr = record;
+    gPipe_buffer_oldest = NULL;
+    gPipe_buffer_working_end = record;
+    gPipe_buffer_phys_end = record + sizeof(record);
+    gPipe_callbacks = gReplay_callbacks;
+    gPed_676914 = 0;
+    gProgram_state.racing = 1;
+
+    SetCharacterBoneModelAR(&character, 1, 2, 0);
+    ExpectPtr("bone 1 swapped to pose 2", actors[1].model, &models[1][2][0]);
+    ExpectPtr("bone 0 untouched", actors[0].model, &models[0][0][0]);
+    ExpectPtr("bone 2 untouched", actors[2].model, &models[2][0][0]);
+    ExpectInt("model change recorded", ((tPipe_chunk*)record)->type, ePipe_chunk_single_ped_model_change);
+    chunk = (tPipe_chunk_ped_model_change*)(record + sizeof(tPipe_chunk));
+    ExpectPtr("model change owner", (void*)chunk->field_0x0, &ped);
+    ExpectPtr("model change keeps the full model pointer", chunk->field_0xc, &models[1][0][0]);
+
+    SetCharacterBoneModelAR(&character, -1, 3, 0);
+    for (b = 0; b < 3; b++) {
+        ExpectPtr("all bones swapped to pose 3", actors[b].model, &models[b][3][0]);
+    }
+
+    character.field_0x4 = -1;
+    SetCharacterBoneModelAR(&character, 1, 0, 0);
+    ExpectPtr("no swap while the character has no actors", actors[1].model, &models[1][3][0]);
+
+    gPipe_buffer_start = NULL;
+    gPipe_record_ptr = NULL;
+    gPipe_buffer_working_end = NULL;
+    gPipe_buffer_phys_end = NULL;
+    gLocal_buffer = NULL;
+    gProgram_state.racing = 0;
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(get_character_move_id_plus_one),
     C2_TEST(drop_point_onto_plane),
@@ -938,6 +1122,9 @@ static const tC2_test g_tests[] = {
 #if defined(_M_IX86)
     C2_TEST(asm_pedestrn),
 #endif
+    C2_TEST(ped_table_walks),
+    C2_TEST(ped_callbacks),
+    C2_TEST(character_bone_model_ar),
 };
 
 int main(int argc, char** argv) {

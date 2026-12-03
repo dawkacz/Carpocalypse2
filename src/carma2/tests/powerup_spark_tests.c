@@ -39,6 +39,10 @@
  *
  * Not covered here: CreateSmokeColumn, FlameAnimate, SmudgeCar, RemoveCarFromEffects, StopCarBeingIt and
  * the other callers of these helpers (they need the camera, sound or the explosion machinery).
+ *
+ * Behavioural regression tests of the same modules follow the two layers: master car funks, flame disposal and
+ * car pixelmap restoring (spark.c), the replay splash table, repulse links keeping the full victim pointer
+ * (powerups.c) and the pickup icon material reset (powerup.c).
  */
 
 #include "carpocalypse2_macros.h"
@@ -51,6 +55,8 @@
 #include "powerups.h"
 #include "spark.h"
 #include "utility.h"
+#include "world.h"
+
 #include "test_harness.h"
 
 #include <brender/brender.h>
@@ -79,7 +85,6 @@ typedef char c2_assert_powerup_respawn_offset[offsetof(tNet_game_details, option
 #endif
 
 extern tU8* gRace_powerup_respawn_bools;
-
 
 /* ========================================================================================== */
 /* Random numbers for the world builders (deterministic, independent of rand())                  */
@@ -1271,6 +1276,308 @@ static void test_portable_do_smoke_column(void) {
 
 /* ========================================================================================== */
 
+/* ---- Powerup pickup icon (GotPowerupX, asm 0x004c6dc0) ---- */
+
+/* Invariant: the pickup icon is reset to a fully opaque blended template (blend flag set, opacity 100 in the
+ * material's token list, the live material's opacity at 255) and made visible-ready (render style NONE) before it
+ * is handed to the head-up renderer, and an icon whose material was left half faded is restored. */
+static void test_powerup_icon_material_reset(void) {
+    static tPowerup powerup;
+    static br_actor icon;
+    static br_material material;
+    static br_token_value live_prims[3];
+
+    memset(&powerup, 0, sizeof(powerup));
+    memset(&icon, 0, sizeof(icon));
+    memset(&material, 0, sizeof(material));
+    memset(live_prims, 0, sizeof(live_prims));
+    live_prims[0].t = BRT_BLEND_B;
+    live_prims[0].v.b = 0;
+    live_prims[1].t = BRT_OPACITY_X;
+    live_prims[1].v.x = BR_FIXED_INT(7);
+    live_prims[2].t = BR_NULL_TOKEN;
+    material.extra_prim = live_prims;
+    icon.material = &material;
+    icon.render_style = BR_RSTYLE_DEFAULT;
+    powerup.icon_actor = &icon;
+    powerup.material_prims[0].t = BRT_BLEND_B;
+    powerup.material_prims[0].v.b = 0;
+    powerup.material_prims[1].t = BRT_OPACITY_X;
+    powerup.material_prims[1].v.x = BR_FIXED_INT(3);
+    powerup.material_prims[2].t = BRT_OPACITY_X;
+
+    ResetPowerupIconMaterial(&powerup);
+    ExpectInt("template blend token", (int)powerup.material_prims[0].t, (int)BRT_BLEND_B);
+    ExpectInt("template blend on", (int)powerup.material_prims[0].v.b, 1);
+    ExpectInt("template opacity token", (int)powerup.material_prims[1].t, (int)BRT_OPACITY_X);
+    ExpectInt("template opacity 100", (int)powerup.material_prims[1].v.x, (int)BR_FIXED_INT(100));
+    ExpectInt("template is terminated", (int)powerup.material_prims[2].t, (int)BR_NULL_TOKEN);
+    ExpectInt("live opacity fully restored", (int)live_prims[1].v.x, (int)BR_FIXED_INT(255));
+    ExpectInt("icon is not drawn by the 3D pass", (int)icon.render_style, (int)BR_RSTYLE_NONE);
+}
+
+/* Allocates a model actor whose user data points at one crush-buffer entry holding a single smashable
+ * with the given funkotronic index (-1 means "no funk", which the master funk walkers must skip). */
+static br_actor* MakeFunkActor(int pFunk_index) {
+    br_actor* actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+    tUser_crush_data* user = calloc(1, sizeof(*user));
+    tCar_crush_buffer_entry* crush = calloc(1, sizeof(*crush));
+
+    crush->count_smashables = 1;
+    crush->smashables = calloc(1, sizeof(*crush->smashables));
+    crush->smashables[0].funk = pFunk_index;
+    user->crush_data = crush;
+    actor->user = user;
+    return actor;
+}
+
+/* MasterDisableCarFunks / MasterEnableCarFunks must really toggle the master-disable bit (0x2) on every
+ * funkotronic referenced by the car's model actor tree and by both crush-bit lists. They were once
+ * compiled to a no-op, leaving funks enabled while a powerup expected them off. The actors come from the
+ * heap so their pointers exceed 4 GiB on x64, and tCar_bit_spec is walked by element rather than by the
+ * x86 0x14-byte stride. */
+static void test_master_car_funks(void) {
+    enum { FUNK_COUNT = 6 };
+    tFunkotronic_spec* saved_array = gFunkotronics_array;
+    int saved_size = gFunkotronics_array_size;
+    tCar_spec* car = calloc(1, sizeof(*car));
+    tCar_crush_spec* spec = calloc(1, sizeof(*spec));
+    br_actor* root = MakeFunkActor(0);
+    br_actor* child = MakeFunkActor(1);
+    br_actor* crush_actor = MakeFunkActor(2);
+    br_actor* crush_actor_unfunked = MakeFunkActor(-1);
+    br_actor* bit_actor = MakeFunkActor(3);
+    br_actor* untouched = MakeFunkActor(5);
+    int i;
+
+    gFunkotronics_array = calloc(FUNK_COUNT, sizeof(tFunkotronic_spec));
+    gFunkotronics_array_size = FUNK_COUNT;
+    BrActorAdd(root, child);
+    car->car_model_actor = root;
+    car->car_crush_spec = spec;
+    spec->field_0x270 = 2;
+    spec->field_0x274[0].field_0x0 = crush_actor;
+    spec->field_0x274[1].field_0x0 = crush_actor_unfunked;
+    spec->field_0x2b0 = 1;
+    spec->field_0x2b4[0].field_0x0 = bit_actor;
+
+    MasterDisableCarFunks(car);
+    for (i = 0; i <= 3; i++) {
+        ExpectInt("referenced funk disabled", (gFunkotronics_array[i].flags & 0x2) != 0, 1);
+    }
+    ExpectInt("funk index 4 (unreferenced) untouched", gFunkotronics_array[4].flags, 0);
+    ExpectInt("funk index 5 (unlinked actor) untouched", gFunkotronics_array[5].flags, 0);
+
+    gFunkotronics_array[1].flags |= 0x1;
+    MasterEnableCarFunks(car);
+    for (i = 0; i <= 3; i++) {
+        ExpectInt("referenced funk re-enabled", (gFunkotronics_array[i].flags & 0x2) != 0, 0);
+    }
+    ExpectInt("enable keeps unrelated flag bits", gFunkotronics_array[1].flags, 0x1);
+
+    free(gFunkotronics_array);
+    gFunkotronics_array = saved_array;
+    gFunkotronics_array_size = saved_size;
+    (void)untouched;
+    free(spec);
+    free(car);
+}
+
+/* RestoreCarPixelmaps undoes the net mass-multiplier / cloaking looks: it re-enables every funk the car
+ * references (model tree and both crush-bit lists), gives each car material back the colour map stashed in
+ * material->user at load, and clears the override map in field_0x1960. The non-matching build used to run
+ * UnBlendifyCar instead, so a car stayed solid green with frozen funks after the powerup expired. */
+static void test_restore_car_pixelmaps(void) {
+    enum { FUNK_COUNT = 4 };
+    tFunkotronic_spec* saved_array = gFunkotronics_array;
+    int saved_size = gFunkotronics_array_size;
+    tCar_spec* car = calloc(1, sizeof(*car));
+    tCar_crush_spec* spec = calloc(1, sizeof(*spec));
+    br_actor* root = MakeFunkActor(0);
+    br_actor* crush_actor = MakeFunkActor(1);
+    br_actor* bit_actor = MakeFunkActor(2);
+    br_actor* master = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    br_material* paint = BrMaterialAllocate("paint");
+    br_pixelmap* own_map = BrPixelmapAllocate(BR_PMT_INDEX_8, 4, 4, NULL, BR_PMAF_NORMAL);
+    br_pixelmap* green_map = BrPixelmapAllocate(BR_PMT_INDEX_8, 4, 4, NULL, BR_PMAF_NORMAL);
+    int i;
+
+    gFunkotronics_array = calloc(FUNK_COUNT, sizeof(tFunkotronic_spec));
+    gFunkotronics_array_size = FUNK_COUNT;
+    car->car_model_actor = root;
+    car->car_master_actor = master;
+    car->car_crush_spec = spec;
+    spec->field_0x270 = 1;
+    spec->field_0x274[0].field_0x0 = crush_actor;
+    spec->field_0x2b0 = 1;
+    spec->field_0x2b4[0].field_0x0 = bit_actor;
+    /* State after RecalculateCarMassMomentOfInertia: funks master-disabled, paint showing the override map. */
+    master->material = paint;
+    paint->user = own_map;
+    paint->colour_map = green_map;
+    car->field_0x1960 = green_map;
+    for (i = 0; i < FUNK_COUNT; i++) {
+        gFunkotronics_array[i].flags = 0x2;
+    }
+
+    RestoreCarPixelmaps(car);
+
+    for (i = 0; i <= 2; i++) {
+        ExpectInt("referenced funk re-enabled", gFunkotronics_array[i].flags & 0x2, 0);
+    }
+    ExpectInt("unreferenced funk left disabled", gFunkotronics_array[3].flags & 0x2, 0x2);
+    ExpectTrue("material shows its own map again", paint->colour_map == own_map);
+    ExpectTrue("override map forgotten", car->field_0x1960 == NULL);
+
+    master->material = NULL;
+    free(gFunkotronics_array);
+    gFunkotronics_array = saved_array;
+    gFunkotronics_array_size = saved_size;
+    free(spec);
+    free(car);
+}
+
+/* A pointer whose low 32 bits equal pLow but whose high bits differ per pHigh. On 32-bit targets the high
+ * half is discarded, so the two keys collapse (the 32-bit test below tolerates that). */
+static void* MakeHighPointer(unsigned pHigh, unsigned pLow) {
+    return (void*)(uintptr_t)((((unsigned long long)pHigh) << 32) | pLow);
+}
+
+/* RecordReplaySplash keys slots by the full object pointer, writes the packed tReplay_splash fields
+ * without touching neighbours, refreshes an existing slot instead of allocating a new one, and recycles a
+ * slot (never indexing past the table) when all ten are in use. */
+static void test_record_replay_splash(void) {
+    const float density = 2.5f;
+    const float normal[3] = { 0.f, 1.f, 0.f };
+    const float bounds[6] = { -1.f, -2.f, -3.f, 4.f, 5.f, 6.f };
+    const float density2 = 7.f;
+    tU32 density_bits;
+    tU32 density2_bits;
+    void* first = MakeHighPointer(1, 0x1000u);
+    void* alias_of_first = MakeHighPointer(2, 0x1000u);
+    int i;
+
+    memcpy(&density_bits, &density, sizeof(density_bits));
+    memcpy(&density2_bits, &density2, sizeof(density2_bits));
+    memset(gReplay_splashes, 0, sizeof(gReplay_splashes));
+    gReplay_splash_flags = 0;
+
+    RecordReplaySplash(first, 1, density_bits, (const tU32*)normal, (const tU32*)bounds);
+    ExpectInt("first record claims slot 0", gReplay_splash_flags, 0x1);
+    ExpectTrue("slot 0 keeps the full pointer", gReplay_splashes[0].object.actor == (br_actor*)first);
+    ExpectInt("slot 0 type", gReplay_splashes[0].type, 1);
+    ExpectNear("slot 0 density bits copied as float", gReplay_splashes[0].water_density, 2.5, 0.0);
+    ExpectNear("slot 0 normal.y", gReplay_splashes[0].normal.v[1], 1.0, 0.0);
+    ExpectNear("slot 0 bb.min.z", gReplay_splashes[0].bb.min.v[2], -3.0, 0.0);
+    ExpectNear("slot 0 bb.max.z", gReplay_splashes[0].bb.max.v[2], 6.0, 0.0);
+    ExpectInt("slot 1 untouched", gReplay_splashes[1].type, 0);
+    ExpectNear("slot 1 density untouched", gReplay_splashes[1].water_density, 0.0, 0.0);
+
+    RecordReplaySplash(first, 1, density2_bits, (const tU32*)normal, (const tU32*)bounds);
+    ExpectInt("re-record reuses the slot", gReplay_splash_flags, 0x1);
+    ExpectNear("re-record refreshes density", gReplay_splashes[0].water_density, 7.0, 0.0);
+
+    if (sizeof(void*) > 4) {
+        RecordReplaySplash(alias_of_first, 2, density_bits, (const tU32*)normal, (const tU32*)bounds);
+        ExpectInt("same low 32 bits but different pointer takes slot 1", gReplay_splash_flags, 0x3);
+        ExpectTrue("slot 1 keeps its own pointer", gReplay_splashes[1].object.actor == (br_actor*)alias_of_first);
+        ExpectTrue("slot 0 pointer unchanged", gReplay_splashes[0].object.actor == (br_actor*)first);
+    }
+
+    memset(gReplay_splashes, 0, sizeof(gReplay_splashes));
+    gReplay_splash_flags = 0;
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gReplay_splashes); i++) {
+        RecordReplaySplash(MakeHighPointer(3, 0x2000u + (unsigned)i * 16u), 255, density_bits, (const tU32*)normal, (const tU32*)bounds);
+    }
+    ExpectInt("all ten slots claimed", gReplay_splash_flags, 0x3ff);
+#ifdef CARPOCALYPSE2_FIX_BUGS
+    for (i = 0; i < 64; i++) {
+        RecordReplaySplash(MakeHighPointer(4, 0x3000u + (unsigned)i * 16u), 255, density_bits, (const tU32*)normal, (const tU32*)bounds);
+    }
+    ExpectInt("full table recycles within bounds", gReplay_splash_flags, 0x3ff);
+#endif
+    memset(gReplay_splashes, 0, sizeof(gReplay_splashes));
+    gReplay_splash_flags = 0;
+}
+
+/* DisposeFlame removes the flame actor of every flagged smoke column and clears the flags. The original
+ * advanced a br_actor** by a hard-coded 31 words, which skipped columns once pointers are 8 bytes. */
+static void test_dispose_flame(void) {
+    br_actor* root = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    int i;
+    int saved_smoke_flags = gSmoke_flags;
+    int saved_column_flags = gColumn_flags;
+
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gSmoke_column); i++) {
+        gSmoke_column[i].flame_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+        BrActorAdd(root, gSmoke_column[i].flame_actor);
+    }
+    gSmoke_flags = 0xff;
+    gColumn_flags = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 9);
+
+    DisposeFlame();
+    ExpectInt("smoke flags cleared", gSmoke_flags, 0);
+    ExpectInt("column flags cleared", gColumn_flags, 0);
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gSmoke_column); i++) {
+        int flagged = (i == 0 || i == 1 || i == 2 || i == 9);
+        ExpectInt("flagged flame actors detached, others kept", gSmoke_column[i].flame_actor->parent == NULL, flagged);
+    }
+    gSmoke_flags = saved_smoke_flags;
+    gColumn_flags = saved_column_flags;
+}
+
+extern tRepulse_link gRepulse_links[6];
+
+/* AddRepulseLink stores both the owning car and the repelled victim as real tCar_spec pointers (the victim was
+ * an undefined4 that RemoveRepulseLinksForCar compared against a pointer). Invariants: a free slot is used
+ * first; with all slots busy the oldest link is replaced; RemoveRepulseLinksForCar clears links whose car OR
+ * victim matches and leaves the others untouched. */
+static void test_add_repulse_link_stores_victim_pointer(void) {
+    tCar_spec* cars = calloc(3, sizeof(tCar_spec));
+    br_vector3 origin = { { 1.f, 2.f, 3.f } };
+    br_vector3 victim_pos = { { 4.f, 5.f, 6.f } };
+    br_actor* saved_non_track = gNon_track_actor;
+    br_actor* non_track = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    int i;
+
+    gNon_track_actor = non_track;
+    memset(gRepulse_links, 0, sizeof(gRepulse_links));
+    for (i = 0; i < 6; i++) {
+        gRepulse_links[i].actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    }
+
+    AddRepulseLink(100, &cars[0], &cars[1], &origin, &victim_pos, .25f, .5f);
+    ExpectInt("first link takes slot 0", gRepulse_links[0].time, 100);
+    ExpectTrue("car stored", gRepulse_links[0].car == &cars[0]);
+    ExpectTrue("victim stored as pointer", gRepulse_links[0].victim == &cars[1]);
+    ExpectTrue("origin stored", gRepulse_links[0].pos_origin == &origin);
+    ExpectTrue("victim position stored", gRepulse_links[0].pos_victim == &victim_pos);
+    ExpectNear("field_0x18", gRepulse_links[0].field_0x18, .25, 1e-6);
+    ExpectNear("field_0x1c", gRepulse_links[0].field_0x1c, .5, 1e-6);
+
+    for (i = 1; i < 6; i++) {
+        AddRepulseLink(100 + 10 * i, &cars[2], &cars[2], &origin, &victim_pos, 0.f, 0.f);
+    }
+    AddRepulseLink(999, &cars[1], &cars[0], &origin, &victim_pos, 0.f, 0.f);
+    ExpectInt("full table replaces the oldest link", gRepulse_links[0].time, 999);
+    ExpectTrue("replacement car", gRepulse_links[0].car == &cars[1]);
+    ExpectTrue("replacement victim", gRepulse_links[0].victim == &cars[0]);
+
+    RemoveRepulseLinksForCar(&cars[0]);
+    ExpectInt("link whose victim matches is cleared", gRepulse_links[0].time, 0);
+    ExpectInt("unrelated link kept", gRepulse_links[1].time != 0, 1);
+    RemoveRepulseLinksForCar(&cars[2]);
+    for (i = 1; i < 6; i++) {
+        ExpectInt("links of car 2 cleared", gRepulse_links[i].time, 0);
+    }
+#if defined(_M_IX86)
+    ExpectInt("x86 tRepulse_link stride used by the asm", (int)sizeof(tRepulse_link), 0x28);
+#endif
+    memset(gRepulse_links, 0, sizeof(gRepulse_links));
+    gNon_track_actor = saved_non_track;
+    free(cars);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(asm_may_queue_powerup_respawn),
     C2_TEST(asm_remove_repulse_links_for_car),
@@ -1294,6 +1601,12 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_dr_matrix34_rotate),
     C2_TEST(portable_adjust_smoke_column),
     C2_TEST(portable_do_smoke_column),
+    C2_TEST(powerup_icon_material_reset),
+    C2_TEST(master_car_funks),
+    C2_TEST(record_replay_splash),
+    C2_TEST(dispose_flame),
+    C2_TEST(add_repulse_link_stores_victim_pointer),
+    C2_TEST(restore_car_pixelmaps),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */
@@ -1310,7 +1623,9 @@ int main(int argc, char** argv) {
     g_world = calloc(1, sizeof(tPSWorld));
     g_snapshot = calloc(1, sizeof(tPSWorld));
     g_result_c = calloc(1, sizeof(tPSWorld));
-    printf("differential benches run %s\n", PS_BENCH_MODE);
+    if (!C2TestListOnly(argc, argv)) {
+        printf("differential benches run %s\n", PS_BENCH_MODE);
+    }
 
     result = C2_RUN_TESTS("powerup_spark", g_tests, argc, argv, &hooks);
     free(g_world);

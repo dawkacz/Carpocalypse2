@@ -36,20 +36,30 @@
  * Shared callees (bridged from the asm to the C): GetOpponentsNextSection, GetOpponentsSectionWidth,
  * GetOpponentsSectionMaxSpeed, IRandomBetween and PDEnterDebugger, so the asm and the C see the same
  * route helpers and the same random numbers (srand(seed) before each side).
+ *
+ * Behavioural tests of the rest of the opponent code follow the two layers: pursuit visibility and trail
+ * decisions (ProcessPursueAndTwat), respawn heading/nudge/position (RematerialiseOpponent), following an
+ * empty route, the AI edit-section quad and drone path node mesh/layout, cop initialisation, the portable
+ * replacements of the x87 helpers (OpponentFloatDifference, OpponentSqrt) and the oppoproc.c navigation
+ * arithmetic and comparisons.
  */
 #include "carpocalypse2_macros.h"
 #include "drmem.h"
 #include "drone.h"
 #include "globvars.h"
+#include "globvrme.h"
 #include "globvrpb.h"
 #include "loading.h"
 #include "opponent.h"
 #include "oppoproc.h"
 #include "utility.h"
+
 #include "test_harness.h"
 
 #include <brender/brender.h>
 
+#include <float.h>
+#include <limits.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -63,7 +73,6 @@ extern int gCount_drone_path_nodes;
 extern tDrone_path_node* gDrone_path_nodes;
 extern tDrone_form gDrone_forms[64];
 extern tU32 gFrame_period_for_this_munging;
-
 
 /* ========================================================================================== */
 /* Random numbers for the world builders (deterministic, independent of rand())                  */
@@ -1247,6 +1256,666 @@ static void test_portable_drone_paths(void) {
 
 /* ========================================================================================== */
 
+extern void C2_HOOK_FASTCALL MakeAISimpleEditSectionHere(br_model* pModel, int pVert_index, int pFace_index, tDrone_path_node* pNode, br_vector3* pPos, br_material* pMaterial1, br_material* pMaterial2);
+
+extern double C2_HOOK_CDECL OpponentFloatDifference(const float* pA, const float* pB);
+extern double C2_HOOK_CDECL OpponentSqrt(double pA);
+
+extern float gOppo_pursuit_cheat_distance;
+extern float gOppo_pursuit_sight_distance;
+extern float gOppo_pursuit_trail_distance;
+extern float gOppo_pursuit_velocity_scale;
+
+static void test_pursue_start(void) {
+    tOpponent_spec* opponent;
+    tCar_spec* car;
+
+    opponent = calloc(1, sizeof(*opponent));
+    car = calloc(1, sizeof(*car));
+    memcpy(car->driver_name, "Test", 5);
+    opponent->car_spec = car;
+    ProcessPursueAndTwat(opponent, ePOC_start);
+    ExpectInt("chase starts undecided", opponent->pursue_car_data.state, ePCS_what_now);
+    ExpectInt("direct line has one section", opponent->pursue_car_data.direct_line_nodes[0].number_of_sections, 1);
+    ExpectInt("direct line section id", opponent->pursue_car_data.direct_line_nodes[0].sections[0], 10000);
+    ExpectNear("direct line width", opponent->pursue_car_data.direct_line_section.width, 0.5f, 1e-4);
+    free(car);
+    free(opponent);
+}
+
+/* ---- Pursuit visibility / fallback decisions (ProcessPursueAndTwat, asm 0x004ab1e0) ----
+ * The pursue objective used to skip the sight bookkeeping and the trail fallback entirely; these tests pin the
+ * decisions the original makes. Times are in ms; 3000 is the sight memory, 900 the ray recheck interval. */
+
+/* Invariant: a cheating opponent is classified by cheat range alone (in view or not); a normal opponent is
+ * "seen" when in view, otherwise gets a ray check only once the recheck time has passed and the pursuee is
+ * within sight range, otherwise nothing changes. */
+static void test_pursue_visibility_classification(void) {
+    float cheat = gOppo_pursuit_cheat_distance;
+    float sight = gOppo_pursuit_sight_distance;
+
+    ExpectInt("cheater in range casts a ray", ClassifyPursueeVisibility(1, 0, cheat - 1.f, 5000, 0), ePVC_cheat_ray);
+    ExpectInt("cheater in range ignores in-view", ClassifyPursueeVisibility(1, 1, cheat - 1.f, 5000, 0), ePVC_cheat_ray);
+    ExpectInt("cheater out of range has lost", ClassifyPursueeVisibility(1, 1, cheat + 1.f, 5000, 0), ePVC_lost);
+    ExpectInt("in view is seen at any distance", ClassifyPursueeVisibility(0, 1, sight + 100.f, 5000, 9000), ePVC_seen);
+    ExpectInt("due recheck in sight range casts a ray", ClassifyPursueeVisibility(0, 0, sight - 1.f, 5000, 4999), ePVC_sight_ray);
+    ExpectInt("recheck not yet due", ClassifyPursueeVisibility(0, 0, sight - 1.f, 5000, 5000), ePVC_unchanged);
+    ExpectInt("due recheck but beyond sight range", ClassifyPursueeVisibility(0, 0, sight + 1.f, 5000, 0), ePVC_unchanged);
+}
+
+/* Invariant: only a clear ray (or an in-view sighting) refreshes the last-seen time; a blocked ray from the
+ * normal sight check leaves the old sighting and recheck time alone, while a blocked cheat ray clears the sighting. */
+static void test_pursue_visibility_apply(void) {
+    tPursue_car_data data;
+
+    memset(&data, 0, sizeof(data));
+    data.time_pursuee_last_visible = 1234;
+    data.time_of_next_visibility_check = 77;
+    ApplyPursueeVisibility(&data, ePVC_unchanged, 1, 5000);
+    ExpectInt("unchanged keeps sighting", (int)data.time_pursuee_last_visible, 1234);
+    ExpectInt("unchanged keeps recheck time", (int)data.time_of_next_visibility_check, 77);
+
+    ApplyPursueeVisibility(&data, ePVC_lost, 1, 5000);
+    ExpectInt("lost clears sighting", (int)data.time_pursuee_last_visible, 0);
+
+    ApplyPursueeVisibility(&data, ePVC_cheat_ray, 1, 5000);
+    ExpectInt("clear cheat ray refreshes sighting", (int)data.time_pursuee_last_visible, 5000);
+    ApplyPursueeVisibility(&data, ePVC_cheat_ray, 0, 6000);
+    ExpectInt("blocked cheat ray clears sighting", (int)data.time_pursuee_last_visible, 0);
+
+    ApplyPursueeVisibility(&data, ePVC_seen, 0, 7000);
+    ExpectInt("in view refreshes sighting", (int)data.time_pursuee_last_visible, 7000);
+    ExpectInt("in view schedules the next ray", (int)data.time_of_next_visibility_check, 7900);
+
+    ApplyPursueeVisibility(&data, ePVC_sight_ray, 0, 8000);
+    ExpectInt("blocked sight ray keeps sighting", (int)data.time_pursuee_last_visible, 7000);
+    ExpectInt("blocked sight ray keeps recheck time", (int)data.time_of_next_visibility_check, 7900);
+    ApplyPursueeVisibility(&data, ePVC_sight_ray, 1, 8000);
+    ExpectInt("clear sight ray refreshes sighting", (int)data.time_pursuee_last_visible, 8000);
+    ExpectInt("clear sight ray schedules the next ray", (int)data.time_of_next_visibility_check, 8900);
+}
+
+/* Invariant: within 3000 ms of the last sighting the pursuer chases by line of sight (starting it if needed);
+ * after that it follows the pursuee's trail, gives up if the trail has fewer than 2 nodes, and never restarts a
+ * state it is already in. */
+static void test_pursue_sight_action(void) {
+    ExpectInt("seen recently, trail state: switch to sight", ChoosePursueSightAction(5000, 4000, ePCS_following_trail, 10), ePSA_start_line_of_sight);
+    ExpectInt("seen recently, undecided: start sight", ChoosePursueSightAction(5000, 4000, ePCS_what_now, 0), ePSA_start_line_of_sight);
+    ExpectInt("seen recently, already sight", ChoosePursueSightAction(5000, 4000, ePCS_following_line_of_sight, 10), ePSA_keep_state);
+    ExpectInt("sight memory edge (3000 ms) has expired", ChoosePursueSightAction(7000, 4000, ePCS_following_line_of_sight, 10), ePSA_start_trail);
+    ExpectInt("just inside sight memory", ChoosePursueSightAction(6999, 4000, ePCS_following_trail, 10), ePSA_start_line_of_sight);
+    ExpectInt("lost, long trail: follow trail", ChoosePursueSightAction(9000, 4000, ePCS_following_line_of_sight, 2), ePSA_start_trail);
+    ExpectInt("lost, already on trail", ChoosePursueSightAction(9000, 4000, ePCS_following_trail, 2), ePSA_keep_state);
+    ExpectInt("lost, one-node trail: give up", ChoosePursueSightAction(9000, 4000, ePCS_following_line_of_sight, 1), ePSA_give_up);
+    ExpectInt("lost, empty trail on trail state: give up", ChoosePursueSightAction(9000, 4000, ePCS_following_trail, 0), ePSA_give_up);
+    ExpectInt("never seen: lost from time zero", ChoosePursueSightAction(3000, 0, ePCS_what_now, 5), ePSA_start_trail);
+}
+
+/* Invariant: the trail is only re-planned when it shifted; trail sections count down from the head, so a section
+ * above the base (15000) is shifted by one and anything at or below it has to be found again. A section is usable
+ * when found (not -1) and no further than the trail distance. */
+static void test_pursue_trail_step(void) {
+    ExpectInt("no shift: carry on", ChoosePursueTrailStep(0, 15010), ePTS_follow_as_is);
+    ExpectInt("no shift, base section: carry on", ChoosePursueTrailStep(0, 15000), ePTS_follow_as_is);
+    ExpectInt("shift above base: decrement", ChoosePursueTrailStep(1, 15001), ePTS_shift_section);
+    ExpectInt("shift at base: look up again", ChoosePursueTrailStep(1, 15000), ePTS_refind_section);
+    ExpectInt("shift below base: look up again", ChoosePursueTrailStep(3, 14999), ePTS_refind_section);
+
+    ExpectInt("no section is unusable", PursueTrailSectionUsable(-1, 0.f), 0);
+    ExpectInt("near section is usable", PursueTrailSectionUsable(15003, gOppo_pursuit_trail_distance - 1.f), 1);
+    ExpectInt("section at the limit is usable", PursueTrailSectionUsable(15003, gOppo_pursuit_trail_distance), 1);
+    ExpectInt("far section is unusable", PursueTrailSectionUsable(15003, gOppo_pursuit_trail_distance + 1.f), 0);
+}
+
+/* Invariant (end to end): a pursuer that has the pursuee in view while still undecided / on the trail is moved
+ * onto line of sight by ProcessPursueAndTwat and records the sighting, instead of staying put. */
+static void test_pursue_run_switches_to_line_of_sight(void) {
+    static tOpponent_spec opponent;
+    static tCar_spec car;
+    static tCar_spec pursuee;
+    static br_actor car_actor;
+    static br_actor pursuee_actor;
+    static tPhysics_object car_phys;
+    static tPhysics_object pursuee_phys;
+    tU32 saved_time;
+
+    memset(&opponent, 0, sizeof(opponent));
+    memset(&car, 0, sizeof(car));
+    memset(&pursuee, 0, sizeof(pursuee));
+    memset(&car_actor, 0, sizeof(car_actor));
+    memset(&pursuee_actor, 0, sizeof(pursuee_actor));
+    memset(&car_phys, 0, sizeof(car_phys));
+    memset(&pursuee_phys, 0, sizeof(pursuee_phys));
+    BrMatrix34Identity(&car_actor.t.t.mat);
+    BrMatrix34Identity(&pursuee_actor.t.t.mat);
+    car.car_master_actor = &car_actor;
+    pursuee.car_master_actor = &pursuee_actor;
+    car.collision_info = &car_phys;
+    pursuee.collision_info = &pursuee_phys;
+    opponent.car_spec = &car;
+    opponent.field_0xb4 = 3;
+    /* physics_me skips the respawn probe in ProcessFollowPath(ePOC_start), which needs a loaded track */
+    opponent.physics_me = 1;
+    opponent.player_in_view_now = 1;
+    opponent.player_to_oppo_d = 10.f;
+
+    saved_time = gTime_stamp_for_this_munging;
+    gTime_stamp_for_this_munging = 100000;
+    ProcessPursueAndTwat(&opponent, ePOC_start);
+    opponent.pursue_car_data.pursuee = &pursuee;
+    opponent.pursue_car_data.state = ePCS_following_trail;
+    ProcessPursueAndTwat(&opponent, ePOC_run);
+    ExpectInt("in-view pursuee puts the chase on line of sight", opponent.pursue_car_data.state, ePCS_following_line_of_sight);
+    ExpectInt("sighting recorded", (int)opponent.pursue_car_data.time_pursuee_last_visible, 100000);
+    ExpectInt("next ray scheduled", (int)opponent.pursue_car_data.time_of_next_visibility_check, 100900);
+    gTime_stamp_for_this_munging = saved_time;
+}
+
+/* ---- Opponent respawn (RematerialiseOpponent, asm 0x004b3e90) ---- */
+
+/* Invariant: the respawn heading, applied with BrMatrix34RotateY, points the car's z row back along the
+ * direction it faced (quantised to the 16-bit angle, so within ~4e-4). */
+static void test_respawn_heading(void) {
+    static const float yaw[] = { 0.f, 0.7f, 1.5f, 2.6f, -0.4f, -2.2f };
+    size_t i;
+
+    for (i = 0; i < sizeof(yaw) / sizeof(yaw[0]); i++) {
+        br_matrix34 facing;
+        br_matrix34 rebuilt;
+        br_angle heading;
+        char name[48];
+        double d;
+
+        BrMatrix34Identity(&facing);
+        facing.m[2][0] = (float)cos(yaw[i]);
+        facing.m[2][2] = (float)sin(yaw[i]);
+        heading = GetOpponentRespawnHeading(&facing);
+        BrMatrix34RotateY(&rebuilt, heading);
+        d = fabs((double)rebuilt.m[2][0] - facing.m[2][0]) + fabs((double)rebuilt.m[2][2] - facing.m[2][2]);
+        sprintf(name, "respawn heading %d reproduces facing", (int)i);
+        if (d > 0.002) {
+            C2TestFail("%s: error %f", name, d);
+        }
+    }
+}
+
+/* Invariant: attempts 0-3 do not move the car; 4+ alternate behind/beside the car with growing steps and
+ * alternating sign (odd attempts mirror even ones); 21 and 22 lift the car by 2 and 4; 23+ means give up. */
+static void test_respawn_nudge_sequence(void) {
+    br_vector3 facing;
+    br_vector3 delta;
+    br_vector3 degenerate;
+    int a;
+    float back = gOppo_pursuit_velocity_scale;
+
+    BrVector3Set(&facing, 0.f, 0.f, 1.f);
+    for (a = 0; a < 4; a++) {
+        char name[40];
+
+        sprintf(name, "attempt %d does not move", a);
+        ExpectInt(name, GetOpponentRespawnNudge(a, &facing, &delta), 1);
+        ExpectNear(name, delta.v[0], 0.f, 1e-4);
+        ExpectNear(name, delta.v[1], 0.f, 1e-4);
+        ExpectNear(name, delta.v[2], 0.f, 1e-4);
+    }
+    GetOpponentRespawnNudge(4, &facing, &delta);
+    ExpectNear("attempt 4 backs up x", delta.v[0], 0.f, 1e-4);
+    ExpectNear("attempt 4 backs up z", delta.v[2], -back, 1e-4);
+    GetOpponentRespawnNudge(5, &facing, &delta);
+    ExpectNear("attempt 5 moves forward", delta.v[2], back, 1e-4);
+    GetOpponentRespawnNudge(8, &facing, &delta);
+    ExpectNear("attempt 8 backs up twice as far", delta.v[2], -2.f * back, 1e-4);
+    GetOpponentRespawnNudge(6, &facing, &delta);
+    ExpectNear("attempt 6 sidesteps (-x for +z facing)", delta.v[0], -0.1f, 1e-4);
+    ExpectNear("attempt 6 stays level", delta.v[1], 0.f, 1e-4);
+    ExpectNear("attempt 6 does not go forward", delta.v[2], 0.f, 1e-4);
+    GetOpponentRespawnNudge(7, &facing, &delta);
+    ExpectNear("attempt 7 sidesteps the other way", delta.v[0], 0.1f, 1e-4);
+    GetOpponentRespawnNudge(20, &facing, &delta);
+    ExpectNear("attempt 20 backs up five steps", delta.v[2], -5.f * back, 1e-4);
+
+    ExpectInt("attempt 21 lifts", GetOpponentRespawnNudge(21, &facing, &delta), 1);
+    ExpectNear("attempt 21 lift", delta.v[1], 2.f, 1e-4);
+    ExpectNear("attempt 21 no sideways move", delta.v[0], 0.f, 1e-4);
+    ExpectInt("attempt 22 lifts", GetOpponentRespawnNudge(22, &facing, &delta), 1);
+    ExpectNear("attempt 22 lift", delta.v[1], 4.f, 1e-4);
+    ExpectInt("attempt 23 gives up", GetOpponentRespawnNudge(23, &facing, &delta), 0);
+    ExpectInt("attempt 99 gives up", GetOpponentRespawnNudge(99, &facing, &delta), 0);
+
+    BrVector3Set(&degenerate, 0.f, 0.f, 0.f);
+    GetOpponentRespawnNudge(4, &degenerate, &delta);
+    ExpectNear("zero facing falls back to +x", delta.v[0], back, 1e-4);
+    ExpectNear("zero facing fallback is level", delta.v[2], 0.f, 1e-4);
+}
+
+/* Invariant: MassageOpponentPosition shifts the actor by the nudge along its own z row and reports 0 (leaving
+ * the actor untouched) once the alternatives are exhausted. */
+static void test_respawn_massage_position(void) {
+    static br_actor actor;
+
+    memset(&actor, 0, sizeof(actor));
+    BrMatrix34Identity(&actor.t.t.mat);
+    BrVector3Set(&actor.t.t.translate.t, 10.f, 20.f, 30.f);
+    ExpectInt("attempt 0 keeps position", MassageOpponentPosition(&actor, 0), 1);
+    ExpectNear("attempt 0 x", actor.t.t.translate.t.v[0], 10.f, 1e-4);
+    ExpectNear("attempt 0 z", actor.t.t.translate.t.v[2], 30.f, 1e-4);
+    ExpectInt("attempt 4 moves", MassageOpponentPosition(&actor, 4), 1);
+    ExpectNear("attempt 4 backs up along z", actor.t.t.translate.t.v[2], 30.f - gOppo_pursuit_velocity_scale, 1e-4);
+    ExpectNear("attempt 4 keeps y", actor.t.t.translate.t.v[1], 20.f, 1e-4);
+    ExpectInt("attempt 21 lifts", MassageOpponentPosition(&actor, 21), 1);
+    ExpectNear("attempt 21 raised y", actor.t.t.translate.t.v[1], 22.f, 1e-4);
+    ExpectInt("attempt 23 is exhausted", MassageOpponentPosition(&actor, 23), 0);
+    ExpectNear("exhausted attempt leaves y alone", actor.t.t.translate.t.v[1], 22.f, 1e-4);
+}
+
+/* An opponent whose projected route is empty (no path section near the car) must not be driven along section
+ * 20000: the lookups would read a NULL pursuee's trail. ProcessFollowPath reports end of path instead. */
+static void test_follow_path_with_empty_route(void) {
+    static tOpponent_spec opponent;
+    static tCar_spec car;
+    static br_actor actor;
+    tFollow_path_result res;
+
+    memset(&opponent, 0, sizeof(opponent));
+    memset(&car, 0, sizeof(car));
+    memset(&actor, 0, sizeof(actor));
+    car.car_master_actor = &actor;
+    opponent.car_spec = &car;
+    opponent.nnext_sections = 0;
+    opponent.follow_path_data.section_no = 20000;
+    res = ProcessFollowPath(&opponent, ePOC_run, 0, 0, 0);
+    if (res != eFPR_end_of_path) {
+        C2TestFail("follow path with empty route: %d, expected end of path", (int)res);
+    }
+}
+
+/* MakeAISimpleEditSectionHere: one drone-path section becomes a vertical
+ * quad from the node to pPos: 4 vertices (y + 0.15 +/- 0.1) and 2 faces with
+ * the given materials.  Ported from asm 0x004020e0. */
+static void test_ai_edit_section_quad(void) {
+    static br_vertex vertices[8];
+    static br_face faces[4];
+    static br_model model;
+    static tDrone_path_node node;
+    static br_material mat1;
+    static br_material mat2;
+    br_vector3 pos;
+
+    memset(vertices, 0, sizeof(vertices));
+    memset(faces, 0, sizeof(faces));
+    memset(&model, 0, sizeof(model));
+    memset(&node, 0, sizeof(node));
+    model.vertices = vertices;
+    model.faces = faces;
+    BrVector3Set(&node.position, 1.f, 2.f, 3.f);
+    BrVector3Set(&pos, 4.f, 5.f, 6.f);
+    MakeAISimpleEditSectionHere(&model, 4, 2, &node, &pos, &mat1, &mat2);
+
+    ExpectNear("ai quad v0 x", vertices[4].p.v[0], 1.f, 1e-4);
+    ExpectNear("ai quad v0 y", vertices[4].p.v[1], 2.25f, 1e-4);
+    ExpectNear("ai quad v0 z", vertices[4].p.v[2], 3.f, 1e-4);
+    ExpectNear("ai quad v1 x", vertices[5].p.v[0], 4.f, 1e-4);
+    ExpectNear("ai quad v1 y", vertices[5].p.v[1], 5.25f, 1e-4);
+    ExpectNear("ai quad v2 y", vertices[6].p.v[1], 2.05f, 1e-4);
+    ExpectNear("ai quad v3 y", vertices[7].p.v[1], 5.05f, 1e-4);
+    ExpectNear("ai quad v3 z", vertices[7].p.v[2], 6.f, 1e-4);
+    ExpectInt("ai quad face0 v0", faces[2].vertices[0], 5);
+    ExpectInt("ai quad face0 v1", faces[2].vertices[1], 7);
+    ExpectInt("ai quad face0 v2", faces[2].vertices[2], 6);
+    ExpectInt("ai quad face0 smoothing", faces[2].smoothing, 0xffff);
+    ExpectInt("ai quad face0 material", faces[2].material == &mat1, 1);
+    ExpectInt("ai quad face1 v0", faces[3].vertices[0], 4);
+    ExpectInt("ai quad face1 v1", faces[3].vertices[1], 5);
+    ExpectInt("ai quad face1 v2", faces[3].vertices[2], 6);
+    ExpectInt("ai quad face1 material", faces[3].material == &mat2, 1);
+    ExpectInt("ai quad leaves other faces", faces[0].vertices[0] | faces[1].vertices[0], 0);
+}
+
+/* BuildDronePathNodeMesh: the three materials are real br_material pointers (the prototype used tU32, which
+ * truncated them above 4 GiB on x64).  Each face pair gets its own material, and the cube's 8 vertices sit at
+ * pPosition with y raised by 0.15 and each axis offset by +/-0.1 according to the corner bit table. */
+static void test_build_drone_path_node_mesh(void) {
+    static const tU8 corner_bits[8] = { 0, 2, 3, 1, 4, 6, 7, 5 };
+    static br_vertex vertices[16];
+    static br_face faces[24];
+    static br_model model;
+    br_vector3 pos;
+    br_material* mat1;
+    br_material* mat2;
+    br_material* mat3;
+    int i;
+    int axis;
+
+    memset(vertices, 0, sizeof(vertices));
+    memset(faces, 0, sizeof(faces));
+    memset(&model, 0, sizeof(model));
+    model.vertices = vertices;
+    model.faces = faces;
+    BrVector3Set(&pos, 10.f, 20.f, 30.f);
+    mat1 = (br_material*)C2TestTaggedPointer(0x1000);
+    mat2 = (br_material*)C2TestTaggedPointer(0x2000);
+    mat3 = (br_material*)C2TestTaggedPointer(0x3000);
+    BuildDronePathNodeMesh(&model, 8, 12, &pos, mat1, mat2, mat3);
+
+    for (i = 0; i < 8; i++) {
+        for (axis = 0; axis < 3; axis++) {
+            float base;
+
+            base = (axis == 1) ? 20.15f : pos.v[axis];
+            ExpectNear("drone mesh vertex", vertices[8 + i].p.v[axis], base + (((corner_bits[i] >> axis) & 1) ? -0.1f : 0.1f), 1e-4);
+            ExpectNear("drone mesh leaves other vertices", vertices[i].p.v[axis], 0.f, 1e-4);
+        }
+    }
+    ExpectInt("drone mesh face 0 material", faces[12].material == mat1, 1);
+    ExpectInt("drone mesh face 1 material", faces[13].material == mat1, 1);
+    ExpectInt("drone mesh face 2 material", faces[14].material == mat2, 1);
+    ExpectInt("drone mesh face 3 material", faces[15].material == mat2, 1);
+    ExpectInt("drone mesh face 4 material", faces[16].material == mat3, 1);
+    ExpectInt("drone mesh face 5 material", faces[17].material == mat3, 1);
+    ExpectInt("drone mesh face 6 material", faces[18].material == mat1, 1);
+    ExpectInt("drone mesh face 7 material", faces[19].material == mat1, 1);
+    ExpectInt("drone mesh face 8 material", faces[20].material == mat2, 1);
+    ExpectInt("drone mesh face 9 material", faces[21].material == mat2, 1);
+    ExpectInt("drone mesh face 10 material", faces[22].material == mat3, 1);
+    ExpectInt("drone mesh face 11 material", faces[23].material == mat3, 1);
+    ExpectInt("drone mesh face 0 vertices", faces[12].vertices[0] * 10000 + faces[12].vertices[1] * 100 + faces[12].vertices[2], 11 * 10000 + 10 * 100 + 9);
+    ExpectInt("drone mesh face 6 vertices", faces[18].vertices[0] * 10000 + faces[18].vertices[1] * 100 + faces[18].vertices[2], 12 * 10000 + 13 * 100 + 15);
+    ExpectInt("drone mesh face 11 smoothing", faces[23].smoothing, 0xffff);
+    ExpectInt("drone mesh leaves other faces", faces[0].material == NULL && faces[11].material == NULL, 1);
+}
+
+/* tDrone_path_node holds no pointers, so its layout is the same on x86 and x64: InitialiseEditModelsEtc indexes
+ * the node array by element (stride 0x134) and reads sections[n].node1 / count_sections instead of raw offsets. */
+static void test_drone_path_node_layout(void) {
+    ExpectInt("sizeof tDrone_path_node", (int)sizeof(tDrone_path_node), 0x134);
+    ExpectInt("sizeof tDrone_path_node_section", (int)sizeof(tDrone_path_node_section), 0x24);
+    ExpectInt("tDrone_path_node.sections", (int)offsetof(tDrone_path_node, sections), 0xc);
+    ExpectInt("tDrone_path_node_section.node1", (int)offsetof(tDrone_path_node_section, node1), 0);
+    ExpectInt("tDrone_path_node.count_sections", (int)offsetof(tDrone_path_node, count_sections), 0x12c);
+    ExpectInt("tDrone_path_node.field_0x12e", (int)offsetof(tDrone_path_node, field_0x12e), 0x12e);
+}
+
+/* SetInitialCopPositions pass 1 (ResetCopForRaceStart) and pass 2 (PlaceCopAtStartPoint) work on named
+ * tOpponent_spec / tCar_spec fields, so cops[i].car_spec stays an intact full-width pointer on x64 (the old raw
+ * tU32 walk truncated it) and the stride is sizeof-based.  Invariants: start point / vector are copied per cop,
+ * opponents[i].nastiness (not cops[i]) receives the nastiness formula, and only the masked flag bits change
+ * (last_cheating_value / pursuing_player_before_freeze survive). */
+static void test_cop_init_named_fields(void) {
+    static tRace_list_spec race_spec;
+    tOpponent_spec* cop;
+    tCar_spec* cars[2];
+    tCar_spec* cars_before[2];
+    br_actor actors[2];
+    tOpponent* old_gOpponents;
+    tOpponent* oppos;
+    int old_viewable;
+    int i;
+    float want_nastiness;
+
+    oppos = calloc(0x63, sizeof(*oppos));
+    old_gOpponents = gOpponents;
+    gOpponents = oppos;
+    old_viewable = gNum_viewable_cars;
+    gNum_viewable_cars = 0;
+    gProgram_state.racing = 1;
+    gProgram_state.skill_level = 2;
+    gCurrent_race.race_spec = &race_spec;
+    race_spec.opponent_nastiness_level = 3.f;
+    gOpponent_nastyness_frigger = 1.5f;
+    gTime_stamp_for_this_munging = 1000;
+    gProgram_state.AI_vehicles.number_of_cops = 2;
+    memset(actors, 0, sizeof(actors));
+    for (i = 0; i < 2; i++) {
+        cars[i] = calloc(1, sizeof(tCar_spec));
+        cars[i]->car_master_actor = &actors[i];
+        cars[i]->last_person_to_hit_us = (tCar_spec*)C2TestTaggedPointer(0x10 + i);
+        cars[i]->last_person_we_hit = (tCar_spec*)C2TestTaggedPointer(0x20 + i);
+        cars[i]->last_collision_time = 77;
+        cars[i]->acc_force = 5.f;
+        cars_before[i] = cars[i];
+        cop = &gProgram_state.AI_vehicles.cops[i];
+        memset(cop, 0, sizeof(*cop));
+        cop->car_spec = cars[i];
+        cop->index = 5;
+        cop->nastiness = 99.f;
+        cop->finished_for_this_race = 1;
+        cop->murder_reported = 1;
+        cop->last_cheating_value = 1;
+        cop->pursuing_player_before_freeze = 1;
+        cop->stun_time_ends = 55;
+        BrVector3Set(&gProgram_state.AI_vehicles.cop_start_points[i], 1.f + i, 2.f + i, 3.f + i);
+        BrVector3Set(&gProgram_state.AI_vehicles.cop_start_vectors[i], 0.f, 0.f, 1.f);
+        memset(&gProgram_state.AI_vehicles.opponents[i], 0, sizeof(gProgram_state.AI_vehicles.opponents[i]));
+        gProgram_state.AI_vehicles.opponents[i].nastiness = -1.f;
+    }
+    want_nastiness = (float)(((3.f - 2.f * -0.5) - -2.25) * (1.0 / 3.0) * 1.5f);
+
+    for (i = 0; i < 2; i++) {
+        ResetCopForRaceStart(i);
+    }
+    for (i = 0; i < 2; i++) {
+        cop = &gProgram_state.AI_vehicles.cops[i];
+        ExpectInt("cop car_spec pointer intact", cop->car_spec == cars_before[i], 1);
+        ExpectInt("cop car id", cars[i]->car_ID, 0x300 + i);
+        ExpectInt("cop index", cop->index, 0x62);
+        ExpectInt("cop time_last_processed", (int)cop->time_last_processed, 1000);
+        ExpectInt("cop time_this_objective_started", (int)cop->time_this_objective_started, 1000);
+        ExpectInt("cop last_moved_ok", (int)cop->last_moved_ok, 1000);
+        ExpectInt("cop last_in_view", (int)cop->last_in_view, 0);
+        ExpectInt("cop next_out_of_world_check", (int)cop->next_out_of_world_check, 1500);
+        ExpectInt("cop visibility check window", cop->next_player_visibility_check >= 6000 && cop->next_player_visibility_check <= 6900, 1);
+        ExpectInt("cop stun_time_ends is now + 0x0fffffff", (int)cop->stun_time_ends, 1000 + 0x0fffffff);
+        ExpectInt("cop new_objective_required", cop->new_objective_required, 1);
+        ExpectInt("cop physics_me", cop->physics_me, 1);
+        ExpectInt("cop finished_for_this_race cleared", cop->finished_for_this_race, 0);
+        ExpectInt("cop murder_reported cleared", cop->murder_reported, 0);
+        ExpectInt("cop last_cheating_value preserved", cop->last_cheating_value, 1);
+        ExpectInt("cop pursuing_player_before_freeze preserved", cop->pursuing_player_before_freeze, 1);
+        ExpectInt("cop players_section reset", cop->players_section_when_last_calced_full_path, -1);
+        ExpectInt("cop nnext_sections", cop->nnext_sections, 0);
+        ExpectInt("cop current_objective", (int)cop->current_objective, (int)eOOT_none);
+        ExpectNear("cop start_pos x", cop->start_pos.v[0], 1.f + i, 1e-4);
+        ExpectNear("cop start_pos z", cop->start_pos.v[2], 3.f + i, 1e-4);
+        ExpectNear("cop start_direction z", cop->start_direction.v[2], 1.f, 1e-4);
+        ExpectNear("cop nastiness lands on opponents[i]", gProgram_state.AI_vehicles.opponents[i].nastiness, want_nastiness, 1e-4);
+        ExpectNear("cops[i].nastiness untouched", cop->nastiness, 99.f, 1e-4);
+        ExpectInt("cop car last_person_to_hit_us cleared", cars[i]->last_person_to_hit_us == NULL, 1);
+        ExpectInt("cop car last_person_we_hit cleared", cars[i]->last_person_we_hit == NULL, 1);
+        ExpectInt("cop car last_collision_time", (int)cars[i]->last_collision_time, 0);
+        ExpectInt("cop car grudge_raised_recently", cars[i]->grudge_raised_recently, 1);
+        ExpectNear("cop car acc_force", cars[i]->acc_force, 0.f, 1e-4);
+        ExpectInt("cop in viewable car list", gViewable_car_list[i] == cars[i], 1);
+    }
+    ExpectInt("viewable car count", gNum_viewable_cars, 2);
+    ExpectInt("grudge against player", oppos[0x62].psyche.grudge_against_player, 10);
+
+    for (i = 0; i < 2; i++) {
+        PlaceCopAtStartPoint(i);
+        cop = &gProgram_state.AI_vehicles.cops[i];
+        ExpectNear("placed cop x", actors[i].t.t.translate.t.v[0], 1.f + i, 1e-4);
+        ExpectNear("placed cop y", actors[i].t.t.translate.t.v[1], 2.f + i, 1e-4);
+        ExpectNear("placed cop z", actors[i].t.t.translate.t.v[2], 3.f + i, 1e-4);
+        ExpectInt("placed cop physics_me cleared", cop->physics_me, 0);
+        ExpectInt("placed cop keeps new_objective_required", cop->new_objective_required, 1);
+        ExpectInt("placed cop keeps last_cheating_value", cop->last_cheating_value, 1);
+        ExpectInt("placed cop car_spec pointer intact", cop->car_spec == cars_before[i], 1);
+    }
+
+    for (i = 0; i < 2; i++) {
+        free(cars[i]);
+    }
+    free(oppos);
+    gOpponents = old_gOpponents;
+    gNum_viewable_cars = old_viewable;
+}
+
+#if defined(_M_IX86)
+/* x86 offsets that the old raw cop-field walk in SetInitialCopPositions relied on (word offsets * 4 from
+ * &cops[i].stun_time_ends): the named fields must still land on the same bytes. */
+static void test_x86_cop_field_offsets(void) {
+    ExpectInt("sizeof tOpponent_spec", (int)sizeof(tOpponent_spec), 0x1a4);
+    ExpectInt("tOpponent_spec.car_spec", (int)offsetof(tOpponent_spec, car_spec), 0x8);
+    ExpectInt("tOpponent_spec.nastiness", (int)offsetof(tOpponent_spec, nastiness), 0xc);
+    ExpectInt("tOpponent_spec.start_pos", (int)offsetof(tOpponent_spec, start_pos), 0x1c);
+    ExpectInt("tOpponent_spec.stun_time_ends", (int)offsetof(tOpponent_spec, stun_time_ends), 0x5c);
+    ExpectInt("tOpponent_spec.players_section", (int)offsetof(tOpponent_spec, players_section_when_last_calced_full_path), 0x78);
+    ExpectInt("tOpponent_spec.nnext_sections", (int)offsetof(tOpponent_spec, nnext_sections), 0x7c);
+}
+#endif
+
+/* ---- Opponent portable arithmetic (OpponentFloatDifference / OpponentSqrt, ex-x87 helpers) ---- */
+
+/* Returns the IEEE-754 bit pattern of a double. */
+static uint64_t double_bits(double pValue) {
+    uint64_t bits;
+
+    memcpy(&bits, &pValue, sizeof(bits));
+    return bits;
+}
+
+/* Invariant: the float difference is computed in double, so the operands widen exactly and the
+ * single subtract is rounded once to 53 bits (not to float). Infinities and NaNs follow IEEE-754
+ * (the NaN payload and sign are deliberately not checked: they differ between x87, SSE and ARM). */
+static void test_opponent_float_difference(void) {
+    float a;
+    float b;
+    double r;
+
+    a = 5.5f;
+    b = 2.25f;
+    ExpectInt("float difference exact", double_bits(OpponentFloatDifference(&a, &b)) == double_bits(3.25), 1);
+    ExpectInt("float difference sign", double_bits(OpponentFloatDifference(&b, &a)) == double_bits(-3.25), 1);
+
+    /* The difference of two floats that is not representable as a float must keep double precision. */
+    a = 1.f;
+    b = 1.1920929e-7f / 4.f;
+    r = OpponentFloatDifference(&a, &b);
+    ExpectInt("float difference not rounded to float", double_bits(r) == double_bits(1.0 - (double)b), 1);
+    ExpectInt("float difference differs from float result", r != (double)(a - b), 1);
+
+    /* 2^-60 is below half an ulp of 1.0 in double (2^-54): round to nearest gives exactly 1. */
+    b = 8.67361738e-19f;
+    ExpectInt("float difference rounds once to nearest", double_bits(OpponentFloatDifference(&a, &b)) == double_bits(1.0), 1);
+
+    a = 3.4028235e38f;
+    b = -3.4028235e38f;
+    r = OpponentFloatDifference(&a, &b);
+    ExpectInt("float difference widens before subtracting", double_bits(r) == double_bits(2.0 * 3.4028234663852886e38), 1);
+
+    a = 0.f;
+    b = 0.f;
+    ExpectInt("float difference 0 - 0 is +0", double_bits(OpponentFloatDifference(&a, &b)) == double_bits(0.0), 1);
+    a = -0.f;
+    ExpectInt("float difference -0 - 0 is -0", double_bits(OpponentFloatDifference(&a, &b)) == double_bits(-0.0), 1);
+
+    a = INFINITY;
+    b = 1.f;
+    ExpectInt("float difference inf - 1 is inf", isinf(OpponentFloatDifference(&a, &b)) && OpponentFloatDifference(&a, &b) > 0, 1);
+    b = INFINITY;
+    ExpectInt("float difference inf - inf is NaN", isnan(OpponentFloatDifference(&a, &b)), 1);
+    a = NAN;
+    b = 1.f;
+    ExpectInt("float difference propagates NaN", isnan(OpponentFloatDifference(&a, &b)), 1);
+}
+
+/* Invariant: sqrt is correctly rounded (fsqrt under PC53); special values follow IEEE-754. */
+static void test_opponent_sqrt(void) {
+    ExpectInt("sqrt(4) exact", double_bits(OpponentSqrt(4.0)) == double_bits(2.0), 1);
+    ExpectInt("sqrt(0) is +0", double_bits(OpponentSqrt(0.0)) == double_bits(0.0), 1);
+    ExpectInt("sqrt(-0) is -0", double_bits(OpponentSqrt(-0.0)) == double_bits(-0.0), 1);
+    ExpectInt("sqrt(2) correctly rounded", double_bits(OpponentSqrt(2.0)) == UINT64_C(0x3ff6a09e667f3bcd), 1);
+    ExpectInt("sqrt of smallest denormal", double_bits(OpponentSqrt(4.9406564584124654e-324)) == double_bits(2.2227587494850775e-162), 1);
+    ExpectInt("sqrt(inf) is inf", isinf(OpponentSqrt(INFINITY)) && OpponentSqrt(INFINITY) > 0, 1);
+    ExpectInt("sqrt(-1) is NaN", isnan(OpponentSqrt(-1.0)), 1);
+    ExpectInt("sqrt(NaN) is NaN", isnan(OpponentSqrt((double)NAN)), 1);
+}
+
+/* ---- oppoproc.c navigation arithmetic and utility.c DRMatrix34TApplyP ----
+ * These replaced x87 inline asm (fld / fop / fstp under the game's PC53
+ * precision) with portable C. The x87 results for these inputs are known, so
+ * the C must reproduce them on every host. */
+
+static void ExpectBits64(const char* what, double got, uint64_t want) {
+    uint64_t bits;
+
+    memcpy(&bits, &got, sizeof(bits));
+    if (bits != want) {
+        C2TestFail("%s: got %.17g (0x%016llx), want 0x%016llx", what, got,
+            (unsigned long long)bits, (unsigned long long)want);
+    }
+}
+
+/* Invariant: each helper is one correctly rounded IEEE double operation (what
+ * PC53 x87 gave), floats widen exactly before subtracting, denormal results
+ * are kept, and IEEE special values come out as on x87. */
+static void test_navigation_arithmetic(void) {
+    volatile double zero = 0.0;
+    float one = 1.f;
+    float tiny = (float)ldexp(1.0, -30);
+    float big = 16777216.f;
+    float half = 0.5f;
+
+    ExpectBits64("FloatDifference(1, 2^-30) is not rounded to float", NavigationFloatDifference(&one, &tiny), 0x3fefffffff800000ull);
+    ExpectNear("FloatDifference(2^24, 0.5)", NavigationFloatDifference(&big, &half), 16777215.5, 0.0);
+    ExpectBits64("Add(0.1, 0.2)", NavigationAdd(0.1, 0.2), 0x3fd3333333333334ull);
+    ExpectBits64("Subtract(0.3, 0.1)", NavigationSubtract(0.3, 0.1), 0x3fc9999999999999ull);
+    ExpectBits64("Multiply(0.1, 3)", NavigationMultiply(0.1, 3.0), 0x3fd3333333333334ull);
+    ExpectBits64("Divide(1, 3)", NavigationDivide(1.0, 3.0), 0x3fd5555555555555ull);
+    ExpectBits64("Sqrt(2)", NavigationSqrt(2.0), 0x3ff6a09e667f3bcdull);
+    ExpectBits64("Sqrt(-0) keeps the sign", NavigationSqrt(-0.0), 0x8000000000000000ull);
+    ExpectTrue("Sqrt(-1) is NaN", NavigationSqrt(-1.0) != NavigationSqrt(-1.0));
+    ExpectTrue("Divide(1, 0) is +inf", NavigationDivide(1.0, zero) > DBL_MAX);
+    ExpectTrue("Divide(-1, 0) is -inf", NavigationDivide(-1.0, zero) < -DBL_MAX);
+    ExpectTrue("Divide(0, 0) is NaN", NavigationDivide(zero, zero) != NavigationDivide(zero, zero));
+    ExpectTrue("Multiply keeps a denormal result", NavigationMultiply(DBL_MIN, 0.5) == DBL_MIN / 2 && DBL_MIN / 2 > 0.0);
+    ExpectTrue("ScalarRound(0.1) is 0.1f", NavigationScalarRound(0.1) == 0.1f);
+#if defined(FLT_EVAL_METHOD) && FLT_EVAL_METHOD == 0
+    /* 1 + 2^-53 + 2^-78 rounds up once at 53 bits (PC53). A 64-bit x87
+     * (Linux i386 PC64) would round twice and give 1.0; this host evaluates in
+     * plain double, so it must match PC53. */
+    ExpectBits64("Add rounds once at 53 bits", NavigationAdd(1.0, ldexp(1.0, -53) + ldexp(1.0, -78)), 0x3ff0000000000001ull);
+#endif
+}
+
+/* Invariant: the comparisons reproduce the fcomp status-word tests (NaN is
+ * "unordered": never greater, always less-or-unordered), and NavigationTruncate
+ * returns the low dword of a 64-bit truncating fistp, which is 0 for NaN, the
+ * infinities and |x| >= 2^63 (the x87 integer indefinite) on every host. */
+static void test_navigation_compare_and_truncate(void) {
+    volatile double zero = 0.0;
+    double nan_value = zero / zero;
+    double inf = 1.0 / zero;
+
+    ExpectInt("OrderedGreater(2, 1)", NavigationOrderedGreater(2.0, 1.0), 1);
+    ExpectInt("OrderedGreater(1, 1)", NavigationOrderedGreater(1.0, 1.0), 0);
+    ExpectInt("OrderedGreater(1, 2)", NavigationOrderedGreater(1.0, 2.0), 0);
+    ExpectInt("OrderedGreater(NaN, 1)", NavigationOrderedGreater(nan_value, 1.0), 0);
+    ExpectInt("OrderedGreater(1, NaN)", NavigationOrderedGreater(1.0, nan_value), 0);
+    ExpectInt("OrderedGreater(0, -0)", NavigationOrderedGreater(0.0, -0.0), 0);
+
+    ExpectInt("LessOrUnordered(1, 2)", NavigationLessOrUnordered(1.0, 2.0), 1);
+    ExpectInt("LessOrUnordered(1, 1)", NavigationLessOrUnordered(1.0, 1.0), 0);
+    ExpectInt("LessOrUnordered(2, 1)", NavigationLessOrUnordered(2.0, 1.0), 0);
+    ExpectInt("LessOrUnordered(NaN, 1)", NavigationLessOrUnordered(nan_value, 1.0), 1);
+    ExpectInt("LessOrUnordered(1, NaN)", NavigationLessOrUnordered(1.0, nan_value), 1);
+    ExpectInt("LessOrUnordered(-0, 0)", NavigationLessOrUnordered(-0.0, 0.0), 0);
+
+    ExpectInt("Truncate(2.9)", NavigationTruncate(2.9), 2);
+    ExpectInt("Truncate(-2.9)", NavigationTruncate(-2.9), -2);
+    ExpectInt("Truncate(-0.5)", NavigationTruncate(-0.5), 0);
+    ExpectInt("Truncate(2^31) wraps", NavigationTruncate(2147483648.0), INT_MIN);
+    ExpectInt("Truncate(2^32 - 1) wraps", NavigationTruncate(4294967295.0), -1);
+    ExpectInt("Truncate(2^40 + 5.75) keeps the low dword", NavigationTruncate(1099511627781.75), 5);
+    ExpectInt("Truncate(2^63 - 1024) keeps the low dword", NavigationTruncate(9223372036854774784.0), -1024);
+    ExpectInt("Truncate(2^63) is indefinite", NavigationTruncate(9223372036854775808.0), 0);
+    ExpectInt("Truncate(-2^63)", NavigationTruncate(-9223372036854775808.0), 0);
+    ExpectInt("Truncate(1e300) is indefinite", NavigationTruncate(1e300), 0);
+    ExpectInt("Truncate(-1e300) is indefinite", NavigationTruncate(-1e300), 0);
+    ExpectInt("Truncate(+inf) is indefinite", NavigationTruncate(inf), 0);
+    ExpectInt("Truncate(-inf) is indefinite", NavigationTruncate(-inf), 0);
+    ExpectInt("Truncate(NaN) is indefinite", NavigationTruncate(nan_value), 0);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(asm_calc_negative_x_vector),
     C2_TEST(asm_section_node_points),
@@ -1271,6 +1940,27 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_find_nearest_general_section),
     C2_TEST(portable_render_bounds_centre),
     C2_TEST(portable_drone_paths),
+    C2_TEST(opponent_float_difference),
+    C2_TEST(opponent_sqrt),
+    C2_TEST(pursue_start),
+    C2_TEST(pursue_visibility_classification),
+    C2_TEST(pursue_visibility_apply),
+    C2_TEST(pursue_sight_action),
+    C2_TEST(pursue_trail_step),
+    C2_TEST(pursue_run_switches_to_line_of_sight),
+    C2_TEST(respawn_heading),
+    C2_TEST(respawn_nudge_sequence),
+    C2_TEST(respawn_massage_position),
+    C2_TEST(follow_path_with_empty_route),
+    C2_TEST(ai_edit_section_quad),
+    C2_TEST(build_drone_path_node_mesh),
+    C2_TEST(drone_path_node_layout),
+    C2_TEST(cop_init_named_fields),
+#if defined(_M_IX86)
+    C2_TEST(x86_cop_field_offsets),
+#endif
+    C2_TEST(navigation_arithmetic),
+    C2_TEST(navigation_compare_and_truncate),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */
@@ -1288,7 +1978,9 @@ int main(int argc, char** argv) {
     g_snapshot = calloc(1, sizeof(tAIWorld));
     g_result_c = calloc(1, sizeof(tAIWorld));
     memcpy(g_forms_backup, gDrone_forms, sizeof(g_forms_backup));
-    printf("differential benches run %s\n", AI_BENCH_MODE);
+    if (!C2TestListOnly(argc, argv)) {
+        printf("differential benches run %s\n", AI_BENCH_MODE);
+    }
 
     result = C2_RUN_TESTS("ai", g_tests, argc, argv, &hooks);
     free(g_world);

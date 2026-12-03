@@ -29,6 +29,7 @@
 #define C2_TEST_HARNESS_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 /* Name of the test that is running (NULL outside C2RunTests). */
 extern const char* g_test;
@@ -66,6 +67,10 @@ typedef struct {
 int C2RunTests(const char* pSuite, const tC2_test* pTests, size_t pCount, int argc, char** argv,
     const tC2_test_hooks* pHooks);
 
+/* Non-zero when the command line asks for --list: suites use it to skip setup output that would
+ * otherwise be mixed into the list of names. */
+int C2TestListOnly(int argc, char** argv);
+
 #define C2_RUN_TESTS(SUITE, TABLE, ARGC, ARGV, HOOKS) \
     C2RunTests((SUITE), (TABLE), sizeof(TABLE) / sizeof((TABLE)[0]), (ARGC), (ARGV), (HOOKS))
 
@@ -93,5 +98,10 @@ int ExpectStr(const char* pWhat, const char* pGot, const char* pWant);
  * 64-bit targets its high 32 bits are non-zero (so truncation through a 32-bit integer changes it),
  * on 32-bit targets it is just a distinct non-null value. Different pSalt give different pointers. */
 void* C2TestHighPointer(unsigned int pSalt);
+
+/* A never-dereferenced pointer whose low bits are pTag: 0x0000123400000000 | pTag on 64-bit targets (so a
+ * round trip through 32 bits loses the top half and the comparison fails), 0x10000000 | pTag on 32-bit
+ * targets. Use it where a test needs to recognise which tagged value came back. */
+void* C2TestTaggedPointer(uintptr_t pTag);
 
 #endif /* C2_TEST_HARNESS_H */

@@ -79,6 +79,18 @@ void* C2TestHighPointer(unsigned int pSalt) {
 #endif
 }
 
+int C2TestListOnly(int argc, char** argv) {
+    return argc > 1 && strcmp(argv[1], "--list") == 0;
+}
+
+void* C2TestTaggedPointer(uintptr_t pTag) {
+#if UINTPTR_MAX > 0xffffffffu
+    return (void*)(uintptr_t)(0x0000123400000000ull | pTag);
+#else
+    return (void*)(uintptr_t)(0x10000000u | pTag);
+#endif
+}
+
 /* A test is selected when there are no filters or its name contains any filter argument. */
 static int IsSelected(const char* pName, int argc, char** argv) {
     int i;
@@ -101,7 +113,7 @@ int C2RunTests(const char* pSuite, const tC2_test* pTests, size_t pCount, int ar
     int failed = 0;
 
     setvbuf(stdout, NULL, _IONBF, 0);
-    if (argc > 1 && strcmp(argv[1], "--list") == 0) {
+    if (C2TestListOnly(argc, argv)) {
         for (i = 0; i < pCount; i++) {
             printf("%s\n", pTests[i].name);
         }

@@ -89,7 +89,7 @@ extern br_vector3 gZero_vector__smash;
 // GLOBAL: CARMA2_HW 0x0065d0c8
 /* Chunk data lengths: the original constants, except that chunks holding pointers take their length from the
  * reader struct (PIPE_CHUNK_LENGTH) so that the pointers are stored whole on x64. On x86 every such
- * expression equals the original constant (c2_element_tests checks this). */
+ * expression equals the original constant (c2_replay_tests checks this). */
 const tReplay_callback gReplay_callbacks[70] = {
     {
         NULL,
