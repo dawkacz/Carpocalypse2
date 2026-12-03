@@ -1128,6 +1128,141 @@ static void test_move_jointed_object_hinge(void) {
     ExpectNear("quick hinge pair stays finite", AllFinite(&pair_a), 1, 0);
 }
 
+/* ---- ApplySpinDampingFactor (0x004bc8e0) and ClampObjectSpin ---- */
+
+extern void C2_HOOK_FASTCALL ApplySpinDampingFactor(tPhysics_object* pObject, float pFactor);
+
+/* Mirrors physics.c's private tPhysics_group_data, the joint group MoveJointedObject leaves in
+ * field_0x218: count constraint rows at data, and the solver's two count x count matrices. */
+typedef struct {
+    int count;
+    tCollision_contact* data;
+    undefined field_0x8[0x14 - 0x8];
+    br_scalar* field_0x14;
+    br_scalar* field_0x18;
+} tTest_joint_group;
+
+/* bit-identical floats, so a forwarding wrapper cannot drift from the function it wraps */
+static int SameBits(const void* a, const void* b, size_t size) {
+    return memcmp(a, b, size) == 0;
+}
+
+/* Invariant: ApplySpinDampingFactor scales a lone body's inertia I and field_0x21c by the factor
+ * and writes nothing else (it used to be an empty stub, so the inertia never changed). */
+static void test_spin_damping_scales_inertia(void) {
+    static tPhysics_object obj, before;
+
+    memset(&obj, 0, sizeof(obj));
+    BrVector3Set(&obj.I, .4f, .5f, .3f);
+    obj.field_0x21c = 2.f;
+    BrVector3Set(&obj.omega, 1.f, 2.f, 3.f);
+    before = obj;
+    ApplySpinDampingFactor(&obj, 4.f);
+    ExpectNear("I.x scaled", obj.I.v[0], .4f * 4.f, 0.);
+    ExpectNear("I.y scaled", obj.I.v[1], .5f * 4.f, 0.);
+    ExpectNear("I.z scaled", obj.I.v[2], .3f * 4.f, 0.);
+    ExpectNear("field_0x21c scaled", obj.field_0x21c, 8., 0.);
+    obj.I = before.I;
+    obj.field_0x21c = before.field_0x21c;
+    ExpectNear("nothing else written", SameBits(&obj, &before, sizeof(obj)), 1, 0);
+}
+
+/* Invariant: once omega^2 * 0.0016 > 2.4649 ClampObjectSpin divides the spin by 2a and scales the
+ * inertia by a^2 (a = 1.27388525 * sqrt(omega^2 * 0.0016)), so angular momentum I*omega shrinks by
+ * a/2 instead of the spin alone; a slow spin is left untouched. */
+static void test_clamp_spin_scales_inertia(void) {
+    static tPhysics_object obj;
+    double a;
+
+    memset(&obj, 0, sizeof(obj));
+    BrVector3Set(&obj.I, .4f, .5f, .3f);
+    obj.field_0x21c = 1.f;
+    BrVector3Set(&obj.omega, 100.f, 0.f, 0.f);
+    a = 1.27388525 * sqrt(100. * 100. * .0016);
+    ExpectNear("runaway spin is clamped", ClampObjectSpin(&obj), 1, 0);
+    ExpectNear("spin divided by 2a", obj.omega.v[0], 100. / (2. * a), 1e-4);
+    ExpectNear("I.x scaled by a^2", obj.I.v[0], .4 * a * a, 1e-4);
+    ExpectNear("I.y scaled by a^2", obj.I.v[1], .5 * a * a, 1e-4);
+    ExpectNear("I.z scaled by a^2", obj.I.v[2], .3 * a * a, 1e-4);
+    ExpectNear("field_0x21c scaled by a^2", obj.field_0x21c, a * a, 1e-4);
+
+    BrVector3Set(&obj.I, .4f, .5f, .3f);
+    BrVector3Set(&obj.omega, 10.f, 0.f, 0.f);
+    ExpectNear("slow spin is not clamped", ClampObjectSpin(&obj), 0, 0);
+    ExpectNear("slow spin keeps I", obj.I.v[0], .4f, 0.);
+    ExpectNear("slow spin keeps omega", obj.omega.v[0], 10.f, 0.);
+}
+
+/* Invariant: on a jointed body ApplySpinDampingFactor walks up to the ancestor that owns the joint
+ * group and rebuilds that group's solver matrices from its rows (FUN_004bf490, then
+ * MatrixProcess), only scales the body it was given when no quick hinge links it, scales the
+ * quick-hinge partner too when one does, and is bit-identical to calling 0x004bc8e0's port
+ * (FUN_004bc8e0) directly. */
+static void test_spin_damping_rebuilds_joint_group(void) {
+    static tHinged_pair pair_a, pair_b;
+    static br_scalar ref_r[40 * 40], ref_q[40 * 40];
+    tCollision_contact* rows[40];
+    tTest_joint_group* group;
+    br_vector3 parent_i;
+    int n, i;
+
+    if (pair_a.parent.actor == NULL) {
+        pair_a.parent.actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+        pair_a.child.actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+        pair_b.parent.actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+        pair_b.child.actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    }
+
+    ClearPhysicsScratchSpace();
+    BuildHingedPair(&pair_a, eJoint_hinge);
+    MoveJointedObject(&pair_a.parent, 0, 0.f);
+    group = (tTest_joint_group*)pair_a.parent.field_0x218;
+    if (group == NULL || group->count <= 0 || group->count > 40) {
+        Fail("dt 0 builds the joint group", "field_0x218 count %g, want 1..%g", group != NULL ? (double)group->count : -1., 40.);
+        return;
+    }
+    n = group->count;
+    /* poison both matrices: only a real rebuild can bring them back */
+    for (i = 0; i < n * n; i++) {
+        group->field_0x18[i] = 1e30f;
+        group->field_0x14[i] = 1e30f;
+    }
+    parent_i = pair_a.parent.I;
+    ApplySpinDampingFactor(&pair_a.child, 2.f);
+    ExpectNear("child I.x doubled", pair_a.child.I.v[0], .05f * 2.f, 0.);
+    ExpectNear("parent (no quick hinge) keeps its I", SameBits(&parent_i, &pair_a.parent.I, sizeof(parent_i)), 1, 0);
+    /* the reference reads the bodies' inertia as it is now, after the scaling */
+    for (i = 0; i < n; i++) {
+        rows[i] = &group->data[i];
+    }
+    FUN_004bf490(ref_r, n, rows, n);
+    MatrixProcess(ref_r, ref_q, n);
+    ExpectNear("group R rebuilt from the rows", SameBits(group->field_0x18, ref_r, n * n * sizeof(br_scalar)), 1, 0);
+    ExpectNear("group Q rebuilt from the rows", SameBits(group->field_0x14, ref_q, n * n * sizeof(br_scalar)), 1, 0);
+
+    /* quick hinge: the partner linked through field_0x1e4 is scaled as well; same result as
+     * 0x004bc8e0. The hinge data lives in physics scratch, so the two pairs run one after the other. */
+    ClearPhysicsScratchSpace();
+    BuildHingedPair(&pair_a, eJoint_quick_hinge);
+    MoveJointedObject(&pair_a.parent, 0, 0.f);
+    if (pair_a.child.field_0x1e4 == NULL || pair_a.child.field_0x1e4 == (tPhysics_quick_hinge_data*)(intptr_t)-1) {
+        Fail("quick hinge links the pair", "child field_0x1e4 unset (%g, %g)", 0., 0.);
+        return;
+    }
+    ApplySpinDampingFactor(&pair_a.child, 3.f);
+    ExpectNear("quick-hinge child I.y tripled", pair_a.child.I.v[1], .06f * 3.f, 1e-7);
+    ExpectNear("quick-hinge partner I.y tripled", pair_a.parent.I.v[1], .5f * 3.f, 1e-6);
+    ExpectNear("quick hinge pair stays finite", AllFinite(&pair_a), 1, 0);
+
+    ClearPhysicsScratchSpace();
+    BuildHingedPair(&pair_b, eJoint_quick_hinge);
+    MoveJointedObject(&pair_b.parent, 0, 0.f);
+    FUN_004bc8e0(&pair_b.child, 3.f);
+    ExpectNear("child same as 0x004bc8e0", SameBits(&pair_a.child.I, &pair_b.child.I, sizeof(br_vector3)), 1, 0);
+    ExpectNear("partner same as 0x004bc8e0", SameBits(&pair_a.parent.I, &pair_b.parent.I, sizeof(br_vector3)), 1, 0);
+    ExpectNear("partner field_0x21c same as 0x004bc8e0", SameBits(&pair_a.parent.field_0x21c, &pair_b.parent.field_0x21c, sizeof(float)), 1, 0);
+}
+
 /* ---- RotateObject: one integration step of the orientation and spin ---- */
 
 #if defined(_M_IX86)
@@ -1864,6 +1999,9 @@ static const tTest g_tests[] = {
     { "apply_impulse_matches_original", test_apply_impulse_matches_original },
     { "hinge_impulse_uses_whole_vectors", test_hinge_impulse_uses_whole_vectors },
     { "move_jointed_object_hinge", test_move_jointed_object_hinge },
+    { "spin_damping_scales_inertia", test_spin_damping_scales_inertia },
+    { "clamp_spin_scales_inertia", test_clamp_spin_scales_inertia },
+    { "spin_damping_rebuilds_joint_group", test_spin_damping_rebuilds_joint_group },
     { "rotate_matches_original", test_rotate_matches_original },
     { "friction_matches_original", test_friction_matches_original },
     { "free_fall", test_free_fall },

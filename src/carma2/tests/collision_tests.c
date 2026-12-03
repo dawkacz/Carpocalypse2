@@ -751,6 +751,203 @@ static void test_track_edge_vs_moving_box(void) {
     }
 }
 
+/* ---- CollectPlacementFaces / FUN_004228b0 (0x004228b0): every shape against the track faces ---- */
+
+extern tFace_ref gFace_list__car[300];
+extern int gSensible_place_collect_active;
+
+static br_material g_place_material;
+static char g_place_identifier[] = "ROAD";
+
+static void MakeSphereShape(tPhysics_shape* pShape, float pRadius, float cx, float cy, float cz) {
+    memset(pShape, 0, sizeof(*pShape));
+    pShape->common.type = kCollisionShapeType_Sphere;
+    BrVector3Set(&pShape->common.bb.min, cx - pRadius, cy - pRadius, cz - pRadius);
+    BrVector3Set(&pShape->common.bb.max, cx + pRadius, cy + pRadius, cz + pRadius);
+    pShape->common.field_0x1c = pShape->common.bb;
+    pShape->sphere.sphere.radius = pRadius;
+    pShape->sphere.sphere.radius_squared = pRadius * pRadius;
+    BrVector3Set(&pShape->sphere.sphere.center, cx, cy, cz);
+}
+
+/* The body moved from pFrom (transform_matrix, the start of the step) to pTo (actor, the end).
+ * The only gathered track face is one ground triangle at y = 0 facing +y with its edges at least
+ * 20 away from the origin, so no track edge is ever near. CullPlacementFaces flags faces it culls,
+ * so every run rebuilds the face. */
+static void PlaceBody(tPhysics_object* pObj, br_actor* pActor, tPhysics_shape* pShapes, const br_matrix34* pFrom, const br_matrix34* pTo) {
+    memset(pObj, 0, sizeof(*pObj));
+    pObj->actor = pActor;
+    pObj->shape = pShapes;
+    pObj->transform_matrix = *pFrom;
+    pActor->t.t.mat = *pTo;
+    BrVector3Set(&pObj->rotate_omega, .1f, .2f, .3f);
+    BrVector3Set(&pObj->omega, 7.f, 8.f, 9.f);
+    g_place_material.identifier = g_place_identifier;
+    MakeFace(&gFace_list__car[0], -50.f, 0.f, 50.f, 50.f, 0.f, 50.f, 0.f, 0.f, -50.f, &g_place_material);
+    pObj->box_face_start = 0;
+    pObj->box_face_end = 1;
+}
+
+/* pRotation with its translation row replaced by (x, y, z). The row is written as floats: a
+ * br_vector3 store through a cast of m[3] breaks strict aliasing and GCC 15 -O3 drops it. */
+static void Translated(br_matrix34* pMat, const br_matrix34* pRotation, float x, float y, float z) {
+    *pMat = *pRotation;
+    pMat->m[3][0] = x;
+    pMat->m[3][1] = y;
+    pMat->m[3][2] = z;
+}
+
+/* Invariant: CollectPlacementFaces (physics.c) is the same function as FUN_004228b0 (raycast.c):
+ * same return, same contact records and the same side effects on the body. */
+static void test_collect_placement_faces_forwards(void) {
+    static tPhysics_object obj_a, obj_b;
+    static tPhysics_shape shapes_a[2], shapes_b[2];
+    static tCollision_contact contacts_a[0x28], contacts_b[0x28];
+    br_actor* actor;
+    br_matrix34 rot, from, to;
+    int count_a, count_b, i;
+
+    actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    BrMatrix34Identity(&rot);
+    Translated(&from, &rot, 0.f, 1.3f, 0.f);
+    Translated(&to, &rot, 0.f, .9f, 0.f);
+    MakeBoxShape(&shapes_a[0], -1.f, -1.f, -1.f, 1.f, 1.f, 1.f);
+    MakeSphereShape(&shapes_a[1], .5f, 0.f, -.6f, 0.f);
+    shapes_a[0].common.next = &shapes_a[1];
+    memcpy(shapes_b, shapes_a, sizeof(shapes_a));
+    shapes_b[0].common.next = &shapes_b[1];
+
+    PlaceBody(&obj_a, actor, shapes_a, &from, &to);
+    memset(contacts_a, 0, sizeof(contacts_a));
+    count_a = CollectPlacementFaces(&obj_a, contacts_a, 2);
+    PlaceBody(&obj_b, actor, shapes_b, &from, &to);
+    memset(contacts_b, 0, sizeof(contacts_b));
+    count_b = FUN_004228b0(&obj_b, contacts_b, 2);
+
+    ExpectTrue("the body touches the ground", count_a > 0);
+    ExpectInt("same return as FUN_004228b0", count_a, count_b);
+    for (i = 0; i < 0x28; i++) {
+        tCollision_contact* a = &contacts_a[i];
+        tCollision_contact* b = &contacts_b[i];
+        int same = a->impulse == b->impulse && a->object2 == b->object2 && a->field_0xc == b->field_0xc
+            && memcmp(&a->field_0x10, &b->field_0x10, sizeof(*a) - offsetof(tCollision_contact, field_0x10)) == 0
+            && (a->object1 == b->object1 || (a->object1 == &obj_a && b->object1 == &obj_b));
+        if (!same) {
+            FailInt("same contact record at index", i, -1);
+            break;
+        }
+    }
+    ExpectTrue("contacts appended after the caller's pCount", contacts_a[0].object1 == NULL && contacts_a[2].object1 == &obj_a);
+    ExpectInt("same edge flag", obj_a.field_0xed, obj_b.field_0xed);
+    ExpectVec3Near("omega reloaded from rotate_omega", &obj_a.omega, .1f, .2f, .3f, 0.);
+    ExpectInt("pCount > 0x24: nothing", CollectPlacementFaces(&obj_a, contacts_a, 0x25), 0);
+    obj_a.box_face_end = obj_a.box_face_start;
+    ExpectInt("no gathered faces: nothing", CollectPlacementFaces(&obj_a, contacts_a, 0), 0);
+}
+
+/* Invariant (L00422d57..L00422edc): a sphere shape's face contact carries the face normal in
+ * the body's transform_matrix frame (TApplyV of the world normal), and sits at centre - radius *
+ * (the same normal in the actor frame). The port used to pass the world-space normal. Here the body
+ * is turned 90 degrees about z, so world up is body +x, and the sphere (r 0.5) drops from y 0.8 to
+ * 0.4: it touches the ground at 3/4 of the step. */
+static void test_placement_sphere_normal_in_body_frame(void) {
+    static tPhysics_object obj;
+    static tPhysics_shape sphere;
+    static tCollision_contact contacts[0x28];
+    br_actor* actor;
+    br_matrix34 rot, from, to;
+    int count;
+
+    actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    BrMatrix34RotateZ(&rot, BR_ANGLE_DEG(90));
+    Translated(&from, &rot, 0.f, .8f, 0.f);
+    Translated(&to, &rot, 0.f, .4f, 0.f);
+    MakeSphereShape(&sphere, .5f, 0.f, 0.f, 0.f);
+    PlaceBody(&obj, actor, &sphere, &from, &to);
+    memset(contacts, 0, sizeof(contacts));
+    count = CollectPlacementFaces(&obj, contacts, 0);
+    ExpectInt("one face contact", count, 1);
+    ExpectInt("sphere-face contact type", contacts[0].type, 3);
+    ExpectTrue("contact owner and face", contacts[0].object1 == &obj && contacts[0].field_0xc == &gFace_list__car[0]);
+    /* BR_ANGLE_DEG(90) is a 16-bit fixed-point angle, so the turn is not exact: 1e-3 */
+    ExpectVec3Near("normal is world up in the body frame (+x)", &contacts[0].normal, 1.f, 0.f, 0.f, 1e-3);
+    ExpectVec3Near("contact point: centre - r * normal", &contacts[0].r1, -.5f, 0.f, 0.f, 1e-3);
+    ExpectNear("touches at 3/4 of the step", contacts[0].impulse, .75, 1e-3);
+}
+
+/* Invariant (L00422edc..L00422f29, L00422f38): a sphere shape adds at most one to the count
+ * (count before the shape + (edge scan result > count before)), and the final normal scan always
+ * starts at index 1. The port started the scan at the last sphere's edge-scan result, so a sphere
+ * that touched nothing (result 0) followed by a shape with one contact returned 0, "no contact". */
+static void test_placement_sphere_then_point(void) {
+    static tPhysics_object obj;
+    static tPhysics_shape shapes[2];
+    static tCollision_contact contacts[0x28];
+    static br_vector3 point;
+    br_actor* actor;
+    br_matrix34 rot, from, to;
+    int count;
+
+    actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    BrMatrix34Identity(&rot);
+    Translated(&from, &rot, 0.f, .5f, 0.f);
+    Translated(&to, &rot, 0.f, -.5f, 0.f);
+    /* a sphere that ends the step 3 mm above the ground (inside the 5 mm cull margin, so it is
+     * tested, but never touching), then a one-point wireframe at the body origin */
+    MakeSphereShape(&shapes[0], .2f, 0.f, .703f, 0.f);
+    memset(&shapes[1], 0, sizeof(shapes[1]));
+    shapes[1].common.type = kCollisionShapeType_Wireframe;
+    BrVector3Set(&shapes[1].common.bb.min, -.1f, -.1f, -.1f);
+    BrVector3Set(&shapes[1].common.bb.max, .1f, .1f, .1f);
+    shapes[1].common.field_0x1c = shapes[1].common.bb;
+    BrVector3Set(&point, 0.f, 0.f, 0.f);
+    shapes[1].wireframe.wireframe.count_points = 1;
+    shapes[1].wireframe.wireframe.points = &point;
+    shapes[0].common.next = &shapes[1];
+    PlaceBody(&obj, actor, shapes, &from, &to);
+    memset(contacts, 0, sizeof(contacts));
+    count = CollectPlacementFaces(&obj, contacts, 0);
+    ExpectInt("the point's contact is reported", count, 1);
+    ExpectVec3Near("point contact normal up", &contacts[0].normal, 0.f, 1.f, 0.f, 1e-5);
+    ExpectNear("point crosses at half the step", contacts[0].impulse, .5, 1e-3);
+    ExpectVec3Near("omega reloaded from rotate_omega", &obj.omega, .1f, .2f, .3f, 0.);
+}
+
+/* Invariant (L00422c11..L00422c7b): in a sensible-place test (gSensible_place_collect_active)
+ * every point of a shape is swept from the body's world centre of mass to where the shape puts it,
+ * so a box resting with its bottom 0.2 below the ground is found penetrating. Each bottom corner's
+ * hit is recorded at the sweep start (the centre), so FUN_00422fe0 merges the four into one record.
+ * The port used to overwrite the end points with the centre instead (sweeping corners towards the
+ * centre, and point 0 not at all) and reported nothing. */
+static void test_placement_sensible_sweeps_from_centre(void) {
+    static tPhysics_object obj;
+    static tPhysics_shape box;
+    static tCollision_contact contacts[0x28];
+    br_actor* actor;
+    br_matrix34 rot, at;
+    int count;
+
+    actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    BrMatrix34Identity(&rot);
+    Translated(&at, &rot, 0.f, .8f, 0.f);
+    MakeBoxShape(&box, -1.f, -1.f, -1.f, 1.f, 1.f, 1.f);
+    PlaceBody(&obj, actor, &box, &at, &at);
+    memset(contacts, 0, sizeof(contacts));
+    gSensible_place_collect_active = 1;
+    count = CollectPlacementFaces(&obj, contacts, 0);
+    gSensible_place_collect_active = 0;
+    ExpectInt("bottom corners below the ground: one merged contact", count, 1);
+    ExpectInt("point-face contact type", contacts[0].type, 1);
+    ExpectVec3Near("contact normal up", &contacts[0].normal, 0.f, 1.f, 0.f, 1e-5);
+    ExpectVec3Near("hit recorded at the sweep start, the centre of mass", &contacts[0].r1, 0.f, 0.f, 0.f, 1e-5);
+    ExpectNear("centre -> corner crosses the ground at 0.8", contacts[0].impulse, .8, 1e-3);
+
+    /* the same box stationary in a normal (non-placement) step has nothing moving through the ground */
+    PlaceBody(&obj, actor, &box, &at, &at);
+    memset(contacts, 0, sizeof(contacts));
+    ExpectInt("no sweep, no point contacts", CollectPlacementFaces(&obj, contacts, 0), 0);
+}
+
 /* ---- C ports vs the original asm (asm_collision.c, x86 only) ----
  * The leaf collision routines are naked functions: reccmp scores their asm,
  * so nothing else checks the C that the game actually runs.  Each case builds
@@ -1221,6 +1418,10 @@ static const tTest g_tests[] = {
     { "object_overlap", test_object_overlap },
     { "object_edges_into_box", test_object_edges_into_box },
     { "track_edge_vs_moving_box", test_track_edge_vs_moving_box },
+    { "collect_placement_faces_forwards", test_collect_placement_faces_forwards },
+    { "placement_sphere_normal_in_body_frame", test_placement_sphere_normal_in_body_frame },
+    { "placement_sphere_then_point", test_placement_sphere_then_point },
+    { "placement_sensible_sweeps_from_centre", test_placement_sensible_sweeps_from_centre },
 #if defined(_M_IX86)
     { "asm_collision_leaves", test_asm_collision_leaves },
     { "asm_hull", test_asm_hull },
