@@ -32,8 +32,11 @@ jobs:
       fail-fast: false
       matrix:
         platform:
-          # The three portability legs (Linux x86_64, Windows x64, macOS
-          # arm64): the SDL3 port, each on the runner's own toolchain.
+          # The portability legs (Linux x86_64, Windows x64): the SDL3 port,
+          # each on the runner's own toolchain. The macOS arm64 leg is off
+          # for now: its hosted runners were not acquired, so it never ran.
+          # Re-add its entry (name "macOS", os macos-latest) to re-enable it;
+          # the macOS steps below are already conditional on runner.os.
           # SDL3 itself comes from ./.github/actions/setup-sdl3
           # -- pinned by .github/sdl3-version.txt, cached across runs, built
           # from source only on a miss.
@@ -62,13 +65,6 @@ jobs:
           - {
               name: "Linux x86_64",
               os: ubuntu-latest,
-              sdl3: true,
-              werror: false,
-              cmake-args: '-DCARPOCALYPSE2_PLATFORM=SDL3 -DCMAKE_BUILD_TYPE=Release',
-            }
-          - {
-              name: "macOS",
-              os: macos-latest,
               sdl3: true,
               werror: false,
               cmake-args: '-DCARPOCALYPSE2_PLATFORM=SDL3 -DCMAKE_BUILD_TYPE=Release',
