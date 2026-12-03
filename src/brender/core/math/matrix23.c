@@ -122,41 +122,59 @@ void C2_HOOK_CDECL BrMatrix23ShearY(br_matrix23* mat, br_scalar sx) {
     M(2, 1) = BR_SCALAR(0.f);
 }
 
+/* "Inverts" the 2x3 affine matrix A into B and returns 1 / det, or returns 0 and leaves B untouched
+ * when det <= 2^-22 in magnitude or det < 0. B is the true inverse only for det == 1; see the
+ * quirk below. Called by nothing in the game. */
 // FUNCTION: CARMA2_HW 0x00534cd0
 br_scalar C2_NAKED C2_HOOK_CDECL BrMatrix23Inverse(br_matrix23* B, const br_matrix23* A) {
 #ifndef CARPOCALYPSE2_MATCHING
+    // pos / neg / the unrounded determinant live on the x87 stack in the asm; a product of two floats
+    // is exact in double, so double reproduces the near-singular cut-offs. The asm reloads the first
+    // product from a float slot (`fst` / `fld dword ptr [esp + 0xc]`), so only that term is rounded;
+    // an exactly singular A can then get a tiny non-zero det and be "inverted", as in the original.
+    double term;
+    double pos;
+    double neg;
+    double det_x;
+    double idet;
     br_scalar det;
-    br_scalar idet;
-    br_scalar pos;
-    br_scalar neg;
 
-    idet = A(0, 0) * A(1, 1);
-    if (idet < BR_SCALAR(0.f)) {
-        pos = BR_SCALAR(0.f);
-        neg = idet;
+    term = (br_scalar)(A(0, 0) * A(1, 1));
+    if (term < 0.) {
+        pos = 0.;
+        neg = term;
     } else {
-        pos = idet;
-        neg = BR_SCALAR(0.f);
+        pos = term;
+        neg = 0.;
     }
-    idet = -A(0, 1) * A(1, 0);
-    if (idet < BR_SCALAR(0.f)) {
-        neg = neg + idet;
+    term = -(double)A(0, 1) * A(1, 0);
+    if (term < 0.) {
+        neg = neg + term;
     } else {
-        pos = pos + idet;
+        pos = pos + term;
     }
-    det = pos + neg;
+    det_x = pos + neg;
+    det = (br_scalar)det_x;
 
-    if (fabs(det) < 2.384186e-07f) {
+    // !(>) because the asm (`test ah, 0x41`) also rejects |det| == epsilon and NaN
+    if (!(fabs(det_x) > 2.384186e-07f)) {
         return BR_SCALAR(0.f);
     }
-    idet = 1 / det;
-    B(0, 0) = A(1, 1) * idet;
-    B(0, 1) = -A(0, 1) * idet;
-    B(1, 0) = -A(1, 0) * idet;
-    B(1, 1) = A(0, 0) * idet;
-    B(2, 0) = BR_MAC2(A(1, 0), A(2, 1), -A(2, 0), A(1, 1)) * idet;
-    B(2, 1) = BR_MAC2(-A(2, 1), A(0, 0), A(0, 1), A(2, 0)) * idet;
-    return det;
+    // Cancellation guard (constant 0x26901d7d). There is no fabs here in the original either, so a
+    // matrix with a negative determinant (a reflection) is rejected and B is left untouched.
+    if (!(det / (pos - neg) >= 1e-15f)) {
+        return BR_SCALAR(0.f);
+    }
+    idet = 1. / det;
+    // Original quirk: only the diagonal is scaled by 1 / det; the off-diagonal and translation terms
+    // are scaled by det. The result is the true inverse only when det == 1 (rotation + translation).
+    B(0, 0) = (br_scalar)(A(1, 1) * idet);
+    B(0, 1) = -A(0, 1) * det;
+    B(1, 0) = -A(1, 0) * det;
+    B(1, 1) = (br_scalar)(A(0, 0) * idet);
+    B(2, 0) = (br_scalar)(((double)A(1, 0) * A(2, 1) - (double)A(2, 0) * A(1, 1)) * det);
+    B(2, 1) = (br_scalar)(((double)A(0, 1) * A(2, 0) - (double)A(2, 1) * A(0, 0)) * det);
+    return (br_scalar)idet;
 #else
     __asm {
             push ecx

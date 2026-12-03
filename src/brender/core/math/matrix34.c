@@ -1365,6 +1365,9 @@ void C2_NAKED C2_HOOK_CDECL BrMatrix34LPNormalise(br_matrix34* A, const br_matri
 #endif
 }
 
+/* Rotation for a (dx, dy) screen-space mouse drag on a virtual trackball of the given radius (same
+ * units as dx / dy): a turn by atan(|d| / radius) about the in-plane axis perpendicular to the drag.
+ * No motion gives the identity. The translation row is cleared. */
 // FUNCTION: CARMA2_HW 0x00533100
 void C2_NAKED C2_HOOK_CDECL BrMatrix34RollingBall(br_matrix34* mat, int dx, int dy, int radius) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -1391,11 +1394,14 @@ void C2_NAKED C2_HOOK_CDECL BrMatrix34RollingBall(br_matrix34* mat, int dx, int 
 
     h = (1 - ca);
 
+    // The original stores the transpose of the Graphics Gems matrix (the inverse rotation): the
+    // off-diagonal sa terms are -ny * sa / nx * sa in row 0 / 1 and their negations in row 2.
+    // The wrecks gallery's mouse drag depends on this direction.
     M(0, 0) = nx * nx * h + ca;
     M(0, 1) = nx * ny * h;
-    M(0, 2) = ny * sa;
+    M(0, 2) = -ny * sa;
     M(1, 1) = ca + ny * ny * h;
-    M(1, 2) = -nx * sa;
+    M(1, 2) = nx * sa;
     M(2, 2) = ca;
 
     M(1, 0) = M(0, 1);

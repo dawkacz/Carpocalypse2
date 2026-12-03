@@ -308,15 +308,21 @@ C2_NAKED br_quat* C2_HOOK_CDECL BrQuatInvert(br_quat* q, const br_quat* qq) {
 #endif
 }
 
+/* Spherical interpolation q = slerp(l, r, a) with `spins` extra half turns, taking the shorter arc
+ * (r is negated when l . r < 0). a = 0 gives l, a = 1 gives r. Returns q.
+ * Like the original, the angles are quantised to 16-bit br_angle units (truncated, wrapped mod 2^16)
+ * before each sine, while sin(omega) and scale_r stay in double (x87 extended in the asm) and only
+ * scale_l is rounded to float. */
 // FUNCTION: CARMA2_HW 0x005357c0
 C2_NAKED br_quat* C2_HOOK_CDECL BrQuatSlerp(br_quat* q, const br_quat* l, const br_quat* r, br_scalar a, br_int_16 spins) {
 #ifndef CARPOCALYPSE2_MATCHING
-    int omega;
+    br_angle omega;
     int omega_spin;
-    br_scalar s_omega;
+    double spin_angle;
+    double s_omega;
     br_scalar c_omega;
     br_scalar scale_l;
-    br_scalar scale_r;
+    double scale_r;
     br_quat t;
 
     // Animating rotation with quaternion curves, Ken Shoemake,SIGGRAPH Computer Graphics, 19(3):245–254, 1985. doi:10.1145/325165.325242.
@@ -334,20 +340,24 @@ C2_NAKED br_quat* C2_HOOK_CDECL BrQuatSlerp(br_quat* q, const br_quat* l, const 
         c_omega = -c_omega;
     }
 
-    if ((1.f - c_omega) <= BR_SCALAR_EPSILON) {
+    // Nearly equal rotations lerp instead; written as !(>) because the asm (`test ah, 0x41`) also
+    // takes the lerp when the comparison is unordered (NaN input).
+    if (!((1.f - c_omega) > BR_SCALAR_EPSILON)) {
         scale_l = 1.f - a;
         scale_r = a;
     } else {
-        omega = BrRadianToAngle(acosf(c_omega));
-        s_omega = sinf(BrAngleToRadian(omega));
+        omega = (br_angle)(long)(acos((double)c_omega) * (32768.0 / PI));
+        s_omega = sin(omega * (PI / 32768.0));
+        // BR_ANGLE_RAD(PI) is 32766, the same `spins * 32766` the asm builds with shl / sub / lea
         omega_spin = omega + spins * BR_ANGLE_RAD(PI);
-        scale_l = sinf(BrAngleToRadian(omega - a * omega_spin)) / s_omega;
-        scale_r = sinf(BrAngleToRadian(a * omega_spin)) / s_omega;
+        spin_angle = (double)a * omega_spin;
+        scale_l = (br_scalar)(sin((br_angle)(long)(omega - spin_angle) * (PI / 32768.0)) / s_omega);
+        scale_r = sin((br_angle)(long)spin_angle * (PI / 32768.0)) / s_omega;
     }
-    q->x = scale_l * l->x + scale_r * t.x;
-    q->y = scale_l * l->y + scale_r * t.y;
-    q->z = scale_l * l->z + scale_r * t.z;
-    q->w = scale_l * l->w + scale_r * t.w;
+    q->x = (br_scalar)(scale_l * l->x + scale_r * t.x);
+    q->y = (br_scalar)(scale_l * l->y + scale_r * t.y);
+    q->z = (br_scalar)(scale_l * l->z + scale_r * t.z);
+    q->w = (br_scalar)(scale_l * l->w + scale_r * t.w);
     return q;
 #else
     __asm {
@@ -736,8 +746,10 @@ C2_NAKED br_quat* C2_HOOK_CDECL BrMatrix34ToQuat(br_quat* q, const br_matrix34* 
         q->z = (M(0, 1) - M(1, 0)) * s;
         return q;
     }
-    i = M_DIAG(1) >= M_DIAG(0) ? 1 : 0;
-    i = M_DIAG(2) >= M_DIAG(i) ? 2 : i;
+    // Pivot on the largest diagonal element; a later axis wins only when strictly larger
+    // (the asm's `fcomp` + `test ah, 0x41` keep the earlier axis on a tie).
+    i = M_DIAG(1) > M_DIAG(0) ? 1 : 0;
+    i = M_DIAG(2) > M_DIAG(i) ? 2 : i;
     j = (i + 1) % 3;
     k = (j + 1) % 3;
     tr = (br_scalar)sqrt(M_DIAG(i) - (M_DIAG(j) + M_DIAG(k)) + 1.f);
@@ -745,7 +757,9 @@ C2_NAKED br_quat* C2_HOOK_CDECL BrMatrix34ToQuat(br_quat* q, const br_matrix34* 
     Q_EL(i) = 0.5f * tr;
     Q_EL(j) = (M(i, j) + M(j, i)) * s;
     Q_EL(k) = (M(i, k) + M(k, i)) * s;
-    q->w = (M(k, j) - M(j, k)) * s;
+    // M(j, k) - M(k, j), as in the positive-trace branch (w = (M(1, 2) - M(2, 1)) * s for i = 0);
+    // the reverse order returned the inverse rotation for every turn past 120 degrees.
+    q->w = (M(j, k) - M(k, j)) * s;
     return q;
 #else
     __asm {

@@ -537,7 +537,9 @@ void C2_NAKED C2_HOOK_CDECL BrMatrix34ToTransform(br_transform* xform, const br_
         BrVector3Copy(&xform->t.quat.t, (br_vector3*)mat->m[3]);
         break;
     default:
-        abort();
+        // BR_TRANSFORM_IDENTITY (and anything past it) keeps no payload: the original's jump table
+        // covers types 0..5 only and returns without touching xform for the rest.
+        break;
     }
 #else
     __asm {
@@ -705,7 +707,11 @@ void C2_NAKED C2_HOOK_CDECL BrTransformToTransform(br_transform* dest, const br_
         break;
     case BR_TRANSFORM_MATRIX34_LP:
         BrTransformToMatrix34(&dest->t.mat, src);
-        BrMatrix34LPNormalise(&dest->t.mat, &dest->t.mat);
+        // The original re-normalises only a plain MATRIX34 source (`cmp word ptr [esi], 0` tests
+        // src->type); quat / euler / look-up / translation / identity matrices are kept as built.
+        if (src->type == BR_TRANSFORM_MATRIX34) {
+            BrMatrix34LPNormalise(&dest->t.mat, &dest->t.mat);
+        }
         break;
     default:
         BrTransformToMatrix34(&temp, src);
