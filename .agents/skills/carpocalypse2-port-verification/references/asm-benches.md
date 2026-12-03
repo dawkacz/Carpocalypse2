@@ -41,11 +41,12 @@ step reseeds its own RNG, because `g_rng` is not part of the snapshot, and runs 
 
 1. `python scripts/naked_status.py <file>.c` and pick 5-15 leaves.
 2. Extract: `asm_extract.py <files,comma,separated> FNs... --closure --exe ../../../CARMA2_HW.EXE
-   --entry FN=N ... --thunk Callee=N ...` (N = stack dwords after ECX/EDX; `FAKE_THISCALL` takes ECX,
+   --entry FN=N ... --thunk Callee=N ...` (N = stack dwords after ECX/EDX; the thunk pops them itself
+   when the asm is cdecl, see SKILL.md `--entry`; `FAKE_THISCALL` takes ECX,
    a dummy EDX, then stack). Read the "calls to functions not extracted" line:
    - BRender / CRT cdecl functions (`BrMatrix34ApplyV`, `BrMemAllocate`, `qsort`, `_chkstk`): fine.
    - C-only fastcall callees (`Collinear`, `PointSphereCollision`, `PhysicsError`): `--thunk`.
-   - `L004xxxxx`: the function's own entry label (recursion); delete its `void L...(void);` line.
+   - `L004xxxxx`: the function's own entry label (recursion): rewritten to `ASM_<fn>` automatically.
    - A callee with its own asm body elsewhere: add its file to the source list or extract it too.
 3. Declare the `CALL_ASM_` prototypes in the test (cdecl, ECX/EDX args first; a float result is still
    in st(0), so declare it `float`). Call `ASM_RelocateJumpTables()` once and fail if it is non-zero.
