@@ -64,6 +64,9 @@ extern char gMatchDouble_0058b8a8[];
 extern char gMatchFloat_0058b8a0[];
 #endif
 // FUNCTION: CARMA2_HW 0x00531de0
+/* Convert BRender Euler angles (`euler`, order flags in `euler->order`) into
+ * a 3x4 rotation matrix (`mat`, zero translation). Static orders (`!(order & 0x10)`)
+ * keep `(a, b, c)` order, while rotating-frame orders (`order & 0x10`) swap `a` and `c`. */
 C2_NAKED br_matrix34* C2_HOOK_CDECL BrEulerToMatrix34(br_matrix34* mat, const br_euler* euler) {
 #ifndef CARPOCALYPSE2_MATCHING
     br_uint_8 o;
@@ -87,12 +90,12 @@ C2_NAKED br_matrix34* C2_HOOK_CDECL BrEulerToMatrix34(br_matrix34* mat, const br
     o = euler->order;
     if (o & 0x10) {
         ti = euler->c;
-        tj = euler->b;;
-        th = euler->a;
-    } else {
-        ti = euler->c;
         tj = euler->b;
         th = euler->a;
+    } else {
+        ti = euler->a;
+        tj = euler->b;
+        th = euler->c;
     }
     if (o & 0x4) {
         ti = -ti;

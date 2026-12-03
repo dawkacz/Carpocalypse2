@@ -1,5 +1,8 @@
 #include "car.h"
+#include "controls.h"
 #include "crush.h"
+#include "graphics.h"
+#include "oil.h"
 #include "opponent.h"
 #include "smashing.h"
 #include "sound.h"
@@ -14,6 +17,9 @@
 #include "globvrpb.h"
 #include "carpocalypse2_macros.h"
 #include "powerup.h"
+#include "world.h"
+
+#include <s3/s3.h>
 
 #include <math.h>
 #include <stddef.h>
@@ -21,6 +27,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+extern tS3_state gS3_state;
+extern tS3_descriptor* C2_HOOK_FASTCALL S3GetDescriptorByID(int pSample_id);
+extern int C2_HOOK_FASTCALL S3CheckWavHeader(tS3_wav_file* pWav_buffer, tS3_wav_chunk_info_header** pWav_format_info_header, void** pSamples, int* pSample_size);
+extern const br_scalar gFloat_0058a46c;
 
 extern void C2_HOOK_FASTCALL MakeAISimpleEditSectionHere(br_model* pModel, int pVert_index, int pFace_index, tDrone_path_node* pNode, br_vector3* pPos, br_material* pMaterial1, br_material* pMaterial2);
 extern int C2_HOOK_FASTCALL FUN_0045a7f0(char* pFilename, void** pContext);
@@ -1869,6 +1880,350 @@ static void test_opponent_sqrt(void) {
     expect_int("sqrt(NaN) is NaN", isnan(OpponentSqrt((double)NAN)), 1);
 }
 
+/* ---- WS-P3-F Batch 1: world / oil / graphics / controls / sound / S3 leaves ---- */
+
+/* Invariant: ResetOilSpills clears all 32 oil spill slots' render_style, car,
+ * car_actor, and stop_time. */
+static void test_oil_spills_reset_and_point_in_spill(void) {
+    br_actor actors[32];
+    tCar_spec dummy_car;
+    br_vector3 pt;
+    int i;
+
+    memset(actors, 0, sizeof(actors));
+    memset(&dummy_car, 0, sizeof(dummy_car));
+    for (i = 0; i < 32; i++) {
+        actors[i].render_style = BR_RSTYLE_FACES;
+        gOily_spills[i].actor = &actors[i];
+        gOily_spills[i].car = &dummy_car;
+        gOily_spills[i].car_actor = &actors[i];
+        gOily_spills[i].stop_time = 12345u;
+    }
+
+    ResetOilSpills();
+    for (i = 0; i < 32; i++) {
+        expect_int("oil actor render_style reset", actors[i].render_style, BR_RSTYLE_NONE);
+        expect_int("oil car reset", gOily_spills[i].car == NULL, 1);
+        expect_int("oil car_actor reset", gOily_spills[i].car_actor == NULL, 1);
+        expect_int("oil stop_time reset", (int)gOily_spills[i].stop_time, 0);
+    }
+
+    /* PointInSpill: scales pPoint by gFloat_0058a46c and compares against actor->t.t.mat.m[3]. */
+    actors[0].t.t.mat.m[3][0] = 2.0f;
+    actors[0].t.t.mat.m[3][1] = 1.0f;
+    actors[0].t.t.mat.m[3][2] = 3.0f;
+    gOily_spills[0].current_size = 1.0f; /* range_squared = 1.0 * 0.8 = 0.8 */
+
+    BrVector3Set(&pt, 2.0f / gFloat_0058a46c, 1.0f / gFloat_0058a46c, 3.0f / gFloat_0058a46c);
+    expect_int("point at oil center", PointInSpill(&pt, 0), 1);
+
+    BrVector3Set(&pt, (2.0f + 0.5f) / gFloat_0058a46c, (1.0f + 0.05f) / gFloat_0058a46c, (3.0f - 0.5f) / gFloat_0058a46c);
+    expect_int("point inside oil radius & height", PointInSpill(&pt, 0), 1);
+
+    BrVector3Set(&pt, (2.0f + 0.95f) / gFloat_0058a46c, 1.0f / gFloat_0058a46c, 3.0f / gFloat_0058a46c);
+    expect_int("point outside oil X", PointInSpill(&pt, 0), 0);
+
+    BrVector3Set(&pt, 2.0f / gFloat_0058a46c, 1.0f / gFloat_0058a46c, (3.0f - 0.95f) / gFloat_0058a46c);
+    expect_int("point outside oil Z", PointInSpill(&pt, 0), 0);
+
+    BrVector3Set(&pt, 2.0f / gFloat_0058a46c, (1.0f + 0.15f) / gFloat_0058a46c, 3.0f / gFloat_0058a46c);
+    expect_int("point outside oil Y (>= 0.1)", PointInSpill(&pt, 0), 0);
+}
+
+/* Invariant: DistanceFromPlane computes |dot(pPos, n) + d| / |n|^2, and
+ * CalcMapCheckpoint applies gCurrent_race.map_transformation to checkpoint pos. */
+static void test_graphics_plane_and_map_checkpoint(void) {
+    br_vector3 pos;
+    tRace_info saved_race;
+
+    BrVector3Set(&pos, 3.f, 4.f, 5.f);
+    expect_near("DistanceFromPlane axis plane", DistanceFromPlane(&pos, 0.f, 0.f, 1.f, 0.f, -10.f), 6.f);
+    /* (1*3 + 2*4 + 2*5 - 3) / (1+4+4) = 18 / 9 = 2 */
+    expect_near("DistanceFromPlane general plane", DistanceFromPlane(&pos, 0.f, 1.f, 2.f, 2.f, -3.f), 2.f);
+    /* Negative side is returned as non-negative magnitude. */
+    expect_near("DistanceFromPlane negative side abs", DistanceFromPlane(&pos, 0.f, 1.f, 2.f, 2.f, -39.f), 2.f);
+
+    saved_race = gCurrent_race;
+    memset(&gCurrent_race, 0, sizeof(gCurrent_race));
+    BrMatrix34Identity(&gCurrent_race.map_transformation);
+    gCurrent_race.map_transformation.m[0][0] = 2.f;
+    gCurrent_race.map_transformation.m[1][1] = 0.5f;
+    gCurrent_race.map_transformation.m[3][0] = 100.f;
+    gCurrent_race.map_transformation.m[3][1] = 50.f;
+    BrVector3Set(&gCurrent_race.checkpoints[2].pos, 10.f, 20.f, 5.f);
+    CalcMapCheckpoint(NULL, 2, 0, 0);
+    expect_near("CalcMapCheckpoint x", gCurrent_race.checkpoints[2].map_position.v[0], 120.f);
+    expect_near("CalcMapCheckpoint y", gCurrent_race.checkpoints[2].map_position.v[1], 60.f);
+    gCurrent_race = saved_race;
+}
+
+/* Invariant: LollipopizeActor rotates subject_actor around the selected world
+ * axis to face ref_to_world's translation via BrMatrix34Pre, preserving a
+ * unit determinant right-handed basis. */
+static void test_lollipopize_actor(void) {
+    br_actor* saved_non_track;
+    br_actor non_track;
+    br_actor subject;
+    br_matrix34 ref_to_world;
+
+    saved_non_track = gNon_track_actor;
+    memset(&non_track, 0, sizeof(non_track));
+    memset(&subject, 0, sizeof(subject));
+    BrMatrix34Identity(&non_track.t.t.mat);
+    non_track.t.type = BR_TRANSFORM_MATRIX34;
+    subject.parent = &non_track;
+    subject.t.type = BR_TRANSFORM_MATRIX34;
+    BrMatrix34Identity(&subject.t.t.mat);
+    BrVector3Set((br_vector3*)subject.t.t.mat.m[3], 0.f, 0.f, 0.f);
+    gNon_track_actor = &non_track;
+
+    BrMatrix34Identity(&ref_to_world);
+    BrVector3Set((br_vector3*)ref_to_world.m[3], 10.f, 0.f, 0.f);
+    LollipopizeActor(&subject, &ref_to_world, eLollipop_y_match);
+    /* Y column stays (0,1,0); Z faces +X (1,0,0); X = cross(Y, Z) or cross(ref, Y). */
+    expect_near("lollipop Y col x", subject.t.t.mat.m[0][1], 0.f);
+    expect_near("lollipop Y col y", subject.t.t.mat.m[1][1], 1.f);
+    expect_near("lollipop Y col z", subject.t.t.mat.m[2][1], 0.f);
+    expect_near("lollipop Z col length",
+        subject.t.t.mat.m[0][2] * subject.t.t.mat.m[0][2]
+        + subject.t.t.mat.m[1][2] * subject.t.t.mat.m[1][2]
+        + subject.t.t.mat.m[2][2] * subject.t.t.mat.m[2][2], 1.f);
+
+    BrMatrix34Identity(&subject.t.t.mat);
+    BrVector3Set((br_vector3*)ref_to_world.m[3], 0.f, 5.f, 5.f);
+    LollipopizeActor(&subject, &ref_to_world, eLollipop_x_match);
+    expect_near("lollipop X col x", subject.t.t.mat.m[0][0], 1.f);
+    expect_near("lollipop X col y", subject.t.t.mat.m[1][0], 0.f);
+    expect_near("lollipop X col z", subject.t.t.mat.m[2][0], 0.f);
+
+    BrMatrix34Identity(&subject.t.t.mat);
+    BrVector3Set((br_vector3*)ref_to_world.m[3], 3.f, 4.f, 0.f);
+    LollipopizeActor(&subject, &ref_to_world, eLollipop_z_match);
+    expect_near("lollipop Z col x", subject.t.t.mat.m[0][2], 0.f);
+    expect_near("lollipop Z col y", subject.t.t.mat.m[1][2], 0.f);
+    expect_near("lollipop Z col z", subject.t.t.mat.m[2][2], 1.f);
+
+    gNon_track_actor = saved_non_track;
+}
+
+/* Invariant: FindNearestPed is a no-op when gPed_count == 0, picks the closest
+ * pedestrian within 1e7 squared units, and writes sentinel 0x4b189680 when all
+ * pedestrians are >= 1e7 squared units away. */
+static void test_find_nearest_ped(void) {
+    tPedestrian peds[3];
+    tPedestrian* saved_array = gPedestrian_array;
+    int saved_count = gPed_count;
+    int saved_sel = gSelected_ped;
+    int saved_near = gPed_nearness;
+    br_vector3 saved_car_pos = gProgram_state.current_car.pos;
+
+    memset(peds, 0, sizeof(peds));
+    BrVector3Set(&gProgram_state.current_car.pos, 10.f, 0.f, 0.f);
+
+    gPedestrian_array = peds;
+    gPed_count = 0;
+    gSelected_ped = 77;
+    gPed_nearness = 0;
+    FindNearestPed();
+    expect_int("empty ped list leaves gSelected_ped", gSelected_ped, 77);
+    expect_int("empty ped list leaves gPed_nearness", gPed_nearness, 0);
+
+    BrVector3Set(&peds[0].pos, 20.f, 0.f, 0.f);  /* dist^2 = 100 */
+    BrVector3Set(&peds[1].pos, 12.f, 1.f, 2.f);  /* dist^2 = 9 */
+    BrVector3Set(&peds[2].pos, 15.f, 0.f, 0.f);  /* dist^2 = 25 */
+    gPed_count = 3;
+    FindNearestPed();
+    expect_int("nearest ped index", gSelected_ped, 1);
+    expect_int("ped nearness set", gPed_nearness, 1);
+
+    BrVector3Set(&peds[0].pos, 10000.f, 0.f, 0.f); /* dist^2 > 1e7 */
+    gPed_count = 1;
+    FindNearestPed();
+    expect_int("far ped fallback sentinel", gSelected_ped, 0x4b189680);
+    expect_int("far ped nearness set", gPed_nearness, 1);
+
+    gPedestrian_array = saved_array;
+    gPed_count = saved_count;
+    gSelected_ped = saved_sel;
+    gPed_nearness = saved_near;
+    gProgram_state.current_car.pos = saved_car_pos;
+}
+
+/* Invariant: FoundSoundSource parses 2-digit track generator indices from
+ * actor->model->identifier, selects fx2_noncar when type==noncar && id[3]=='!',
+ * and caps collection at 20 (0x14) entries. */
+static void test_found_sound_source(void) {
+    tTrackSoundGenerator generators[16];
+    tEnvironment_sound_generator_info entries[22];
+    tEnvironment_sound_generator_vector vec;
+    tTrackSoundGenerator* saved_gens = gProgram_state.track_sound_generators;
+    br_actor actor;
+    br_model model;
+
+    memset(generators, 0, sizeof(generators));
+    memset(entries, 0, sizeof(entries));
+    memset(&actor, 0, sizeof(actor));
+    memset(&model, 0, sizeof(model));
+
+    generators[12].type = kSoundGeneratorType_noncar;
+    generators[12].fx.sound_alternatives[0] = 111;
+    generators[12].fx2_noncar.sound_alternatives[0] = 222;
+    generators[3].type = kSoundGeneratorType_actor;
+    generators[3].fx.sound_alternatives[0] = 333;
+    generators[3].fx2_noncar.sound_alternatives[0] = 444;
+
+    gProgram_state.track_sound_generators = generators;
+    vec.count = 0;
+    vec.sources = entries;
+
+    model.identifier = "&12SRC";
+    actor.model = &model;
+    actor.identifier = "SND_A";
+    BrVector3Set(&actor.t.t.translate.t, 1.f, 2.f, 3.f);
+    FoundSoundSource(&actor, &vec);
+    expect_int("count incremented to 1", vec.count, 1);
+    expect_int("noncar normal chooses fx", entries[0].soundfx.sound_alternatives[0], 111);
+    expect_near("copied actor pos x", entries[0].pos.v[0], 1.f);
+
+    actor.identifier = "SND!A";
+    FoundSoundSource(&actor, &vec);
+    expect_int("noncar '!' chooses fx2_noncar", entries[1].soundfx.sound_alternatives[0], 222);
+
+    model.identifier = "&03SRC";
+    actor.identifier = "SND!A";
+    FoundSoundSource(&actor, &vec);
+    expect_int("non-noncar '!' still chooses fx", entries[2].soundfx.sound_alternatives[0], 333);
+
+    vec.count = 0x14;
+    FoundSoundSource(&actor, &vec);
+    expect_int("cap at 0x14 entries", vec.count, 0x14);
+
+    gProgram_state.track_sound_generators = saved_gens;
+}
+
+/* Invariant: S3GetDescriptorByID walks descriptors and follows low_memory_alternative,
+ * and S3CheckWavHeader validates RIFF/WAVE headers, skips non-fmt/data chunks, and
+ * rejects truncated fmt or missing data chunks. */
+static void test_s3_descriptor_and_wav_header(void) {
+    tS3_state saved_state = gS3_state;
+    tS3_descriptor d1;
+    tS3_descriptor d2;
+    tS3_descriptor d3;
+    struct {
+        tS3_riff_chunk_header riff_header;
+        char wave_magic[4];
+        tS3_riff_chunk_header fmt_hdr;
+        tS3_wav_chunk_info_header fmt_body;
+        tS3_riff_chunk_header junk_hdr;
+        br_uint_8 junk_data[4];
+        tS3_riff_chunk_header data_hdr;
+        br_uint_8 samples[8];
+    } wav;
+    tS3_wav_chunk_info_header* out_fmt = NULL;
+    void* out_samples = NULL;
+    int out_size = 0;
+
+    memset(&d1, 0, sizeof(d1));
+    memset(&d2, 0, sizeof(d2));
+    memset(&d3, 0, sizeof(d3));
+    d1.sample_id = 10;
+    d1.low_memory_alternative = -1;
+    d1.next = &d2;
+    d2.sample_id = 20;
+    d2.low_memory_alternative = 30;
+    d2.next = &d3;
+    d3.sample_id = 30;
+    d3.low_memory_alternative = -1;
+    gS3_state.descriptors = &d1;
+
+    expect_int("find direct descriptor", S3GetDescriptorByID(10) == &d1, 1);
+    expect_int("follow low_memory_alternative", S3GetDescriptorByID(20) == &d3, 1);
+    expect_int("missing descriptor returns NULL", S3GetDescriptorByID(999) == NULL, 1);
+
+    memset(&wav, 0, sizeof(wav));
+    memcpy(wav.riff_header.magic, "RIFF", 4);
+    wav.riff_header.chunk_size = (br_uint_32)(sizeof(wav) - sizeof(tS3_riff_chunk_header));
+    memcpy(wav.wave_magic, "WAVE", 4);
+    memcpy(wav.fmt_hdr.magic, "fmt ", 4);
+    wav.fmt_hdr.chunk_size = sizeof(tS3_wav_chunk_info_header);
+    wav.fmt_body.type_format = 1;
+    wav.fmt_body.number_of_channels = 2;
+    wav.fmt_body.sample_rate = 22050;
+    wav.fmt_body.bits_per_sample = 16;
+    memcpy(wav.junk_hdr.magic, "JUNK", 4);
+    wav.junk_hdr.chunk_size = sizeof(wav.junk_data);
+    memcpy(wav.data_hdr.magic, "data", 4);
+    wav.data_hdr.chunk_size = sizeof(wav.samples);
+
+    expect_int("valid WAV header succeeds",
+        S3CheckWavHeader((tS3_wav_file*)&wav, &out_fmt, &out_samples, &out_size), 1);
+    expect_int("WAV fmt pointer", out_fmt == &wav.fmt_body, 1);
+    expect_int("WAV samples pointer", out_samples == wav.samples, 1);
+    expect_int("WAV sample size", out_size, (int)sizeof(wav.samples));
+
+    /* Truncated fmt chunk fails. */
+    wav.fmt_hdr.chunk_size = 8;
+    expect_int("truncated fmt chunk fails",
+        S3CheckWavHeader((tS3_wav_file*)&wav, &out_fmt, &out_samples, &out_size), 0);
+    wav.fmt_hdr.chunk_size = sizeof(tS3_wav_chunk_info_header);
+
+    /* Bad WAVE magic fails and clears outputs. */
+    memcpy(wav.wave_magic, "NOPE", 4);
+    expect_int("bad WAVE magic fails",
+        S3CheckWavHeader((tS3_wav_file*)&wav, &out_fmt, &out_samples, &out_size), 0);
+    expect_int("failed check clears fmt", out_fmt == NULL, 1);
+    expect_int("failed check clears samples", out_samples == NULL, 1);
+    expect_int("failed check clears size", out_size, 0);
+
+    gS3_state = saved_state;
+}
+
+#if defined(_M_IX86) && defined(C2_HAVE_ASM_WAVE4_F_ELEM)
+/* Differential bench for WS-P3-F Batch 1 common/S3 leaves (asm_wave4_f_elem.c).
+ * NOT RUN in non-x86 / no-EXE builds; regenerate with sh src/carma2/tests/regen_asm_wave4_f.sh. */
+void CALL_ASM_ResetOilSpills(void);
+int CALL_ASM_PointInSpill(br_vector3* pPoint, int pIndex);
+br_scalar CALL_ASM_DistanceFromPlane(br_vector3* pPos, br_scalar arg2, br_scalar pA, br_scalar pB, br_scalar pC, br_scalar pD);
+void CALL_ASM_CalcMapCheckpoint(br_pixelmap* pMap, int pCheckpoint, tU32 pTime, int pTarget);
+void CALL_ASM_LollipopizeActor(br_actor* pSubject_actor, br_matrix34* ref_to_world, tLollipop_mode pWhich_axis);
+void CALL_ASM_FindNearestPed(void);
+intptr_t CALL_ASM_FoundSoundSource(br_actor* pActor, void* pContext);
+tS3_descriptor* CALL_ASM_S3GetDescriptorByID(int pSample_id);
+int CALL_ASM_S3CheckWavHeader(tS3_wav_file* pWav_buffer, tS3_wav_chunk_info_header** pWav_format_info_header, void** pSamples, int* pSample_size);
+
+static void test_asm_wave4_f_elem(void) {
+    br_vector3 pos;
+    br_actor oil_actors[32];
+    tCar_spec dummy_car;
+    int i;
+
+    memset(oil_actors, 0, sizeof(oil_actors));
+    memset(&dummy_car, 0, sizeof(dummy_car));
+    for (i = 0; i < 32; i++) {
+        oil_actors[i].render_style = BR_RSTYLE_FACES;
+        gOily_spills[i].actor = &oil_actors[i];
+        gOily_spills[i].car = &dummy_car;
+        gOily_spills[i].car_actor = &oil_actors[i];
+        gOily_spills[i].stop_time = 99u;
+    }
+    CALL_ASM_ResetOilSpills();
+    for (i = 0; i < 32; i++) {
+        expect_int("asm ResetOilSpills render_style", oil_actors[i].render_style, BR_RSTYLE_NONE);
+        expect_int("asm ResetOilSpills stop_time", (int)gOily_spills[i].stop_time, 0);
+    }
+
+    oil_actors[0].t.t.mat.m[3][0] = 1.f;
+    oil_actors[0].t.t.mat.m[3][1] = 2.f;
+    oil_actors[0].t.t.mat.m[3][2] = 3.f;
+    gOily_spills[0].current_size = 2.f;
+    BrVector3Set(&pos, 1.f / gFloat_0058a46c, 2.f / gFloat_0058a46c, 3.f / gFloat_0058a46c);
+    expect_int("asm PointInSpill match", CALL_ASM_PointInSpill(&pos, 0), PointInSpill(&pos, 0));
+    expect_near("asm DistanceFromPlane match",
+        CALL_ASM_DistanceFromPlane(&pos, 0.f, 1.f, 2.f, 2.f, -5.f),
+        DistanceFromPlane(&pos, 0.f, 1.f, 2.f, 2.f, -5.f));
+}
+#endif
+
 int main(void) {
     test_opponent_float_difference();
     test_opponent_sqrt();
@@ -1910,8 +2265,17 @@ int main(void) {
     test_net_build_guaranteed_message();
     test_net_sort_net_scores();
     test_net_add_to_guarantee_list();
+    test_oil_spills_reset_and_point_in_spill();
+    test_graphics_plane_and_map_checkpoint();
+    test_lollipopize_actor();
+    test_find_nearest_ped();
+    test_found_sound_source();
+    test_s3_descriptor_and_wav_header();
 #if defined(_M_IX86) && defined(C2_HAVE_ASM_NET_LEAVES)
     test_asm_net_leaves();
+#endif
+#if defined(_M_IX86) && defined(C2_HAVE_ASM_WAVE4_F_ELEM)
+    test_asm_wave4_f_elem();
 #endif
     if (g_failed) {
         printf("element tests failed\n");
