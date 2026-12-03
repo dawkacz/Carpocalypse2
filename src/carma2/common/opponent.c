@@ -68,22 +68,25 @@ const br_scalar gFLOAT_0058a6a4 = 0.14492753148078918f;
 
 #include <c2_hooks.h>
 
-/* PC53 operations retain the original x87 rounding and NaN operand selection. */
-static double C2_HOOK_CDECL OpponentFloatDifference(const float* pA, const float* pB) {
-    double result;
-#if defined(_MSC_VER) && defined(_M_IX86)
-    __asm {
-        mov eax, pA
-        mov edx, pB
-        fld dword ptr [eax]
-        fsub dword ptr [edx]
-        fstp qword ptr [result]
-    }
-#elif defined(__GNUC__) && defined(__i386__)
-    __asm__ volatile ("flds %1; fsubs %2; fstpl %0" : "=m"(result) : "m"(*pA), "m"(*pB) : "st");
-#else
-    result = (double)*pA - (double)*pB;
-#endif
+/* Portable replacements for the original x87 helpers (fld / fop / fstp qword under the game's
+ * 53-bit PC53 precision control). Each result goes through a volatile double so it is rounded
+ * once per operation, like the spill, and never fused into a following add (FMA).
+ *
+ * OpponentFloatDifference: (double)*pA - (double)*pB. Both floats widen exactly to double, as
+ * "fld dword ptr" did, so for normal results this is bit-identical to the original.
+ * Departures from the x87 sequence, all outside normal gameplay ranges:
+ *  - Rounding: x87 kept the 15-bit extended exponent until the store, so a result that
+ *    underflows to a double denormal could round twice there (to 53 bits, then on the store)
+ *    but rounds once here. A float difference is never that small, so this cannot occur.
+ *  - NaN: with two NaN operands x87 returns the one with the larger significand, SSE and ARM
+ *    return the first operand. A generated NaN (inf - inf) is the negative "indefinite" QNaN
+ *    0xfff8000000000000 on x86 but the positive 0x7ff8000000000000 on ARM64.
+ *  - Denormals are honoured unless the host runs with FTZ/DAZ, which this port never enables.
+ * Exported (no header entry) so the portable regression test in element_tests.c can call it.
+ *
+ * pA, pB: pointers to the minuend and subtrahend floats. Returns the difference as a double. */
+double C2_HOOK_CDECL OpponentFloatDifference(const float* pA, const float* pB) {
+    volatile double result = (double)*pA - (double)*pB;
     return result;
 }
 
@@ -107,19 +110,20 @@ static double C2_HOOK_CDECL OpponentDivide(double pA, double pB) {
     return result;
 }
 
-static double C2_HOOK_CDECL OpponentSqrt(double pA) {
-    double result;
-#if defined(_MSC_VER) && defined(_M_IX86)
-    __asm {
-        fld qword ptr [pA]
-        fsqrt
-        fstp qword ptr [result]
-    }
-#elif defined(__GNUC__) && defined(__i386__)
-    __asm__ volatile ("fldl %1; fsqrt; fstpl %0" : "=m"(result) : "m"(pA) : "st");
-#else
-    result = sqrt(pA);
-#endif
+/* OpponentSqrt: portable replacement for "fld qword; fsqrt; fstp qword" under PC53.
+ * sqrt() is correctly rounded in IEEE 754 exactly as fsqrt is, so every normal input gives a
+ * bit-identical result. Departures from the original x87:
+ *  - Rounding/denormals: a double-denormal result cannot arise from sqrt of a double (the root
+ *    of any representable value is far above the denormal range), so the x87 double-rounding
+ *    case does not apply; denormal inputs are honoured unless the host runs FTZ/DAZ (never here).
+ *  - NaN: a NaN operand is returned quiet with its payload on both; sqrt of a negative number
+ *    generates the negative "indefinite" QNaN 0xfff8000000000000 on x86 but the positive
+ *    0x7ff8000000000000 on ARM64. sqrt(-0) is -0 on both.
+ * Exported (no header entry) so the regression test in element_tests.c can call it.
+ *
+ * pA: the radicand. Returns its square root as a double. */
+double C2_HOOK_CDECL OpponentSqrt(double pA) {
+    volatile double result = sqrt(pA);
     return result;
 }
 
