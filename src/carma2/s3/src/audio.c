@@ -673,7 +673,7 @@ int C2_NAKED C2_HOOK_FASTCALL S3StopOutletSound(tS3_outlet* pOutlet) {
         return 0;
     }
     for (c = pOutlet->channel_list; c != NULL; c = c->next) {
-        // FUN_006a280(c);
+        S3ServiceSpatialSound(c);
         if (c->active) {
             c->spatial_sound = 0;
             S3StopChannel(c);
@@ -2450,17 +2450,17 @@ int C2_NAKED C2_HOOK_FASTCALL S3SoundBankReadEntry(tS3_soundbank_read_ctx *pCont
     S3SoundBankReaderAdvance(pContext, n);
     S3SoundBankReaderNextLine(pContext);
 
-    /* MinPitch, MaxPitch */
+    /* MinPitch, MaxPitch: a zero entry means "unscaled" (1.0; the asm stores the double 0x3ff00000:0) */
     if (sscanf(pContext->data, "%lf,%lf%n", &f1, &f2, &n) != 2) {
         return 0;
     }
     S3SoundBankReaderAdvance(pContext, n);
     S3SoundBankReaderNextLine(pContext);
     if (f1 == 0.0) {
-        f1 = 1.875;
+        f1 = 1.0;
     }
     if (f2 == 0.0) {
-        f2 = 1.875;
+        f2 = 1.0;
     }
     descriptor->min_pitch = (int)ldexp(f1, 16);
     descriptor->max_pitch = (int)ldexp(f2, 16);
@@ -2472,10 +2472,10 @@ int C2_NAKED C2_HOOK_FASTCALL S3SoundBankReadEntry(tS3_soundbank_read_ctx *pCont
     S3SoundBankReaderAdvance(pContext, n);
     S3SoundBankReaderNextLine(pContext);
     if (f1 == 0.0) {
-        f1 = 1.875;
+        f1 = 1.0;
     }
     if (f2 == 0.0) {
-        f2 = 1.875;
+        f2 = 1.0;
     }
     descriptor->min_speed = (int)ldexp(f1, 16);
     descriptor->max_speed = (int)ldexp(f2, 16);
@@ -3181,6 +3181,9 @@ int C2_HOOK_FASTCALL S3StopCDAInternal(void) {
     return 1;
 }
 
+/* Stops a CD-audio channel; returns the platform result (0 when CDA is disabled). Departure from the asm: when
+ * gS3_CDA_enabled is clear the original returns an uninitialised stack slot; 0 ("no error") is the only sensible
+ * value for callers such as S3StopChannel, which treat non-zero as a failure. */
 // FUNCTION: CARMA2_HW 0x00565bfe
 int C2_NAKED C2_HOOK_FASTCALL S3StopCDAChannel(tS3_channel* pChannel) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -3539,10 +3542,22 @@ int C2_NAKED C2_HOOK_FASTCALL S3ReleaseSound(int pSound_id) {
 #endif
 }
 
+/* rand() limited to the original MSVC range [0, 0x7fff]. glibc/macOS have RAND_MAX 0x7fffffff, which would make
+ * the S3 random helpers return values far outside their [pMin, pMax] range; the fold is the identity when
+ * RAND_MAX == 0x7fff so the original behaviour is preserved bit-for-bit there. */
+static int S3Rand15(void) {
+#if RAND_MAX == 0x7fff
+    return rand();
+#else
+    return rand() % 0x8000;
+#endif
+}
+
+/* Returns a uniformly distributed double in [pMin, pMax] (the original divides by 32767, so pMax is reachable). */
 // FUNCTION: CARMA2_HW 0x00566454
 double C2_HOOK_STDCALL S3FRandomBetween(double pMin, double pMax) {
 
-    return (pMax - pMin) * (double)rand() / 32767.0 + pMin;
+    return (pMax - pMin) * (double)S3Rand15() / 32767.0 + pMin;
 }
 
 // FUNCTION: CARMA2_HW 0x00564278
@@ -3551,7 +3566,7 @@ int C2_HOOK_FASTCALL S3IRandomBetween(int pMin, int pMax, int pDefault) {
         return pDefault;
     }
     if (pMin < pMax) {
-        return pMin + rand() % (pMax - pMin);
+        return pMin + S3Rand15() % (pMax - pMin);
     } else {
         return pMin;
     }
@@ -3563,7 +3578,7 @@ int C2_HOOK_FASTCALL S3IRandomBetween__dup(int pMin, int pMax, int pDefault) {
         return pDefault;
     }
     if (pMin < pMax) {
-        return pMin + rand() % (pMax - pMin);
+        return pMin + S3Rand15() % (pMax - pMin);
     } else {
         return pMin;
     }
@@ -3880,6 +3895,9 @@ int C2_HOOK_FASTCALL S3IsCDAEnabled(void) {
     }
 }
 
+/* Randomises a channel's volume/rate from its descriptor ranges (volume 128 and the sample rate when unset, pitch
+ * only for sample descriptors that are loaded) and resets the pan. chan: channel to fill in (source_volume,
+ * volume_multiplier, field_0x28 pan, rate). desc: its descriptor. */
 // FUNCTION: CARMA2_HW 0x00564200
 void C2_NAKED C2_HOOK_FASTCALL S3CalculateRandomizedFields(tS3_channel* chan, tS3_descriptor* desc) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -3888,6 +3906,9 @@ void C2_NAKED C2_HOOK_FASTCALL S3CalculateRandomizedFields(tS3_channel* chan, tS
     vol = S3IRandomBetween(desc->min_volume, desc->max_volume, 128);
     chan->source_volume = vol;
     chan->volume_multiplier = vol;
+    /* The original clears the pan (field_0x28) here too; S3IRandomBetweenLog__dup is an identical copy of
+     * S3IRandomBetweenLog. */
+    chan->field_0x28 = 0.f;
     if (desc->type == 0 && desc->buffer_description != NULL) {
         chan->rate = S3IRandomBetweenLog(desc->min_pitch, desc->max_pitch, desc->buffer_description->sample_rate);
     }
@@ -6113,7 +6134,7 @@ short C2_HOOK_CDECL FUN_0056b440(void* pMedia, void* pCompressed_frame, int pOff
 // FUNCTION: CARMA2_HW 0x0056432c
 double C2_HOOK_STDCALL S3FRandomBetween2(double pMin, double pMax) {
 
-    return (pMax - pMin) * (double)rand() / 32767.0 + pMin;
+    return (pMax - pMin) * (double)S3Rand15() / 32767.0 + pMin;
 }
 
 // FUNCTION: CARMA2_HW 0x005642b5

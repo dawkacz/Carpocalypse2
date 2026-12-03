@@ -1,0 +1,1554 @@
+/* S3 audio engine and DRS3 dispatch unit tests (c2_s3_tests).
+ *
+ * WS-P3-F Wave 4 Batch 2: the pure/near-pure leaves of s3/src/3d.c, audio.c, sample.c, resource.c and the
+ * dispatch leaves of common/sound.c. Runs without game data, a window or an audio device: the SDL3 PDS3* backend
+ * tolerates channels that have no voice/stream, which is all these tests create.
+ *
+ * Each test states the invariant it pins. Where the ported C intentionally differs from the original asm
+ * (documented next to the code), the test pins the C behaviour; the x86-only benches at the bottom compare the C
+ * with the original asm directly.
+ */
+#include "carpocalypse2_types.h"
+#include "drmem.h"
+#include "globvars.h"
+#include "sound.h"
+
+#include <brender/brender.h>
+#include <s3/s3.h>
+
+#include <math.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* S3 internals the headers do not expose (or expose under a different calling convention). */
+extern int gS3_enabled;
+extern int gS3_CDA_enabled;
+extern tS3_state gS3_state;
+extern tS3_channel gS3_channel_template;
+extern tS3_channel* gS3_unbound_channels;
+extern tS3_channel* gS3_last_unbound_channel;
+extern br_uint_32 gS3_tag_seed;
+extern br_uint_32 gS3_last_service_time;
+extern br_uint_32 gS3_last_service_time_spatial;
+extern int gS3_delta_time;
+extern int gS3_inside_cockpit;
+extern int gS3_effects_enabled;
+extern tS3_sample_filter gS3_sample_filter_func;
+extern tS3_sample_filter gS3_sample_filter_disable_func;
+extern tS3_error_codes gS3_last_error;
+extern float gFLOAT_006b2c6c;
+extern float gFLOAT_006b2c4c;
+extern float gFLOAT_006b2c68;
+extern br_vector3 gS3_listener_position_now;
+extern br_vector3 gS3_listener_vel_now;
+extern br_vector3 gS3_listener_left_now;
+extern br_vector3 gS3_listener_position_old;
+extern br_vector3* gS3_listener_pos_ptr;
+extern br_vector3* gS3_listener_vel_ptr;
+extern br_vector3* gS3_listener_left_ptr;
+extern int gS3_listener_pos_is_brender;
+extern int gS3_listener_vel_is_brender;
+extern int gS3_listener_left_is_brender;
+extern int gSound_enabled;
+extern tS3_outlet* gIndexed_outlets[7];
+
+extern void C2_HOOK_FASTCALL S3UpdateListenerVectors(void);
+extern int C2_HOOK_FASTCALL S3Calculate3D(tS3_channel* pChannel, int pAmbient);
+extern int C2_HOOK_FASTCALL S3UpdateSourcePosition(tS3_sound_source* pSource);
+extern void C2_HOOK_FASTCALL S3BindListenerPosition(tS3_vector3* pos);
+extern void C2_HOOK_FASTCALL S3BindListenerPositionBRender(br_vector3* pos);
+extern tS3_channel* C2_HOOK_FASTCALL S3GetChannelForTag(int pTag);
+extern tS3_channel* C2_HOOK_FASTCALL S3AllocateChannel(tS3_outlet* pOutlet, int pPriority);
+extern void C2_HOOK_FASTCALL S3CalculateRandomizedFields(tS3_channel* chan, tS3_descriptor* desc);
+extern int C2_HOOK_FASTCALL S3CalculatePriority(int pPriority, int pVolumeFactor);
+extern int C2_HOOK_FASTCALL S3GenerateTag(tS3_outlet* outlet);
+extern int C2_HOOK_FASTCALL S3UnbindChannels(tS3_outlet* pOutlet);
+extern int C2_HOOK_FASTCALL S3FreeUnboundChannels(void);
+extern int C2_HOOK_FASTCALL S3CountActiveChannels(tS3_outlet* pOutlet);
+extern int C2_HOOK_FASTCALL S3ServiceChannel(tS3_channel* pChannel);
+extern int C2_HOOK_FASTCALL S3StopCDAChannel(tS3_channel* pChannel);
+extern tS3_sound_source* C2_HOOK_FASTCALL S3CreateSoundSourceInternal(void* pPosition, void* pVelocity, tS3_outlet* pBound_outlet);
+extern double C2_HOOK_STDCALL S3FRandomBetween(double pMin, double pMax);
+extern double C2_HOOK_STDCALL S3FRandomBetween2(double pMin, double pMax);
+extern int C2_HOOK_FASTCALL S3IRandomBetween(int pMin, int pMax, int pDefault);
+extern int C2_HOOK_FASTCALL S3IRandomBetween__dup(int pMin, int pMax, int pDefault);
+extern int C2_HOOK_FASTCALL S3IRandomBetweenLog(int pMin, int pMax, int pDefault);
+extern int C2_HOOK_FASTCALL S3ExecuteSampleFilterFuncs(tS3_channel* pChannel);
+extern int C2_HOOK_FASTCALL S3SetSampleFilterCallbacks(tS3_sample_filter pEnable, tS3_sample_filter pDisable);
+extern void C2_HOOK_FASTCALL S3SoundBankReaderSkipWhitespace(tS3_soundbank_read_ctx* pContext);
+extern int C2_HOOK_FASTCALL S3SoundBankReadEntry(tS3_soundbank_read_ctx* pContext, const char* pDir_name, int pLow_memory_mode);
+extern int C2_HOOK_FASTCALL S3SoundBankReaderReadFilename(char** pPath, tS3_soundbank_read_ctx* pContext, const char* pDir_name);
+extern tS3_descriptor* C2_HOOK_FASTCALL S3CreateDescriptor(void);
+extern tS3_error_codes C2_HOOK_FASTCALL S3LoadSample(int pSample_id);
+extern int C2_HOOK_FASTCALL S3ReleaseSound(int pSound_id);
+extern void C2_HOOK_FASTCALL S3ReleaseSoundList(int* pSound_ids, int pSound_count);
+extern tS3_buffer_desc* C2_HOOK_FASTCALL S3GetBufferDescription(int pSample_id);
+extern void* C2_HOOK_FASTCALL S3MemAllocate(br_size_t size, br_uint_8 type);
+extern void C2_HOOK_FASTCALL S3MemFree(void* p);
+extern FILE* C2_HOOK_FASTCALL S3_low_memory_fopen(const char* pPath, const char* pMode);
+extern int C2_HOOK_FASTCALL S3SoundStillPlaying(int pTag);
+extern void C2_HOOK_FASTCALL S3Service(int inside_cockpit, int unk1);
+extern void C2_HOOK_FASTCALL S3UpdateSoundSource(tS3_outlet* outlet, tS3_sound_tag tag, tS3_sound_source* src, float pMax_distance_squared, int pPeriod, tS3_repeats pAmbient_repeats, tS3_volume pVolume, int pPitch, tS3_speed pSpeed);
+extern int C2_HOOK_FASTCALL S3StartSound3D(tS3_outlet* pOutlet, int pSound, const br_vector3* pInitial_position, const br_vector3* pInitial_velocity, int pRepeats, int pVolume, int pPitch, int pSpeed);
+extern int C2_HOOK_FASTCALL S3BindAmbientSoundToOutlet(tS3_outlet* pOutlet, int pSound, tS3_sound_source* source, float pMax_distance, int pPeriod, int pRepeats, int pVolume, int pPitch, int pSpeed);
+extern int C2_HOOK_FASTCALL S3StartSound(tS3_outlet* pOutlet, tS3_sound_id pSound);
+extern int C2_HOOK_FASTCALL S3SetOutletVolume(tS3_outlet* pOutlet, int pVolume);
+extern int C2_HOOK_FASTCALL S3SetVolume(int pVolume);
+extern int C2_HOOK_FASTCALL S3StopOutletSound(tS3_outlet* pOutlet);
+extern int C2_HOOK_FASTCALL S3StopAllOutletSounds(void);
+extern int C2_HOOK_FASTCALL S3ReleaseSoundSource(tS3_sound_source* src);
+extern tS3_sound_source* C2_HOOK_FASTCALL S3CreateSoundSource(void* pPosition, void* pVelocity, tS3_outlet* pBound_outlet);
+extern tS3_sound_source* C2_HOOK_FASTCALL S3CreateSoundSourceBR(br_vector3* pPosition, br_vector3* pVelocity, tS3_outlet* pBound_outlet);
+extern tS3_error_codes C2_HOOK_FASTCALL S3ReleaseOutlet(tS3_outlet* pOutlet);
+extern tS3_error_codes C2_HOOK_FASTCALL S3StopSound(int pTag);
+extern int C2_HOOK_FASTCALL S3SetChannelVolume(int pChannel_tag, int pVolume);
+extern int C2_HOOK_STDCALL FUN_005648ac(int pArg);
+extern int C2_HOOK_STDCALL FUN_004557c0(int pArg);
+
+static int g_failed;
+static const char* g_test = "";
+
+static void expect_int(const char* name, int got, int want) {
+    if (got != want) {
+        printf("FAIL %s / %s: got %d, want %d\n", g_test, name, got, want);
+        g_failed = 1;
+    }
+}
+
+static void expect_near(const char* name, double got, double want) {
+    double d;
+
+    d = got - want;
+    if (d < 0.) {
+        d = -d;
+    }
+    if (d > 0.0001) {
+        printf("FAIL %s / %s: got %f, want %f\n", g_test, name, got, want);
+        g_failed = 1;
+    }
+}
+
+static void expect_str(const char* name, const char* got, const char* want) {
+    if (got == NULL || strcmp(got, want) != 0) {
+        printf("FAIL %s / %s: got \"%s\", want \"%s\"\n", g_test, name, got != NULL ? got : "(null)", want);
+        g_failed = 1;
+    }
+}
+
+/* Puts every S3 global the tests touch back to a known pristine, S3-enabled state. Does not free anything
+ * (the tests intentionally leak their small fixtures; see the ASAN note in ci.yml). */
+static void s3_reset(void) {
+    memset(&gS3_state, 0, sizeof(gS3_state));
+    memset(&gS3_channel_template, 0, sizeof(gS3_channel_template));
+    gS3_enabled = 1;
+    gS3_CDA_enabled = 1;
+    gS3_unbound_channels = NULL;
+    gS3_last_unbound_channel = NULL;
+    gS3_tag_seed = 0;
+    gS3_delta_time = 0;
+    gS3_inside_cockpit = 0;
+    gS3_last_error = eS3_error_none;
+    gS3_effects_enabled = 0;
+    gS3_listener_pos_ptr = NULL;
+    gS3_listener_vel_ptr = NULL;
+    gS3_listener_left_ptr = NULL;
+    gS3_listener_pos_is_brender = 0;
+    gS3_listener_vel_is_brender = 0;
+    gS3_listener_left_is_brender = 0;
+    memset(&gS3_listener_position_now, 0, sizeof(gS3_listener_position_now));
+    memset(&gS3_listener_vel_now, 0, sizeof(gS3_listener_vel_now));
+    memset(&gS3_listener_left_now, 0, sizeof(gS3_listener_left_now));
+    memset(&gS3_listener_position_old, 0, sizeof(gS3_listener_position_old));
+    gFLOAT_006b2c68 = 100.f;
+}
+
+/* Allocates a zeroed S3 object through the S3 allocator so the production release paths may free it. */
+static void* s3_alloc(size_t size) {
+    void* p;
+
+    p = S3MemAllocate(size, kMem_S3_source);
+    memset(p, 0, size);
+    return p;
+}
+
+/* Appends a new outlet (id pId) to gS3_state.outlets, as S3CreateOutlet would (without the PD channel structs). */
+static tS3_outlet* mk_outlet(int pId) {
+    tS3_outlet* o;
+    tS3_outlet* last;
+
+    o = s3_alloc(sizeof(*o));
+    o->id = pId;
+    o->volume = 255;
+    if (gS3_state.outlets == NULL) {
+        gS3_state.outlets = o;
+    } else {
+        for (last = gS3_state.outlets; last->next != NULL; last = last->next) {
+        }
+        last->next = o;
+        o->prev = last;
+    }
+    gS3_state.count_outlets++;
+    return o;
+}
+
+/* Appends a zeroed channel owned by pOutlet to its channel list. */
+static tS3_channel* mk_channel(tS3_outlet* pOutlet) {
+    tS3_channel* c;
+    tS3_channel* last;
+
+    c = s3_alloc(sizeof(*c));
+    c->owner_outlet = pOutlet;
+    if (pOutlet->channel_list == NULL) {
+        pOutlet->channel_list = c;
+    } else {
+        for (last = pOutlet->channel_list; last->next != NULL; last = last->next) {
+        }
+        last->next = c;
+    }
+    return c;
+}
+
+/* Appends a descriptor to gS3_state.descriptors. When pSample_rate > 0 it gets an (empty) buffer description
+ * with that sample rate and "no randomisation" volume/pitch ranges (-1), so no file is ever loaded. */
+static tS3_descriptor* mk_desc(int pId, int pType, int pFlags, int pSample_rate) {
+    tS3_descriptor* d;
+    tS3_descriptor* last;
+
+    d = s3_alloc(sizeof(*d));
+    d->sample_id = pId;
+    d->type = pType;
+    d->flags = pFlags;
+    d->min_volume = d->max_volume = -1;
+    d->min_pitch = d->max_pitch = -1;
+    d->min_speed = d->max_speed = -1;
+    d->low_memory_alternative = -1;
+    if (pSample_rate > 0) {
+        d->buffer_description = s3_alloc(sizeof(tS3_buffer_desc));
+        d->buffer_description->sample_rate = pSample_rate;
+    }
+    if (gS3_state.descriptors == NULL) {
+        gS3_state.descriptors = d;
+    } else {
+        for (last = gS3_state.descriptors; last->next != NULL; last = last->next) {
+        }
+        last->next = d;
+        d->prev = last;
+    }
+    gS3_state.root_descriptor = d;
+    return d;
+}
+
+/* S3UpdateListenerVectors: derives the listener velocity from successive positions and the "left" vector from
+ * the position when no vectors are bound, and copies bound vectors verbatim otherwise. */
+static void test_listener_vectors(void) {
+    br_vector3 pos;
+    br_vector3 vel;
+    br_vector3 left;
+    tS3_vector3 s3pos;
+    float want;
+
+    s3_reset();
+    /* Unbound: velocity = (now - old) * delta_ms / 1000; old catches up; left = position - (1,0,0). */
+    gS3_delta_time = 500;
+    BrVector3Set(&gS3_listener_position_now, 2.f, 4.f, -6.f);
+    BrVector3Set(&gS3_listener_position_old, 0.f, 0.f, 0.f);
+    S3UpdateListenerVectors();
+    expect_near("unbound vel.x", gS3_listener_vel_now.v[0], 1.0);
+    expect_near("unbound vel.y", gS3_listener_vel_now.v[1], 2.0);
+    expect_near("unbound vel.z", gS3_listener_vel_now.v[2], -3.0);
+    expect_near("old position follows x", gS3_listener_position_old.v[0], 2.0);
+    expect_near("old position follows z", gS3_listener_position_old.v[2], -6.0);
+    expect_near("left.x = pos.x - 1", gS3_listener_left_now.v[0], 1.0);
+    expect_near("left.y = pos.y", gS3_listener_left_now.v[1], 4.0);
+    expect_near("left.z = pos.z", gS3_listener_left_now.v[2], -6.0);
+
+    /* The velocity product is formed in extended precision and rounded to float only once. */
+    gS3_delta_time = 7;
+    BrVector3Set(&gS3_listener_position_now, 0.1f, 0.f, 0.f);
+    BrVector3Set(&gS3_listener_position_old, 0.f, 0.f, 0.f);
+    S3UpdateListenerVectors();
+    want = (float)(((double)0.1f - (double)0.f) * (double)7 / 1000.0);
+    expect_int("velocity rounds once", gS3_listener_vel_now.v[0] == want, 1);
+
+    /* Bound BRender vectors are copied verbatim and the old position is left alone. */
+    BrVector3Set(&pos, 10.f, 20.f, 30.f);
+    BrVector3Set(&vel, -1.f, -2.f, -3.f);
+    BrVector3Set(&left, 0.f, 0.f, 1.f);
+    gS3_listener_pos_ptr = &pos;
+    gS3_listener_pos_is_brender = 1;
+    gS3_listener_vel_ptr = &vel;
+    gS3_listener_vel_is_brender = 1;
+    gS3_listener_left_ptr = &left;
+    gS3_listener_left_is_brender = 1;
+    BrVector3Set(&gS3_listener_position_old, 5.f, 5.f, 5.f);
+    S3UpdateListenerVectors();
+    expect_near("bound pos.y", gS3_listener_position_now.v[1], 20.0);
+    expect_near("bound vel.z", gS3_listener_vel_now.v[2], -3.0);
+    expect_near("bound left.z", gS3_listener_left_now.v[2], 1.0);
+    expect_near("bound mode keeps old position", gS3_listener_position_old.v[0], 5.0);
+
+    /* Binding the position also snapshots it as the old position (so the first velocity is zero). */
+    S3BindListenerPositionBRender(&pos);
+    expect_near("bind snapshots old.x", gS3_listener_position_old.v[0], 10.0);
+    expect_int("bind marks BRender", gS3_listener_pos_is_brender, 1);
+    s3pos.x = 7.f;
+    s3pos.y = 8.f;
+    s3pos.z = 9.f;
+    S3BindListenerPosition(&s3pos);
+    gS3_listener_vel_ptr = NULL;
+    S3UpdateListenerVectors();
+    expect_int("S3 vector bind clears BRender flag", gS3_listener_pos_is_brender, 0);
+    expect_near("S3 vector copies x", gS3_listener_position_now.v[0], 7.0);
+    expect_near("S3 vector copies z", gS3_listener_position_now.v[2], 9.0);
+}
+
+/* S3Set3DSoundEnvironment: -1 selects the defaults (.25, 1.2, 130000), derives the doppler scale
+ * sqrt(a3/a2) * a1 and zeroes the listener state. */
+static void test_3d_environment(void) {
+    s3_reset();
+    BrVector3Set(&gS3_listener_position_now, 1.f, 2.f, 3.f);
+    S3Set3DSoundEnvironment(-1.f, -1.f, -1.f);
+    expect_near("default a1", gFLOAT_006b2c6c, 0.25);
+    expect_near("default speed of sound", gFLOAT_006b2c4c, sqrt(130000.f / 1.2f));
+    expect_near("doppler scale", gFLOAT_006b2c68, (float)sqrt(130000.f / 1.2f) * 0.25f);
+    expect_near("listener zeroed", gS3_listener_position_now.v[1], 0.0);
+    S3Set3DSoundEnvironment(0.5f, 4.f, 16.f);
+    expect_near("explicit a1", gFLOAT_006b2c6c, 0.5);
+    expect_near("explicit scale", gFLOAT_006b2c68, 1.0);
+}
+
+/* Fills a channel the way S3Calculate3D's tests need: 22500 = 150^2 range, volume 200, rate 1000. */
+static void setup_3d_channel(tS3_channel* c, float x, float y, float z) {
+    memset(c, 0, sizeof(*c));
+    c->max_distance_squared = 22500.f;
+    c->source_volume = 200;
+    c->source_rate = 1000;
+    c->position.x = x;
+    c->position.y = y;
+    c->position.z = z;
+}
+
+/* S3Calculate3D: range test, distance falloff 1/(d/6+1) (x1.3 outside the cockpit), volume clamp [0,255], pan
+ * from the normalised left/direction dot product, doppler clamp [0.5,2] for ambient sources, and the bound-source
+ * position/velocity refresh. */
+static void test_calculate_3d(void) {
+    tS3_channel c;
+    tS3_sound_source src;
+    br_vector3 src_pos;
+    br_vector3 src_vel;
+
+    s3_reset();
+    BrVector3Set(&gS3_listener_left_now, 1.f, 0.f, 0.f);
+
+    /* Out of range: returns 0 and leaves the mix state alone. */
+    setup_3d_channel(&c, 200.f, 0.f, 0.f);
+    c.volume_multiplier = 77;
+    c.rate = 55;
+    expect_int("out of range returns 0", S3Calculate3D(&c, 0), 0);
+    expect_int("out of range keeps volume", c.volume_multiplier, 77);
+    expect_int("out of range keeps rate", c.rate, 55);
+
+    /* In the cockpit there is no 1.3 boost: 200 / (3/6 + 1). */
+    gS3_inside_cockpit = 1;
+    setup_3d_channel(&c, 3.f, 0.f, 0.f);
+    expect_int("in range returns 1", S3Calculate3D(&c, 0), 1);
+    expect_int("cockpit volume at distance 3", c.volume_multiplier, 133);
+    expect_int("non-ambient rate unchanged", c.rate, 1000);
+    expect_near("source on the left axis pans -1", c.field_0x28, -1.0);
+
+    gS3_inside_cockpit = 0;
+    setup_3d_channel(&c, 3.f, 0.f, 0.f);
+    S3Calculate3D(&c, 0);
+    expect_int("outside-cockpit boost x1.3", c.volume_multiplier, 173);
+
+    /* At the listener the factor is 1 (1.3 outside), clamped to 255. */
+    setup_3d_channel(&c, 0.f, 0.f, 0.f);
+    S3Calculate3D(&c, 0);
+    expect_int("volume clamps to 255", c.volume_multiplier, 255);
+    gS3_inside_cockpit = 1;
+    setup_3d_channel(&c, 0.f, 0.f, 0.f);
+    S3Calculate3D(&c, 0);
+    expect_int("cockpit volume at distance 0", c.volume_multiplier, 200);
+
+    /* Pan is the negated dot of the unit left vector and the unit direction. */
+    setup_3d_channel(&c, 0.f, 0.f, 5.f);
+    S3Calculate3D(&c, 0);
+    expect_near("perpendicular source pans 0", c.field_0x28, 0.0);
+    setup_3d_channel(&c, -4.f, 0.f, 0.f);
+    S3Calculate3D(&c, 0);
+    expect_near("opposite side pans +1", c.field_0x28, 1.0);
+
+    /* A degenerate (zero) left vector falls back to (1,0,0) instead of producing NaN. */
+    BrVector3Set(&gS3_listener_left_now, 0.f, 0.f, 0.f);
+    setup_3d_channel(&c, 3.f, 0.f, 0.f);
+    S3Calculate3D(&c, 0);
+    expect_near("zero left falls back to (1,0,0)", c.field_0x28, -1.0);
+    BrVector3Set(&gS3_listener_left_now, 1.f, 0.f, 0.f);
+
+    /* Doppler: approaching source raises the rate, receding lowers it, both clamped to [0.5, 2]. */
+    setup_3d_channel(&c, 10.f, 0.f, 0.f);
+    c.velocity.x = -20.f;
+    S3Calculate3D(&c, 1);
+    expect_int("doppler approaching", c.rate, 1200);
+    setup_3d_channel(&c, 10.f, 0.f, 0.f);
+    c.velocity.x = 20.f;
+    S3Calculate3D(&c, 1);
+    expect_int("doppler receding", c.rate, 800);
+    setup_3d_channel(&c, 10.f, 0.f, 0.f);
+    c.velocity.x = -1000.f;
+    S3Calculate3D(&c, 1);
+    expect_int("doppler upper clamp", c.rate, 2000);
+    setup_3d_channel(&c, 10.f, 0.f, 0.f);
+    c.velocity.x = 1000.f;
+    S3Calculate3D(&c, 1);
+    expect_int("doppler lower clamp", c.rate, 500);
+    setup_3d_channel(&c, 10.f, 0.f, 0.f);
+    c.velocity.x = -20.f;
+    gS3_listener_vel_now.v[0] = -20.f;
+    S3Calculate3D(&c, 1);
+    expect_int("doppler uses relative velocity", c.rate, 1000);
+    gS3_listener_vel_now.v[0] = 0.f;
+    setup_3d_channel(&c, 0.f, 0.f, 0.f);
+    c.velocity.x = -20.f;
+    S3Calculate3D(&c, 1);
+    expect_int("no doppler at distance 0", c.rate, 1000);
+
+    /* A bound source refreshes the channel position; without a velocity pointer the velocity is derived from the
+     * previous position, which then catches up. */
+    memset(&src, 0, sizeof(src));
+    BrVector3Set(&src_pos, 3.f, 0.f, 0.f);
+    src.position_ptr = &src_pos;
+    src.brender_vector = 1;
+    setup_3d_channel(&c, 99.f, 99.f, 99.f);
+    c.sound_source_ptr = &src;
+    c.prev_position.x = 1.f;
+    gS3_delta_time = 500;
+    expect_int("bound source in range", S3Calculate3D(&c, 0), 1);
+    expect_near("position refreshed", c.position.x, 3.0);
+    expect_near("derived velocity", c.velocity.x, 1.0);
+    expect_near("prev position catches up", c.prev_position.x, 3.0);
+
+    BrVector3Set(&src_vel, 4.f, 5.f, 6.f);
+    src.velocity_ptr = &src_vel;
+    c.prev_position.x = 123.f;
+    S3Calculate3D(&c, 0);
+    expect_near("bound velocity copied", c.velocity.z, 6.0);
+    expect_near("bound velocity leaves prev position", c.prev_position.x, 123.0);
+}
+
+/* S3CalculatePriority / S3GenerateTag / S3GetChannelForTag. */
+static void test_priority_and_tags(void) {
+    tS3_outlet* o1;
+    tS3_outlet* o2;
+    tS3_channel* c1;
+    tS3_channel* c2;
+    int tag;
+
+    s3_reset();
+    expect_int("priority = factor/40 + priority", S3CalculatePriority(5, 80), 7);
+    expect_int("priority truncates", S3CalculatePriority(5, 79), 6);
+    expect_int("priority negative factor", S3CalculatePriority(5, -80), 3);
+
+    o1 = mk_outlet(1);
+    o2 = mk_outlet(2);
+    expect_int("first tag", S3GenerateTag(o1), 256 | 1);
+    expect_int("second tag", S3GenerateTag(o2), 512 | 2);
+    expect_int("seed advanced", (int)gS3_tag_seed, 512);
+
+    c1 = mk_channel(o1);
+    c2 = mk_channel(o2);
+    c1->tag = 0x301;
+    c2->tag = 0x402;
+    expect_int("tag 0 has no channel", S3GetChannelForTag(0) == NULL, 1);
+    expect_int("find in first outlet", S3GetChannelForTag(0x301) == c1, 1);
+    expect_int("find in second outlet", S3GetChannelForTag(0x402) == c2, 1);
+    expect_int("unknown outlet id", S3GetChannelForTag(0x103) == NULL, 1);
+    expect_int("known outlet, unknown tag", S3GetChannelForTag(0x501) == NULL, 1);
+    tag = 0x302;
+    expect_int("tag found only in the outlet its low byte names", S3GetChannelForTag(tag) == NULL, 1);
+}
+
+/* S3AllocateChannel: first free (not needs_service) channel wins and becomes active; when none is free the
+ * lowest-priority active channel is preempted only if the request outranks it, and NULL is returned either way. */
+static void test_allocate_channel(void) {
+    tS3_outlet* o;
+    tS3_channel* c0;
+    tS3_channel* c1;
+    tS3_channel* c2;
+    tS3_descriptor* d10;
+    tS3_descriptor* d5;
+    tS3_descriptor* d8;
+    tS3_outlet* empty;
+
+    s3_reset();
+    empty = mk_outlet(9);
+    expect_int("empty outlet", S3AllocateChannel(empty, 100) == NULL, 1);
+
+    o = mk_outlet(1);
+    d10 = mk_desc(100, 0, 0, 1000);
+    d5 = mk_desc(101, 0, 0, 1000);
+    d8 = mk_desc(102, 0, 0, 1000);
+    d10->priority = 10;
+    d5->priority = 5;
+    d8->priority = 8;
+    c0 = mk_channel(o);
+    c1 = mk_channel(o);
+    c2 = mk_channel(o);
+
+    expect_int("first free channel", S3AllocateChannel(o, 0) == c0, 1);
+    expect_int("allocated channel is active", c0->active, 1);
+
+    c0->active = 1;
+    c1->active = 1;
+    c1->needs_service = 1;
+    expect_int("needs_service channels are skipped", S3AllocateChannel(o, 0) == c2, 1);
+
+    /* Everything busy: priorities 10, 5, 8. */
+    c0->active = c1->active = c2->active = 1;
+    c1->needs_service = 0;
+    c0->descriptor = d10;
+    c1->descriptor = d5;
+    c2->descriptor = d8;
+    c0->tag = 0x101;
+    c1->tag = 0x201;
+    c2->tag = 0x301;
+    expect_int("request below lowest priority gets nothing", S3AllocateChannel(o, 3) == NULL, 1);
+    expect_int("and preempts nothing", c1->needs_service, 0);
+    expect_int("request equal to lowest priority preempts nothing", S3AllocateChannel(o, 5) == NULL, 1);
+    expect_int("still not preempted", c1->needs_service, 0);
+    expect_int("outranking request returns NULL (original quirk)", S3AllocateChannel(o, 6) == NULL, 1);
+    expect_int("lowest-priority channel was stopped", c1->needs_service, 1);
+    expect_int("stopped channel stays reserved", c1->active, 1);
+    expect_int("other channels untouched", c0->needs_service | c2->needs_service, 0);
+}
+
+/* S3UnbindChannels moves every channel of an outlet onto the unbound list (zeroed, active ones stopped first)
+ * and S3FreeUnboundChannels releases that list; S3ReleaseOutlet does both and unlinks the outlet. */
+static void test_unbind_and_release_outlet(void) {
+    tS3_outlet* o1;
+    tS3_outlet* o2;
+    tS3_outlet* o3;
+    tS3_channel* a;
+    tS3_channel* b;
+    tS3_descriptor* d;
+
+    s3_reset();
+    o1 = mk_outlet(1);
+    o2 = mk_outlet(2);
+    o3 = mk_outlet(3);
+    d = mk_desc(100, 0, 0, 1000);
+    a = mk_channel(o2);
+    b = mk_channel(o2);
+    a->active = 1;
+    a->tag = 0x102;
+    a->descriptor = d;
+    a->type = 0;
+    b->tag = 0x202;
+
+    expect_int("release NULL outlet", S3ReleaseOutlet(NULL), eS3_error_bad_id);
+    expect_int("release middle outlet", S3ReleaseOutlet(o2), eS3_error_none);
+    expect_int("outlet count", gS3_state.count_outlets, 2);
+    expect_int("outlet list relinked", o1->next == o3 && o3->prev == o1, 1);
+    expect_int("channels moved to the unbound list", gS3_unbound_channels == a && a->next == b && b->next == NULL, 1);
+    expect_int("unbound channel zeroed", a->tag | a->active | b->tag, 0);
+    expect_int("free unbound channels", S3FreeUnboundChannels(), 0);
+    gS3_unbound_channels = NULL;
+
+    expect_int("release head outlet", S3ReleaseOutlet(o1), eS3_error_none);
+    expect_int("new head", gS3_state.outlets == o3 && o3->prev == NULL, 1);
+    expect_int("release last outlet", S3ReleaseOutlet(o3), eS3_error_none);
+    expect_int("list emptied", gS3_state.outlets == NULL && gS3_state.count_outlets == 0, 1);
+}
+
+/* S3CreateSoundSource (all variants) and S3ReleaseSoundSource: append at the tail, bound-vector flag, count/list upkeep. */
+static void test_sound_source_lifecycle(void) {
+    br_vector3 p;
+    tS3_sound_source* s1;
+    tS3_sound_source* s2;
+    tS3_sound_source* s3;
+    tS3_outlet* o;
+
+    s3_reset();
+    o = mk_outlet(1);
+    gS3_enabled = 0;
+    expect_int("disabled BR create", S3CreateSoundSourceBR(&p, NULL, o) == NULL, 1);
+    expect_int("disabled create", S3CreateSoundSource(&p, NULL, o) == NULL, 1);
+    gS3_enabled = 1;
+
+    s1 = S3CreateSoundSourceBR(&p, NULL, o);
+    s2 = S3CreateSoundSource(&p, &p, o);
+    s3 = S3CreateSoundSourceInternal(NULL, NULL, NULL);
+    expect_int("first is list head", gS3_state.sources == s1, 1);
+    expect_int("sources appended in order", s1->next == s2 && s2->next == s3 && s3->prev == s2 && s2->prev == s1, 1);
+    expect_int("BR flag", s1->brender_vector, 1);
+    expect_int("plain flag", s2->brender_vector, 0);
+    expect_int("fields stored", s2->position_ptr == &p && s2->velocity_ptr == &p && s2->bound_outlet == o, 1);
+    expect_int("count", gS3_state.count_sources, 3);
+
+    expect_int("release NULL", S3ReleaseSoundSource(NULL), 0);
+    expect_int("release middle", S3ReleaseSoundSource(s2), 0);
+    expect_int("middle unlinked", s1->next == s3 && s3->prev == s1, 1);
+    expect_int("count after middle", gS3_state.count_sources, 2);
+    expect_int("release head", S3ReleaseSoundSource(s1), 0);
+    expect_int("head replaced", gS3_state.sources == s3 && s3->prev == NULL, 1);
+    gS3_enabled = 0;
+    expect_int("disabled release is a no-op", S3ReleaseSoundSource(s3), 0);
+    expect_int("still linked", gS3_state.sources == s3 && gS3_state.count_sources == 1, 1);
+    gS3_enabled = 1;
+    expect_int("release last", S3ReleaseSoundSource(s3), 0);
+    expect_int("list emptied", gS3_state.sources == NULL && gS3_state.count_sources == 0, 1);
+}
+
+/* Random helpers stay inside their documented ranges regardless of the C runtime's RAND_MAX (glibc's is
+ * 0x7fffffff, the original CRT's 0x7fff). */
+static void test_random_ranges(void) {
+    int i;
+    int v;
+    int lo;
+    int hi;
+    int seen_low;
+    int seen_high;
+    double f;
+    double fmin;
+    double fmax;
+
+    srand(1234);
+    fmin = 1e30;
+    fmax = -1e30;
+    for (i = 0; i < 5000; i++) {
+        f = S3FRandomBetween(2.0, 5.0);
+        if (f < fmin) {
+            fmin = f;
+        }
+        if (f > fmax) {
+            fmax = f;
+        }
+        f = S3FRandomBetween2(-3.0, -1.0);
+        if (f < -3.0 - 1e-9 || f > -1.0 + 1e-9) {
+            expect_int("S3FRandomBetween2 range", 0, 1);
+            break;
+        }
+    }
+    expect_int("S3FRandomBetween lower bound", fmin >= 2.0 - 1e-9, 1);
+    expect_int("S3FRandomBetween upper bound", fmax <= 5.0 + 1e-9, 1);
+    expect_int("S3FRandomBetween spreads", fmax - fmin > 2.5, 1);
+
+    seen_low = seen_high = 0;
+    for (i = 0; i < 5000; i++) {
+        v = S3IRandomBetween(10, 20, 99);
+        lo = S3IRandomBetween__dup(10, 20, 99);
+        if (v < 10 || v > 19 || lo < 10 || lo > 19) {
+            expect_int("S3IRandomBetween range [10,19]", 0, 1);
+            break;
+        }
+        seen_low |= v == 10;
+        seen_high |= v == 19;
+    }
+    expect_int("S3IRandomBetween reaches the low end", seen_low, 1);
+    expect_int("S3IRandomBetween reaches the high end", seen_high, 1);
+    expect_int("-1 selects the default", S3IRandomBetween(-1, 20, 99), 99);
+    expect_int("-1 selects the default (dup)", S3IRandomBetween__dup(-1, 20, 99), 99);
+    expect_int("min >= max returns min", S3IRandomBetween(20, 10, 99), 20);
+    expect_int("min == max returns min", S3IRandomBetween__dup(7, 7, 99), 7);
+
+    expect_int("log: -1 selects default", S3IRandomBetweenLog(-1, 0x20000, 22050), 22050);
+    expect_int("log: min >= max selects default", S3IRandomBetweenLog(0x10000, 0x10000, 22050), 22050);
+    lo = 1 << 30;
+    hi = 0;
+    for (i = 0; i < 2000; i++) {
+        v = S3IRandomBetweenLog(0x10000, 0x20000, 22050);
+        if (v < lo) {
+            lo = v;
+        }
+        if (v > hi) {
+            hi = v;
+        }
+    }
+    expect_int("log: rate within [1.0x, 2.0x]", lo >= 22049 && hi <= 44100, 1);
+    expect_int("log: rate spreads", hi - lo > 10000, 1);
+}
+
+/* S3CalculateRandomizedFields: volume (default 128), pan reset, and rate for sample descriptors only. */
+static void test_randomized_fields(void) {
+    tS3_channel c;
+    tS3_descriptor d;
+    tS3_buffer_desc bd;
+    int i;
+    int ok;
+
+    memset(&c, 0, sizeof(c));
+    memset(&d, 0, sizeof(d));
+    memset(&bd, 0, sizeof(bd));
+    bd.sample_rate = 11025;
+    d.min_volume = d.max_volume = -1;
+    d.min_pitch = d.max_pitch = -1;
+    d.type = 0;
+    d.buffer_description = &bd;
+    c.field_0x28 = 0.75f;
+    c.rate = 5;
+
+    S3CalculateRandomizedFields(&c, &d);
+    expect_int("default volume", c.source_volume, 128);
+    expect_int("volume multiplier follows", c.volume_multiplier, 128);
+    expect_near("pan is reset (asm: mov [eax+0x28],0)", c.field_0x28, 0.0);
+    expect_int("unscaled pitch uses the sample rate", c.rate, 11025);
+
+    d.type = 1;
+    c.rate = 5;
+    S3CalculateRandomizedFields(&c, &d);
+    expect_int("MIDI descriptor leaves rate alone", c.rate, 5);
+    d.type = 0;
+    d.buffer_description = NULL;
+    S3CalculateRandomizedFields(&c, &d);
+    expect_int("unloaded sample leaves rate alone", c.rate, 5);
+
+    d.min_volume = 10;
+    d.max_volume = 20;
+    ok = 1;
+    srand(99);
+    for (i = 0; i < 1000; i++) {
+        S3CalculateRandomizedFields(&c, &d);
+        ok &= c.source_volume >= 10 && c.source_volume < 20 && c.volume_multiplier == c.source_volume;
+    }
+    expect_int("randomised volume in [10,20)", ok, 1);
+}
+
+/* Sample/descriptor bookkeeping: S3GetBufferDescription, S3LoadSample's no-load paths, S3ReleaseSound(List),
+ * S3_low_memory_fopen stub and S3CreateDescriptor linkage. */
+static void test_sample_and_descriptors(void) {
+    tS3_descriptor* sample;
+    tS3_descriptor* midi;
+    tS3_descriptor* sample2;
+    tS3_descriptor* head;
+    tS3_descriptor* fresh;
+    tS3_buffer_desc* bd;
+    int ids[2];
+
+    s3_reset();
+    sample = mk_desc(100, 0, 0, 22050);
+    midi = mk_desc(200, 1, 0, 0);
+    sample2 = mk_desc(300, 0, 0, 11025);
+    bd = sample->buffer_description;
+
+    expect_int("buffer description by id", S3GetBufferDescription(100) == bd, 1);
+    expect_int("unknown id has no buffer", S3GetBufferDescription(999) == NULL, 1);
+    expect_int("midi has no buffer", S3GetBufferDescription(200) == NULL, 1);
+    expect_int("loaded sample reports success", S3LoadSample(100), eS3_error_none);
+    expect_int("load of unknown id", S3LoadSample(999), eS3_error_bad_id);
+    expect_int("load of MIDI is a no-op", S3LoadSample(200), eS3_error_none);
+    gS3_enabled = 0;
+    expect_int("disabled: no buffer", S3GetBufferDescription(100) == NULL, 1);
+    expect_int("disabled: load is a no-op", S3LoadSample(999), eS3_error_none);
+    expect_int("disabled: release is a no-op", S3ReleaseSound(100), eS3_error_none);
+    gS3_enabled = 1;
+
+    expect_int("release unknown id", S3ReleaseSound(999), eS3_error_bad_id);
+    expect_int("release midi (no channels)", S3ReleaseSound(200), eS3_error_none);
+    expect_int("release sample", S3ReleaseSound(100), eS3_error_none);
+    expect_int("buffer dropped", sample->buffer_description == NULL, 1);
+    expect_int("releasing again reports 0", S3ReleaseSound(100), 0);
+    ids[0] = 300;
+    ids[1] = 999;
+    S3ReleaseSoundList(ids, 2);
+    expect_int("release list drops listed samples", sample2->buffer_description == NULL, 1);
+    (void)midi;
+
+    head = mk_desc(400, 0, 0, 0);
+    expect_int("root is the newest descriptor", gS3_state.root_descriptor == head, 1);
+    fresh = S3CreateDescriptor();
+    expect_int("created descriptor linked after root", head->next == fresh && fresh->prev == head, 1);
+    expect_int("created descriptor becomes root", gS3_state.root_descriptor == fresh, 1);
+    expect_int("created descriptor zeroed", fresh->sample_id | fresh->type | fresh->flags | (fresh->next != NULL), 0);
+
+    expect_int("low-memory fopen is a stub returning NULL", S3_low_memory_fopen("any", "rb") == NULL, 1);
+}
+
+/* Soundbank text reader: whitespace skipping, filename extraction and full entry parsing, including the
+ * "0 means 1.0" pitch/speed default (stored as 0x10000, not an arbitrary constant). */
+static void test_soundbank_reader(void) {
+    tS3_soundbank_read_ctx ctx;
+    char text1[] = "// comment\n  \n-5 tail\n";
+    char text2[] = "wave/a.wav rest";
+    char text3[] = " leading";
+    char bank[] =
+        "1234\t\t// id\n"
+        "0,0\n"
+        "engine.wav\t// file\n"
+        "50\n"
+        "3\n"
+        "100,200\n"
+        "0,0\n"
+        "0.5,2.0\n"
+        "0\n"
+        "2\n"
+        "7\n"
+        "8\n"
+        "// next entry\n"
+        "2000\n"
+        "2,0\n"
+        "cda9.wav\n"
+        "10\n"
+        "0\n"
+        "-1,-1\n"
+        "0,0\n"
+        "0,0\n"
+        "0\n"
+        "0\n";
+    char* path = NULL;
+    tS3_descriptor* d1;
+    tS3_descriptor* d2;
+    tS3_descriptor* head;
+
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.data = text1;
+    ctx.data_len = (int)strlen(text1);
+    S3SoundBankReaderSkipWhitespace(&ctx);
+    expect_str("skips comment and blank lines", ctx.data, "-5 tail\n");
+    expect_int("counts skipped lines", ctx.nlines, 2);
+    ctx.data = text1 + strlen(text1);
+    ctx.data_len = 0;
+    S3SoundBankReaderSkipWhitespace(&ctx);
+    expect_int("empty buffer is untouched", ctx.data == text1 + strlen(text1), 1);
+
+    s3_reset();
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.data = text2;
+    ctx.data_len = (int)strlen(text2);
+    expect_int("filename read", S3SoundBankReaderReadFilename(&path, &ctx, "SOUND/"), 1);
+    expect_str("filename prefixed with directory", path, "SOUND/wave/a.wav");
+    expect_str("reader stops at whitespace", ctx.data, " rest");
+    S3MemFree(path);
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.data = text3;
+    ctx.data_len = (int)strlen(text3);
+    expect_int("empty filename fails", S3SoundBankReaderReadFilename(&path, &ctx, "SOUND/"), 0);
+
+    head = mk_desc(1, 0, 0, 0);
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.data = bank;
+    ctx.data_len = (int)strlen(bank);
+    expect_int("first entry parses", S3SoundBankReadEntry(&ctx, "SOUND/", 2), 1);
+    d1 = head->next;
+    expect_int("sample id", d1->sample_id, 1234);
+    expect_int("type", d1->type, 0);
+    expect_int("flags", d1->flags, 0);
+    expect_str("path", d1->path, "SOUND/engine.wav");
+    expect_int("priority", d1->priority, 50);
+    expect_int("repeat rate", d1->repeat_rate, 3);
+    expect_int("min volume", d1->min_volume, 100);
+    expect_int("max volume", d1->max_volume, 200);
+    expect_int("zero min pitch means 1.0", d1->min_pitch, 0x10000);
+    expect_int("zero max pitch means 1.0", d1->max_pitch, 0x10000);
+    expect_int("min speed 0.5", d1->min_speed, 0x8000);
+    expect_int("max speed 2.0", d1->max_speed, 0x20000);
+    expect_int("effects", d1->effects_enabled, 0);
+    expect_int("second low-memory alternative selected by mode 2", d1->low_memory_alternative, 8);
+
+    expect_int("second entry parses", S3SoundBankReadEntry(&ctx, "SOUND/", 0), 1);
+    d2 = d1->next;
+    expect_int("second sample id", d2->sample_id, 2000);
+    expect_int("CDA type", d2->type, 2);
+    expect_str("CDA tracks have no directory prefix", d2->path, "cda9.wav");
+    expect_int("no alternative selected", d2->low_memory_alternative, -1);
+    expect_int("negative volumes preserved", d2->min_volume, -1);
+    expect_int("zero speed means 1.0", d2->min_speed, 0x10000);
+
+    expect_int("end of bank fails", S3SoundBankReadEntry(&ctx, "SOUND/", 0), 0);
+}
+
+/* S3SetSampleFilterCallbacks / S3ExecuteSampleFilterFuncs: the enable/disable filter hooks fire once per
+ * descriptor state change. */
+static int g_filter_enable_calls;
+static int g_filter_disable_calls;
+static int g_filter_last_tag;
+
+static void C2_HOOK_FASTCALL filter_enable(tS3_effect_tag pEffect, tS3_sound_tag pTag) {
+    (void)pEffect;
+    g_filter_enable_calls++;
+    g_filter_last_tag = pTag;
+}
+
+static void C2_HOOK_FASTCALL filter_disable(tS3_effect_tag pEffect, tS3_sound_tag pTag) {
+    (void)pEffect;
+    g_filter_disable_calls++;
+    g_filter_last_tag = pTag;
+}
+
+static void test_sample_filters(void) {
+    tS3_channel c;
+    tS3_descriptor d;
+
+    s3_reset();
+    memset(&c, 0, sizeof(c));
+    memset(&d, 0, sizeof(d));
+    c.descriptor = &d;
+    c.tag = 0x777;
+    g_filter_enable_calls = g_filter_disable_calls = 0;
+
+    S3SetSampleFilterCallbacks(filter_enable, NULL);
+    expect_int("effects enabled", gS3_effects_enabled, 1);
+    expect_int("disable defaults to the enable callback", gS3_sample_filter_disable_func == filter_enable, 1);
+    S3SetSampleFilterCallbacks(filter_enable, filter_disable);
+    expect_int("explicit disable callback", gS3_sample_filter_disable_func == filter_disable, 1);
+
+    S3ExecuteSampleFilterFuncs(&c);
+    expect_int("enable fires", g_filter_enable_calls, 1);
+    expect_int("callback gets the tag", g_filter_last_tag, 0x777);
+    expect_int("descriptor marked", d.effects_enabled, 1);
+    S3ExecuteSampleFilterFuncs(&c);
+    expect_int("enable fires once", g_filter_enable_calls, 1);
+
+    S3SetSampleFilterCallbacks(NULL, NULL);
+    expect_int("NULL enable disables effects", gS3_effects_enabled, 0);
+    S3ExecuteSampleFilterFuncs(&c);
+    /* A NULL disable callback falls back to the (unchanged) enable callback, so it is that one that fires. */
+    expect_int("fallback disable callback fires", g_filter_enable_calls, 2);
+    expect_int("explicit disable callback not used", g_filter_disable_calls, 0);
+    expect_int("descriptor unmarked", d.effects_enabled, 0);
+    S3SetSampleFilterCallbacks(filter_enable, filter_disable);
+    S3SetSampleFilterCallbacks(NULL, filter_disable);
+    S3ExecuteSampleFilterFuncs(&c);
+    expect_int("effects stay off with no enable callback", g_filter_disable_calls, 0);
+    c.descriptor->effects_enabled = 1;
+    S3ExecuteSampleFilterFuncs(&c);
+    expect_int("explicit disable callback fires", g_filter_disable_calls, 1);
+    gS3_sample_filter_func = NULL;
+    gS3_sample_filter_disable_func = NULL;
+}
+
+/* Builds an ambient-capable test source/outlet/descriptor fixture shared by the 3D start/bind/update tests. */
+static tS3_descriptor* setup_ambient_fixture(tS3_outlet** pOutlet, tS3_sound_source** pSource) {
+    tS3_descriptor* d;
+
+    s3_reset();
+    *pOutlet = mk_outlet(1);
+    d = mk_desc(100, 0, 0, 1000);
+    *pSource = s3_alloc(sizeof(tS3_sound_source));
+    return d;
+}
+
+/* S3BindAmbientSoundToOutlet: error codes, parameter normalisation and the freshly-bound source state. */
+static void test_bind_ambient(void) {
+    tS3_outlet* o;
+    tS3_sound_source* s;
+    tS3_descriptor* midi;
+
+    setup_ambient_fixture(&o, &s);
+    midi = mk_desc(200, 1, 0, 0);
+    (void)midi;
+
+    expect_int("NULL source", S3BindAmbientSoundToOutlet(o, 100, NULL, 400.f, 10, 1, 100, 0, 0), eS3_error_nonexistant_source);
+    expect_int("unknown sound", S3BindAmbientSoundToOutlet(o, 999, s, 400.f, 10, 1, 100, 0, 0), eS3_error_bad_id);
+    expect_int("non-sample sound is accepted but ignored", S3BindAmbientSoundToOutlet(o, 200, s, 400.f, 10, 1, 100, 0, 0), eS3_error_none);
+    expect_int("ignored sound leaves source alone", s->ambient | s->sound_id, 0);
+
+    expect_int("bind succeeds", S3BindAmbientSoundToOutlet(o, 100, s, 400.f, 1500, 4, 300, -1, -5), eS3_error_none);
+    expect_int("ambient", s->ambient, 1);
+    expect_int("outlet", s->bound_outlet == o, 1);
+    expect_int("sound id", s->sound_id, 100);
+    expect_int("volume clamps to 255", s->volume, 255);
+    expect_near("max distance (squared)", s->max_distance_sq, 400.0);
+    expect_int("period", s->period, 1500);
+    expect_int("negative pitch means 1.0", s->pitch, 0x10000);
+    expect_int("negative speed means 1.0", s->speed, 0x10000);
+    expect_int("repeats", s->ambient_repeats, 4);
+    expect_int("first play is due immediately", s->time_since_last_played, 1500);
+    expect_int("no channel yet", (s->channel != NULL) | s->tag, 0);
+
+    S3BindAmbientSoundToOutlet(o, 100, s, 100.f, 0, -3, -1, 0x18000, 0x8000);
+    expect_int("negative volume defaults to 128", s->volume, 128);
+    expect_int("non-positive repeats become 0", s->ambient_repeats, 0);
+    expect_int("explicit pitch kept", s->pitch, 0x18000);
+    expect_int("explicit speed kept", s->speed, 0x8000);
+
+    gS3_enabled = 0;
+    s->volume = 5;
+    expect_int("disabled bind is a no-op", S3BindAmbientSoundToOutlet(o, 100, s, 1.f, 1, 1, 77, 1, 1), eS3_error_none);
+    expect_int("disabled leaves the source", s->volume, 5);
+}
+
+/* S3UpdateSoundSource: -1 means "leave alone", clamps, pitch/repeats/distance propagation to a bound channel and
+ * the volume==0 teardown S3Service relies on. */
+static void test_update_sound_source(void) {
+    tS3_outlet* o;
+    tS3_sound_source* s;
+    tS3_descriptor* d;
+    tS3_channel* c;
+
+    d = setup_ambient_fixture(&o, &s);
+
+    S3UpdateSoundSource(NULL, -1, s, 400.f, 1000, 3, 300, 0, -1);
+    expect_near("max distance set", s->max_distance_sq, 400.0);
+    expect_int("period set", s->period, 1000);
+    expect_int("repeats set", s->ambient_repeats, 3);
+    expect_int("volume clamped", s->volume, 255);
+    expect_int("pitch <= 0 resets to 1.0", s->pitch, 0x10000);
+    expect_int("speed -1 leaves it", s->speed, 0);
+
+    S3UpdateSoundSource(NULL, -1, s, -1.f, -1, -1, -1, -1, -1);
+    expect_near("all -1: distance kept", s->max_distance_sq, 400.0);
+    expect_int("all -1: period kept", s->period, 1000);
+    expect_int("all -1: volume kept", s->volume, 255);
+    S3UpdateSoundSource(NULL, -1, s, -1.f, -1, -7, -5, -1, -9);
+    expect_int("negative repeats clamp to 0", s->ambient_repeats, 0);
+    expect_int("negative volume clamps to 0", s->volume, 0);
+    expect_int("negative speed resets to 1.0", s->speed, 0x10000);
+
+    s->volume = 50;
+    S3UpdateSoundSource(NULL, 9999, s, -1.f, -1, -1, 10, -1, -1);
+    expect_int("unknown sound id aborts the update", s->volume, 50);
+    S3UpdateSoundSource(NULL, 100, s, -1.f, -1, -1, 10, -1, -1);
+    expect_int("known sound id selects it", s->sound_id, 100);
+    expect_int("and applies the update", s->volume, 10);
+
+    gS3_enabled = 0;
+    S3UpdateSoundSource(NULL, -1, s, -1.f, -1, -1, 99, -1, -1);
+    expect_int("disabled: no-op", s->volume, 10);
+    gS3_enabled = 1;
+    S3UpdateSoundSource(NULL, -1, NULL, -1.f, -1, -1, 99, -1, -1);
+
+    /* With a bound channel the changes propagate to it. */
+    c = mk_channel(o);
+    c->active = 1;
+    c->tag = 0x101;
+    c->descriptor = d;
+    c->sound_source_ptr = s;
+    s->channel = c;
+    s->tag = 0x101;
+    S3UpdateSoundSource(NULL, -1, s, 900.f, -1, 6, 120, 0x20000, -1);
+    expect_near("channel max distance", c->max_distance_squared, 900.0);
+    expect_int("channel repetitions", c->repetitions, 6);
+    expect_int("channel volume", c->volume_multiplier, 120);
+    expect_int("channel source rate follows pitch", c->source_rate, 2000);
+    expect_int("channel stays bound", s->channel == c && s->tag == 0x101, 1);
+
+    /* Volume 0 (what S3Service passes when an ambient channel dies) silences and unbinds. */
+    S3UpdateSoundSource(NULL, -1, s, -1.f, -1, -1, 0, -1, -1);
+    expect_int("source volume 0", s->volume, 0);
+    expect_int("source unbound", (s->channel != NULL) | s->tag, 0);
+    expect_int("channel queued for service", c->needs_service, 1);
+    expect_int("channel no longer spatial", c->spatial_sound, 0);
+}
+
+/* S3StartSound3D / S3UpdateSourcePosition start paths that stay out of range (so no audio device is touched):
+ * they still leave the computed channel template behind, which pins the pitch/speed rate scaling. */
+static void test_3d_start_rate_scaling(void) {
+    tS3_outlet* o;
+    tS3_sound_source* s;
+    tS3_descriptor* d;
+    br_vector3 far_pos;
+    br_vector3 vel;
+    tS3_vector3 far_s3;
+
+    d = setup_ambient_fixture(&o, &s);
+    BrVector3Set(&far_pos, 1000.f, 0.f, 0.f);
+    BrVector3Set(&vel, 0.f, 0.f, 0.f);
+
+    expect_int("unknown sound", S3StartSound3D(o, 999, &far_pos, &vel, 1, 100, -1, -1), 0);
+    expect_int("last error is bad_id", (int)gS3_last_error, eS3_error_bad_id);
+    gS3_enabled = 0;
+    expect_int("disabled", S3StartSound3D(o, 100, &far_pos, &vel, 1, 100, -1, -1), 0);
+    gS3_enabled = 1;
+    d->type = 1;
+    expect_int("non-sample sound", S3StartSound3D(o, 100, &far_pos, &vel, 1, 100, -1, -1), 0);
+    d->type = 0;
+
+    /* pitch 1.2349 -> int(1234.89) = 1234, THEN speed 3.0 -> 3702 (scaling the untruncated 1234.89 would give 3704). */
+    expect_int("out of range returns 0", S3StartSound3D(o, 100, &far_pos, &vel, 1, 300, 80929, 0x30000), 0);
+    expect_int("rate = pitch, truncate, speed", gS3_channel_template.rate, 3702);
+    expect_int("source rate matches", gS3_channel_template.source_rate, 3702);
+    expect_int("volume clamped to 255", gS3_channel_template.source_volume, 255);
+    expect_near("range is 150 squared units", gS3_channel_template.max_distance_squared, 150.0);
+
+    o->independent_pitch = 1;
+    S3StartSound3D(o, 100, &far_pos, &vel, 1, 100, 80929, 0x30000);
+    expect_int("independent-pitch outlets ignore speed", gS3_channel_template.rate, 1234);
+    o->independent_pitch = 0;
+    S3StartSound3D(o, 100, &far_pos, &vel, 1, 100, -1, -1);
+    expect_int("-1 pitch/speed mean 1.0", gS3_channel_template.rate, 1000);
+
+    /* The ambient restart path computes the rate the same way. */
+    far_s3.x = 1000.f;
+    far_s3.y = far_s3.z = 0.f;
+    s->ambient = 1;
+    s->bound_outlet = o;
+    s->sound_id = 100;
+    s->pitch = 80929;
+    s->speed = 0x30000;
+    s->volume = 90;
+    s->max_distance_sq = 150.f;
+    s->position_ptr = &far_s3;
+    s->brender_vector = 0;
+    s->tag = 5;
+    expect_int("ambient out of range returns 0", S3UpdateSourcePosition(s), 0);
+    expect_int("ambient rate", gS3_channel_template.rate, 3702);
+    expect_int("ambient volume", gS3_channel_template.source_volume, 90);
+    expect_int("source left unbound", (s->channel != NULL) | s->tag, 0);
+    expect_near("previous position seeded from the source", gS3_channel_template.prev_position.x, 1000.0);
+
+    expect_int("NULL source", S3UpdateSourcePosition(NULL), 0);
+    s->ambient = 0;
+    s->tag = 7;
+    expect_int("non-ambient source untouched path", S3UpdateSourcePosition(s), 0);
+    expect_int("non-ambient source is unbound", s->tag, 0);
+    s->ambient = 1;
+    s->sound_id = 999;
+    expect_int("bad id", S3UpdateSourcePosition(s), 0);
+    expect_int("bad id recorded", (int)gS3_last_error, eS3_error_bad_id);
+    s->sound_id = 100;
+    d->buffer_description = NULL;
+    expect_int("unloaded sample", S3UpdateSourcePosition(s), eS3_error_nonexistant_source);
+}
+
+/* S3StartSound: only the failure paths that need no audio device. */
+static void test_start_sound_failures(void) {
+    tS3_outlet* o;
+    tS3_outlet* empty;
+
+    s3_reset();
+    o = mk_outlet(1);
+    empty = mk_outlet(2);
+    mk_desc(100, 0, 0, 1000);
+    expect_int("NULL outlet", S3StartSound(NULL, 100), 0);
+    expect_int("NULL outlet error", (int)gS3_last_error, eS3_error_bad_id);
+    gS3_last_error = eS3_error_none;
+    expect_int("unknown sound", S3StartSound(o, 999), 0);
+    expect_int("unknown sound error", (int)gS3_last_error, eS3_error_bad_id);
+    expect_int("no channels to allocate", S3StartSound(empty, 100), 0);
+    expect_int("channel alloc error", (int)gS3_last_error, eS3_error_channel_alloc);
+    gS3_enabled = 0;
+    expect_int("disabled", S3StartSound(o, 100), 0);
+}
+
+/* Outlet-level controls: volume clamp, S3SetVolume fan-out, active channel counting, stopping, S3StopSound. */
+static void test_outlet_controls(void) {
+    tS3_outlet* o1;
+    tS3_outlet* o2;
+    tS3_channel* a;
+    tS3_channel* b;
+    tS3_channel* c;
+    tS3_descriptor* d;
+
+    s3_reset();
+    o1 = mk_outlet(1);
+    o2 = mk_outlet(2);
+    d = mk_desc(100, 0, 0, 1000);
+    a = mk_channel(o1);
+    b = mk_channel(o1);
+    c = mk_channel(o2);
+
+    expect_int("zero active channels", S3CountActiveChannels(o1), 0);
+    a->active = 1;
+    b->active = 1;
+    c->active = 1;
+    a->tag = 0x101;
+    b->tag = 0x201;
+    c->tag = 0x102;
+    a->descriptor = b->descriptor = c->descriptor = d;
+    a->spatial_sound = 1;
+    expect_int("two active channels", S3CountActiveChannels(o1), 2);
+    gS3_enabled = 0;
+    expect_int("disabled count", S3CountActiveChannels(o1), 0);
+    expect_int("disabled stop", S3StopOutletSound(o1), 0);
+    expect_int("disabled leaves channels", a->needs_service, 0);
+    gS3_enabled = 1;
+
+    S3SetOutletVolume(o1, 400);
+    expect_int("outlet volume clamps high", o1->volume, 255);
+    S3SetOutletVolume(o1, 3);
+    expect_int("outlet volume clamps low", o1->volume, 10);
+    expect_int("NULL outlet volume", S3SetOutletVolume(NULL, 50), 0);
+    S3SetVolume(-20);
+    expect_int("global volume fans out (clamped to 0, then 10)", o2->volume, 10);
+    S3SetVolume(128);
+    expect_int("global volume o1", o1->volume, 128);
+    expect_int("global volume o2", o2->volume, 128);
+
+    expect_int("stop outlet", S3StopOutletSound(o1), 0);
+    expect_int("spatial flag cleared", a->spatial_sound, 0);
+    expect_int("channels queued for service", a->needs_service & b->needs_service, 1);
+    expect_int("other outlet untouched", c->needs_service, 0);
+    expect_int("stop all", S3StopAllOutletSounds(), 0);
+    expect_int("other outlet stopped", c->needs_service, 1);
+
+    c->needs_service = 0;
+    expect_int("S3StopSound(0)", S3StopSound(0), eS3_error_bad_stag);
+    expect_int("S3StopSound(unknown)", S3StopSound(0x999), eS3_error_bad_stag);
+    expect_int("S3StopSound(tag)", S3StopSound(0x102), eS3_error_none);
+    expect_int("stopped channel reserved for service", c->needs_service, 1);
+    expect_int("stopped channel muted", c->source_volume, 0);
+    expect_int("stopped channel reason", c->termination_reason, eS3_tr_stopped);
+}
+
+/* S3Service: needs_service channels are retired (tag cleared except for MIDI), the cockpit flag is latched even when
+ * disabled, and a moved-things call refreshes the listener vectors. S3ServiceChannel/S3SoundStillPlaying report
+ * "not playing" for channels without a device voice. */
+static void test_service(void) {
+    tS3_outlet* o;
+    tS3_channel* sample;
+    tS3_channel* midi;
+    tS3_channel* idle;
+    tS3_descriptor* d;
+    br_vector3 listener;
+
+    s3_reset();
+    o = mk_outlet(1);
+    d = mk_desc(100, 0, 0, 1000);
+    sample = mk_channel(o);
+    midi = mk_channel(o);
+    idle = mk_channel(o);
+    sample->active = 1;
+    sample->needs_service = 1;
+    sample->tag = 0x101;
+    sample->descriptor = d;
+    midi->type = 1;
+    midi->active = 1;
+    midi->needs_service = 1;
+    midi->tag = 0x201;
+    midi->descriptor = d;
+    idle->tag = 0x301;
+
+    gS3_enabled = 0;
+    S3Service(1, 0);
+    expect_int("disabled still latches the cockpit flag", gS3_inside_cockpit, 1);
+    expect_int("disabled does not retire channels", sample->needs_service, 1);
+    gS3_enabled = 1;
+
+    BrVector3Set(&listener, 3.f, 0.f, 0.f);
+    gS3_listener_pos_ptr = &listener;
+    gS3_listener_pos_is_brender = 1;
+    S3Service(0, 1);
+    expect_int("cockpit flag follows the argument", gS3_inside_cockpit, 0);
+    expect_int("sample channel retired", sample->active | sample->needs_service | sample->tag, 0);
+    expect_int("MIDI channel retired", midi->active | midi->needs_service, 0);
+    expect_int("MIDI tag survives", midi->tag, 0x201);
+    expect_int("idle channel untouched", idle->tag, 0x301);
+    expect_near("things-moved refreshes the listener", gS3_listener_position_now.v[0], 3.0);
+
+    S3Service(0, 2);
+    expect_near("things-moved == 2 skips the refresh", gS3_listener_position_now.v[0], 3.0);
+
+    sample->type = 0;
+    expect_int("sample without voice is not playing", S3ServiceChannel(sample), 0);
+    sample->type = 2;
+    expect_int("CDA channel not playing without a stream", S3ServiceChannel(sample), 0);
+    sample->type = 77;
+    expect_int("unknown channel type", S3ServiceChannel(sample), 0);
+    sample->type = 0;
+    sample->tag = 0x401;
+    expect_int("still-playing: tag 0", S3SoundStillPlaying(0), 0);
+    expect_int("still-playing: unknown tag", S3SoundStillPlaying(0x999), 0);
+    expect_int("still-playing: no voice", S3SoundStillPlaying(0x401), 0);
+    gS3_enabled = 0;
+    expect_int("still-playing: disabled", S3SoundStillPlaying(0x401), 0);
+    gS3_enabled = 1;
+
+    expect_int("CDA stop returns success", S3StopCDAChannel(sample), 0);
+}
+
+/* common/sound.c leaves: outlet index table, the stubbed hardware query, and the gSound_enabled gating of the
+ * DRS3 -> S3 dispatchers (with S3 itself disabled/empty so no piping or audio is touched). */
+static void test_drs3_dispatch(void) {
+    tS3_outlet* saved[7];
+    tS3_outlet fake[3];
+    tS3_outlet stray;
+    int saved_enabled;
+    tS3_outlet* o;
+    tS3_channel* c;
+    tS3_descriptor* d;
+
+    saved_enabled = gSound_enabled;
+    memcpy(saved, gIndexed_outlets, sizeof(saved));
+    memset(gIndexed_outlets, 0, sizeof(gIndexed_outlets));
+    gIndexed_outlets[1] = &fake[0];
+    gIndexed_outlets[3] = &fake[1];
+    gIndexed_outlets[6] = &fake[2];
+    expect_int("outlet by index", GetOutletFromIndex(3) == &fake[1], 1);
+    expect_int("empty slot", GetOutletFromIndex(2) == NULL, 1);
+    expect_int("index by outlet", GetIndexFromOutlet(&fake[0]), 1);
+    expect_int("index of the last slot", GetIndexFromOutlet(&fake[2]), 6);
+    expect_int("unknown outlet maps to 0", GetIndexFromOutlet(&stray), 0);
+    memcpy(gIndexed_outlets, saved, sizeof(saved));
+
+    gSound_enabled = 0;
+    expect_int("FUN_005648ac is a constant stub", FUN_005648ac(0), 12);
+    expect_int("FUN_004557c0 disabled", FUN_004557c0(0), 0);
+    expect_int("DRS3ReleaseSound disabled", DRS3ReleaseSound(100), 0);
+    expect_int("DRS3StartSound disabled", (int)DRS3StartSound(NULL, 100), 0);
+    expect_int("DRS3StartSound3D disabled", DRS3StartSound3D(NULL, 100, NULL, NULL, 1, 1, 1, 1), 0);
+    expect_int("DRS3StopAllOutletSoundsExceptCDA disabled", DRS3StopAllOutletSoundsExceptCDA(), 0);
+    expect_int("DRS3StartSoundNoPiping disabled", DRS3StartSoundNoPiping(NULL, 100), 0);
+    expect_int("DRS3ChangeVolume disabled", DRS3ChangeVolume(1, 1), 0);
+    expect_int("DRS3StopSound disabled", DRS3StopSound(1), 0);
+    expect_int("DRS3SoundStillPlaying disabled", DRS3SoundStillPlaying(1), 0);
+    expect_int("DRS3SetOutletVolume disabled", DRS3SetOutletVolume(NULL, 1), 0);
+    expect_int("DRS3StopOutletSound disabled", DRS3StopOutletSound(NULL), 0);
+    expect_int("DRS3LoadSample disabled", DRS3LoadSample(1), 0);
+
+    gSound_enabled = 1;
+    expect_int("FUN_004557c0 enabled", FUN_004557c0(0), 12);
+    s3_reset();
+    o = mk_outlet(1);
+    d = mk_desc(100, 0, 0, 1000);
+    c = mk_channel(o);
+    c->active = 1;
+    c->tag = 0x101;
+    c->descriptor = d;
+    expect_int("enabled passes through to S3Release", DRS3ReleaseSound(999), eS3_error_bad_id);
+    expect_int("enabled passes through to S3LoadSample", DRS3LoadSample(999), eS3_error_bad_id);
+    DRS3SetOutletVolume(o, 3);
+    expect_int("DRS3SetOutletVolume reaches the outlet", o->volume, 10);
+    expect_int("DRS3ChangeVolume reaches the channel", DRS3ChangeVolume(0x101, -1), eS3_error_none);
+    expect_int("negative volume means 128", c->volume_multiplier, 128);
+    expect_int("DRS3ChangeVolume unknown tag", DRS3ChangeVolume(0x999, 5), eS3_error_bad_stag);
+    expect_int("DRS3SoundStillPlaying without voice", DRS3SoundStillPlaying(0x101), 0);
+    expect_int("DRS3StartSoundNoPiping unknown sound", DRS3StartSoundNoPiping(o, 999), 0);
+    expect_int("DRS3StopSound reaches the channel", DRS3StopSound(0x101), eS3_error_none);
+    expect_int("channel queued for service", c->needs_service, 1);
+    c->needs_service = 0;
+    expect_int("DRS3StopOutletSound reaches the outlet", DRS3StopOutletSound(o), 0);
+    expect_int("channel stopped", c->needs_service, 1);
+    gSound_enabled = saved_enabled;
+}
+
+/* Reads everything written to a tmpfile back as a string (test fixture, <= 1 KiB). */
+static const char* slurp(FILE* f, char* buf, size_t size) {
+    size_t n;
+
+    fflush(f);
+    rewind(f);
+    n = fread(buf, 1, size - 1, f);
+    buf[n] = '\0';
+    return buf;
+}
+
+/* WriteOutSoundSpec: the textual soundfx block of the special-volume edit-mode save format. */
+static void test_write_out_sound_spec(void) {
+    tSpecial_volume_soundfx_data spec;
+    char buf[1024];
+    FILE* f;
+
+    memset(&spec, 0, sizeof(spec));
+    f = tmpfile();
+    if (f == NULL) {
+        printf("FAIL %s: tmpfile\n", g_test);
+        g_failed = 1;
+        return;
+    }
+    spec.periodicity = kSoundFxPeriodicity_None;
+    WriteOutSoundSpec(f, &spec);
+    expect_str("none", slurp(f, buf, sizeof(buf)), "NONE\t\t\t\t\t// sound time type\n");
+    fclose(f);
+
+    f = tmpfile();
+    spec.periodicity = kSoundFxPeriodicity_Periodic;
+    spec.period = 2500;
+    spec.max_deviation = 32768;
+    spec.count_sound_alternatives = 2;
+    spec.sound_alternatives[0] = 4001;
+    spec.sound_alternatives[1] = 4002;
+    WriteOutSoundSpec(f, &spec);
+    expect_str("periodic", slurp(f, buf, sizeof(buf)),
+        "PERIODIC\t\t\t\t\t// sound time type\n"
+        "2.50\t\t\t\t\t// period\n"
+        "50\t\t\t\t\t// max deviation\n"
+        "2\t\t\t\t\t// num sounds\n"
+        "4001\t\t\t\t\t// sound ID\n"
+        "4002\t\t\t\t\t// sound ID\n");
+    fclose(f);
+
+    f = tmpfile();
+    memset(&spec, 0, sizeof(spec));
+    spec.periodicity = kSoundFxPeriodicity_Random;
+    spec.random.min_gap = 500;
+    spec.random.max_gap = 1250;
+    spec.count_sound_alternatives = 1;
+    spec.sound_alternatives[0] = 77;
+    WriteOutSoundSpec(f, &spec);
+    expect_str("random", slurp(f, buf, sizeof(buf)),
+        "RANDOM\t\t\t\t\t// sound time type\n"
+        "0.50,1.25\t\t\t\t\t// min,max gap\n"
+        "0\t\t\t\t\t// max deviation\n"
+        "1\t\t\t\t\t// num sounds\n"
+        "77\t\t\t\t\t// sound ID\n");
+    fclose(f);
+
+    f = tmpfile();
+    memset(&spec, 0, sizeof(spec));
+    spec.periodicity = kSoundFxPeriodicity_Continuous;
+    WriteOutSoundSpec(f, &spec);
+    expect_str("continuous", slurp(f, buf, sizeof(buf)),
+        "CONTINUOUS\t\t\t\t\t// sound time type\n"
+        "0\t\t\t\t\t// max deviation\n"
+        "0\t\t\t\t\t// num sounds\n");
+    fclose(f);
+}
+
+#if defined(_M_IX86) && defined(C2_HAVE_ASM_WAVE4_F_S3)
+/* Original asm of the Batch 2 leaves (asm_wave4_f_s3.c, from regen_asm_wave4_f_batch2.sh). */
+extern int CALL_ASM_S3CalculatePriority(int pPriority, int pVolumeFactor);
+extern int CALL_ASM_S3GenerateTag(tS3_outlet* pOutlet);
+extern tS3_channel* CALL_ASM_S3GetChannelForTag(int pTag);
+extern void CALL_ASM_S3CalculateRandomizedFields(tS3_channel* chan, tS3_descriptor* desc);
+extern int CALL_ASM_S3Calculate3D(tS3_channel* pChannel, int pAmbient);
+extern void CALL_ASM_S3UpdateListenerVectors(void);
+extern int CALL_ASM_S3IRandomBetween(int pMin, int pMax, int pDefault);
+extern int CALL_ASM_S3IRandomBetweenLog(int pMin, int pMax, int pDefault);
+extern void CALL_ASM_S3SoundBankReaderSkipWhitespace(tS3_soundbank_read_ctx* pContext);
+extern void CALL_ASM_WriteOutSoundSpec(FILE* pF, tSpecial_volume_soundfx_data* pSpec);
+
+/* C-vs-original-asm differential bench. Runs only in an x86 MSVC tree that has CARMA2_HW.EXE (see
+ * regen_asm_wave4_f_batch2.sh); the portable 64-bit build and CI never compile it. */
+static void test_asm_wave4_f_s3(void) {
+    tS3_channel a;
+    tS3_channel b;
+    tS3_descriptor d;
+    tS3_buffer_desc bd;
+    tS3_outlet o;
+    int i;
+    int j;
+    static const float xs[] = { 0.f, 0.3f, 3.f, 10.f, 77.7f, 149.f, 400.f };
+    static const float vs[] = { 0.f, -20.f, 20.f, -1000.f, 1000.f, 0.1f };
+
+    s3_reset();
+    for (i = 0; i < 40; i++) {
+        expect_int("asm priority", CALL_ASM_S3CalculatePriority(i - 5, i * 7 - 90), S3CalculatePriority(i - 5, i * 7 - 90));
+    }
+    memset(&o, 0, sizeof(o));
+    o.id = 5;
+    gS3_tag_seed = 0x300;
+    i = CALL_ASM_S3GenerateTag(&o);
+    gS3_tag_seed = 0x300;
+    expect_int("asm tag", i, S3GenerateTag(&o));
+
+    BrVector3Set(&gS3_listener_left_now, 0.6f, 0.f, 0.8f);
+    BrVector3Set(&gS3_listener_position_now, 1.f, 2.f, 3.f);
+    BrVector3Set(&gS3_listener_vel_now, 1.f, 0.f, 0.f);
+    for (j = 0; j < 2; j++) {
+        gS3_inside_cockpit = j;
+        for (i = 0; i < (int)(sizeof(xs) / sizeof(xs[0])); i++) {
+            int k;
+
+            for (k = 0; k < (int)(sizeof(vs) / sizeof(vs[0])); k++) {
+                int amb;
+
+                for (amb = 0; amb < 2; amb++) {
+                    memset(&a, 0, sizeof(a));
+                    a.max_distance_squared = 22500.f;
+                    a.source_volume = 200;
+                    a.source_rate = 22050;
+                    a.position.x = 1.f + xs[i];
+                    a.position.y = 2.f - xs[i] / 3.f;
+                    a.position.z = 3.f;
+                    a.velocity.x = vs[k];
+                    b = a;
+                    expect_int("asm Calculate3D result", CALL_ASM_S3Calculate3D(&a, amb), S3Calculate3D(&b, amb));
+                    expect_int("asm Calculate3D rate", a.rate, b.rate);
+                    expect_int("asm Calculate3D volume", a.volume_multiplier, b.volume_multiplier);
+                    expect_near("asm Calculate3D pan", a.field_0x28, b.field_0x28);
+                }
+            }
+        }
+    }
+
+    gS3_delta_time = 37;
+    BrVector3Set(&gS3_listener_position_now, 0.1f, 0.7f, -3.3f);
+    BrVector3Set(&gS3_listener_position_old, 0.f, 0.2f, 1.f);
+    CALL_ASM_S3UpdateListenerVectors();
+    {
+        br_vector3 vel_asm = gS3_listener_vel_now;
+        br_vector3 left_asm = gS3_listener_left_now;
+
+        BrVector3Set(&gS3_listener_position_old, 0.f, 0.2f, 1.f);
+        S3UpdateListenerVectors();
+        for (i = 0; i < 3; i++) {
+            expect_near("asm listener velocity", vel_asm.v[i], gS3_listener_vel_now.v[i]);
+            expect_near("asm listener left", left_asm.v[i], gS3_listener_left_now.v[i]);
+        }
+    }
+
+    memset(&d, 0, sizeof(d));
+    memset(&bd, 0, sizeof(bd));
+    bd.sample_rate = 22050;
+    d.buffer_description = &bd;
+    d.min_volume = 10;
+    d.max_volume = 90;
+    d.min_pitch = 0x8000;
+    d.max_pitch = 0x18000;
+    for (i = 0; i < 50; i++) {
+        memset(&a, 0, sizeof(a));
+        a.field_0x28 = 0.5f;
+        b = a;
+        srand(i + 1);
+        CALL_ASM_S3CalculateRandomizedFields(&a, &d);
+        srand(i + 1);
+        S3CalculateRandomizedFields(&b, &d);
+        expect_int("asm randomized volume", a.source_volume, b.source_volume);
+        expect_int("asm randomized rate", a.rate, b.rate);
+        expect_near("asm randomized pan", a.field_0x28, b.field_0x28);
+        srand(i + 1);
+        j = CALL_ASM_S3IRandomBetween(5, 500, 9);
+        srand(i + 1);
+        expect_int("asm IRandomBetween", j, S3IRandomBetween(5, 500, 9));
+        srand(i + 1);
+        j = CALL_ASM_S3IRandomBetweenLog(0x10000, 0x40000, 1000);
+        srand(i + 1);
+        expect_int("asm IRandomBetweenLog", j, S3IRandomBetweenLog(0x10000, 0x40000, 1000));
+    }
+}
+#endif
+
+typedef struct {
+    const char* name;
+    void (*fn)(void);
+} tTest;
+
+static const tTest g_tests[] = {
+    { "listener_vectors", test_listener_vectors },
+    { "3d_environment", test_3d_environment },
+    { "calculate_3d", test_calculate_3d },
+    { "priority_and_tags", test_priority_and_tags },
+    { "allocate_channel", test_allocate_channel },
+    { "unbind_and_release_outlet", test_unbind_and_release_outlet },
+    { "sound_source_lifecycle", test_sound_source_lifecycle },
+    { "random_ranges", test_random_ranges },
+    { "randomized_fields", test_randomized_fields },
+    { "sample_and_descriptors", test_sample_and_descriptors },
+    { "soundbank_reader", test_soundbank_reader },
+    { "sample_filters", test_sample_filters },
+    { "bind_ambient", test_bind_ambient },
+    { "update_sound_source", test_update_sound_source },
+    { "3d_start_rate_scaling", test_3d_start_rate_scaling },
+    { "start_sound_failures", test_start_sound_failures },
+    { "outlet_controls", test_outlet_controls },
+    { "service", test_service },
+    { "drs3_dispatch", test_drs3_dispatch },
+    { "write_out_sound_spec", test_write_out_sound_spec },
+#if defined(_M_IX86) && defined(C2_HAVE_ASM_WAVE4_F_S3)
+    { "asm_wave4_f_s3", test_asm_wave4_f_s3 },
+#endif
+};
+
+int main(int argc, char** argv) {
+    size_t i;
+    int ran = 0;
+    int total_failed = 0;
+
+    BrV1dbBeginWrapper_Float();
+    for (i = 0; i < sizeof(g_tests) / sizeof(g_tests[0]); i++) {
+        if (argc > 1 && strstr(g_tests[i].name, argv[1]) == NULL) {
+            continue;
+        }
+        g_test = g_tests[i].name;
+        g_failed = 0;
+        g_tests[i].fn();
+        printf("%s %s\n", g_failed ? "FAIL" : "ok  ", g_test);
+        total_failed |= g_failed;
+        ran++;
+    }
+    printf("%d test(s), %s\n", ran, total_failed ? "FAILED" : "all passed");
+    return total_failed;
+}
