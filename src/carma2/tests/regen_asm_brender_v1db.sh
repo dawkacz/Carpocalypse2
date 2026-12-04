@@ -101,6 +101,10 @@ extra_decls = (
 )
 src = src.replace("\r\n__declspec(naked) void ASM_BrActorSearchMany", "\r\n" + extra_decls + "__declspec(naked) void ASM_BrActorSearchMany", 1)
 
+# v1db is data that the asm also takes the `offset` of, so the extractor declares it as a function; VS
+# 2019 / 2022 x86 then crashes (C1001) on `mov cx, word ptr [v1db+0x94]`.
+src = src.replace("void v1db(void);", "extern char v1db[];")
+
 # Keep the jump-table relocator's name unique across suites.
 src = src.replace("ASM_RelocateJumpTables", "ASM_BrV1dbRelocateJumpTables")
 

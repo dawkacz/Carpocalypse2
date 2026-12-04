@@ -1215,8 +1215,8 @@ static void test_portable_adjust_smoke_column(void) {
 /* DoSmokeColumn: a plain column sits at its vertex transformed by its own actor (then 0.03 lower) and is
  * upright; a car column follows the car's vertex, flips `upright` with hysteresis on the car's up axis
  * (above +0.1 up, below -0.1 down, in between unchanged) and, when upside down, takes its height from the
- * car's bounding box; the cockpit view of a local human car re-projects the point through the column's
- * actor. */
+ * car's bounding box; in the cockpit view of a local human car a vertex behind the driver (+0.2) is
+ * re-projected through the car's actor and any other one is lowered by 0.07. */
 static void test_portable_do_smoke_column(void) {
     tPSWorld* w = NewHandWorld();
     br_vector3 ret;
@@ -1268,9 +1268,13 @@ static void test_portable_do_smoke_column(void) {
     w->car.driver = eDriver_local_human;
     w->car.driver_z_offset = 5.f;
     DoSmokeColumn(1, 16, &ret);
-    ExpectNear("cockpit view: re-projected through the column actor", ret.v[0], 11.0, 1e-5);
-    ExpectNear("cockpit view: column x", col->pos.v[0], 21.0, 1e-5);
-    ExpectNear("cockpit view: column z", col->pos.v[2], 63.0, 1e-5);
+    ExpectNear("cockpit view: re-projected through the car's actor", ret.v[0], 6.0, 1e-5);
+    ExpectNear("cockpit view: column x", col->pos.v[0], 16.0, 1e-5);
+    ExpectNear("cockpit view: column z", col->pos.v[2], 33.0, 1e-5);
+
+    w->car.driver_z_offset = 1.f;
+    DoSmokeColumn(1, 16, &ret);
+    ExpectNear("cockpit view, ahead of the driver: lowered", ret.v[1], 2.0 - 0.07, 1e-5);
     free(w);
 }
 

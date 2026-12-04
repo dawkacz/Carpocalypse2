@@ -635,11 +635,9 @@ static void test_asm_section_node_points(void) {
 }
 
 static void Build_TopUp(tAIWorld* w) {
+    /* No empty routes here: the original reads next_sections[-1] on one, while the C port returns early
+     * on purpose (covered by the portable test). */
     BuildAIWorld(w);
-    /* the route's first section must exist: TopUpRandomRoute returns early on an empty route */
-    if (RandI(0, 19) == 0) {
-        w->opp.nnext_sections = 0;
-    }
 }
 static void Run_TopUp(tAIWorld* w, int pAsm) {
     if (pAsm) {
@@ -861,8 +859,8 @@ static tAIWorld* NewHandWorld(void) {
     return w;
 }
 
-/* CalcNegativeXVector returns pLength * normalise(path x up): for a path along +z the "negative x" vector
- * is -x (the cross product (0,0,1) x (0,1,0) = (-1,0,0)), for a path along +x it is +z, and it scales
+/* CalcNegativeXVector returns pLength * normalise(up x path), as the original asm does: for a path along
+ * +z the result is +x (the cross product (0,1,0) x (0,0,1) = (1,0,0)), for a path along +x it is -z, and it scales
  * linearly with pLength. A zero-length path leaves the unnormalised zero vector (no NaN). */
 static void test_portable_negative_x_vector(void) {
     br_vector3 out;
@@ -872,14 +870,14 @@ static void test_portable_negative_x_vector(void) {
     BrVector3Set(&a, 1.f, 0.f, 2.f);
     BrVector3Set(&b, 1.f, 0.f, 12.f);
     CalcNegativeXVector(&out, &a, &b, 3.f);
-    ExpectNear("along +z: x", out.v[0], -3.0, 1e-5);
+    ExpectNear("along +z: x", out.v[0], 3.0, 1e-5);
     ExpectNear("along +z: y", out.v[1], 0.0, 1e-5);
     ExpectNear("along +z: z", out.v[2], 0.0, 1e-5);
 
     BrVector3Set(&b, 11.f, 0.f, 2.f);
     CalcNegativeXVector(&out, &a, &b, 2.f);
     ExpectNear("along +x: x", out.v[0], 0.0, 1e-5);
-    ExpectNear("along +x: z", out.v[2], 2.0, 1e-5);
+    ExpectNear("along +x: z", out.v[2], -2.0, 1e-5);
 
     BrVector3Set(&b, 4.f, 3.f, 6.f);
     CalcNegativeXVector(&out, &a, &b, 5.f);
@@ -1136,11 +1134,11 @@ static void test_portable_corner_speed_limit(void) {
     ExpectNear("a limit above the desired speed never raises it", desired, 5.0, 1e-3);
 }
 
-/* FindNearestGeneralSection picks the nearest road *node* (and its section); when a node wins, the
- * intersection is that node's position. Regression for a port bug: the C indexed the node array with the
- * section number instead of the node number (the original uses the nearest node, ebp), which only agrees
- * when the two indices happen to be equal. The fixture puts the nearest node (2) on section 1, so the two
- * differ. The direction is the unit vector from the section's first node to its second and the distance
+/* FindNearestGeneralSection takes the road segment nearest to the point, or a *node* when that is strictly
+ * closer than every segment (so only beyond the segments' ends); then the intersection is that node's
+ * position. Regressions: the C ranked segments by the distance to their first node instead of to the
+ * segment, and indexed the node array with the section number instead of the node number (the original
+ * uses the nearest node, ebp). The fixture puts the nearest node (2) on section 1, so the two differ. The direction is the unit vector from the section's first node to its second and the distance
  * is measured to the intersection. With a car the search runs over its trail and the result is offset by
  * 15000. */
 static void test_portable_find_nearest_general_section(void) {
@@ -1160,6 +1158,13 @@ static void test_portable_find_nearest_general_section(void) {
 
     BrVector3Set(&where, 58.f, 0.f, 41.f);
     section = FindNearestGeneralSection(NULL, &where, &dir, &hit, &dist);
+    ExpectInt("a point beside section 1", section, 1);
+    ExpectNear("intersection is the foot on the segment: x", hit.v[0], 58.0, 1e-3);
+    ExpectNear("distance to the segment", dist, 1.0, 1e-3);
+
+    /* past the road's end: node 2 wins */
+    BrVector3Set(&where, 62.f, 0.f, 41.f);
+    section = FindNearestGeneralSection(NULL, &where, &dir, &hit, &dist);
     ExpectInt("section holding the nearest node", section, 1);
     ExpectNear("intersection is node 2: x", hit.v[0], 60.0, 1e-3);
     ExpectNear("intersection is node 2: z", hit.v[2], 40.0, 1e-3);
@@ -1167,7 +1172,7 @@ static void test_portable_find_nearest_general_section(void) {
     ExpectNear("direction z", dir.v[2], 0.0, 1e-4);
     ExpectNear("distance to the intersection", dist, sqrt(5.0), 1e-3);
 
-    BrVector3Set(&where, 1.f, 0.f, 3.f);
+    BrVector3Set(&where, 1.f, 0.f, -3.f);
     section = FindNearestGeneralSection(NULL, &where, &dir, &hit, &dist);
     ExpectInt("a point by node 0 is on section 0", section, 0);
     ExpectNear("intersection is node 0: z", hit.v[2], 0.0, 1e-3);

@@ -16,7 +16,8 @@ void PDGetMicroseconds(void);
 void PDGetTotalTime(void);
 void PDSetPalette(void);
 void _ftol(void);
-void floor(void);
+double __cdecl floor(double);
+#pragma function(floor)
 extern char gBack_screen[];
 extern char gCountdown[];
 extern char gCurrent_graf_data[];

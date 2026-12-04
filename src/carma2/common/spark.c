@@ -6076,12 +6076,15 @@ void C2_NAKED C2_HOOK_FASTCALL DoSmokeColumn(int i, tU32 pTime, br_vector3* pRet
         pRet_car_pos->v[2] = column->core.car_actor->model->prepared->groups->vertices[column->vertex_index].p.v[2];
     }
     if (column->core.field_0x0 == 1 && gProgram_state.cockpit_on && column->core.car != NULL
-            && column->core.car->driver == eDriver_local_human
-            && column->core.car->driver_z_offset > pRet_car_pos->v[2]) { /* x86 car+0x484 */
-        BrMatrix34ApplyP(pRet_car_pos, &column->core.car_actor->model->prepared->groups->vertices[column->vertex_index].p,
-            &column->core.car_actor->t.t.mat);
-    } else {
-        pRet_car_pos->v[1] -= 0.0f;
+            && column->core.car->driver == eDriver_local_human) {
+        /* Seen from the cockpit: a vertex behind the driver is placed through the car's actor, one at or
+         * ahead of the driver is only lowered. */
+        if (column->core.car->driver_z_offset - gDOUBLE_0058b0f0 > pRet_car_pos->v[2]) { /* x86 car+0x484 */
+            BrMatrix34ApplyP(pRet_car_pos, &column->core.car->car_actor->model->prepared->groups->vertices[column->vertex_index].p,
+                &column->core.car->car_actor->t.t.mat);
+        } else {
+            pRet_car_pos->v[1] = (br_scalar)(pRet_car_pos->v[1] - gDOUBLE_0058b0f8);
+        }
     }
     if (column->upright == 0) {
         pRet_car_pos->v[1] = column->core.car->collision_info->shape->common.bb.min.v[1] * 0.14492754f;

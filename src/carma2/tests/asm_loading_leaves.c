@@ -43,7 +43,8 @@ void fseek(void);
 void fsetpos(void);
 void ftell(void);
 void gzread(void);
-void memmove(void);
+void* __cdecl memmove(void*, const void*, unsigned int);
+#pragma function(memmove)
 void remove(void);
 void rename(void);
 void rewind(void);

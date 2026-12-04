@@ -1881,7 +1881,10 @@ __asm {
             fstp dword ptr [ecx + 0x4b4]
             fstp dword ptr [ecx + 0x4a8]
             fstp dword ptr [ecx + 0x4ac]
-            jmp PipeSingleGraphicalWheelStuff
+            push ecx
+            call PipeSingleGraphicalWheelStuff
+            add esp, 4
+            ret
             nop
 }
 }
@@ -3195,6 +3198,7 @@ __asm {
             jmp ASM_DoFragMovement
     L004f00c8:
             fstp st(0)
+            jmp ASM_DoFragMovement
 }
 }
 __declspec(naked) int CALL_ASM_ControlCar1(void) {

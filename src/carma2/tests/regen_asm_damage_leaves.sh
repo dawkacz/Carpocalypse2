@@ -21,7 +21,7 @@ python ../../../.agents/skills/carpocalypse2-port-verification/scripts/asm_extra
     --entry FindNearestVertex=0 --entry FUN_004f3740=2 --entry GetAverageCrushLevel=0 \
     --entry SoftnessOfNearestPointCB=1 --entry RemoveCarFromCrushLists=0 \
     --entry QuantizeWithinBounds=3 --entry ARApplyFlap=0 --entry FUN_00433b90=0 \
-    --entry ComputeSplitEdgeIntersections=4 --entry MungeSmashEdgeTriggers=0 --entry FUN_004eff30=1 \
+    --entry ComputeSplitEdgeIntersections=4 --entry MungeSmashEdgeTriggers=0 --entry FUN_004eff30=1:callee \
     -o ../tests/asm_damage_leaves.c
 # The extractor writes CRLF; keep the repository's LF.
 sed -i 's/\r$//' ../tests/asm_damage_leaves.c
@@ -38,8 +38,12 @@ open(asm_path, 'w', newline='\n').write(text)
 PY
 # FUN_00433b90 stores the original address of JitModelUpdate (0x431590) as a plain number in
 # model->custom: store the native one, like the C does. The jmp to PipeSingleGraphicalWheelStuff
-# (CalcGraphicalWheelStuff's tail call) is not thunked by the extractor, so declare it too.
+# (CalcGraphicalWheelStuff's tail call) is not thunked by the extractor, so declare it too. The original
+# passes the car in ecx; the native function is cdecl, so the tail jump becomes a bridged call.
+# FUN_004eff30 falls through into DoFragMovement in the original; the linker may place it elsewhere.
 sed -i -e 's/\], 0x431590$/], offset JitModelUpdate/' \
+       -e '/^ *L004f00c8:$/{n;s/^\( *\)fstp st(0)$/&\n\1jmp ASM_DoFragMovement/;}' \
+       -e 's/^\( *\)jmp PipeSingleGraphicalWheelStuff$/\1push ecx\n\1call PipeSingleGraphicalWheelStuff\n\1add esp, 4\n\1ret/' \
        -e 's/^void ASM_ControlCar1(void);/void JitModelUpdate(void);\nvoid PipeSingleGraphicalWheelStuff(void);\nvoid ASM_ControlCar1(void);/' \
        ../tests/asm_damage_leaves.c
 sed -i '1i /* Original asm of small car/crush/flap/smashing routines, for damage_tests.c. Regenerate: sh src/carma2/tests/regen_asm_damage_leaves.sh */\n#if defined(_M_IX86)' ../tests/asm_damage_leaves.c

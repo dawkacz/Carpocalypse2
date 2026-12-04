@@ -28,6 +28,12 @@ import re
 import sys
 
 SKIP_CALLS = {"_ftol", "_CIsqrt", "_CIfmod", "_CIatan2"}
+# CRT functions MSVC treats as intrinsics: inline asm may `call` them only after a real prototype and
+# `#pragma function` (a `void floor(void);` declaration fails with C2420 on VS 2019).
+INTRINSIC_DECLS = {
+    "floor": "double __cdecl floor(double);",
+    "memmove": "void* __cdecl memmove(void*, const void*, unsigned int);",
+}
 ORIG_ADDR = {}  # function name -> original address, from the `// FUNCTION: CARMA2_HW 0x...` marker
 JUMP_TABLE = re.compile(r"^(\s*)jmp dword ptr \[(\w+)\*4 \+ (0x[0-9a-fA-F]+)\]\s*$")
 
@@ -399,7 +405,8 @@ def calls_in(body):
         if m:
             out.add(m.group(1))
         out.update(r for r in re.findall(r"\boffset\s+([A-Za-z_]\w*)", line) if not r.startswith("g"))
-    return out - SKIP_CALLS
+    # `call edi` and `call dword ptr [...]` are indirect: declaring `void dword(void);` is junk
+    return out - SKIP_CALLS - {"eax", "ebx", "ecx", "edx", "esi", "edi", "ebp", "dword"}
 
 
 def ret_operands(body):
@@ -592,7 +599,8 @@ def main():
     out += ["void FC_%s(void);" % t for t in tnames]
     # CRT helpers the asm calls (_ftol, _CIsqrt...) link to the CRT, but still need a declaration
     used_crt = {c for _, body in bodies for line in body for c in SKIP_CALLS if re.search(r"\bcall\s+%s\b" % c, line)}
-    out += ["void %s(void);" % c for c in sorted(external_calls | used_crt | (SKIP_CALLS if a.mode == "listing" else set()))]
+    for c in sorted(external_calls | used_crt | (SKIP_CALLS if a.mode == "listing" else set())):
+        out += [INTRINSIC_DECLS[c], "#pragma function(%s)" % c] if c in INTRINSIC_DECLS else ["void %s(void);" % c]
     for d in sorted(data | USED_GLOBALS):
         if exe and MATCH_SYM.match(d):
             continue  # replaced by a copy of the original bytes

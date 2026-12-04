@@ -5808,7 +5808,8 @@ void C2_NAKED C2_HOOK_FASTCALL CalcNegativeXVector(br_vector3* pNegative_x_vecto
 
     BrVector3Sub(&path_vector, pFinish, pStart);
     BrVector3Set(&positive_y_vector, 0.f, 1.f, 0.f);
-    BrVector3Cross(pNegative_x_vector, &path_vector, &positive_y_vector);
+    /* up x path, as the original computes it: (path.z, 0, -path.x). */
+    BrVector3Cross(pNegative_x_vector, &positive_y_vector, &path_vector);
     BrVector3Normalise(pNegative_x_vector, pNegative_x_vector);
     BrVector3Scale(pNegative_x_vector, pNegative_x_vector, pLength);
 #else
@@ -7464,17 +7465,20 @@ tS16 C2_HOOK_FASTCALL FindNearestPathSection(br_vector3* pActor_coords, br_vecto
     return FindNearestGeneralSection(NULL, pActor_coords, pPath_direction, pIntersect, pDistance);
 }
 
+/* Searches the trail of pCar (or, when NULL, the road sections) for the node and the segment nearest to
+ * pActor_coords, with y distances scaled by pWeight. *pNearest_node >= 0 when a node is strictly closer
+ * than every segment; *pT is the position of the closest point along the winning segment.
+ * Inlined in FindNearestGeneralSection in the original. Sections share nodes, so ties are common and are
+ * decided by x87 rounding: the doubles and (float) casts below follow what the asm keeps and stores. */
 void C2_HOOK_FASTCALL WeightedFindNearestNodeAndSection(tCar_spec* pCar, const br_vector3* pActor_coords, tS16* pNearest_node_section_no, tS16* pNearest_node, br_scalar* pT, float pWeight) {
     int section_no;
     int no_sections;
     tS16 nearest_section;
-    br_scalar nearest_node_distance_squared;
+    br_scalar nearest_segment_distance_squared;
     br_scalar closest_distance_squared;
-    br_scalar the_distance_squared;
     br_scalar t;
-    br_scalar length_squared_a;
-    br_vector3 a;
-    br_vector3 p;
+    double distance_squared;
+    double length_squared_a;
 
 #ifdef CARPOCALYPSE2_FIX_BUGS
     nearest_section = -1;
@@ -7482,7 +7486,7 @@ void C2_HOOK_FASTCALL WeightedFindNearestNodeAndSection(tCar_spec* pCar, const b
 
     *pNearest_node_section_no = -1;
     *pNearest_node = -1;
-    nearest_node_distance_squared = BR_SCALAR_MAX;
+    nearest_segment_distance_squared = BR_SCALAR_MAX;
     closest_distance_squared = BR_SCALAR_MAX;
     if (pCar != NULL) {
         no_sections = pCar->my_trail.number_of_nodes - 1;
@@ -7490,8 +7494,12 @@ void C2_HOOK_FASTCALL WeightedFindNearestNodeAndSection(tCar_spec* pCar, const b
         no_sections = gProgram_state.AI_vehicles.number_of_path_sections;
     }
     for (section_no = 0; section_no < no_sections; section_no++) {
-        br_vector3* start;
-        br_vector3* finish;
+        const br_vector3* start;
+        const br_vector3* finish;
+        br_vector3 a;
+        br_vector3 p;
+        double px, py, pz;
+        double x, y, z;
 
         if (pCar != NULL) {
             start = &pCar->my_trail.trail_nodes[section_no + 0];
@@ -7500,44 +7508,61 @@ void C2_HOOK_FASTCALL WeightedFindNearestNodeAndSection(tCar_spec* pCar, const b
             start = &gProgram_state.AI_vehicles.path_nodes[gProgram_state.AI_vehicles.path_sections[section_no].node_indices[0]].pos;
             finish = &gProgram_state.AI_vehicles.path_nodes[gProgram_state.AI_vehicles.path_sections[section_no].node_indices[1]].pos;
         }
-        BrVector3Sub(&a, finish, start);
-        a.v[1] *= pWeight;
-        BrVector3Sub(&p, pActor_coords, start);
-        p.v[1] *= pWeight;
-        the_distance_squared = Vector3DistanceSquared(&p, &a);
-        if (the_distance_squared < closest_distance_squared) {
+        px = (double)pActor_coords->v[0] - start->v[0];
+        py = ((double)pActor_coords->v[1] - start->v[1]) * pWeight;
+        pz = (double)pActor_coords->v[2] - start->v[2];
+        BrVector3Set(&p, (float)px, (float)py, (float)pz);
+        BrVector3Set(&a,
+            (float)((double)finish->v[0] - start->v[0]),
+            (float)(((double)finish->v[1] - start->v[1]) * pWeight),
+            (float)((double)finish->v[2] - start->v[2]));
+
+        /* the segment's far node */
+        x = px - a.v[0];
+        y = py - a.v[1];
+        z = pz - a.v[2];
+        distance_squared = x * (float)x + y * (float)y + z * z;
+        if (distance_squared < closest_distance_squared) {
             if (pCar != NULL) {
                 *pNearest_node = section_no;
             } else {
                 *pNearest_node = gProgram_state.AI_vehicles.path_sections[section_no].node_indices[1];
             }
-            nearest_section = section_no + 0;
-            closest_distance_squared = the_distance_squared;
+            nearest_section = section_no;
+            closest_distance_squared = (float)distance_squared;
         }
-        the_distance_squared = BrVector3LengthSquared(&p);
-        if (the_distance_squared < closest_distance_squared) {
+        /* the segment's near node */
+        distance_squared = (double)p.v[0] * p.v[0] + (double)p.v[1] * p.v[1] + (double)p.v[2] * p.v[2];
+        if (distance_squared < closest_distance_squared) {
             if (pCar != NULL) {
                 *pNearest_node = section_no + 1;
             } else {
                 *pNearest_node = gProgram_state.AI_vehicles.path_sections[section_no].node_indices[0];
             }
             nearest_section = section_no;
-            closest_distance_squared = the_distance_squared;
+            closest_distance_squared = (float)distance_squared;
         }
-        length_squared_a = BrVector3LengthSquared(&a);
+        length_squared_a = (double)a.v[0] * a.v[0] + (double)a.v[1] * a.v[1] + (double)a.v[2] * a.v[2];
         if (length_squared_a >= 0.0001f) {
-            t = BrVector3Dot(&p, &a) / length_squared_a;
+            t = (float)(((double)p.v[0] * a.v[0] + (double)p.v[1] * a.v[1] + (double)p.v[2] * a.v[2]) / length_squared_a);
             if (t >= 0 && t <= 1.f) {
-                *pNearest_node_section_no = section_no;
-                *pT = t;
-                nearest_node_distance_squared = the_distance_squared;
+                /* Sections are ranked by the distance from the actor to the segment itself. */
+                x = p.v[0] - (double)a.v[0] * t;
+                y = p.v[1] - (double)a.v[1] * t;
+                z = p.v[2] - (double)a.v[2] * t;
+                distance_squared = x * (float)x + y * (float)y + z * z;
+                if (distance_squared < nearest_segment_distance_squared) {
+                    *pNearest_node_section_no = section_no;
+                    *pT = t;
+                    nearest_segment_distance_squared = (float)distance_squared;
+                }
             }
         }
     }
-    if (nearest_node_distance_squared <= closest_distance_squared) {
-        *pNearest_node = -1;
-    } else {
+    if (closest_distance_squared < nearest_segment_distance_squared) {
         *pNearest_node_section_no = nearest_section;
+    } else {
+        *pNearest_node = -1;
     }
 }
 

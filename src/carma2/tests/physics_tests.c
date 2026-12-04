@@ -2440,8 +2440,13 @@ static void test_group_marks(void) {
     gINT_006940a0 = saved_mark;
 }
 
+/* The offsets go through size_t arguments: VS 2019 x86 crashes (C1001) on `(double)offsetof(...)` here. */
+static void ExpectSameOffset(const char* pWhat, size_t pA, size_t pB) {
+    ExpectNear(pWhat, (double)pA, (double)pB, 0.0);
+}
+
 #define EXPECT_SAME_OFFSET(A, fa, B, fb) \
-    ExpectNear(#A "." #fa " offset == " #B "." #fb, (double)offsetof(A, fa), (double)offsetof(B, fb), 0.0)
+    ExpectSameOffset(#A "." #fa " offset == " #B "." #fb, offsetof(A, fa), offsetof(B, fb))
 
 /* Invariant: tCollision_contact, tQuickHinge_record, tPhysics_joint_force and
  * tPhysics_joint_data are views of one constraint record (contacts and joint

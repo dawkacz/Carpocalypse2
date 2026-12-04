@@ -866,46 +866,46 @@ static void test_fw_and_std_leaves(void) {
 
 extern void ASM_BrV1dbRelocateJumpTables(void);
 extern void ASM_BrActorSearchMany(void);
-extern void __stdcall ASM_Matrix4PerspectiveNew(void);
-extern void __stdcall ASM_CameraToScreenMatrix4(void);
-extern void __stdcall ASM_ActorToBounds(void);
+extern void ASM_Matrix4PerspectiveNew(void); /* address only: always cast to the real convention */
+extern void ASM_CameraToScreenMatrix4(void); /* address only: always cast to the real convention */
+extern void ASM_ActorToBounds(void); /* address only: always cast to the real convention */
 extern void ASM_BrOriginToScreenXYZO(void);
 extern void ASM_BrPointToScreenXYZO(void);
 extern void ASM_BrPointToScreenXYZOMany(void);
 extern void ASM_BrZsScreenZToDepth(void);
 extern void ASM_BrScreenZToCamera(void);
 extern void ASM_BrScreenXYZToCamera(void);
-extern void __stdcall ASM_makeMeshFromBounds(void);
+extern void ASM_makeMeshFromBounds(void); /* address only: always cast to the real convention */
 extern void ASM_BrModelApplyMap(void);
 extern void ASM_BrModelFitMap(void);
 extern void ASM_BrZsPrimitiveBucketSelect(void);
-extern void __stdcall ASM_SetOrderTableBounds(void);
+extern void ASM_SetOrderTableBounds(void); /* address only: always cast to the real convention */
 extern void ASM_BrMapUpdate(void);
-extern void __stdcall ASM_BrBufferUpdate(void);
+extern void ASM_BrBufferUpdate(void); /* address only: always cast to the real convention */
 extern void ASM_BrMaterialUpdate(void);
-extern void __stdcall ASM_Smoothing(void);
-extern void __stdcall ASM_SmoothingCreased(void);
-extern void __stdcall ASM_CopyVertex(void);
-extern void __stdcall ASM_CopyFace(void);
-extern void __stdcall ASM_IsMaterialTransparent(void);
-extern void __stdcall ASM_RegenerateFaceNormals(void);
-extern void __stdcall ASM_RegenerateVertexNormals(void);
+extern void ASM_Smoothing(void); /* address only: always cast to the real convention */
+extern void ASM_SmoothingCreased(void); /* address only: always cast to the real convention */
+extern void ASM_CopyVertex(void); /* address only: always cast to the real convention */
+extern void ASM_CopyFace(void); /* address only: always cast to the real convention */
+extern void ASM_IsMaterialTransparent(void); /* address only: always cast to the real convention */
+extern void ASM_RegenerateFaceNormals(void); /* address only: always cast to the real convention */
+extern void ASM_RegenerateVertexNormals(void); /* address only: always cast to the real convention */
 extern void ASM_BrModelUpdate(void);
 extern void ASM_BrModelAddMany(void);
 extern void ASM_BrModelRemoveMany(void);
 extern void ASM_BrDbModelRender(void);
-extern void __stdcall ASM_sceneRenderAdd(void);
+extern void ASM_sceneRenderAdd(void); /* address only: always cast to the real convention */
 extern void ASM_PixelmapLineClip(void);
 extern void ASM_pm_mem_copy_bits(void);
 extern void ASM_pm_mem_set_colour(void);
 extern void ASM_pm_mem_read_colour(void);
-extern void __stdcall ASM_BrAssociativeArraySetEntry(void);
-extern void __stdcall ASM_BrAssociativeArrayRemoveEntry(void);
+extern void ASM_BrAssociativeArraySetEntry(void); /* address only: always cast to the real convention */
+extern void ASM_BrAssociativeArrayRemoveEntry(void); /* address only: always cast to the real convention */
 extern void ASM_BrInsert(void);
 extern void ASM_BrSimpleAddHead(void);
 extern void ASM_BrSimpleInsert(void);
 extern void ASM_BrSwapBlock(void);
-extern void __stdcall ASM_BrRegistryAddMany(void);
+extern void ASM_BrRegistryAddMany(void); /* address only: always cast to the real convention */
 extern void ASM_BrResSize(void);
 extern void ASM_ResSizeTotal(void);
 extern void ASM_BrResChildEnum(void);
@@ -1013,9 +1013,13 @@ typedef br_uint_32 (C2_HOOK_CDECL* fn_BrResChildEnum)(void*, br_resenum_cbfn*, v
 typedef char* (C2_HOOK_CDECL* fn_BrResClassIdentifier)(br_uint_8);
 
 static uint16_t get_current_ds(void) {
-    uint16_t ds;
-    __asm__ volatile("mov %%ds, %0" : "=r"(ds));
-    return ds;
+    uint16_t selector;
+#if defined(_MSC_VER) && !defined(__clang__)
+    __asm { mov selector, ds }
+#else
+    __asm__ volatile("mov %%ds, %0" : "=r"(selector));
+#endif
+    return selector;
 }
 
 /* Invariant: actsupt and custsupt C ports match original x86 asm across all camera types and projections. */

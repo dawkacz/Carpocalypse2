@@ -6757,13 +6757,17 @@ tU16 C2_NAKED C2_HOOK_FASTCALL FindNearestVertex(br_vector3* pPoint, const br_mo
     tU16 i;
 
     for (i = 0; i < pModel->nvertices; i++) {
-        br_scalar d = Vector3DistanceSquared(pPoint, &pModel->vertices[i].p);
-        if (d >= closest_dist) {
-            goto next_vertex;
+        const br_vector3* v = &pModel->vertices[i].p;
+        /* The asm compares the unrounded distance with the stored (float) best, with the x and z squares
+         * taken as double * float: that decides which of two equally near vertices wins. */
+        double dx = (double)pPoint->v[0] - v->v[0];
+        double dy = (double)pPoint->v[1] - v->v[1];
+        double dz = (double)pPoint->v[2] - v->v[2];
+        double d = dx * (float)dx + dy * dy + dz * (float)dz;
+        if (d < closest_dist) {
+            closest_dist = (float)d;
+            closest_vertex = i;
         }
-        closest_dist = d;
-        closest_vertex = i;
-next_vertex:;
     }
     return closest_vertex;
 #else
