@@ -28,6 +28,7 @@
 #include <brender/brender.h>
 
 #ifdef C2_HAVE_SDL3_MOVIE
+#include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_properties.h>
 #endif
@@ -587,13 +588,12 @@ static uint8_t* ReadFile(const char* pPath, size_t* pSize) {
     return data;
 }
 
+/* Probes attributes rather than opening the file: SDL's Windows backend opens writers without sharing, so fopen
+ * fails on a movie that is still being written. */
 static int FileExists(const char* pPath) {
-    FILE* f = fopen(pPath, "rb");
+    SDL_PathInfo info;
 
-    if (f != NULL) {
-        fclose(f);
-    }
-    return f != NULL;
+    return SDL_GetPathInfo(pPath, &info) && info.type == SDL_PATHTYPE_FILE;
 }
 
 /* Fills pPixels (stored, byte-swapped form) with a frame that depends on pFrame; pValues receives host values. */
