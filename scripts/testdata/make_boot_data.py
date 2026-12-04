@@ -29,6 +29,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import brfile  # noqa: E402
+import carart  # noqa: E402
 import glyphs  # noqa: E402
 import hud  # noqa: E402
 import menus  # noqa: E402
@@ -150,6 +151,18 @@ def empty_smashable_connotations(label):
     ]
 
 
+CRUSH_SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "crush_settings.txt")
+
+
+def crush_settings_block():
+    """The lines from START OF CRUSH SETTINGS to END OF CRUSH SETTINGS of
+    crush_settings.txt: the car damage tuning (ReadCrushSettings, crush1.c).
+    The same file is read by the damage regression tests."""
+    with open(CRUSH_SETTINGS_FILE, encoding="ascii") as f:
+        lines = [ln.rstrip("\r\n") for ln in f]
+    return lines[lines.index("START OF CRUSH SETTINGS"):lines.index("END OF CRUSH SETTINGS") + 1]
+
+
 def gen_general(t):
     """DATA/GENERAL.TXT: LoadGeneralParameters (loading2.c) reads everything
     up to the mine mass; the file stays open until FinishLoadGeneralParameters
@@ -165,29 +178,8 @@ def gen_general(t):
         v(99, "initial rank"),
         v("100,200,300", "credits per rank, each skill level"),
         "",
-        "START OF CRUSH SETTINGS",
-        v(4, "crush settings version"),
-        v(1.0, "distortion factor"),
-        v(0.05, "min crush force"),
-        v(1.0, "max crush force"),
-        v(0.2, "force to movement factor"),
-        v(0.04, "max crush distance squared"),
-        v(1.0, "min split force XZ per tonne"),
-        v(1.0, "min split force Y per tonne"),
-        v(10, "min split damage"),
-        v(20, "max split damage"),
-        v(0.5, "chance of inverse buckle"),
-        v(1.0, "flap inertia fudge"),
-        v(-1.0, "flap gravity"),
-        v(1.0, "torque to snap per tonne"),
-        v(1000, "max detach time ms"),
-        v(0.005, "normal force to detach"),
-        v(1.0, "min bend force"),
-        v(0.5, "chance of bending"),
-        v(10.0, "min bend angle"),
-        v(5, "min bend damage"),
-        v(10, "max bend damage"),
-        "END OF CRUSH SETTINGS",
+        # START .. END of crush_settings.txt are spliced in below.
+        "@@CRUSH_SETTINGS@@",
         "",
         v("1,1,1", "time per ped kill"),
         v("1,1,1", "seconds per unit car damage"),
@@ -261,6 +253,8 @@ def gen_general(t):
     ]
     lines += empty_smashable_connotations("powerup pickup smashable")
     lines += empty_smashable_connotations("powerup respawn smashable")
+    i = lines.index("@@CRUSH_SETTINGS@@")
+    lines[i:i + 1] = crush_settings_block()
     t.text("GENERAL.TXT", lines)
     t.mkdir("COMMON/EXPLODE")
 
@@ -719,6 +713,7 @@ OPPONENTS = [
 # ChooseOpponent loops forever when a race asks for more opponents than
 # there are entries besides the player's.
 RACE_OPPONENTS = len(OPPONENTS) - 1
+
 
 
 def gen_opponents(t):
@@ -2109,7 +2104,7 @@ def car_picture_pixels(width, height, colour):
     """RGB pixels for a car picture: a side view of a box car in body colour
     ``colour`` (0xRRGGBB) with two-pane windows, lights and hubcaps, on a
     slate card with a floor shadow. Drawn for 192 x 128 (the 3x2 grid of
-    64x64 tiles). Every vehicle kind uses this same side view."""
+    64x64 tiles). Older vehicles without a menu_style still use this."""
     c = Canvas(width, height, (0, 0, 0))
     c.gradient((44, 54, 78), (22, 28, 42))
     c.rect(0, 108, width, height, (16, 20, 30))                    # floor

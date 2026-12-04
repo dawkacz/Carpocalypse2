@@ -93,10 +93,12 @@ strings, tables or images are copied from, converted from or derived from the or
 | --- | --- |
 | Text files (`GENERAL.TXT`, `RACES.TXT`, menus…) | Placeholder values chosen only to be valid: zero counts where a list may be empty |
 | Palette (`palette.py`) | Own layout: named colours, a 6×6×6 cube and a grey ramp |
-| Menu colour scheme, backdrop, car and driver pictures | Own design, drawn from rectangles, ellipses and gradients |
+| Menu colour scheme, backdrop, driver pictures | Own design, drawn from rectangles, ellipses and gradients |
+| Car pictures (`carart.py`) | Own design: polygons, gradients and a deterministic grain, in three liveries |
+| Crush settings (`crush_settings.txt`) | Own values, derived from the engine's damage formulas (see below) |
 | Fonts (`glyphs.py`) | A hand-drawn 5×7 bitmap font, used for the `.FNT` fonts and the polygon fonts |
 | Images, models, materials | Flat colours, gradients, quads and boxes |
-| Names | Generic (`Test Race One`, `Test Driver One`, `TESTCAR.TXT`…) |
+| Names | Generic (`Test Race One`, `Test Driver One`, `TESTCAR.TXT`, `TESTCAR2.TXT`…) |
 | Menu text and layouts (`menus.py`) | Labels named after what each item does; positions chosen for this data |
 | Key names (`KEYNAMES.TXT`) | The SDL3 port's own key-code table (`sdl3_input.c`) |
 
@@ -188,6 +190,44 @@ Things worth knowing when extending it:
   empty glyph would measure 1 px wide, while a missing one advances by the blank width. Word wrap
   measures lines without the inter-character spacing, so wrapped boxes are narrowed
   (`menus.wrap_width`).
+
+## Test car: what exists and what is missing
+
+What the generator produces for the test cars:
+
+- **Pictures.** `carart.py` draws a three-box saloon in profile with shaded and grained bodywork, glass with
+  reflections, panel seams, door handles, a slatted grille, bumpers, lit head and tail lamps, wheel arches
+  and detailed wheels (tread ring, rim, spokes). Each opponent has its own car file stem
+  (`TESTCAR`, `TESTCAR2`, `TESTCAR3`) and livery (red, blue, yellow, `OPPONENT_PAINTS`), so the cars differ in the
+  main and Change Car menus. The picture is a flat 2D stand-in for the six `<stem>A..F` menu tiles.
+- **Damage tuning.** `crush_settings.txt` is spliced into `GENERAL.TXT` (see below).
+
+What is *not* there, and is needed before a car can be driven or visibly crushed in a race:
+
+| Missing input | Why it is needed |
+| --- | --- |
+| The car file named in `OPPONENT.TXT` (`TESTCAR.TXT`; wheels, suspension, engine, camera and crush data), found where `LoadCar` looks for it | `LoadCar` is still an asm-only function, so its file format has to be taken from the original code or exe with Capstone first (see `.agents/skills/carpocalypse2-capstone-lift`). |
+| Car body, wheel and part meshes (`.DAT`) with BRender materials | Geometry to draw and to crush. The crush code moves vertices of these meshes, so they need enough vertices (a few hundred per panel) for a dent to show. |
+| Car textures (`.PIX`, 8-bit and 16-bit) and shade tables | Paint, glass, lights, tyres. The 2D picture in `carart.py` could be used as the texture source once the meshes have UVs. |
+| Crush data per part (limits, softness, flap hinges, detach classes) | Without it no panel dents, hangs or detaches. `crush_settings.txt` only sets the global thresholds. |
+| A track (`RACES.TXT` entries, track model, materials, `.ACT` world) | Starting a race needs one; the boot data has none. |
+
+## Crush tuning
+
+`crush_settings.txt` holds the `START OF CRUSH SETTINGS` block that `ReadCrushSettings` (`crush1.c`) reads. It
+used to be placeholder numbers; the old values made damage almost invisible (a 0.1 m dent at the very hardest
+hit, over a 0.1 m radius) and switched two effects off: the two *chance* fields are percentages passed to
+`PercentageChance((int)x)`, and `0.5` truncates to 0, so a hard hit could never bend a nose or tail and no flap ever buckled the wrong way.
+
+The new values assume one model unit = 1 m, masses in tonnes and speeds in m/s, and are derived from the
+formulas in `car.c` / `crush.c` / `flap.c` (the file's header gives the force scale). They are estimates, not
+measurements of a running race, so re-check them when a real car exists. The generator and the damage test
+suite (`c2_damage_tests`, `test_data_*`) read the same file, so they cannot drift apart:
+
+```sh
+cmake --build <build-dir> --target c2_damage_tests && ctest --test-dir <build-dir> -R damage_tests
+python3 scripts/testdata/test_testdata.py        # car art and crush block checks (no game needed)
+```
 
 The look: off-white menu items, amber highlights, orange headings and blue-grey labels on a dark slate
 backdrop (a dithered RGB565 gradient with a faint grid).

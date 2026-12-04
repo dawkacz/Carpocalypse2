@@ -1,0 +1,40 @@
+// Crush settings block of the synthetic DATA/GENERAL.TXT.
+//
+// scripts/testdata/make_boot_data.py copies the block below (START .. END) into
+// GENERAL.TXT, and src/carma2/tests/damage_tests.c reads this same file through
+// ReadCrushSettings, so the generated data and the regression tests cannot
+// drift apart. Order and types are fixed by ReadCrushSettings (crush1.c).
+//
+// Force scale is the synthetic race's, not real-world metres: a full-speed crash
+// into a wall makes a crush force of about 0.26 (see scripts/testdata/README.md,
+// "Car crush scale"). The numbers below match that so detachable bumpers and
+// windows on the box cars still come off. Min crush 0.05, max 1.0, force to
+// movement 0.2, max crush distance squared 0.04 (radius 0.2), normal force to
+// detach 0.005.
+//
+// Fields that are *percentages* are passed to PercentageChance((int)value), so
+// they must be whole numbers 1..99: a fraction such as 0.5 truncates to 0 and
+// switches the effect off for ever.
+START OF CRUSH SETTINGS
+4	// crush settings version (must be 4)
+1.0	// distortion factor: neutral
+0.05	// min crush force: below a light bump at the synthetic scale
+1.0	// max crush force: well above a full-speed wall hit (~0.26)
+0.2	// force to movement factor: model units a vertex moves per unit of force
+0.04	// max crush distance squared: dent radius 0.2 model units
+1.0	// min split force XZ per tonne
+1.0	// min split force Y per tonne
+15	// min split damage
+30	// max split damage
+25	// chance of inverse buckle, percent (was 0.5, which truncated to 0%)
+1.0	// flap inertia fudge
+-1.0	// flap gravity
+1.0	// torque to snap per tonne
+1000	// max detach time ms
+0.005	// normal force to detach: low so chrome bumpers and window panes come off
+1.0	// min bend force
+35	// chance of bending, percent (was 0.5, which truncated to 0%)
+10.0	// min bend angle
+5	// min bend damage
+10	// max bend damage
+END OF CRUSH SETTINGS
