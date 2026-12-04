@@ -1557,6 +1557,82 @@ static void test_portable_set_faded_palette(void) {
     gRender_palette = NULL;
 }
 
+/* --- Polygon-font pack files (font.c): PolyPixPackFileSize --- */
+
+/* Write pLen bytes of a counting pattern to a fresh temporary file and rewind
+ * it to an arbitrary non-zero offset, so the helper must reposition it. */
+static FILE* TempFileWithBytes(int pLen) {
+    FILE* f;
+    int i;
+
+    f = tmpfile();
+    if (f == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < pLen; i++) {
+        fputc(0x40 + i, f);
+    }
+    fflush(f);
+    if (pLen > 1) {
+        fseek(f, 1, SEEK_SET);
+    }
+    return f;
+}
+
+/* Invariant: a directory opened with fopen (POSIX allows it; unpacked font
+ * directories reach PolyPixGet this way) is rejected with -1 instead of
+ * reporting ftell's bogus size, which made PolyPixGet try to allocate
+ * LONG_MAX bytes and abort the game with "out of memory". */
+static void test_portable_pack_file_size_rejects_directory(void) {
+    FILE* f;
+
+    f = fopen(".", "rb");
+    if (f == NULL) {
+        /* Windows (and some libcs) refuse to open a directory at all, which
+         * PolyPixGet already handles. */
+        return;
+    }
+    ExpectInt("directory is not a pack file", PolyPixPackFileSize(f), -1);
+    fclose(f);
+}
+
+/* Invariant: a regular file reports its byte size and is left positioned at
+ * offset 0, where PolyPixGet starts reading the TWT header. */
+static void test_portable_pack_file_size_regular_file(void) {
+    FILE* f;
+
+    f = TempFileWithBytes(16);
+    if (!ExpectTrue("tmpfile available", f != NULL)) {
+        return;
+    }
+    ExpectInt("16-byte file size", PolyPixPackFileSize(f), 16);
+    ExpectInt("positioned at start", ftell(f), 0);
+    ExpectInt("first byte readable", fgetc(f), 0x40);
+    fclose(f);
+}
+
+/* Invariant: files too short to hold the 8-byte TWT header (and empty files)
+ * are rejected, so the parser never reads a file count past the end. */
+static void test_portable_pack_file_size_rejects_short_files(void) {
+    FILE* f;
+
+    f = TempFileWithBytes(7);
+    if (ExpectTrue("tmpfile available", f != NULL)) {
+        ExpectInt("7-byte file rejected", PolyPixPackFileSize(f), -1);
+        fclose(f);
+    }
+    f = TempFileWithBytes(8);
+    if (ExpectTrue("tmpfile available", f != NULL)) {
+        ExpectInt("8-byte file accepted", PolyPixPackFileSize(f), 8);
+        fclose(f);
+    }
+    f = TempFileWithBytes(0);
+    if (ExpectTrue("tmpfile available", f != NULL)) {
+        ExpectInt("empty file rejected", PolyPixPackFileSize(f), -1);
+        fclose(f);
+    }
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(asm_get_opponent_status),
     C2_TEST(asm_clear_queued_headups),
@@ -1585,6 +1661,9 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_rectangle_masked_copy),
     C2_TEST(portable_pixel_doubler),
     C2_TEST(portable_set_faded_palette),
+    C2_TEST(portable_pack_file_size_rejects_directory),
+    C2_TEST(portable_pack_file_size_regular_file),
+    C2_TEST(portable_pack_file_size_rejects_short_files),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

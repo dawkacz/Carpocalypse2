@@ -25,6 +25,17 @@ extern tDR_font gFonts[28];
 extern br_actor* gString_root_actor;
 extern int gRender_poly_text;
 
+#ifndef CARPOCALYPSE2_MATCHING
+#include <stdio.h>
+
+/* Size in bytes of the TWT pack file open on pF, for the port's direct
+ * PIXIES.P16 font parser (PolyPixGet). Returns -1 when pF cannot be read as a
+ * file (a directory opened by POSIX fopen when the font is unpacked) or is
+ * shorter than the 8-byte TWT header. Leaves the position at the start of the
+ * file on success; error flags are cleared on failure. */
+long C2_HOOK_FASTCALL PolyPixPackFileSize(FILE* pF);
+#endif
+
 extern int C2_HOOK_FASTCALL PolyFontHeight(int pFont_index);
 
 extern int C2_HOOK_FASTCALL FindCharacterWidth(br_pixelmap* pMap);
