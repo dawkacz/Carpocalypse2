@@ -24,6 +24,7 @@
 #include "core/fw/tokenval.h"
 
 #include "c2_string.h"
+#include "sdl3_raster.h"
 #include <math.h>
 #include <string.h>
 
@@ -739,11 +740,8 @@ static void C2_HOOK_CDECL sdlTriangleRender(brp_block* block, brp_vertex* v0, br
     /* Perspective-correct UV interpolation */
     double u_over_z_l, v_over_z_l, inv_z_l;
     double u_over_z_step, v_over_z_step, inv_z_step;
-    /* Perspective-correct depth interpolation (SZ/W and 1/W intermediates;
-     * assigned per scanline in the setup block below). */
-    double sz_over_w_l, inv_w_l, sz_over_w_step, inv_w_step;
+    /* Vertex depths (C_SZ, depth-buffer units) */
     double sz0, sz1, sz2;
-    int have_w;
     /* Shade-table lighting index interpolation (C_I == C_A) */
     int use_shade;
 
@@ -798,8 +796,8 @@ static void C2_HOOK_CDECL sdlTriangleRender(brp_block* block, brp_vertex* v0, br
         return;
     }
 
-    y_start = (int)ceil(fmin(y0, fmin(y1, y2)));
-    y_end = (int)floor(fmax(y0, fmax(y1, y2)));
+    /* Rows by pixel centre, like the x span below; see SdlRasterRowRange. */
+    SdlRasterRowRange(fmin(y0, fmin(y1, y2)), fmax(y0, fmax(y1, y2)), &y_start, &y_end);
     if (y_start < by) y_start = by;
     if (y_end > by + ch - 1) y_end = by + ch - 1;
 
@@ -865,14 +863,8 @@ static void C2_HOOK_CDECL sdlTriangleRender(brp_block* block, brp_vertex* v0, br
             l2 = 1.0 - l0 - l1;
             l1_step = (y2 - y0) / den;
             l2_step = (y0 - y1) / den;
-            /* Depth MUST be interpolated perspective-correctly (like UVs
-             * below): C_SZ is a function of z/w, which varies hyperbolically
-             * across screen space. Affine interpolation is off by thousands
-             * of depth units on long grazing triangles (road strips to the
-             * horizon), so coplanar layers (road/ground/skids/shadow) fight
-             * and punch angle-dependent holes. Interpolate SZ/W and 1/W and
-             * divide per pixel; with constant W this reduces exactly to the
-             * old affine result, so 2D/UI is unaffected. */
+            /* C_SZ is already projected (z/w), so it is linear in screen
+             * space and is interpolated affinely; see SdlRasterDepthStep. */
             sz0 = v0->comp_f[C_SZ];
             sz1 = v1->comp_f[C_SZ];
             sz2 = v2->comp_f[C_SZ];
@@ -888,17 +880,7 @@ static void C2_HOOK_CDECL sdlTriangleRender(brp_block* block, brp_vertex* v0, br
             double rhw0 = (w0 > 1e-6) ? 1.0 / w0 : 0.0;
             double rhw1 = (w1 > 1e-6) ? 1.0 / w1 : 0.0;
             double rhw2 = (w2 > 1e-6) ? 1.0 / w2 : 0.0;
-            /* SZ/W intermediates for perspective-correct depth. */
-            double sz_over_w0 = sz0 * rhw0, sz_over_w1 = sz1 * rhw1, sz_over_w2 = sz2 * rhw2;
-            sz_over_w_step = l1_step * (sz_over_w1 - sz_over_w0) + l2_step * (sz_over_w2 - sz_over_w0);
-            inv_w_step = l1_step * (rhw1 - rhw0) + l2_step * (rhw2 - rhw0);
-            sz_over_w_l = l0 * sz_over_w0 + l1 * sz_over_w1 + l2 * sz_over_w2;
-            inv_w_l = l0 * rhw0 + l1 * rhw1 + l2 * rhw2;
-            have_w = (rhw0 != 0.0 && rhw1 != 0.0 && rhw2 != 0.0 && inv_w_l != 0.0);
-            if (have_w)
-                z_l = sz_over_w_l / inv_w_l;
-            else
-                z_l = l0 * sz0 + l1 * sz1 + l2 * sz2;
+            z_l = l0 * sz0 + l1 * sz1 + l2 * sz2;
             int is_2d = (fabs(w0 - 1.0) < 1e-3 && fabs(w1 - 1.0) < 1e-3 && fabs(w2 - 1.0) < 1e-3);
             int use_perspective = !is_2d && (w0 > 1e-4) && (w1 > 1e-4) && (w2 > 1e-4) &&
                                  (fabs(w0 - w1) > 1e-4 || fabs(w1 - w2) > 1e-4);
@@ -915,7 +897,6 @@ static void C2_HOOK_CDECL sdlTriangleRender(brp_block* block, brp_vertex* v0, br
                 u_over_z_step = l1_step * (u_over_w1 - u_over_w0) + l2_step * (u_over_w2 - u_over_w0);
                 v_over_z_step = l1_step * (v_over_w1 - v_over_w0) + l2_step * (v_over_w2 - v_over_w0);
                 inv_z_step = l1_step * (rhw1 - rhw0) + l2_step * (rhw2 - rhw0);
-                z_l = l0 * v0->comp_f[C_SZ] + l1 * v1->comp_f[C_SZ] + l2 * v2->comp_f[C_SZ];
                 u_over_z_l = l0 * u_over_w0 + l1 * u_over_w1 + l2 * u_over_w2;
                 v_over_z_l = l0 * v_over_w0 + l1 * v_over_w1 + l2 * v_over_w2;
                 inv_z_l = l0 * rhw0 + l1 * rhw1 + l2 * rhw2;
@@ -925,7 +906,6 @@ static void C2_HOOK_CDECL sdlTriangleRender(brp_block* block, brp_vertex* v0, br
                 /* Affine fallback for flat/constant-W triangles */
                 u_over_z_step = v_over_z_step = inv_z_step = 0.0;
                 u_over_z_l = v_over_z_l = inv_z_l = 0.0;
-                z_l = l0 * v0->comp_f[C_SZ] + l1 * v1->comp_f[C_SZ] + l2 * v2->comp_f[C_SZ];
                 u_l = l0 * u0 + l1 * u1 + l2 * u2;
                 v_l = l0 * v0v + l1 * v1v + l2 * v2v;
             }
@@ -962,14 +942,8 @@ static void C2_HOOK_CDECL sdlTriangleRender(brp_block* block, brp_vertex* v0, br
         double v_over_z = v_over_z_l;
         double inv_z = inv_z_l;
         int persp = (inv_z_l != 0.0);
-        /* Perspective-correct depth accumulators (copied out of the setup
-         * block like the UV ones above). */
-        double sz_over_w = sz_over_w_l;
-        double inv_w = inv_w_l;
-        double szw_step = sz_over_w_step;
-        double invw_step = inv_w_step;
-        int pok = have_w;
-        double aff_step = l1_step * (sz1 - sz0) + l2_step * (sz2 - sz0);
+        /* Depth is linear in screen space; see SdlRasterDepthStep. */
+        double z_step = SdlRasterDepthStep(l1_step, l2_step, sz0, sz1, sz2);
 
         for (x = x_start; x <= x_end; x++) {
             unsigned short dest;
@@ -1215,14 +1189,7 @@ static void C2_HOOK_CDECL sdlTriangleRender(brp_block* block, brp_vertex* v0, br
                 u_l += u_step;
                 v_l += v_step;
             }
-            if (pok) {
-                sz_over_w += szw_step;
-                inv_w += invw_step;
-                if (inv_w != 0.0)
-                    z_l = sz_over_w / inv_w;
-            } else {
-                z_l += aff_step;
-            }
+            z_l += z_step;
             r_l += r_step;
             g_l += g_step;
             b_l += b_step;

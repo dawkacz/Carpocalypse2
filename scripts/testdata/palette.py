@@ -77,10 +77,13 @@ def to_rgb565(indices):
     return out
 
 
-def argb4444(r, g, b):
-    """Pack an (r, g, b) colour (0..255 each) into an opaque 16-bit ARGB4444
-    value (alpha in the top nibble)."""
-    return 0xF000 | ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)
+def argb4444(r, g, b, a=255):
+    """Pack an (r, g, b[, a]) colour (0..255 each) into a 16-bit ARGB4444
+    value (alpha in the top nibble; opaque by default). Fully transparent
+    pixels become exactly 0, the value masked copies skip."""
+    if a < 8:
+        return 0
+    return ((a >> 4) << 12) | ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)
 
 
 def to_argb4444(indices):

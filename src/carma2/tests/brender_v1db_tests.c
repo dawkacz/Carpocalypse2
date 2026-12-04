@@ -30,6 +30,7 @@
 #include "core/v1db/prepmesh.h"
 #include "core/v1db/regsupt.h"
 #include "core/v1db/render.h"
+#include "../platform/sdl3/sdl3_raster.h"
 
 #include <float.h>
 #include <math.h>
@@ -785,6 +786,65 @@ static void test_pixelmap_clip_and_memops(void) {
     ExpectInt("pm_mem_fill_colour 4bpp", ((br_uint_32*)dest)[3], 0xaabbccddu);
     pm_mem_copy_colour(dest + 16, 0, dest, 0, 4, 4);
     ExpectInt("pm_mem_copy_colour 4bpp", ((br_uint_32*)dest)[7], 0xaabbccddu);
+}
+
+/* Invariant: the SDL3 software rasterizer covers each pixel row exactly once across triangles that
+ * share a horizontal edge (rows by pixel centre, half-open), so flat grid ground has no gap rows. */
+static void test_sdl_raster_row_range(void) {
+    int a_first, a_last, b_first, b_last;
+
+    /* Shared edge at 241.3: row 241 (centre 241.5) is below it. ceil(241.3) used to start the lower
+     * triangle at 242, leaving row 241 in neither triangle. */
+    SdlRasterRowRange(200.7, 241.3, &a_first, &a_last);
+    SdlRasterRowRange(241.3, 260.0, &b_first, &b_last);
+    ExpectInt("upper triangle first row (centre 200.5 is above 200.7)", a_first, 201);
+    ExpectInt("upper triangle last row", a_last, 240);
+    ExpectInt("lower triangle starts right after", b_first, a_last + 1);
+    ExpectInt("lower triangle last row", b_last, 259);
+
+    /* Edge exactly on a centre: the row belongs to the lower triangle only. */
+    SdlRasterRowRange(10.0, 20.5, &a_first, &a_last);
+    SdlRasterRowRange(20.5, 30.0, &b_first, &b_last);
+    ExpectInt("centre on edge: upper stops before it", a_last, 19);
+    ExpectInt("centre on edge: lower takes it", b_first, 20);
+
+    /* A sliver between two centres covers no row. */
+    SdlRasterRowRange(5.6, 6.4, &a_first, &a_last);
+    ExpectTrue("sliver covers no row", a_first > a_last);
+}
+
+/* Projected 16-bit depth of a point at eye depth pW (near 0.1, far 150): 32767 - 32767 * z_ndc,
+ * the C_SZ convention of sdl3_plib.c. Affine in 1/pW. */
+static double raster_test_sz(double pW) {
+    const double n = 0.1, f = 150.0;
+    double z_ndc = (f + n) / (f - n) - 2.0 * f * n / ((f - n) * pW);
+    return 32767.0 - 32767.0 * z_ndc;
+}
+
+/* Invariant: stepping C_SZ along a span with SdlRasterDepthStep gives the projected depth of the
+ * 3D point under that pixel, even when the triangle runs from near the camera into the distance
+ * (the case where the old SZ/W interpolation drew the road over the car). */
+static void test_sdl_raster_depth_step(void) {
+    /* Eye-space vertices (x, y, w); v0 and v1 share a screen row (y/w equal), v0 near, v1 far. */
+    const double ex[3] = { -1.0, 1.0, 0.0 }, ey[3] = { -0.5, -2.5, 0.0 }, ew[3] = { 1.0, 5.0, 3.0 };
+    double sx[3], sy[3], sz[3], den, l1_step, l2_step, z;
+    int i, steps;
+
+    for (i = 0; i < 3; i++) {
+        sx[i] = 320.0 + 320.0 * ex[i] / ew[i];
+        sy[i] = 240.0 - 320.0 * ey[i] / ew[i];
+        sz[i] = raster_test_sz(ew[i]);
+    }
+    /* Same edge-function terms as sdlTriangleRender. */
+    den = (sy[1] - sy[2]) * (sx[0] - sx[2]) + (sx[2] - sx[1]) * (sy[0] - sy[2]);
+    l1_step = (sy[2] - sy[0]) / den;
+    l2_step = (sy[0] - sy[1]) / den;
+
+    /* The edge midpoint in 3D, (0, -1.5, w = 3), projects to x = 320: 320 pixels from v0 (x = 0). */
+    steps = (int)(320.0 - sx[0]);
+    ExpectInt("v0 is at x = 0", (int)sx[0], 0);
+    z = sz[0] + steps * SdlRasterDepthStep(l1_step, l2_step, sz[0], sz[1], sz[2]);
+    ExpectNear("depth at the edge midpoint is its projected depth", z, raster_test_sz(3.0), 0.01);
 }
 
 /* Invariant: fw/std leaves (BrNamePatternMatch, BrAssociativeArray grow+remove, BrRemHead/Tail,
@@ -1684,6 +1744,8 @@ static const tC2_test g_tests[] = {
     C2_TEST(regsupt_add_and_remove_many),
     C2_TEST(render_bounds_callback),
     C2_TEST(pixelmap_clip_and_memops),
+    C2_TEST(sdl_raster_row_range),
+    C2_TEST(sdl_raster_depth_step),
     C2_TEST(fw_and_std_leaves),
 #if defined(_M_IX86)
     C2_TEST(asm_actsupt_and_custsupt),

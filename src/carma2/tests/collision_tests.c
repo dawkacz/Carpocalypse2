@@ -1,6 +1,7 @@
 /* Collision, raycast, bounding-box, and hull unit tests (c2_common).
  * Runs without game data, window, or renderer.
  */
+#include "collision_debug.h"
 #include "drmem.h"
 #include "finteray.h"
 #include "hull.h"
@@ -829,6 +830,49 @@ static void test_placement_sphere_normal_in_body_frame(void) {
     ExpectVec3Near("normal is world up in the body frame (+x)", &contacts[0].normal, 1.f, 0.f, 0.f, 1e-3);
     ExpectVec3Near("contact point: centre - r * normal", &contacts[0].r1, -.5f, 0.f, 0.f, 1e-3);
     ExpectNear("touches at 3/4 of the step", contacts[0].impulse, .75, 1e-3);
+}
+
+extern tCar_spec* gActive_car_list[139];
+extern int gNum_active_cars;
+
+/* Invariant: with the F12 collision overlay off (the default), CollisionDebug_Draw emits no
+ * geometry, so every vertex of its "collision_debug" model stays at the origin. It used to add
+ * each active car's collision box regardless, which showed as a black wire cage around any car
+ * whose body is smaller than its bounding box. */
+static void test_collision_debug_off_draws_no_car_boxes(void) {
+    static tCar_spec car;
+    static tPhysics_object obj;
+    tCar_spec* saved_car;
+    int saved_count;
+    br_model* model;
+    int i;
+    int away;
+
+    obj.actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    BrMatrix34Identity(&obj.actor->t.t.mat);
+    BrVector3Set(&obj.bb1.min, -1.f, 0.f, -2.f);
+    BrVector3Set(&obj.bb1.max, 1.f, 1.f, 2.f);
+    car.collision_info = &obj;
+    saved_car = gActive_car_list[0];
+    saved_count = gNum_active_cars;
+    gActive_car_list[0] = &car;
+    gNum_active_cars = 1;
+
+    CollisionDebug_Draw();
+
+    model = BrModelFind("collision_debug");
+    ExpectTrue("overlay model allocated", model != NULL);
+    away = 0;
+    for (i = 0; model != NULL && i < model->nvertices; i++) {
+        if (model->vertices[i].p.v[0] != 0.f || model->vertices[i].p.v[1] != 0.f || model->vertices[i].p.v[2] != 0.f) {
+            away++;
+        }
+    }
+    ExpectInt("overlay vertices away from the origin while off", away, 0);
+
+    gActive_car_list[0] = saved_car;
+    gNum_active_cars = saved_count;
+    BrActorFree(obj.actor);
 }
 
 /* Invariant (L00422edc..L00422f29, L00422f38): a sphere shape adds at most one to the count
@@ -1949,6 +1993,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(collect_placement_faces_forwards),
     C2_TEST(placement_sphere_normal_in_body_frame),
     C2_TEST(placement_sphere_then_point),
+    C2_TEST(collision_debug_off_draws_no_car_boxes),
     C2_TEST(placement_sensible_sweeps_from_centre),
     C2_TEST(edge_contact_normal_in_physics_frame),
     C2_TEST(edge_contact_keeps_forward_face),

@@ -4048,8 +4048,9 @@ void C2_HOOK_FASTCALL LoadFont(int pFont_ID) {
         PathCat(tif_path, tif_path, gFont_names[pFont_ID]);
         strcat(tif_path, ".tif");
         gFonts[pFont_ID].images = LoadTiff16bit(tif_path, 0, &tif_err);
+        /* the_path was cut back to FONTS/ above: restore it for the .PIX and .TXT loads */
+        strcpy(the_path, base_path);
         if (gFonts[pFont_ID].images != NULL) {
-            strcpy(the_path, base_path);
             strcat(the_path, ".PIX");
         }
     }

@@ -60,6 +60,20 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <direct.h>
+#define C2_TEST_MKDIR(P) _mkdir(P)
+#define C2_TEST_RMDIR(P) _rmdir(P)
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#define C2_TEST_MKDIR(P) mkdir((P), 0700)
+#define C2_TEST_RMDIR(P) rmdir(P)
+#endif
+
+extern void C2_HOOK_FASTCALL LoadFont(int pFont_ID);
+extern int gDecode_thing;
+
 extern tOpponent_Status C2_HOOK_FASTCALL GetOpponentStatus(tCar_spec* pCar);
 extern int C2_HOOK_FASTCALL MungeHeadupWidth(tHeadup* pHeadup);
 extern void C2_HOOK_FASTCALL DrawCockpitHands(void);
@@ -1672,6 +1686,60 @@ static void test_portable_pack_file_size_rejects_short_files(void) {
     }
 }
 
+/* --- DR fonts (font.c): LoadFont --- */
+
+/* Invariant: with no TWT archive and no TIFF, LoadFont loads the loose FONTS/<NAME>.PIX and .TXT. The failed
+ * TIFF attempt used to leave the path cut back to FONTS/, ending in "Can't load font image". */
+static void test_portable_load_font_loose_pix(void) {
+    br_pixelmap* pm;
+    FILE* f;
+    tDR_font saved_font = gFonts[1];
+    char saved_path[sizeof(gApplication_path)];
+    char* saved_dir = gGraf_specs[0].data_dir_name;
+    int saved_spec = gGraf_spec_index;
+    const char* saved_separator = gDir_separator;
+    int saved_decode = gDecode_thing;
+
+    gDir_separator = "/"; /* set by PDSystemInit in the game */
+    gDecode_thing = 0; /* the width table below is plain text */
+    memcpy(saved_path, gApplication_path, sizeof(saved_path));
+    C2_TEST_MKDIR("c2_hud_font");
+    C2_TEST_MKDIR("c2_hud_font/FONTS");
+    pm = BrPixelmapAllocate(BR_PMT_RGB_565, 8, 18, NULL, 0);
+    BrPixelmapFill(pm, 0);
+    ExpectTrue("font image written", BrPixelmapSave("c2_hud_font/FONTS/ORANGHED.PIX", pm) != 0);
+    BrPixelmapFree(pm);
+    f = fopen("c2_hud_font/FONTS/ORANGHED.TXT", "wb");
+    if (ExpectTrue("width table written", f != NULL)) {
+        fputs("9\n5\n1\n32\n2\n", f);
+        fclose(f);
+        strcpy(gApplication_path, ".");
+        gGraf_specs[0].data_dir_name = "c2_hud_font";
+        gGraf_spec_index = 0;
+        gFonts[1].images = NULL;
+        gFonts[1].file_read_once = 0;
+
+        LoadFont(1);
+
+        if (ExpectTrue("font image loaded", gFonts[1].images != NULL)) {
+            ExpectInt("image height", gFonts[1].images->height, 18);
+            BrPixelmapFree(gFonts[1].images);
+        }
+        ExpectInt("glyph height", gFonts[1].height, 9);
+        ExpectInt("glyph count", gFonts[1].num_entries, 2);
+    }
+    gFonts[1] = saved_font;
+    memcpy(gApplication_path, saved_path, sizeof(saved_path));
+    gGraf_specs[0].data_dir_name = saved_dir;
+    gGraf_spec_index = saved_spec;
+    gDir_separator = saved_separator;
+    gDecode_thing = saved_decode;
+    remove("c2_hud_font/FONTS/ORANGHED.PIX");
+    remove("c2_hud_font/FONTS/ORANGHED.TXT");
+    C2_TEST_RMDIR("c2_hud_font/FONTS");
+    C2_TEST_RMDIR("c2_hud_font");
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(asm_get_opponent_status),
     C2_TEST(asm_clear_queued_headups),
@@ -1705,6 +1773,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_pack_file_size_rejects_directory),
     C2_TEST(portable_pack_file_size_regular_file),
     C2_TEST(portable_pack_file_size_rejects_short_files),
+    C2_TEST(portable_load_font_loose_pix),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

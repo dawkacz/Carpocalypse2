@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import brfile  # noqa: E402
 import glyphs  # noqa: E402
+import hud  # noqa: E402
 import menus  # noqa: E402
 import palette  # noqa: E402
 
@@ -79,11 +80,15 @@ class DataTree:
         image is filled with colour ``fill``. Alternatively ``rgb`` is a
         row-major list of (r, g, b) tuples: the 16-bit map then keeps those
         colours (at RGB565 or ARGB4444 precision) and the 8-bit map uses the
-        nearest palette entries. The pixelmap identifier is ``name`` (BrMapFind looks maps
+        nearest palette entries. ``rgb`` entries may carry a fourth (alpha)
+        component: ARGB4444 keeps it, and fully transparent pixels become 0
+        (index 0 in the 8-bit map, black in RGB565), the value masked copies
+        skip. The pixelmap identifier is ``name`` (BrMapFind looks maps
         up by identifier).
         """
         if rgb is not None:
-            indices = [palette.nearest(*c) for c in rgb]
+            rgb = [(0, 0, 0) + c[3:] if len(c) > 3 and c[3] < 8 else c for c in rgb]
+            indices = [0 if len(c) > 3 and c[3] < 8 else palette.nearest(*c[:3]) for c in rgb]
         elif indices is None:
             indices = [palette.index(fill)] * (width * height)
         stem = name.rsplit(".", 1)[0]
@@ -92,7 +97,7 @@ class DataTree:
         if rgb is not None and argb4444:
             deep = ([palette.argb4444(*c) for c in rgb], brfile.BR_PMT_RGBA_4444)
         elif rgb is not None:
-            deep = ([palette.rgb565(*c) for c in rgb], brfile.BR_PMT_RGB_565)
+            deep = ([palette.rgb565(*c[:3]) for c in rgb], brfile.BR_PMT_RGB_565)
         elif argb4444:
             deep = (palette.to_argb4444(indices), brfile.BR_PMT_RGBA_4444)
         else:
@@ -162,10 +167,10 @@ def gen_general(t):
         "START OF CRUSH SETTINGS",
         v(4, "crush settings version"),
         v(1.0, "distortion factor"),
-        v(1.0, "min crush force"),
-        v(10.0, "max crush force"),
-        v(0.01, "force to movement factor"),
-        v(0.01, "max crush distance squared"),
+        v(0.05, "min crush force"),
+        v(1.0, "max crush force"),
+        v(0.2, "force to movement factor"),
+        v(0.04, "max crush distance squared"),
         v(1.0, "min split force XZ per tonne"),
         v(1.0, "min split force Y per tonne"),
         v(10, "min split damage"),
@@ -175,7 +180,7 @@ def gen_general(t):
         v(-1.0, "flap gravity"),
         v(1.0, "torque to snap per tonne"),
         v(1000, "max detach time ms"),
-        v(1.0, "normal force to detach"),
+        v(0.005, "normal force to detach"),
         v(1.0, "min bend force"),
         v(0.5, "chance of bending"),
         v(10.0, "min bend angle"),
@@ -194,8 +199,8 @@ def gen_general(t):
         v("10,10,10", "jump start fine"),
         v("1,1,1", "credits per second of time bonus"),
         v("10,10,10", "cunning stunt bonus"),
-        v("TESTCAR.TXT", "default car"),
-        v("TESTCAR.TXT", "basic car"),
+        v(PLAYER_VEHICLE["name"] + ".TXT", "default car"),
+        v(PLAYER_VEHICLE["name"] + ".TXT", "basic car"),
         v(10, "min secs before opponent repair"),
         v(20, "max secs before opponent repair"),
         "// default underwater special volume",
@@ -271,20 +276,92 @@ def gen_prog_act(t):
     t.text("ACTORS/PROG.ACT", ["i am fiddling"])
 
 
+# Control slot -> engine key code for the controls needed to drive: steer
+# left / right (47, 48), accelerate (49), brake / reverse (50) on the arrow
+# keys, handbrake (54) on space. PDSetKeyArray (sdl3_input.c) reads key code
+# k from gScan_code[12 + k], so LEFT/RIGHT/UP/DOWN (gScan_code 82..85) are
+# codes 70..73 and SPACE (gScan_code 118) is 106.
+DRIVING_KEYS = {47: 70, 48: 71, 49: 72, 50: 73, 54: 106}
+# Slots the in-race toggles read (gToggle_array, controls.c, first column),
+# on keys chosen to be easy to remember, as engine key codes (gScan_code index
+# - 12): letters A..Z are 21..46, digits 0..9 are 11..20, F1..F12 are 91..102.
+TOGGLE_KEYS = {
+    0x39: 53,   # full-screen map: TAB
+    0x23: 33,   # minimap on/off: M
+    0x4c: 28,   # HUD detail level: H
+    0x48: 23,   # camera / target lock: C
+    0x2e: 42,   # cockpit view: V
+    0x3c: 64,   # recover the car: INSERT
+    0x41: 48,   # smaller view: MINUS
+    0x42: 49,   # larger view: EQUALS
+    0x25: 39,   # sound on/off: S
+    # F4..F8, F10..F12 (F9 has no slot)
+    0x12: 94, 0x13: 95, 0x14: 96, 0x15: 97, 0x16: 98, 0x17: 100, 0x18: 101, 0x19: 102,
+    # number keys 0..9
+    0x0f: 11, 0x26: 12, 0x27: 13, 0x28: 14, 0x29: 15, 0x2a: 16, 0x2b: 17, 0x2c: 18, 0x10: 19, 0x11: 20,
+}
+
+
 def gen_keymaps(t):
     """DATA/KEYMAP_0.TXT .. KEYMAP_3.TXT: LoadKeyMapping (interface.c) reads
     77 integers with fscanf, one per control slot (gKey_mapping).
 
-    Values are the engine's own key codes (indices into the platform's
-    gScan_code table, sdl3_input.c), not SDL scancodes. Each slot gets a
-    distinct ordinary key (digits, letters, punctuation, keypad, function
-    keys: codes 23..118), so no two controls collide; the assignment is
-    arbitrary because boot-to-menu never drives a car.
+    Values are the engine's own key codes (gScan_code index - 12, see
+    DRIVING_KEYS), not SDL scancodes. Each slot gets a distinct ordinary key
+    (codes 11..106, every one with a scan code), so no two controls collide. The driving slots
+    PollCarControls (controls.c) reads get the usual keys (DRIVING_KEYS),
+    the in-race toggles get memorable ones (TOGGLE_KEYS); the rest are
+    arbitrary.
     """
-    codes = [c for c in range(23, 119) if c not in (74, 75, 92, 117)]  # skip unmapped codes and ESC
+    codes = [c for c in range(11, 107) if c != 63]  # 63 is ESC
     mapping = codes[:77]
+    bindings = {**DRIVING_KEYS, **TOGGLE_KEYS}
+    assert len(set(bindings.values())) == len(bindings) and 63 not in bindings.values()
+    for slot, code in bindings.items():
+        # Swap so every code stays assigned to exactly one slot.
+        if code in mapping:
+            mapping[mapping.index(code)] = mapping[slot]
+        mapping[slot] = code
     for i in range(4):
         t.text("KEYMAP_%d.TXT" % i, [str(c) for c in mapping])
+
+
+# Readable TEXT.TXT lines for the strings a race shows, in our own words,
+# by the index the engine asks for (the eMiscString_* names in
+# carpocalypse2_types.h, and the opponent status labels DoOpponentStatusHeadup
+# reads directly). The rest stay "TEXT <n>". None has a format specifier:
+# where the engine passes extra sprintf arguments they are simply unused.
+MISC_STRINGS = {
+    1: "TIMER FROZEN", 2: "MINI MAP ON", 3: "MINI MAP OFF", 4: "FREE REPAIR",
+    5: "REPAIR COST:", 7: "RECOVERY COST:", 10: "ALL OPPONENTS WRECKED",
+    12: "CREDITS", 13: "CREDIT", 14: "LOST", 16: "CR", 17: "CR LOST",
+    18: "PEDS", 19: "WRECKED", 20: "LAP", 21: "CP",
+    22: "FINISH BONUS:", 23: "TIME BONUS:", 37: "NO REPLAY HERE",
+    41: "INSTANT REPAIR", 42: "LAST LAP", 43: "WRONG CHECKPOINT", 44: "NAUGHTY",
+    45: "FINE", 47: "CR", 48: "FREE RECOVERY", 96: "NOT ENOUGH CREDITS TO RECOVER",
+    97: "RECOVERING IN", 98: "SECOND", 99: "SECONDS", 108: "SKY ON", 109: "SKY OFF",
+    110: "NO SKY ON THIS TRACK", 111: "FOG ON", 112: "FOG OFF", 113: "NO FOG ON THIS TRACK",
+    114: "VIEW DISTANCE UP", 115: "VIEW DISTANCE DOWN", 116: "FEWEST SOUNDS",
+    117: "SOME SOUNDS", 118: "ALL SOUNDS", 119: "CAR DETAIL CHANGED",
+    120: "ACCESSORIES ON", 121: "ACCESSORIES OFF", 125: "RECOVERY CANCELLED",
+    175: "ARMOUR UP", 176: "POWER UP", 177: "OFFENCE UP",
+    246: "OPPONENT", 247: "PLAYER", 248: "HEALTH", 249: "STATE", 250: "NO TARGET",
+    251: "LOCKED ON", 252: "LOCK OFF", 253: "LOCKED", 254: "CHECKPOINT FINDER OFF",
+    255: "CHECKPOINT FINDER ON", 262: "STANDARD CAMERA", 263: "PANNING CAMERA",
+    264: "ACTION CAMERA", 265: "MANUAL CAMERA", 266: "RIGID CAMERA", 267: "PED CAMERA",
+    268: "DRONE CAMERA", 269: "REVERSE CAMERA", 270: "COCKPIT CAMERA", 271: "CAMERA",
+    274: "PEDS CALMED DOWN", 276: "TARGETS", 286: "PRESS RETURN TO GIVE UP",
+    287: "HUD OFF", 288: "SMALL HUD", 289: "FULL HUD", 290: "GAME SAVED",
+}
+
+
+def gen_options(t):
+    """DATA/OPTIONS.TXT: read by RestoreOptions (loading2.c), which only
+    overrides the defaults it finds. Without the file the minimap sits at
+    the engine's default (228, 150), in the middle of the view; this puts it
+    in the bottom-right corner, clear of the status panel bottom left. The
+    map is drawn 8 px right of HeadupMapX, and InitMap caps it at 64x64."""
+    t.text("OPTIONS.TXT", ["HeadupMapX 560", "HeadupMapY 400", "HeadupMapW 64", "HeadupMapH 64"])
 
 
 def gen_misc_strings(t):
@@ -294,6 +371,8 @@ def gen_misc_strings(t):
     ('C' = comma); 140..168 name the rebindable controls. No format
     specifiers, so every sprintf use stays safe."""
     lines = ["TEXT %d" % i for i in range(300)]
+    for i, text in MISC_STRINGS.items():
+        lines[i] = text
     lines[294] = "C"
     # Lines 140..168 name the 29 controls the Controls menu lists
     # (RefreshScrollSet reads GetMiscString(140 + row)).
@@ -413,6 +492,36 @@ def poly_glyph_pixels(rows, size, scale):
     return px
 
 
+# DR (2D) font names: gFont_names in font.c.
+DR_FONTS = (
+    "TYPEABLE", "ORANGHED", "BLUEHEAD", "GREENHED", "MEDIUMHD", "TIMER", "NEWHITE", "NEWRED",
+    "NEWBIGGR", "GRNDK", "GRNLIT", "GRYDK", "GRYLIT", "BUTTIN",
+    "BUTTOUT", "LITPLAQ", "DRKPLAQ", "RED1", "RED1GLOW", "GRN1", "GRN1GLOW", "RED2", "RED2GLOW", "OPPOSTAT",
+)
+
+
+def gen_dr_fonts(t):
+    """<mode>/FONTS/<NAME>.PIX and .TXT, loaded by LoadFont (font.c): glyphs
+    ' '..'Z' stacked vertically, each one pixel right of the left edge, in
+    RGB565. TXT: height, fixed width, spacing, ASCII offset, glyph count."""
+    table = glyphs.glyph_table()
+    codes = range(POLY_FONT_FIRST, POLY_FONT_LAST + 1)
+    width, height = 8, glyphs.GLYPH_H + 2  # even width: LoadFont pads row_bytes to 4
+    pixels = [0] * (width * height * len(codes))
+    for n, code in enumerate(codes):
+        for y, row in enumerate(table.get(code) or ()):
+            for x in range(glyphs.GLYPH_W):
+                if row[x] == "#":
+                    pixels[(n * height + y) * width + 1 + x] = 0xFFFF
+    pm = brfile.pixelmap_file([("FONT", width, height * len(codes), pixels, brfile.BR_PMT_RGB_565)])
+    info = [v(height, "height"), v(glyphs.GLYPH_W, "width"), v(1, "spacing"),
+            v(POLY_FONT_FIRST, "ASCII offset"), v(len(codes), "number of characters")]
+    for d in GRAF_DIRS:
+        for name in DR_FONTS:
+            t.binary("%s/FONTS/%s.PIX" % (d, name), pm)
+            t.text("%s/FONTS/%s.TXT" % (d, name), info)
+
+
 def gen_poly_fonts(t):
     """Poly fonts: <mode>/FONTS/<NAME>/ with FONT.TXT (character count,
     inter-character spacing, ASCII offset, height, blank width), BLANK.P16
@@ -489,39 +598,29 @@ def gen_status_messages(t):
 # sizes only need to be plausible for how each image is used.
 MISC_PIXELMAPS = [
     ("SMOKE.PIX", 32, 32, "light_grey"),     # InitSmokeStuff (spark.c): smoke billboard texture
-    ("CPNUMB.PIX", 8, 80, "yellow"),         # InitMap (graphics3.c): checkpoint digits
-    ("SMASHY.PIX", 16, 16, "orange"),        # InitMap: smash blip
-    ("ALTMETER.PIX", 16, 64, "green"),       # InitMap: altitude meter
+    ("ALTMETER.PIX", 16, 64, "green"),       # InitMap (graphics3.c): altitude meter
     ("CARICONS.PIX", 64, 64, "blue"),        # InitMap: map car icons
     ("REPULSE.PIX", 32, 32, "cyan"),         # InitPowerups (powerups.c): repulse beam texture
     ("OIL.PIX", 32, 32, "dark_grey"),        # InitOilSpills (oil.c)
     ("OILSMEAR.PIX", 16, 16, "black"),       # InitSkids (skidmark.c): tyre smear textures
     ("GIBSMEAR.PIX", 16, 16, "dark_red"),
     ("ROBSMEAR.PIX", 16, 16, "dark_green"),
-    # InitHeadups (displays.c): rev counter frames, bars, timers and icons.
-] + [("rev%d.tif" % i, 64, 32, "red") for i in range(1, 14)] + [
-    ("powerbar.tif", 64, 8, "green"),
-    ("icontest.tif", 16, 16, "white"),
-    ("hudcurve1.tif", 32, 32, "dark_blue"),
-    ("hudcurve2.tif", 32, 32, "dark_blue"),
-    ("hudcurve3.tif", 32, 32, "dark_blue"),
-    ("greytop5.tif", 64, 16, "grey"),
-    ("timerlhs.tif", 32, 32, "dark_blue"),
-    ("timerrhs.tif", 32, 32, "dark_blue"),
-    ("iconarmour.tif", 16, 16, "cyan"),
-    ("iconpower.tif", 16, 16, "yellow"),
-    ("iconoffense.tif", 16, 16, "red"),
-    ("greybloc1.tif", 8, 8, "grey"),
-    ("litbloc1.tif", 8, 8, "white"),
-    ("grnblock1.tif", 8, 8, "green"),
 ]
 
 
 def gen_misc_pixelmaps(t):
-    """Images the engine loads by name at start-up (see MISC_PIXELMAPS)."""
+    """Images the engine loads by name at start-up: the flat-colour ones in
+    MISC_PIXELMAPS, the HUD images InitHeadups (displays.c) loads (hud.py,
+    RGBA_4444 like the HUD textures they are copied into), and the map
+    markers InitMap (graphics3.c) converts to the back-screen format."""
     for d in GRAF_DIRS:
+        pix = d + "/PIXELMAP"
         for name, w, h, colour in MISC_PIXELMAPS:
-            t.image(d + "/PIXELMAP", name, w, h, fill=colour)
+            t.image(pix, name, w, h, fill=colour)
+        for name, (w, h, px) in hud.hud_images().items():
+            t.image(pix, name, w, h, rgb=px, argb4444=True)
+        for name, (w, h, px) in (("CPNUMB.PIX", hud.checkpoint_digits()), ("SMASHY.PIX", hud.smash_dot())):
+            t.image(pix, name, w, h, rgb=px)
 
 
 def gen_interface_models(t):
@@ -546,31 +645,49 @@ def gen_powerups(t):
     (CIRCLES, SQUARES, DIAMONDS; four frames stacked vertically), then
     parses DATA/POWERUP.TXT: a powerup count and one record each, the
     respawn specs (the first is used for races) and the network
-    auto-goodies. One inert powerup (no action, no params) is enough."""
+    auto-goodies. Powerup 0 is inert (no action, no params); the track's
+    collectibles are COLLECTIBLE_CASH (GotCredits, action 0: a random amount
+    between the two integer params) and COLLECTIBLE_REPAIR (DoInstantRepair,
+    action 7), at indices that spin in place. Every index in between is a
+    one-line "dummy". Race respawn brings all three back."""
     for d in GRAF_DIRS:
         for name, colour in (("CIRCLES", "yellow"), ("SQUARES", "cyan"), ("DIAMONDS", "magenta")):
             t.image(d + "/POWERUPS", name + ".PIX", 16, 64, fill=colour)
         t.image(d + "/POWERUPS", "TESTICON.PIX", 16, 16, fill="green")
-    t.text("POWERUP.TXT", [
-        v(1, "number of powerups"),
-        "// powerup 0",
-        "Test powerup",
-        v("TESTICON", "icon pixelmap"),
-        v(0, "fizzle type"),
-        v(-1, "time limit: instantaneous"),
-        v(0, "initial value: not key operable"),
-        v(-1, "action index: none"),
-        v(0, "number of float params"),
-        v(0, "number of integer params"),
-        v(0, "group inclusion"),
-        v(-1, "pratcam sequence"),
-        v(0, "network flags"),
+        t.image(d + "/POWERUPS", "CASHICON.PIX", 16, 16, fill="yellow")
+        t.image(d + "/POWERUPS", "FIXICON.PIX", 16, 16, fill="red")
+
+    def powerup(name, icon, action, ints):
+        return [
+            name,
+            v(icon, "icon pixelmap"),
+            v(0, "fizzle type"),
+            v(-1, "time limit: instantaneous"),
+            v(0, "initial value: not key operable"),
+            v(action, "action index (-1 = none)"),
+            v(0, "number of float params"),
+            v(len(ints), "number of integer params"),
+        ] + [v(i, "integer param") for i in ints] + [
+            v(0, "group inclusion"),
+            v(-1, "pratcam sequence"),
+            v(0, "network flags"),
+        ]
+
+    lines = [v(COLLECTIBLE_REPAIR + 1, "number of powerups"), "// powerup 0"]
+    lines += powerup("Test powerup", "TESTICON", -1, [])
+    lines += ["dummy"] * (COLLECTIBLE_CASH - 1)
+    lines += ["// powerup %d" % COLLECTIBLE_CASH] + powerup("Cash", "CASHICON", 0, [500, 1500])
+    lines += ["// powerup %d" % COLLECTIBLE_REPAIR] + powerup("Repair", "FIXICON", 7, [])
+    lines += [
         v(1, "number of respawn specs"),
-        v(1, "respawn spec 0: number of index groups"),
+        v(3, "respawn spec 0: number of index groups"),
         v(0, "powerup index"),
+        v(COLLECTIBLE_CASH, "powerup index"),
+        v(COLLECTIBLE_REPAIR, "powerup index"),
         v("30,60", "min,max seconds between network auto-goodies"),
         v(0, "number of network auto-goodies"),
-    ])
+    ]
+    t.text("POWERUP.TXT", lines)
 
 
 def gen_powerup_models(t):
@@ -588,11 +705,19 @@ def gen_powerup_models(t):
 
 
 # Synthetic opponents: (display name, abbreviation, car name, car file).
+# Entry 0 is the player's own car: the new-game state owns opponent 0's car
+# (cars_available[0] = 0) and ChooseOpponent never races the player's entry.
+# The rest are one per other vehicle kind in VEHICLES; RACE_OPPONENTS races
+# them all, so every race shows each kind.
 OPPONENTS = [
-    ("Test Driver One", "ONE", "Test Box One", "TESTCAR.TXT"),
-    ("Test Driver Two", "TWO", "Test Box Two", "TESTCAR.TXT"),
-    ("Test Driver Three", "THREE", "Test Box Three", "TESTCAR.TXT"),
+    ("Test Player", "PLAYER", "Test Car", "TESTCAR.TXT"),  # PLAYER_VEHICLE
+    ("Test Driver One", "ONE", "Test Pickup", "PICKUP.TXT"),
+    ("Test Driver Two", "TWO", "Test Off-roader", "OFFROAD.TXT"),
+    ("Test Driver Three", "THREE", "Test Lorry", "LORRY.TXT"),
 ]
+# ChooseOpponent loops forever when a race asks for more opponents than
+# there are entries besides the player's.
+RACE_OPPONENTS = len(OPPONENTS) - 1
 
 
 def gen_opponents(t):
@@ -643,8 +768,8 @@ def gen_races(t):
     loader makes when interpolating per-race defaults."""
     lines = [
         v(0, "unused"),
-        v(2, "opponent count, first race"),
-        v(3, "opponent count, last race"),
+        v(RACE_OPPONENTS, "opponent count, first race"),
+        v(RACE_OPPONENTS, "opponent count, last race"),
         v("1,1", "opponent strength offset range"),
         v("3,3", "opponent strength span range"),
         v(0.5, "nastiness, first race"),
@@ -655,7 +780,7 @@ def gen_races(t):
             name,
             v(race_file, "race file"),
             v(interface, "interface name"),
-            v(2, "number of opponents"),
+            v(RACE_OPPONENTS, "number of opponents"),
             v(0, "number of explicit opponents"),
             v(0.5, "opponent nastiness"),
             v(-1, "powerup exclusions (none; list ends with a negative)"),
@@ -673,6 +798,887 @@ def gen_races(t):
     lines.append("END")
     for name in ("RACES.TXT", "NETRACES.TXT", "PEDRACES.TXT"):
         t.text(name, lines)
+
+
+# The synthetic track: a flat square of grass, TRACK_HALF units from the
+# centre each way (1 unit = 6.9 m), with a square road loop TRACK_RING units
+# from the centre, a few houses and trees, and one checkpoint gate across the
+# road ahead of the grid. A bright cartoon daytime look: flat, saturated
+# colours that contrast with each other.
+TRACK_NAME = "TESTTRK"
+TRACK_HALF = 30.0
+TRACK_TILES = 60  # 1-unit tiles, so the road and kerbs have crisp edges
+TRACK_RING = 20.0
+# Real-world sizes, like the vehicles: a 14 m road (two tiles) between 7 m
+# kerbs. The tiles are 1 unit, so these are whole numbers of tiles.
+ROAD_HALF_WIDTH = 1.0
+KERB_WIDTH = 1.0
+# Opponent path: the road loop's centre line.
+SKY_SIZE = (128, 48)  # sky texture, wrapped twice around the horizon
+TRACK_PATH = [(-20.0, 0.0, -20.0), (20.0, 0.0, -20.0), (20.0, 0.0, 20.0), (-20.0, 0.0, 20.0)]
+# Grid start on the left side of the loop, cars facing -z along the road.
+# SetInitialPosition puts every other car 1 unit to the left (-x), so the
+# start sits half a unit right of the centre line to keep both columns on the road.
+TRACK_START = (-19.5, 0.1, 10.0)
+# Scenery, kept at least 5 units off the road: (x, z, wall colour) houses and
+# (x, z) trees.
+TRACK_HOUSES = [(-8, -8, 0xFFD23F), (8, -8, 0x80CBC4), (8, 8, 0xB39DDB), (-8, 8, 0xFFAB76),
+                (26, 0, 0xFFD23F), (0, 26, 0x80CBC4), (0, -26, 0xB39DDB)]
+TRACK_TREES = [(0, 0), (0, -12), (0, 12), (-12, 0), (12, 0),
+               (-26, -26), (26, -26), (26, 26), (-26, 26), (26, -12), (26, 12), (-12, 26), (12, -26)]
+# Ground and scenery colours (material name -> RGB).
+TRACK_COLOURS = {
+    "GRASS.MAT": 0x5DBB4B, "GRASS2.MAT": 0x6CCB58, "ROAD.MAT": 0x8A8F98,
+    "KERBRED.MAT": 0xE53935, "KERBWHT.MAT": 0xFFFFFF, "ROOF.MAT": 0xC0392B,
+    "TRUNK.MAT": 0x8B5A2B, "LEAVES.MAT": 0x2E9E3E,
+    "SHOPWALL.MAT": 0xF48FB1, "AWNING.MAT": 0x26A69A, "BARNWALL.MAT": 0xB5651D,
+}
+# Shops (beyond the right-hand straight, open towards it: -x) and barns
+# (beyond the top straight, open towards it: +z), 8 m square and 5 m high:
+# (x, z) of the centre. The open side is closed by a breakable shop window or
+# plank wall, so a car can smash its way in. The roof is above the chase
+# camera (about 3.5 m up), which otherwise ends up above it, looking through.
+SHED_HALF = 0.6
+SHED_HEIGHT = 0.72
+TRACK_SHOPS = [(24.8, -8.0), (24.8, 10.0)]
+TRACK_BARNS = [(-10.0, -24.8), (10.0, -24.8)]
+
+# Props: models in PROPS.DAT, each with its origin on the ground. Colours of
+# every prop material (also written to GROUND.MAT, the track's material file).
+PROP_COLOURS = {
+    "LAMPPOST.MAT": 0x455A64, "LAMPHEAD.MAT": 0xFFF59D,
+    "SIGNPOST.MAT": 0x9E9E9E, "SIGNFACE.MAT": 0x1E63D6, "SIGNMARK.MAT": 0xFFFFFF,
+    "POLERED.MAT": 0xE53935, "POLEWHT.MAT": 0xFFFFFF,
+    "BIN.MAT": 0x2E7D32, "BINLID.MAT": 0x263238,
+    "SHOPGLAS.MAT": 0x9BD7F5, "PLANKS.MAT": 0xC68642, "FENCE.MAT": 0xFFFFFF,
+    "COIN.MAT": 0xFFC107, "TOOLBOX.MAT": 0xE53935, "HANDLE.MAT": 0x263238,
+    # Shard materials: what the smashed glass, planks and fence fly apart into.
+    "GLASSHRD.MAT": 0xCFEFFF, "WOODSHRD.MAT": 0x8D5A2B, "FENCESHR.MAT": 0xF0F0F0,
+}
+
+
+def prop_mesh(kind):
+    """The model of one prop kind as a brfile.Mesh, origin on the ground at
+    its foot. Hittable non-cars: LAMP (5 m street lamp), SIGN (road sign),
+    POLE (striped 2.5 m pole), BIN (1 m trash bin). Breakables: SHOPGLAS (a
+    shop window, in the x = 0 plane), PLANKS (a barn's plank wall, in the
+    z = 0 plane), FENCE (a 1-unit picket fence section along x).
+    Collectibles: COIN and TOOLBOX, floating above their origin."""
+    m = brfile.Mesh()
+    if kind == "LAMP":
+        m.box((-0.015, 0, -0.015), (0.015, 0.7, 0.015), "LAMPPOST.MAT")
+        m.box((-0.035, 0.7, -0.035), (0.035, 0.76, 0.035), "LAMPHEAD.MAT")
+    elif kind == "SIGN":
+        m.box((-0.008, 0, -0.008), (0.008, 0.3, 0.008), "SIGNPOST.MAT")
+        m.box((-0.07, 0.3, -0.012), (0.07, 0.44, -0.008), "SIGNFACE.MAT")
+        m.box((-0.025, 0.345, -0.014), (0.025, 0.395, -0.012), "SIGNMARK.MAT")
+        m.box((-0.07, 0.3, 0.008), (0.07, 0.44, 0.012), "SIGNFACE.MAT")
+        m.box((-0.025, 0.345, 0.012), (0.025, 0.395, 0.014), "SIGNMARK.MAT")
+    elif kind == "POLE":
+        for i in range(4):
+            m.box((-0.02, 0.09 * i, -0.02), (0.02, 0.09 * (i + 1), 0.02), ("POLERED.MAT", "POLEWHT.MAT")[i % 2])
+    elif kind == "BIN":
+        m.box((-0.045, 0, -0.045), (0.045, 0.13, 0.045), "BIN.MAT")
+        m.box((-0.05, 0.13, -0.05), (0.05, 0.145, 0.05), "BINLID.MAT")
+    elif kind == "SHOPGLAS":
+        m.box((-0.01, 0, -SHED_HALF), (0.01, SHED_HEIGHT, SHED_HALF), "SHOPGLAS.MAT")
+    elif kind == "PLANKS":
+        m.box((-SHED_HALF, 0, -0.015), (SHED_HALF, SHED_HEIGHT, 0.015), "PLANKS.MAT")
+    elif kind == "FENCE":
+        for x in (-0.45, -0.15, 0.15, 0.45):
+            m.box((x - 0.012, 0, -0.008), (x + 0.012, 0.16, 0.008), "FENCE.MAT")
+        for y in (0.05, 0.12):
+            m.box((-0.5, y, -0.006), (0.5, y + 0.02, 0.006), "FENCE.MAT")
+    elif kind == "COIN":
+        m.cylinder_x((0, 0.1, 0), 0.05, 0.008, "COIN.MAT", sides=12)
+    elif kind == "TOOLBOX":
+        m.box((-0.05, 0.06, -0.03), (0.05, 0.11, 0.03), "TOOLBOX.MAT")
+        m.box((-0.02, 0.11, -0.005), (0.02, 0.13, 0.005), "HANDLE.MAT")
+    else:
+        raise ValueError(kind)
+    return m
+
+
+def mesh_bounds(mesh):
+    """(min, max) corners of a mesh's vertices."""
+    return (tuple(min(p[k] for p in mesh.vertices) for k in range(3)),
+            tuple(max(p[k] for p in mesh.vertices) for k in range(3)))
+
+
+# Hittable non-cars, read by ReadNonCarMechanicsData (loading.c) from
+# DATA/NONCARS/<name>.TXT. "index" is the non-car number: a track actor named
+# "&<index, 2 digits>x<4 digits>" uses it. Masses in tonnes; snap: how far
+# (degrees) it bends on its base before breaking off, 0 = standing loose;
+# torque (kN m) needed to move it.
+# shortcut: everything stands loose (snap 0). With a joint (snap > 0) the
+# port treats the object as an immovable wall at any torque, so give lamps,
+# signs and poles their snap back once that engine path is fixed.
+NON_CARS = [
+    dict(index=1, model="LAMP", mass=0.3, snap=0.0, torque=8.0),
+    dict(index=2, model="SIGN", mass=0.08, snap=0.0, torque=3.0),
+    dict(index=3, model="POLE", mass=0.1, snap=0.0, torque=4.0),
+    dict(index=4, model="BIN", mass=0.04, snap=0.0, torque=0.5),
+]
+# Placements (model, x, z). The road and kerbs run 18..22 units from the
+# centre, so the outer verge is at 22.8 and the inner one at 17.3.
+TRACK_NON_CARS = (
+    [("LAMP", sx * 22.8, a) for sx in (-1, 1) for a in (-15.0, -5.0, 5.0, 15.0)]
+    + [("LAMP", a, sz * 22.8) for sz in (-1, 1) for a in (-15.0, -5.0, 5.0, 15.0)]
+    + [("SIGN", -17.3, 0.0), ("SIGN", 17.3, 0.0), ("SIGN", 0.0, -17.3), ("SIGN", 0.0, 17.3)]
+    + [("POLE", sx * 17.3, sz * 10.0) for sx in (-1, 1) for sz in (-1, 1)]
+    + [("POLE", sx * 10.0, sz * 17.3) for sx in (-1, 1) for sz in (-1, 1)]
+    + [("BIN", -22.8, -10.0), ("BIN", -22.6, 0.0), ("BIN", 22.8, 0.0), ("BIN", 22.8, -12.0),
+       ("BIN", -6.0, 22.8), ("BIN", 6.0, -22.8), ("BIN", 22.6, 11.5), ("BIN", -12.0, 22.6)]
+)
+
+# Breakables, one smashable spec each (ReadSmashableEnvironment, world.c),
+# triggered by model: the spec names a model identifier ending ".DAT", and
+# every track actor using that model is smashed on its own. Removed on a hit
+# at least "threshold" hard, flying apart into shards of "shard".
+SMASHABLES = [
+    dict(model="SHOPGLAS", shard="GLASSHRD.MAT", threshold=0.01),
+    dict(model="PLANKS", shard="WOODSHRD.MAT", threshold=0.02),
+    dict(model="FENCE", shard="FENCESHR.MAT", threshold=0.005),
+]
+# (model, x, z): a window on every shop's open side, a plank wall on every
+# barn's, and picket fences along the outer verge of the bottom straight.
+TRACK_SMASHABLES = (
+    [("SHOPGLAS", x - SHED_HALF, z) for x, z in TRACK_SHOPS]
+    + [("PLANKS", x, z + SHED_HALF) for x, z in TRACK_BARNS]
+    + [("FENCE", x + 0.5, 23.4) for x in range(-14, 14) if abs(x + 0.5) > 2]
+)
+
+# Collectibles: powerups in POWERUP.TXT (indices 66..85 spin in place,
+# SetSpinningPowerup), placed as track actors named "&<pound><index>...".
+COLLECTIBLE_CASH, COLLECTIBLE_REPAIR = 66, 67
+TRACK_COLLECTIBLES = (
+    [("COIN", COLLECTIBLE_CASH, -20.0, z) for z in (-14.0, -8.0, 0.0, 4.0)]
+    + [("COIN", COLLECTIBLE_CASH, x, -20.0) for x in (-8.0, 0.0, 8.0)]
+    + [("COIN", COLLECTIBLE_CASH, 20.0, z) for z in (-4.0, 4.0)]
+    + [("COIN", COLLECTIBLE_CASH, x, 20.0) for x in (-4.0, 4.0)]
+    + [("TOOLBOX", COLLECTIBLE_REPAIR, x, z) for x, z in TRACK_SHOPS]
+    + [("COIN", COLLECTIBLE_CASH, x, z) for x, z in TRACK_BARNS]
+)
+
+
+def track_ground_material(x, z, i, j):
+    """Ground material for the tile centred at (x, z), tile indices (i, j):
+    road within ROAD_HALF_WIDTH of the loop, red / white kerbs just outside
+    it, two alternating greens elsewhere (a checkerboard that shows motion)."""
+    d = abs(max(abs(x), abs(z)) - TRACK_RING)
+    if d < ROAD_HALF_WIDTH:
+        return "ROAD.MAT"
+    if d < ROAD_HALF_WIDTH + KERB_WIDTH:
+        return ("KERBRED.MAT", "KERBWHT.MAT")[(i + j) % 2]
+    return ("GRASS.MAT", "GRASS2.MAT")[(i + j) % 2]
+
+
+def track_mesh():
+    """The whole track as one brfile.Mesh: the tiled ground, then houses
+    (wall box plus gable roof) and trees (trunk plus diamond crown). Scenery
+    is part of the track model so cars collide with it."""
+    h, n = TRACK_HALF, TRACK_TILES
+    step = 2 * h / n
+    mesh = brfile.Mesh()
+    # A grid of small squares rather than one big quad: the renderer drops
+    # polygons far larger than the view.
+    mesh.vertices = [(-h + step * i, 0.0, -h + step * j) for j in range(n + 1) for i in range(n + 1)]
+    mesh.materials = list(TRACK_COLOURS)
+    for j in range(n):
+        for i in range(n):
+            a, b = j * (n + 1) + i, j * (n + 1) + i + 1
+            c, e = a + n + 1, b + n + 1
+            # Wound so the normals point up (+y), as the engine's floor test expects.
+            mesh.faces += [(a, c, b), (b, c, e)]
+            mat = track_ground_material(-h + step * (i + 0.5), -h + step * (j + 0.5), i, j)
+            mesh.face_materials += [mesh.materials.index(mat) + 1] * 2
+    for x, z, colour in TRACK_HOUSES:
+        wall = "WALL%06X.MAT" % colour
+        # A 10 m square house: 3.8 m walls, ridge at 6.5 m.
+        mesh.box((x - 0.75, 0, z - 0.75), (x + 0.75, 0.55, z + 0.75), wall)
+        mesh.roof_x((x - 0.85, 0.55, z - 0.85), (x + 0.85, 0.55, z + 0.85), 0.95, "ROOF.MAT")
+    for x, z in TRACK_TREES:
+        # An 8 m tree: 3 m trunk under a crown 5 m across.
+        mesh.box((x - 0.06, 0, z - 0.06), (x + 0.06, 0.45, z + 0.06), "TRUNK.MAT")
+        mesh.diamond((x, 0.8, z), 0.35, 0.4, "LEAVES.MAT")
+    # Shops and barns: three walls and a roof, open on the side facing the
+    # road, where a separate breakable actor (shop window, plank wall) closes it.
+    s = SHED_HALF
+    for x, z in TRACK_SHOPS:  # open towards -x
+        mesh.box((x + s - 0.04, 0, z - s), (x + s, SHED_HEIGHT, z + s), "SHOPWALL.MAT")
+        for side in (-1, 1):
+            mesh.box((x - s, 0, z + side * s - (0.04 if side > 0 else 0)),
+                     (x + s, SHED_HEIGHT, z + side * s + (0.04 if side < 0 else 0)), "SHOPWALL.MAT")
+        mesh.box((x - s - 0.05, SHED_HEIGHT, z - s - 0.05), (x + s + 0.05, SHED_HEIGHT + 0.05, z + s + 0.05), "AWNING.MAT")
+    for x, z in TRACK_BARNS:  # open towards +z
+        mesh.box((x - s, 0, z - s), (x + s, SHED_HEIGHT, z - s + 0.04), "BARNWALL.MAT")
+        for side in (-1, 1):
+            mesh.box((x + side * s - (0.04 if side > 0 else 0), 0, z - s),
+                     (x + side * s + (0.04 if side < 0 else 0), SHED_HEIGHT, z + s), "BARNWALL.MAT")
+        mesh.roof_x((x - s - 0.05, SHED_HEIGHT, z - s - 0.05), (x + s + 0.05, SHED_HEIGHT, z + s + 0.05),
+                    SHED_HEIGHT + 0.3, "ROOF.MAT")
+    return mesh
+
+
+def track_materials():
+    """Material dicts for every name track_mesh uses. Ground is unlit (flat
+    colour, as bright as the colour itself); scenery is lit but flat-shaded
+    so each face of a box reads as its own shade."""
+    mats = [dict(name=k, colour=c, flags=0) for k, c in TRACK_COLOURS.items()
+            if k.startswith(("GRASS", "ROAD", "KERB"))]
+    lit = dict(TRACK_COLOURS, **{"WALL%06X.MAT" % c: c for _, _, c in TRACK_HOUSES}, **PROP_COLOURS)
+    mats += [dict(name=k, colour=c, flags=brfile.BR_MATF_LIGHT, ka=0.7, kd=0.5)
+             for k, c in lit.items() if not k.startswith(("GRASS", "ROAD", "KERB"))]
+    return mats
+
+
+def non_car_text(spec):
+    """Lines of NONCARS/<model>.TXT for one NON_CARS entry, in
+    ReadNonCarMechanicsData's version-100 order: the collision box comes from
+    the prop's model, the centre of mass sits half way up it and the joint it
+    snaps off (when snap is non-zero) is at its foot."""
+    (x0, y0, z0), (x1, y1, z1) = mesh_bounds(prop_mesh(spec["model"]))
+    return [
+        v(100, "version"),
+        v(spec["index"], "non-car number"),
+        v("0,%.4f,0" % ((y0 + y1) / 2), "centre of mass"),
+        v("0,0,0", "centre of mass when attached (the joint)"),
+        v(1, "number of bounding shapes"),
+        "polyhedron",
+        v(8, "number of points"),
+    ] + [v("%.4f,%.4f,%.4f" % (x, y, z), "corner") for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)] + [
+        v("%s,%s" % (spec["mass"], spec["mass"]), "mass unattached, attached (tonnes)"),
+        v("%.4f,%.4f,%.4f" % (z1 - z0, x1 - x0, y1 - y0), "angular momentum length, width, height"),
+        v(spec["snap"], "bend angle before snapping (degrees, 0 = loose)"),
+        v(spec["torque"], "torque needed to move it (kN m)"),
+        v(1, "number of shrapnel materials"),
+        "%d,%d,%d" % rgb_tuple(PROP_COLOURS[prop_mesh(spec["model"]).materials[0]]),
+    ]
+
+
+def smash_spec_lines(spec):
+    """Lines of one smashable spec in the track file (ReadSmashableEnvironment,
+    world.c): model trigger, "remove" mode, one shower of shards cut from the
+    smashed model's own faces (ReadShrapnelSpec), and no sounds, explosion,
+    slick, side effects, award or race variables."""
+    return [
+        v(0, "flags"),
+        v(spec["model"] + ".DAT", "trigger: model"),
+        v("remove", "mode"),
+        v(spec["threshold"], "removal threshold"),
+        v(0, "number of sounds"),
+        v(1, "number of shrapnel showers"),
+        v("shards", "shrapnel type"),
+        v("0.5,2", "min,max speed"),
+        v(0.6, "impactee velocity factor"),
+        v(1.0, "random velocity max"),
+        v(1.0, "random up velocity max"),
+        v(0.5, "random normal velocity max"),
+        v(10, "random spin rate max"),
+        v("2,4", "min,max lifetime (seconds)"),
+        v(0.004, "longest shard edge, squared"),
+        v(0, "shard flags"),
+        v(spec["shard"], "shard material"),
+        v(0, "number of explosion groups"),
+        v("none", "slick"),
+        v(0, "number of non-car cuboid activations"),
+        v(0, "number of side effects"),
+        v(0, "extension flags"),
+        v(0, "room turn-on code"),
+        v("none", "award"),
+        v(0, "number of race variable changes"),
+        v(0, "reserved"),
+        v(0, "reserved"),
+        v(0, "reserved"),
+        v(0, "reserved"),
+    ]
+
+
+def track_prop_actors():
+    """Children of the track column for every placed prop, as actor_chunks
+    dicts. Names carry the engine's meaning: "&NNx####" a non-car of number
+    NN (FindNonCarsCB, brucetrk.c; #### is renumbered at load), "&<pound>NN"
+    the collectible powerup NN, and anything else is looked up only by its
+    model (smashables)."""
+    index = {s["model"]: s["index"] for s in NON_CARS}
+    actors = [dict(name="&%02dx%04d.ACT" % (index[m], i), model=m, translation=(x, 0.0, z))
+              for i, (m, x, z) in enumerate(TRACK_NON_CARS)]
+    actors += [dict(name="%s%03d.ACT" % (m[:5], i), model=m + ".DAT", translation=(x, 0.0, z))
+               for i, (m, x, z) in enumerate(TRACK_SMASHABLES)]
+    actors += [dict(name="&\xa3%02d%04d.ACT" % (p, i), model=m, translation=(x, 0.0, z))
+               for i, (m, p, x, z) in enumerate(TRACK_COLLECTIBLES)]
+    return actors
+
+
+def sky_pixels(width, height):
+    """RGB rows of the sky texture: a blue gradient, lighter towards the
+    horizon (the bottom row), with a few puffy white clouds made of
+    overlapping circles."""
+    top, bottom = (0x3D, 0x8E, 0xE0), (0xA8, 0xDA, 0xF8)
+    clouds = [(cx + dx, cy + dy, r) for cx, cy in ((20, 18), (70, 12), (108, 24))
+              for dx, dy, r in ((0, 0, 7), (-7, 3, 5), (7, 3, 5), (3, -4, 5))]
+    rows = []
+    for y in range(height):
+        f = y / (height - 1)
+        sky = tuple(int(top[k] + (bottom[k] - top[k]) * f) for k in range(3))
+        for x in range(width):
+            cloud = any((x - cx) ** 2 + (y - cy) ** 2 <= r * r for cx, cy, r in clouds)
+            rows.append((0xFF, 0xFF, 0xFF) if cloud else sky)
+    return rows
+
+
+# Track map image (map_pixels) and the world -> map transform in TESTTRK.TXT:
+# map pixel = (MAP_SCALE * x + MAP_W / 2, MAP_SCALE * z + MAP_H / 2). The
+# minimap copies a window around the player's map position out of this image
+# (MapOverlay, displays.c) and blanks it when that position is off the image,
+# so the image must cover the whole track at this scale.
+MAP_W, MAP_H = 640, 480
+MAP_SCALE = 7  # pixels per world unit (6.9 m)
+MAP_OUTSIDE = (24, 48, 30)  # beyond the track's edge
+
+
+def map_pixels():
+    """RGB rows of the top-down map: the ground colours over the track (the
+    road loop and kerbs; one colour for both grass shades), dark beyond it."""
+    h = TRACK_HALF
+    rows = []
+    for py in range(MAP_H):
+        z = (py + 0.5 - MAP_H / 2) / MAP_SCALE
+        for px in range(MAP_W):
+            x = (px + 0.5 - MAP_W / 2) / MAP_SCALE
+            if abs(x) > h or abs(z) > h:
+                rows.append(MAP_OUTSIDE)
+                continue
+            m = track_ground_material(x, z, int(x + h), int(z + h))
+            rows.append(rgb_tuple(TRACK_COLOURS["GRASS.MAT" if m == "GRASS2.MAT" else m]))
+    return rows
+
+
+def rgb_tuple(colour):
+    """0xRRGGBB -> (r, g, b)."""
+    return (colour >> 16) & 0xFF, (colour >> 8) & 0xFF, colour & 0xFF
+
+
+def gen_track(t):
+    """DATA/RACES/TESTTRK/: everything LoadTrack (world3.c) reads for the
+    track every race in RACES uses.
+
+    The directory holds TESTTRK.TXT (the race description), the ground model
+    and its material (loaded from every .DAT / .MAT in the directory by
+    LoadTrackModels / LoadTrackMaterials), a PIX16 map image found by
+    identifier, and TESTTRK.ACT, the track actor: one track column (see
+    below). The ground model keeps its faces (KEEP_ORIGINAL) because
+    ExtractColumns scans them before LoadTrack prepares the track models.
+    TESTTRK.TXT follows LoadTrack's read order. It lists the smashable specs
+    (SMASHABLES) and the non-car files (NON_CARS, written to DATA/NONCARS);
+    the other optional lists (peds, funk, groove, special volumes, sounds,
+    material modifiers, splashes) are empty. PROPS.DAT holds the models of
+    every placed prop: hittable non-cars, breakables and collectibles."""
+    d = "RACES/" + TRACK_NAME
+    h = TRACK_HALF
+    t.binary(d + "/GROUND.DAT", brfile.file_info(brfile.FILE_TYPE_MODEL)
+             + track_mesh().chunks("GROUND", flags=brfile.BR_MODF_KEEP_ORIGINAL))
+    t.binary(d + "/GROUND.MAT", brfile.material_file(track_materials()))
+    # Every .DAT in the track directory is loaded, so the prop models sit
+    # beside the ground. Smashables are found by a model identifier ending
+    # ".DAT" (a model trigger in ReadSmashableEnvironment).
+    smash_models = {s["model"] for s in SMASHABLES}
+    props = brfile.file_info(brfile.FILE_TYPE_MODEL)
+    for kind in [s["model"] for s in NON_CARS] + sorted(smash_models) + ["COIN", "TOOLBOX"]:
+        props += prop_mesh(kind).chunks(kind + ".DAT" if kind in smash_models else kind)
+    t.binary(d + "/PROPS.DAT", props)
+    for spec in NON_CARS:
+        t.text("NONCARS/%s.TXT" % spec["model"], non_car_text(spec))
+    # Root identifier "<columns x> <columns z> <extra room> <non-car count>"
+    # makes ExtractColumns split the track into columns; each child named
+    # "<x> <z>" is one column, which the race renderer (actor_0x4) draws.
+    # The props are children of the column, where ProcessModelsCB finds them.
+    t.binary(d + "/%s.ACT" % TRACK_NAME, brfile.actor_file(dict(
+        name="1 1 0.000 %d" % len(TRACK_NON_CARS),
+        children=[dict(name="0 0", model="GROUND", children=track_prop_actors())])))
+    t.image(d, "TESTMAP", MAP_W, MAP_H, rgb=map_pixels())
+    t.image(d, "TESTSKY", SKY_SIZE[0], SKY_SIZE[1], rgb=sky_pixels(*SKY_SIZE))
+
+    gate_z = -15.0  # ahead of the grid: cars face -z
+    lines = [
+        # Version 1 adds the global lighting block (ReadGlobalLightingInfo).
+        # Without it the lighting stays zero: in 16-bit modes
+        # SmoothificateWorldMaterial gives every track material ka/kd from
+        # here, so the whole world renders nearly black.
+        "VERSION 1",
+        v("255,250,235", "directional light colour (warm white sun)"),
+        v("0.65,0.45", "ambient, diffuse when plaything ambient is 0"),
+        v("0.65,0.45", "ambient, diffuse when plaything ambient is 1"),
+        v("0.65,0.45", "ambient, diffuse otherwise (all track materials)"),
+        v("%s,%s,%s" % TRACK_START, "grid start"),
+        v(0, "grid direction (yaw, degrees)"),
+        v(1, "number of checkpoints"),
+        v("10,10,10", "checkpoint timer increment, each skill level"),
+        v(1, "number of quads"),
+        v("-%s,0,%s" % (h, gate_z), "quad point 0"),
+        v("-%s,2,%s" % (h, gate_z), "quad point 1"),
+        v("%s,2,%s" % (h, gate_z), "quad point 2"),
+        v("%s,0,%s" % (h, gate_z), "quad point 3"),
+        v(len(SMASHABLES), "number of smashable specs"),
+    ]
+    for spec in SMASHABLES:
+        lines += smash_spec_lines(spec)
+    lines += [
+        # Peds spawn on the light grass squares (ReadPedSpecs): movement
+        # profile 0, ped group 0, density per 100 square metres, no
+        # exclusion or exception materials, so they wander onto the road.
+        v(1, "number of ped spawn specs"),
+        "GRASS2.MAT", v(0, "movement index"), v(0, "group index"), v(1.0, "peds per 100 square metres"),
+        v(0, "exclusion materials"), v(0, "exception materials"),
+        v("TESTADD.DAT", "additional models and actors (none exist)"),
+        v("TESTSKY", "sky texture"),
+        v(2, "sky horizontal repetitions"),
+        v(30, "sky vertical size (degrees)"),
+        v(SKY_SIZE[1], "horizon position (pixels below top): the bottom row"),
+        v("none", "depth cue mode"),
+        v("7,0", "degree of depth cue"),
+        v("0,0,0", "depth cue colour"),
+        v(0, "default engine noise"),
+        v(0, "number of special volumes"),
+        v(0, "number of sound generators"),
+        v("none", "default windscreen"),
+        v("none", "windscreen in darkness"),
+        v("none", "windscreen in fog"),
+        v(0, "number of special screen areas"),
+        v("TESTMAP", "map pixelmap"),
+        # World -> map: x and z onto the map image, centred (see MAP_SCALE).
+        v("%d,0,0" % MAP_SCALE, "map matrix row 0"),
+        v("0,0,0", "map matrix row 1"),
+        v("0,%d,0" % MAP_SCALE, "map matrix row 2"),
+        v("%d,%d,0" % (MAP_W // 2, MAP_H // 2), "map matrix row 3"),
+        "START OF FUNK",
+        "END OF FUNK",
+        "START OF GROOVE",
+        "END OF GROOVE",
+        "START OF OPPONENT PATHS",
+        v(len(TRACK_PATH), "number of path nodes"),
+    ]
+    lines += [v("%s,%s,%s" % p, "node %d" % i) for i, p in enumerate(TRACK_PATH)]
+    lines.append(v(len(TRACK_PATH), "number of path sections"))
+    for i in range(len(TRACK_PATH)):
+        lines.append(v("%d,%d,0,255,0,255,3,0" % (i, (i + 1) % len(TRACK_PATH)),
+                       "section %d: nodes, min/max speed each way, width, type" % i))
+    lines += [
+        v(0, "number of cop start points"),
+        "END OF OPPONENT PATHS",
+        "START OF DRONE PATHS",
+        v(0, "drone path version (0 = none)"),
+        "END OF DRONE PATHS",
+        v(0, "number of material modifiers"),
+        v(len(NON_CARS), "number of non-car objects"),
+    ]
+    lines += ["%s.TXT" % s["model"] for s in NON_CARS]
+    lines += [
+        v(0, "number of smoke shade tables"),
+        v(0, "number of network start points"),
+        v(0, "number of splash types"),
+        v(1.0, "yon multiplier"),
+        TRACK_NAME + ".TXT",
+    ]
+    t.text("%s/%s.TXT" % (d, TRACK_NAME), lines)
+
+
+# The synthetic vehicles, real-size in model units (WORLD_SCALE: 1 unit = 6.9 m),
+# so physics and the chase camera behave as with ordinary cars. Each faces -z.
+# Its collision box starts at y = 0: SetInitialPosition puts the actor origin
+# on the ground, so anything below it starts inside the ground and the car sticks.
+#   name      vehicle directory, model, actor and body material (<name>.MAT)
+#   colour    body colour; extra: other named colours the parts use
+#   min, max  collision box (a polyhedron in the car file)
+#   body_x    half width of the body; tyres stick out beyond it
+#   radius    wheel radius; axles: z of each visible axle
+#   wheels    the four physics wheels (x, z, steerable); front wheels are at -z
+#   mass (tonnes), speed (red line in top gear), accel (in top gear), turn (min turning circle)
+# SmoothificateCarMaterial lights cars at ka 0.6 + kd 0.2, so colours are picked extra bright.
+VEHICLES = [
+    dict(name="TESTCAR", kind="car", colour=0xFF4030, extra={},
+         min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
+         axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
+         mass=1.2, speed=150, accel=8.0, turn=6.0),
+    dict(name="PICKUP", kind="pickup", colour=0x2F80ED, extra={},
+         min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), body_x=0.125, radius=0.05,
+         axles=(-0.25, 0.25), wheels=[(-0.13, -0.25, 1), (0.13, -0.25, 1), (-0.13, 0.25, 0), (0.13, 0.25, 0)],
+         mass=1.8, speed=140, accel=7.0, turn=7.0),
+    dict(name="OFFROAD", kind="offroad", colour=0xFF8A1E, extra={},
+         min=(-0.19, 0.0, -0.33), max=(0.19, 0.29, 0.33), body_x=0.13, radius=0.068,
+         axles=(-0.21, 0.21), wheels=[(-0.14, -0.21, 1), (0.14, -0.21, 1), (-0.14, 0.21, 0), (0.14, 0.21, 0)],
+         mass=2.0, speed=130, accel=7.0, turn=7.0),
+    dict(name="LORRY", kind="lorry", colour=0x8E5CD9, extra={"CARGO": 0xF4F4F4},
+         min=(-0.225, 0.0, -0.58), max=(0.225, 0.5, 0.58), body_x=0.16, radius=0.07,
+         axles=(-0.45, 0.3, 0.45), wheels=[(-0.16, -0.45, 1), (0.16, -0.45, 1), (-0.16, 0.38, 0), (0.16, 0.38, 0)],
+         mass=5.0, speed=110, accel=5.0, turn=10.0),
+]
+PLAYER_VEHICLE = VEHICLES[0]
+assert OPPONENTS[0][3] == PLAYER_VEHICLE["name"] + ".TXT", "opponent 0 must drive the player's car"
+# Colours every vehicle shares; each gets its own copy (<name><part>.MAT) so
+# per-car material changes (damage, wasting) stay on that car.
+VEHICLE_PART_COLOURS = {"GLASS": 0x9BD7F5, "WINDOW": 0xDDF4FF, "TYRE": 0x202020, "HUB": 0xD0D0D0, "LIGHTS": 0xFFE14D}
+
+
+def vehicle_colours(spec):
+    """Material name -> RGB for one vehicle: its body, the shared parts and
+    its extra colours, all named after the vehicle."""
+    colours = {spec["name"] + ".MAT": spec["colour"]}
+    for part, colour in list(VEHICLE_PART_COLOURS.items()) + list(spec["extra"].items()):
+        colours["%s%s.MAT" % (spec["name"], part)] = colour
+    return colours
+
+
+def vehicle_cabin(spec):
+    """(min, max) corners of the vehicle's glass cabin box, by kind."""
+    (_, _, z0), (_, y1, z1) = spec["min"], spec["max"]
+    bx = spec["body_x"]
+    return {
+        "car": ((-0.1, 0.09, -0.08), (0.1, y1 - 0.015, 0.17)),
+        "pickup": ((-0.11, 0.11, -0.17), (0.11, 0.21, 0.02)),
+        "offroad": ((-0.12, 0.16, -0.1), (0.12, 0.255, z1 - 0.02)),
+        "lorry": ((-bx + 0.01, 0.24, z0 + 0.01), (bx - 0.01, 0.34, z0 + 0.24)),
+    }[spec["kind"]]
+
+
+# Height of the headlights' bottom edge, by kind; the bumpers sit below it.
+LIGHT_Y = {"car": 0.05, "pickup": 0.075, "offroad": 0.1, "lorry": 0.11}
+# Detachable sub-parts of every vehicle: (identifier suffix, ease of
+# detachment, detach type). Each becomes its own model and model
+# actor (child of the car actor) and one "detach" entry in the .WAM file.
+VEHICLE_PARTS = [
+    ("fbmp", "easy", "fully_detach"),  # bumpers drop off
+    ("rbmp", "easy", "fully_detach"),
+    ("winf", "very easy", "fully_detach"),  # windows pop straight out
+    ("winb", "very easy", "fully_detach"),
+    ("winl", "very easy", "fully_detach"),
+    ("winr", "very easy", "fully_detach"),
+]
+
+
+def vehicle_parts(spec):
+    """{identifier: brfile.Mesh} of the detachable parts in VEHICLE_PARTS:
+    chrome bumpers across the front (-z) and rear ends below the lights, and a
+    pale window pane on each face of the cabin (windscreen at -z, back
+    window, both sides), standing 5 mm proud of it. Identifiers are the
+    lower-case car name plus the suffix, so cars sharing the opponents'
+    model storage never clash, and LoadCarCrushDataEntry's 4-character
+    minimum is always met."""
+    n = spec["name"]
+    (_, _, z0), (_, _, z1) = spec["min"], spec["max"]
+    bx, ly = spec["body_x"], LIGHT_Y[spec["kind"]]
+    (cx0, cy0, cz0), (cx1, cy1, cz1) = vehicle_cabin(spec)
+    bump, pane, t, m = n + "HUB.MAT", n + "WINDOW.MAT", 0.005, 0.012
+    boxes = {
+        "fbmp": ((-bx - 0.01, ly - 0.04, z0), (bx + 0.01, ly - 0.005, z0 + 0.02), bump),
+        "rbmp": ((-bx - 0.01, ly - 0.04, z1 - 0.02), (bx + 0.01, ly - 0.005, z1), bump),
+        "winf": ((cx0 + m, cy0 + m, cz0 - t), (cx1 - m, cy1 - m, cz0), pane),
+        "winb": ((cx0 + m, cy0 + m, cz1), (cx1 - m, cy1 - m, cz1 + t), pane),
+        "winl": ((cx0 - t, cy0 + m, cz0 + m), (cx0, cy1 - m, cz1 - m), pane),
+        "winr": ((cx1, cy0 + m, cz0 + m), (cx1 + t, cy1 - m, cz1 - m), pane),
+    }
+    meshes = {}
+    for suffix, *_ in VEHICLE_PARTS:
+        mesh = brfile.Mesh()
+        mesh.box(*boxes[suffix])
+        meshes[n.lower() + suffix] = mesh
+    return meshes
+
+
+def crush_text(spec):
+    """Lines of CARS/<car>/<car>.WAM, the crush data LoadCarCrush (crush.c)
+    reads for a VERSION 1 car: no crush limits, no bending, the split height
+    and driver position, then one entry per actor. The body is "boring"
+    (dents only); each VEHICLE_PARTS entry is a box-shaped "detach" part with
+    no smashable materials."""
+    (_, _, z0), (_, y1, z1) = spec["min"], spec["max"]
+    lines = ["VERSION 4"]
+    for axis in "XYZ":
+        lines += [v(0, "number of %s mins" % axis), v(0, "number of %s maxs" % axis)]
+    lines += [
+        v(1.5, "bendability factor"),
+        v(z0, "bend point z min"),
+        v(z1, "bend point z max"),
+        v(1.0, "snappability factor"),
+        v(y1 * 0.5, "y split position"),
+        v("0,%.3f,0" % (y1 * 0.6), "driver position"),
+        v(1 + len(VEHICLE_PARTS), "number of crush data entries"),
+        spec["name"].lower(), "normal", "boring", v(0, "smashable materials"),
+    ]
+    for suffix, ease, kind in VEHICLE_PARTS:
+        lines += [spec["name"].lower() + suffix, "soft", "detach", ease, kind, "box", v(0, "smashable materials")]
+    return lines
+
+
+def vehicle_mesh(spec):
+    """The visible vehicle as one brfile.Mesh, roughly inside its collision
+    box: a body shaped by its kind, two headlights at the front (-z) and an
+    octagonal tyre with a hub at both ends of each axle, touching the ground
+    (y = 0) and sticking out of the body sides. Lengths in model units."""
+    n = spec["name"]
+    body, glass, dark = n + ".MAT", n + "GLASS.MAT", n + "TYRE.MAT"
+    (_, _, z0), (_, y1, z1) = spec["min"], spec["max"]
+    bx, r = spec["body_x"], spec["radius"]
+    mesh = brfile.Mesh()
+    kind = spec["kind"]
+    if kind == "car":
+        # Low slab with a glass cabin and a body-coloured roof.
+        mesh.box((-bx, r * 0.6, z0), (bx, 0.09, z1), body)
+        mesh.box(*vehicle_cabin(spec), glass)
+        mesh.box((-0.105, y1 - 0.015, -0.085), (0.105, y1, 0.175), body)
+    elif kind == "pickup":
+        # Cab at the front, an open bed with low walls behind it.
+        mesh.box((-bx, 0.035, z0), (bx, 0.11, z1), body)
+        mesh.box(*vehicle_cabin(spec), glass)
+        mesh.box((-0.115, 0.21, -0.175), (0.115, y1, 0.025), body)
+        for side in (-1, 1):
+            mesh.box((side * bx - (0.015 if side > 0 else 0), 0.11, 0.03),
+                     (side * bx + (0.015 if side < 0 else 0), 0.16, z1), body)
+        mesh.box((-bx, 0.11, z1 - 0.015), (bx, 0.16, z1), body)
+        mesh.box((-bx, 0.11, 0.03), (bx, 0.16, 0.045), body)
+    elif kind == "offroad":
+        # High ground clearance, a long boxy cabin, roof bars, a bull bar
+        # and a spare wheel on the tailgate.
+        mesh.box((-bx, 0.05, z0 + 0.01), (bx, 0.16, z1 - 0.01), body)
+        mesh.box(*vehicle_cabin(spec), glass)
+        mesh.box((-0.125, 0.255, -0.105), (0.125, 0.275, z1 - 0.015), body)
+        for z in (-0.05, 0.2):
+            mesh.box((-0.11, 0.275, z - 0.01), (0.11, y1, z + 0.01), dark)
+        mesh.box((-0.12, 0.03, z0), (0.12, 0.08, z0 + 0.01), dark)
+        mesh.box((-0.055, 0.08, z1 - 0.01), (0.055, 0.19, z1), dark)
+    else:  # lorry
+        # Dark chassis, a cab with a windscreen band, a tall white cargo box.
+        cab_back = z0 + 0.25
+        mesh.box((-0.15, 0.05, z0), (0.15, 0.1, z1), dark)
+        mesh.box((-bx, 0.06, z0), (bx, 0.24, cab_back), body)
+        mesh.box(*vehicle_cabin(spec), glass)
+        mesh.box((-bx, 0.34, z0), (bx, 0.38, cab_back), body)
+        mesh.box((-0.17, 0.1, cab_back + 0.03), (0.17, y1, z1), n + "CARGO.MAT")
+    for side in (-1, 1):
+        mesh.box((side * 0.09 - 0.02, LIGHT_Y[kind], z0 - 0.005), (side * 0.09 + 0.02, LIGHT_Y[kind] + 0.02, z0), n + "LIGHTS.MAT")
+    half_w = r * 0.45  # tyre half width grows with the wheel
+    for z in spec["axles"]:
+        for side in (-1, 1):
+            mesh.cylinder_x((side * (bx + half_w), r, z), r, half_w, dark)
+            mesh.cylinder_x((side * (bx + 2 * half_w), r, z), r * 0.45, 0.006, n + "HUB.MAT")
+    return mesh
+
+
+DAMAGE_UNITS = 12  # tCar_spec.damage_units; unit 2 (driver) has no image line
+
+
+def car_text(spec):
+    """Lines of CARS/<car>/<car>.TXT, the resolution-independent car file, in
+    LoadCar's (loading.c) read order. VERSION 1 adds the crush (.WAM) file
+    line after the levels of detail (crush_text). Optional lists
+    (damage clauses, steerable-wheel and suspension groove refs, funk,
+    groove, bounding sub-parts) are empty or -1 (no ref). Sizes, wheels and
+    handling come from the VEHICLES entry ``spec``."""
+    name = spec["name"] + ".TXT"
+    (x0, y0, z0), (x1, y1, z1) = spec["min"], spec["max"]
+    lines = [
+        "VERSION 1",
+        name,
+        v(1.0, "softness factor"),
+        "START OF DRIVABLE STUFF",
+        v("0,%.3f,%.3f" % (y1 * 0.6, z0 * 0.2), "driver's head offset"),
+        v("60,60", "head turn angles left, right"),
+        v("0,%.3f,0,40" % (y1 * 0.65), "mirror camera offset, viewing angle"),
+        v("none,none,none,none", "pratcam border images"),
+        "END OF DRIVABLE STUFF",
+        v("0,0,0", "engine noise: normal, enclosed, underwater"),
+        v("stealworthy", "can be stolen"),
+    ]
+    for side in ("top", "bottom", "left", "right", "front", "rear"):
+        lines.append(v(0, "damage clauses for %s impacts" % side))
+    lines += [
+        v("none,none,none", "grid images: opponent, frank, annie"),
+        v(0, "extra levels of detail"),
+        v(spec["name"] + ".WAM", "crush data file"),
+        v("none", "reflective screen material"),
+        v(0, "number of steerable wheels"),
+        v("-1,-1,-1,-1", "left-front suspension refs"),
+        v("-1,-1,-1,-1", "right-front suspension refs"),
+        v("-1,-1", "left-rear suspension refs"),
+        v("-1,-1", "right-rear suspension refs"),
+        v("-1,-1,-1,-1", "driven wheel spin refs"),
+        v("-1,-1,-1,-1", "non-driven wheel spin refs"),
+        v(2 * spec["radius"], "driven wheel diameter"),
+        v(2 * spec["radius"], "non-driven wheel diameter"),
+        "START OF FUNK",
+        "END OF FUNK",
+        "START OF GROOVE",
+        "END OF GROOVE",
+        "START OF MECHANICS STUFF",
+        v(spec["turn"], "minimum turning circle"),
+        v(1.0, "brake multiplier"),
+        v(1.0, "braking strength multiplier"),
+        v(4, "number of gears"),
+        v(spec["speed"], "speed at red line in top gear"),
+        v(spec["accel"], "acceleration in top gear"),
+        v("part", "root part: type"),
+        v("root", "root part: identifier"),
+        v(spec["name"] + ".ACT", "root part: actor"),
+        v("none", "joint type"),
+        v("0,0,0", "centre of mass"),
+        v(spec["mass"], "mass"),
+        v("%s,%s,%s" % (x1 - x0, y1 - y0, z1 - z0), "angular momentum proportions"),
+        v(100, "downforce-to-weight balance speed"),
+        v(4, "number of wheels"),
+    ]
+    for i, (x, z, steer) in enumerate(spec["wheels"]):
+        lines += [
+            v(0, "wheel %d: type" % i),
+            v("wheel%d" % i, "identifier"),
+            v("none", "actor"),
+            v("%s,0,%s" % (x, z), "position"),
+            v(steer, "steerable"),
+            v(1 - steer, "driven"),
+            v(0.05, "suspension give"),
+            v(0.05, "damping"),
+            v(0.75, "friction reduction when slipping"),
+            v("80,80", "friction angles"),
+            v(1.0, "traction multiplier"),
+            v(0.05, "rolling resistance"),
+        ]
+    lines += [
+        v(1, "number of bounding shapes"),
+        # A polyhedron, not a "box": InitPhysModCrushData only accepts wheels
+        # that lie inside a polyhedron shape.
+        "polyhedron",
+        v(8, "number of points"),
+    ]
+    lines += [v("%s,%s,%s" % (x, y, z), "corner") for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+    lines += [
+        v(0, "number of sub-parts"),
+        "END OF MECHANICS STUFF",
+        v(1, "number of shrapnel materials"),
+        "160,160,160",
+    ]
+    lines += [v(0, "fire vertex %d" % i) for i in range(12)]
+    lines.append("END")
+    return lines
+
+
+def car_screen_text():
+    """Lines of CARS/<car>/<mode>/<car>.TXT, the resolution-dependent cockpit
+    file LoadCar reads for the player's car: three cockpit views (image,
+    render rectangle), digital speedo, analogue tacho, gear display (each with an
+    ignored internal-view line), no hands frames, mirror and pratcam
+    rectangles, the damage diagram (one line per damage unit except the
+    driver, flash periods in Hz and an image), its offsets and no dimmed
+    areas. Images are loaded by name from <mode>/PIXELMAP."""
+    lines = []
+    for view in ("forward", "left", "right"):
+        lines += [v("none", "cockpit %s image" % view), v("0,0,640,480", "render rectangle")]
+    # The hardware HUD paints the speedo digits and the gear into the rev
+    # dial texture (DoInstruments), so these positions are rev-dial pixels.
+    speedo = "d,%d,%d,SPEEDO.PIX,%d" % (hud.SPEEDO_X, hud.SPEEDO_Y, hud.SPEEDO_PITCH)
+    gears = "%d,%d,GEARS.PIX" % (hud.GEAR_X, hud.GEAR_Y)
+    lines += [
+        v(speedo, "speedo: digital, x, y, image, x-pitch"),
+        v(speedo, "speedo (internal, ignored)"),
+        # The tacho must be analogue: the digital branch of DoInstruments
+        # indexes gRevs with revs / 11 unclamped and runs off the array. The
+        # analogue branch just picks one of the rev dial frames.
+        v("a,560,400,TACHO.PIX,20,20,4,18,225,-45,1", "tacho: analogue, x, y, image, centre, radii, angles, needle colour"),
+        v("a,560,400,TACHO.PIX,20,20,4,18,225,-45,1", "tacho (internal, ignored)"),
+        v(gears, "gear display x, y, image"),
+        v(gears, "gear display (internal, ignored)"),
+        v(0, "number of hands frames"),
+        v("480,8,632,64", "mirror rectangle"),
+        v("8,380,104,472", "pratcam rectangle"),
+    ]
+    # Damage lights sit on the car outline in greytop5.tif (DoDamageScreen
+    # paints them into the damage texture).
+    for i in range(DAMAGE_UNITS):
+        if i == 2:
+            continue
+        lines.append(v("%d,%d,2,3,4,6,8,DAMAGE.PIX" % hud.DAMAGE_UNIT_POS[i],
+                       "damage unit %d: x, y, flash rates, image" % i))
+    lines += [
+        v("0,0,0,0,none", "damage diagram offset, background offset, background"),
+        v(0, "number of dimmed areas"),
+    ]
+    return lines
+
+
+# HUD message slots (LoadHeadups, loading.c), external then internal view:
+# 15 slots each, stacked down the left side below the rev dial (hud.py,
+# 128 px tall at the top left), left-justified, no dimmed box.
+HEADUP_SLOTS = 15
+HEADUP_TOP = 136
+
+
+def gen_car(t):
+    """DATA/CARS/<name>/ for every vehicle in VEHICLES (the player's car and
+    the cars the opponents in OPPONENTS drive), plus the cockpit images and
+    HEADUP.TXT that LoadCar (loading.c) reads for the player's car.
+
+    Each model <name> (vehicle_mesh) has its materials in <name>.MAT. Its
+    actor <name>.ACT is a model actor with the same identifier, which is how
+    LinkCrushModel attaches the model as detail level 0 ("main car model").
+    The model keeps its vertices (KEEP_ORIGINAL) because crush damage
+    deforms them at run time."""
+    for spec in VEHICLES:
+        n = spec["name"]
+        d = "CARS/" + n
+        meshes = {n: vehicle_mesh(spec), **vehicle_parts(spec)}
+        # The visible model must stay inside the collision box (1 cm slack for the
+        # headlight faces) and never below y = 0, where the car would spawn stuck.
+        for mesh in meshes.values():
+            for p in mesh.vertices:
+                assert all(spec["min"][k] - 0.01 <= p[k] <= spec["max"][k] + 0.01 for k in range(3)) and p[1] >= 0, (n, p)
+        t.binary("%s/%s.DAT" % (d, n), brfile.file_info(brfile.FILE_TYPE_MODEL)
+                 + b"".join(m.chunks(k, flags=brfile.BR_MODF_KEEP_ORIGINAL) for k, m in meshes.items()))
+        t.binary("%s/%s.MAT" % (d, n), brfile.material_file(
+            [dict(name=k, colour=c, flags=brfile.BR_MATF_LIGHT, ka=0.7, kd=0.5) for k, c in vehicle_colours(spec).items()]))
+        # Each part is a model actor named like its model: LinkCrushModel
+        # pairs them by identifier, LinkCarCrushData pairs them with the
+        # .WAM entry of the same name.
+        t.binary("%s/%s.ACT" % (d, n), brfile.actor_file(dict(
+            name=n, model=n, children=[dict(name=k, model=k) for k in meshes if k != n])))
+        t.text("%s/%s.WAM" % (d, n), crush_text(spec))
+        t.text("%s/%s.TXT" % (d, n), car_text(spec))
+        for g in GRAF_DIRS:
+            t.text("%s/%s/%s.TXT" % (d, g, n), car_screen_text())
+    for g in GRAF_DIRS:
+        headups = [v(HEADUP_SLOTS, "number of headups (external)")]
+        headups += [v("1,8,%d,1,l,-1" % (HEADUP_TOP + 14 * i), "slot %d" % i) for i in range(HEADUP_SLOTS)]
+        headups.append(v(HEADUP_SLOTS, "number of headups (internal)"))
+        headups += [v("1,8,%d,1,l,-1" % (HEADUP_TOP + 14 * i), "slot %d" % i) for i in range(HEADUP_SLOTS)]
+        t.text("%s/HEADUP.TXT" % g, headups)
+        pix = "%s/PIXELMAP" % g
+        # Painted into the RGBA_4444 rev dial and damage textures byte for
+        # byte, so they are RGBA_4444 too. TACHO is loaded but not drawn by
+        # the hardware HUD's analogue tacho.
+        for name, (w, h, px) in (("SPEEDO", hud.speedo_image()), ("GEARS", hud.gears_image()),
+                                 ("DAMAGE", hud.damage_lights())):
+            t.image(pix, name, w, h, rgb=px, argb4444=True)
+        t.image(pix, "TACHO", 40, 40, fill="dark_grey")
+
+
+def gen_ffb(t):
+    """DATA/FFB.TXT: the force-feedback limits SetupFFBValues reads when a
+    race starts (upper, then lower; one value per line)."""
+    t.text("FFB.TXT", [v(1.0, "force feedback upper limit"), v(0.0, "force feedback lower limit")])
+
+
+FLAME_FRAMES = 20  # gFlame_map (spark.c): InitFlame needs exactly this many
+
+
+def gen_race_effects(t):
+    """Shared effect assets LoadInKevStuff (spark.c) loads with every track.
+
+    LoadInShrapnel: MODELS/FRAG4.DAT and FRAG5.DAT through LoadModel (two
+    small debris boxes, kept editable because DRScaleModel rescales them). InitFlame: FLAMES.PIX through
+    LoadTextureTryAllLocations with the COMMON load directory, i.e. a
+    COMMON/FLAMES/ directory holding one image per animation frame; the
+    frame count must equal FLAME_FRAMES."""
+    t.binary("MODELS/FRAG4.DAT", brfile.box_model("FRAG4", (-0.1, -0.02, -0.1), (0.1, 0.02, 0.1), flags=brfile.BR_MODF_KEEP_ORIGINAL))
+    t.binary("MODELS/FRAG5.DAT", brfile.box_model("FRAG5", (-0.06, -0.06, -0.06), (0.06, 0.06, 0.06), flags=brfile.BR_MODF_KEEP_ORIGINAL))
+    for i in range(FLAME_FRAMES):
+        t.image("COMMON/FLAMES", "FLAME%02d" % i, 16, 16, fill="orange" if i % 2 else "yellow")
 
 
 def gen_drones(t):
@@ -708,6 +1714,132 @@ def gen_materials(t):
     for stem in ("OILSMEAR", "GIBSMEAR", "ROBSMEAR"):
         t.binary("MATERIAL/%s.MAT" % stem, brfile.material_file([
             dict(name=stem + ".MAT", colour_map=stem + ".PIX")]))
+
+
+# The one test pedestrian: a cartoon person built from boxes, about 1.75 m
+# (0.25 units) tall. PED_BONES lists (name, parent index or -1, model box
+# min, max in the bone's own space with the joint at the origin, joint
+# position in the parent's space, mass in kg, material). The pelvis is the
+# root; the engine stands its origin on the ground, so the pelvis box and
+# the joints hung from it sit PED_HIP above that origin.
+PED_NAME, PED_FORM, PED_MOVES = "TESTPED", "TESTFORM", "TESTMOVE"
+PED_HIP = 0.13
+PED_BONES = [
+    ("PELVIS", -1, (-0.022, PED_HIP - 0.012, -0.012), (0.022, PED_HIP + 0.02, 0.012), None, 20, "PEDPANTS"),
+    ("TORSO", 0, (-0.025, 0.0, -0.014), (0.025, 0.075, 0.014), (0.0, PED_HIP + 0.02, 0.0), 25, "PEDSHIRT"),
+    ("HEAD", 1, (-0.015, 0.0, -0.015), (0.015, 0.032, 0.015), (0.0, 0.077, 0.0), 6, "PEDSKIN"),
+    ("LLEG", 0, (-0.008, -PED_HIP, -0.009), (0.008, 0.0, 0.009), (-0.012, PED_HIP, 0.0), 10, "PEDPANTS"),
+    ("RLEG", 0, (-0.008, -PED_HIP, -0.009), (0.008, 0.0, 0.009), (0.012, PED_HIP, 0.0), 10, "PEDPANTS"),
+    ("LARM", 1, (-0.006, -0.075, -0.006), (0.006, 0.0, 0.006), (-0.032, 0.07, 0.0), 4, "PEDSHIRT"),
+    ("RARM", 1, (-0.006, -0.075, -0.006), (0.006, 0.0, 0.006), (0.032, 0.07, 0.0), 4, "PEDSKIN"),
+]
+PED_COLOURS = {"PEDSHIRT": 0x7E57C2, "PEDPANTS": 0x1565C0, "PEDSKIN": 0xFFD54F}
+# Every move id the ped code can end up at: the ids whose gPed_move_fsm
+# (pedestrn.c) fallback is -2, "core move missing", which is fatal. Each
+# other id falls back to one of these. The ids whose first gPed_move_fsm
+# column is 1 are travelling moves (30 is the walk peds start on, 111/112
+# run): they step forward; the rest hold a standing pose.
+PED_CORE_MOVES = [0, 30, 40, 72, 74, 80, 81, 91, 94, 95, 111, 112]
+PED_STEPPING = {30: 0.02, 40: 0.02, 72: 0.02, 74: 0.02, 111: 0.04, 112: 0.04}  # forward travel per frame (units)
+
+
+def ped_move_file(step, frames=8):
+    """Bytes of one PEDS/MOVES animation, as ReadMove (pedestrn.c) reads it
+    (little-endian): bone count, frame count, then per bone a 33-byte name
+    and an empty S32-counted list, then per frame per bone a 4x3 matrix in
+    3D Studio axes (z up; Flip3DStoBRaxes turns it into BRender's y up).
+    Only the root's translation and each bone's rotation are used. With
+    ``step`` the root moves 3DS -y (BRender +z) by that much per frame while
+    the legs and arms swing about x, opposite each other; without it every
+    frame is the same standing pose."""
+    import struct
+    out = struct.pack("<ii", len(PED_BONES), frames)
+    for name, *_ in PED_BONES:
+        out += name.encode("ascii").ljust(33, b"\0") + struct.pack("<i", 0)
+    for f in range(frames):
+        swing = math.radians(25) * math.sin(2 * math.pi * f / frames) if step else 0.0
+        for name, *_ in PED_BONES:
+            a = {"LLEG": swing, "RLEG": -swing, "LARM": -swing, "RARM": swing}.get(name, 0.0)
+            c, s = math.cos(a), math.sin(a)
+            t = (0.0, -step * f, 0.0) if name == "PELVIS" else (0.0, 0.0, 0.0)
+            out += struct.pack("<12f", 1, 0, 0, 0, c, s, 0, -s, c, *t)
+    return out
+
+
+def gen_ped_character(t):
+    """The test pedestrian's files under DATA/PEDS, for ReadPersonality,
+    SetUpCharacterForm, ReadMove and CBLoadForm/CBLoadPersonality
+    (pedestrn.c):
+
+    - FORMS/TESTFORM.TXT: render/physics pool sizes, no axis remap, the
+      bones (mass, box collision, ball-and-socket joint with no limits to
+      the parent), the core moves (id, frame rate, looping flags,
+      direction, animation file, flags), then the humanoid line, head bone
+      and lying-down axes.
+    - MOVES/*.MOV: one animation per move (ped_move_file).
+    - MOVES/TESTMOVE.TXT: per-move scale and grounding.
+    - PEEPS/TESTPED/: the bone models and materials, bulk loaded, and
+      TESTPED.TXT, the personality: form, moves file, bone models and joint
+      points, bounding box, centre of mass, sound file, jump height.
+    - SOUND/TESTPED.TXT: no sounds for any of the 11 sound slots."""
+    form = [
+        v(4, "max simple physicing at once"),
+        v(2, "max boned physicing at once"),
+        v(16, "max rendering at once"),
+        v(4, "max stored dismembered characters"),
+        "NONE",
+        "START OF BONES",
+    ]
+    for i, (name, parent, _, _, _, mass, _) in enumerate(PED_BONES):
+        if i:
+            form.append("NEXT BONE")
+        form += [name, v(mass, "mass (kg)"), "BOX"]
+        form += ["NONE"] if parent < 0 else ["BALLNSOCKET", v(parent, "parent bone"), v(0, "number of limits")]
+    form += ["END OF BONES", "START OF MOVES"]
+    for move in PED_CORE_MOVES:
+        form += [v(move, "move id"), v(10, "frame rate"), v("NONE", "looping reset flags"),
+                 v("0,0,0", "direction of movement"), "M%03d.MOV" % move, v(0, "flags")]
+        anim = ped_move_file(PED_STEPPING.get(move, 0.0))
+        # header + 37 bytes per bone name entry + 48 bytes per bone per frame
+        assert len(anim) == 8 + 37 * len(PED_BONES) + 8 * 48 * len(PED_BONES), len(anim)
+        t.binary("PEDS/MOVES/M%03d.MOV" % move, anim)
+    form += ["END OF MOVES", v("HUMANOID", "not NONHUMANOID"), v(2, "head bone"),
+             v(1, "axis when lying down A"), v(2, "axis when lying down B")]
+    t.text("PEDS/FORMS/%s.TXT" % PED_FORM, form)
+
+    moves = ["START OF MOVES"]
+    for move in PED_CORE_MOVES:
+        moves += [v(move, "move id"), v(1.0, "scale"), "GROUND", v(0.0, "grounding offset")]
+    t.text("PEDS/MOVES/%s.TXT" % PED_MOVES, moves + ["END OF MOVES"])
+
+    d = "PEDS/PEEPS/" + PED_NAME
+    meshes = {}
+    for name, _, mn, mx, _, _, mat in PED_BONES:
+        mesh = brfile.Mesh()
+        mesh.box(mn, mx, mat + ".MAT")
+        meshes["P" + name] = mesh
+    t.binary(d + "/%s.DAT" % PED_NAME, brfile.file_info(brfile.FILE_TYPE_MODEL)
+             + b"".join(m.chunks(k) for k, m in meshes.items()))
+    t.binary(d + "/%s.MAT" % PED_NAME, brfile.material_file(
+        [dict(name=k + ".MAT", colour=c, flags=brfile.BR_MATF_LIGHT, ka=0.7, kd=0.5) for k, c in PED_COLOURS.items()]))
+    # BuildPedestrian needs a texture "<ped>B"; it is only put on a material
+    # "<ped>1.MAT", which this ped doesn't have, so it is never seen.
+    t.image(d, PED_NAME + "B", 16, 16, fill="white")
+    peep = [PED_FORM, PED_MOVES, "START OF BONES"]
+    for name, parent, _, _, joint, _, _ in PED_BONES:
+        peep += [name, "P" + name]
+        if parent >= 0:
+            peep += [v("0,0,0", "joint in this bone"), v("%s,%s,%s" % joint, "joint in parent")]
+    peep += [
+        "END OF BONES", "START OF MOVES", "END OF MOVES",
+        v("-0.03,0,-0.02", "bounding box min"),
+        v("0.03,0.26,0.02", "bounding box max"),
+        v("0,0.15,0", "centre of mass"),
+        v(PED_NAME + ".TXT", "sound file"),
+        "JUMPHEIGHT", v(0.05, "jump height"),
+    ]
+    t.text(d + "/%s.TXT" % PED_NAME, peep)
+    t.text("PEDS/SOUND/%s.TXT" % PED_NAME, [v(0, "sounds in slot %d" % i) for i in range(11)])
 
 
 def gen_peds(t):
@@ -787,9 +1919,11 @@ def gen_peds(t):
         v("1", "max walk speed multiplier"),
         "// groups",
         v("1", "number of ped groups"),
-        v("0", "group 0: ped types"),
+        v("1", "group 0: ped types"),
+        PED_NAME,
         v("0", "number of animals"),
     ])
+    gen_ped_character(t)
 
 
 def gen_interface_strings(t):
@@ -979,15 +2113,18 @@ class Canvas:
                     self.px[y * self.width + x] = colour
 
 
-def car_picture_pixels(width, height):
-    """RGB pixels for the car picture: a side view of a red box car with
-    two-pane windows, lights and hubcaps, on a slate card with a floor
-    shadow. Drawn for 192 x 128 (the 3x2 grid of 64x64 tiles)."""
+def car_picture_pixels(width, height, colour):
+    """RGB pixels for a car picture: a side view of a box car in body colour
+    ``colour`` (0xRRGGBB) with two-pane windows, lights and hubcaps, on a
+    slate card with a floor shadow. Drawn for 192 x 128 (the 3x2 grid of
+    64x64 tiles). Every vehicle kind uses this same side view."""
     c = Canvas(width, height, (0, 0, 0))
     c.gradient((44, 54, 78), (22, 28, 42))
     c.rect(0, 108, width, height, (16, 20, 30))                    # floor
     c.ellipse(96, 110, 88, 7, (8, 10, 16))                          # shadow
-    body, dark, light = (214, 58, 48), (150, 36, 32), (250, 118, 92)
+    body = rgb_tuple(colour)
+    dark = tuple(c * 7 // 10 for c in body)
+    light = tuple(min(255, c + 60) for c in body)
     c.rect(54, 34, 138, 62, body)                                   # cabin
     c.rect(54, 34, 138, 36, light)
     c.rect(62, 40, 94, 60, (150, 204, 238))                         # windows
@@ -1042,14 +2179,15 @@ def gen_car_images(t):
     The car's picture is six 64x64 tiles, <stem>A..F (a 3x2 grid of one
     192x128 image, left to right then top to bottom); each driver has a
     64x64 portrait <abbreviation>64. A missing file falls back to 64by64.tif."""
-    pixels = car_picture_pixels(192, 128)
-    for n, (_, abbrev, _, car_file) in enumerate(OPPONENTS):
-        stem = car_file.rsplit(".", 1)[0]
-        pack = "INTRFACE/CARIMAGE/%sCI" % stem
+    for spec in VEHICLES:
+        stem = spec["name"]
+        pixels = car_picture_pixels(192, 128, spec["colour"])
         for tile in range(6):
             tx, ty = 64 * (tile % 3), 64 * (tile // 3)
             tile_px = [pixels[(ty + y) * 192 + tx + x] for y in range(64) for x in range(64)]
-            t.image(pack, "%s%c.TIF" % (stem, "ABCDEF"[tile]), 64, 64, rgb=tile_px, argb4444=True)
+            t.image("INTRFACE/CARIMAGE/%sCI" % stem, "%s%c.TIF" % (stem, "ABCDEF"[tile]), 64, 64, rgb=tile_px, argb4444=True)
+    for n, (_, abbrev, _, car_file) in enumerate(OPPONENTS):
+        pack = "INTRFACE/CARIMAGE/%sCI" % car_file.rsplit(".", 1)[0]
         t.image(pack, "%s64.TIF" % abbrev, 64, 64, argb4444=True,
                 rgb=portrait_pixels(PORTRAIT_COLOURS[n % len(PORTRAIT_COLOURS)]))
 
@@ -1061,6 +2199,7 @@ GENERATORS = [
     gen_key_names,
     gen_fonts,
     gen_misc_strings,
+    gen_options,
     gen_registry,
     gen_status_messages,
     gen_misc_pixelmaps,
@@ -1070,12 +2209,17 @@ GENERATORS = [
     gen_powerup_models,
     gen_opponents,
     gen_races,
+    gen_track,
+    gen_race_effects,
+    gen_car,
+    gen_ffb,
     gen_drones,
     gen_shade_tables,
     gen_materials,
     gen_peds,
     gen_interface_strings,
     gen_poly_fonts,
+    gen_dr_fonts,
     gen_frontend,
     gen_credits,
     gen_car_images,

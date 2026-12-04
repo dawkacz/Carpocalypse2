@@ -372,7 +372,9 @@ void C2_HOOK_FASTCALL CollisionDebug_Draw(void) {
     }
     BrVector3SetFloat(&zero, 0.f, 0.f, 0.f);
     tri = 0;
-    for (i = 0; i < n; i++) {
+    /* The car boxes are part of the F12 overlay too: drawing them while it is off
+     * left a black wire cage around every car whose body is smaller than its box. */
+    for (i = 0; gCollision_debug_on && i < n; i++) {
         tCar_spec* car;
         tPhysics_object* object;
 

@@ -15,6 +15,7 @@ Only the subset of chunks the generator needs is implemented. Each writer
 returns ``bytes``; callers decide where to put them.
 """
 
+import math
 import struct
 
 # Chunk ids (src/brender/core/v1db/chunkids.h).
@@ -71,8 +72,9 @@ def end():
 
 
 def asciz(text):
-    """A NUL-terminated string as ``DF_TYPE_ASCIZ`` expects (max 255 chars)."""
-    data = text.encode("ascii")
+    """A NUL-terminated string as ``DF_TYPE_ASCIZ`` expects (max 255 chars).
+    Latin-1, because placed collectibles are named with a pound sign (0xA3)."""
+    data = text.encode("latin-1")
     if len(data) > 255:
         raise ValueError("BRender identifiers are limited to 255 bytes")
     return data + b"\0"
@@ -116,7 +118,7 @@ def pixelmap_file(maps):
     return out
 
 
-def model_chunks(name, vertices, faces, uvs=None, materials=None, face_materials=None):
+def model_chunks(name, vertices, faces, uvs=None, materials=None, face_materials=None, flags=0):
     """Chunks for one model, in the order BrModelLoadMany (v1dbfile.c) needs:
     MODEL (pushes an empty br_model), VERTICES, VERTEX_UV, FACES,
     MATERIAL_INDEX, FACE_MATERIAL, END.
@@ -126,9 +128,10 @@ def model_chunks(name, vertices, faces, uvs=None, materials=None, face_materials
     optional list of material names (resolved with BrMaterialFind at load);
     ``face_materials`` per-face 1-based indices into ``materials`` (0 = none).
     Scalars are written as IEEE floats, which is what models loaded with
-    BRT_FLOAT expect.
+    BRT_FLOAT expect. ``flags`` are br_model flags; FopRead_MODEL keeps only
+    DONT_WELD, KEEP_ORIGINAL, GENERATE_TAGS and QUICK_UPDATE.
     """
-    out = chunk(CHUNK_MODEL, struct.pack(">H", 0) + asciz(name))
+    out = chunk(CHUNK_MODEL, struct.pack(">H", flags) + asciz(name))
     out += chunk(CHUNK_MODEL_VERTICES, struct.pack(">I", len(vertices))
                  + b"".join(struct.pack(">fff", *p) for p in vertices))
     if uvs is not None:
@@ -166,7 +169,7 @@ def quad_model(name, width=1.0, height=1.0):
     return model_file([dict(name=name, vertices=verts, faces=[(0, 1, 2), (0, 2, 3)], uvs=uvs)])
 
 
-def box_model_chunks(name, min_xyz, max_xyz, material=None):
+def box_model_chunks(name, min_xyz, max_xyz, material=None, flags=0):
     """Chunks for an axis-aligned box (8 vertices, 12 outward-facing
     triangles) spanning ``min_xyz``..``max_xyz`` in model space."""
     (x0, y0, z0), (x1, y1, z1) = min_xyz, max_xyz
@@ -179,12 +182,85 @@ def box_model_chunks(name, min_xyz, max_xyz, material=None):
              (0, 4, 7), (0, 7, 3),   # -x
              (1, 2, 6), (1, 6, 5)]   # +x
     uvs = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] * 2
-    return model_chunks(name, verts, faces, uvs=uvs, materials=[material] if material else None)
+    return model_chunks(name, verts, faces, uvs=uvs, materials=[material] if material else None, flags=flags)
 
 
-def box_model(name, min_xyz, max_xyz, material=None):
+def box_model(name, min_xyz, max_xyz, material=None, flags=0):
     """A complete .DAT file with one box model (see ``box_model_chunks``)."""
-    return file_info(FILE_TYPE_MODEL) + box_model_chunks(name, min_xyz, max_xyz, material)
+    return file_info(FILE_TYPE_MODEL) + box_model_chunks(name, min_xyz, max_xyz, material, flags)
+
+
+class Mesh:
+    """Builds one model out of simple convex parts (boxes, prisms, diamonds),
+    each with its own material. Faces of every part are wound so their
+    normals point away from the part's centre, which is what back-face
+    culling and the engine's floor test (normals up) need."""
+
+    def __init__(self):
+        self.vertices, self.faces, self.face_materials, self.materials = [], [], [], []
+
+    def convex(self, verts, faces, material):
+        """Add a convex part: ``faces`` index into ``verts``; each triangle
+        is flipped if needed to face outward. Polygons with more than three
+        indices are fanned into triangles."""
+        n = len(verts)
+        centre = [sum(p[k] for p in verts) / n for k in range(3)]
+        if material not in self.materials:
+            self.materials.append(material)
+        mat = self.materials.index(material) + 1  # face materials are 1-based
+        base = len(self.vertices)
+        self.vertices += [tuple(map(float, p)) for p in verts]
+        for poly in faces:
+            for k in range(1, len(poly) - 1):
+                a, b, c = poly[0], poly[k], poly[k + 1]
+                pa, pb, pc = verts[a], verts[b], verts[c]
+                u = [pb[i] - pa[i] for i in range(3)]
+                w = [pc[i] - pa[i] for i in range(3)]
+                nrm = (u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
+                out = [(pa[i] + pb[i] + pc[i]) / 3 - centre[i] for i in range(3)]
+                if sum(nrm[i] * out[i] for i in range(3)) < 0:
+                    b, c = c, b
+                self.faces.append((base + a, base + b, base + c))
+                self.face_materials.append(mat)
+
+    def box(self, mn, mx, material):
+        """Axis-aligned box from corner ``mn`` to ``mx``."""
+        (x0, y0, z0), (x1, y1, z1) = mn, mx
+        verts = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+        # vertex index = 4*xi + 2*yi + zi
+        self.convex(verts, [(0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6),
+                            (0, 2, 6, 4), (1, 3, 7, 5)], material)
+
+    def cylinder_x(self, centre, radius, half_width, material, sides=8):
+        """A ``sides``-gon prism along the x axis (a wheel)."""
+        cx, cy, cz = centre
+        ring = [(cy + radius * math.cos(2 * math.pi * k / sides),
+                 cz + radius * math.sin(2 * math.pi * k / sides)) for k in range(sides)]
+        verts = [(cx + s * half_width, y, z) for s in (-1, 1) for y, z in ring]
+        faces = [tuple(range(sides)), tuple(range(sides, 2 * sides))]
+        faces += [(k, (k + 1) % sides, sides + (k + 1) % sides, sides + k) for k in range(sides)]
+        self.convex(verts, faces, material)
+
+    def roof_x(self, mn, mx, peak, material):
+        """A gable roof: triangular prism over the x0..x1, z0..z1 rectangle
+        at height ``mn[1]``, ridge along x at height ``peak``."""
+        (x0, y0, z0), (x1, _, z1) = mn, mx
+        zm = (z0 + z1) / 2
+        verts = [(x, y0, z0) for x in (x0, x1)] + [(x, y0, z1) for x in (x0, x1)] + [(x, peak, zm) for x in (x0, x1)]
+        self.convex(verts, [(0, 1, 3, 2), (0, 2, 4), (1, 3, 5), (0, 1, 5, 4), (2, 3, 5, 4)], material)
+
+    def diamond(self, centre, radius, height, material):
+        """An octahedron (a tree crown): four points around ``centre`` at
+        ``radius``, apexes ``height`` above and below."""
+        cx, cy, cz = centre
+        verts = [(cx + radius, cy, cz), (cx, cy, cz + radius), (cx - radius, cy, cz), (cx, cy, cz - radius),
+                 (cx, cy + height, cz), (cx, cy - height, cz)]
+        self.convex(verts, [(k, (k + 1) % 4, apex) for apex in (4, 5) for k in range(4)], material)
+
+    def chunks(self, name, flags=0):
+        """Model chunks for everything added so far (see ``model_chunks``)."""
+        return model_chunks(name, self.vertices, self.faces, uvs=[(0.0, 0.0)] * len(self.vertices),
+                            materials=self.materials, face_materials=self.face_materials, flags=flags)
 
 
 def material_chunks(name, colour=0xFFFFFF, colour_map=None, index_shade=None,
@@ -219,6 +295,51 @@ def material_file(materials):
     for m in materials:
         out += material_chunks(**m)
     return out
+
+
+# br_model flags (BR_MODF_* in br_types.h).
+BR_MODF_KEEP_ORIGINAL = 0x0002  # keep faces/vertices after BrModelUpdate
+
+CHUNK_ACTOR = 0x23
+CHUNK_ACTOR_MODEL = 0x24
+CHUNK_ACTOR_TRANSFORM = 0x25
+CHUNK_ACTOR_MATERIAL = 0x26
+CHUNK_ACTOR_ADD_CHILD = 0x2A
+CHUNK_TRANSFORM_MATRIX34 = 0x2B
+FILE_TYPE_ACTORS = 0x01
+BR_ACTOR_NONE = 0
+BR_ACTOR_MODEL = 1
+
+
+def actor_chunks(name, model=None, material=None, translation=None, children=(), actor_type=None):
+    """Chunks for one actor and its subtree, as BrActorLoad (v1dbfile.c)
+    reads them: ACTOR (u8 type, u8 render_style 0 = default, identifier)
+    pushes the actor; ACTOR_MODEL / ACTOR_MATERIAL name a model / material
+    found by identifier; a TRANSFORM chunk followed by ACTOR_TRANSFORM sets
+    its transform; each child is written in full and then attached to the
+    actor below it on the stack by ACTOR_ADD_CHILD."""
+    if actor_type is None:
+        actor_type = BR_ACTOR_MODEL if model else BR_ACTOR_NONE
+    out = chunk(CHUNK_ACTOR, struct.pack(">BB", actor_type, 0) + asciz(name))
+    if model:
+        out += chunk(CHUNK_ACTOR_MODEL, asciz(model))
+    if material:
+        out += chunk(CHUNK_ACTOR_MATERIAL, asciz(material))
+    if translation is not None:
+        # A full matrix (identity rotation): the engine reads t.t.mat of
+        # placed props directly, and a translation-only transform leaves those
+        # rows zero, which FindNonCarsCB takes for a scaled-down non-car.
+        out += chunk(CHUNK_TRANSFORM_MATRIX34, struct.pack(">12f", 1, 0, 0, 0, 1, 0, 0, 0, 1, *translation))
+        out += chunk(CHUNK_ACTOR_TRANSFORM)
+    for child in children:
+        out += actor_chunks(**child) + chunk(CHUNK_ACTOR_ADD_CHILD)
+    return out
+
+
+def actor_file(root):
+    """A complete .ACT file with one actor hierarchy (``root`` is a dict of
+    ``actor_chunks`` arguments, children as nested dicts)."""
+    return file_info(FILE_TYPE_ACTORS) + actor_chunks(**root) + end()
 
 
 BR_FONTF_PROPORTIONAL = 0x1

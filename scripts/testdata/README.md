@@ -2,8 +2,36 @@
 
 `make_boot_data.py` writes a small `DATA/` tree, made from scratch, that takes the SDL3 port from start-up
 through `InitialiseApplication` to the interactive front end, with data for every menu. It is for
-smoke-testing the engine without the retail game files. It is not a playable game: there is no track or
-car, so starting a race fails.
+smoke-testing the engine without the retail game files. It also writes one track (`RACES/TESTTRK`: a
+sunny cartoon day, with a sky texture, grass, a square road loop with red and white kerbs, and a few
+box houses and trees), four vehicles built from boxes and wheels (`VEHICLES`: the player's red car
+`CARS/TESTCAR`, with an analogue tacho because the digital one overruns `gRevs`, plus a blue pickup,
+an orange off-roader and a purple lorry that the three opponents drive) and the race effects they
+need, so a race starts: run with `C2_RACE=TESTTRK.TXT` to skip the front end. The track file is
+`VERSION 1` because the lighting block it adds is what lights 16-bit track materials; without it the
+world renders almost black.
+
+The track also has things to hit and collect:
+
+- **Loose props** (`NON_CARS`, read from `NONCARS/<model>.TXT`): street lamps, road signs, striped
+  poles and trash bins along the road. The car knocks them over and keeps going.
+- **Breakables** (`SMASHABLES`): two shops with glass fronts, two barns with plank walls, and a picket
+  fence along the north edge. All break into shards.
+- **Collectibles:** spinning coins on the road and in the barns (cash, powerup 66), and toolboxes in
+  the shops (repair, powerup 67).
+- **Detachable car parts:** every vehicle has chrome bumpers and four pale window panes. Each one is its
+  own model actor, named in the car's `.WAM` crush file, and comes off in a hard hit.
+
+- **Pedestrians:** one boxy character (`PEDS/PEEPS/TESTPED`: purple shirt, dark trousers, pelvis,
+  torso, head, two arms and two legs) spawns on the grass all over the track. Peds walk with a
+  swinging-limb animation, dodge or panic when a car comes, and splatter when hit.
+
+Everything is built to real-world size at the engine's scale of 1 unit = 6.9 m: a 4 m car, an 8 m
+lorry, a 14 m road, 10 m houses. `OPPONENT.TXT` entry 0 is the player's own car, because a new game
+owns opponent 0's car and `ChooseOpponent` never picks that entry. A race asking for more opponents
+than the other entries makes `ChooseOpponent` loop forever, so races ask for exactly that many.
+Arrow keys drive and Space is the handbrake. Action Replay images are not generated, so don't press the
+replay key.
 
 ```sh
 python3 scripts/testdata/make_boot_data.py <out-dir> [--clean]   # writes <out-dir>/DATA
@@ -75,6 +103,47 @@ Things worth knowing when extending it:
 - **Backdrop panels** (`MENUMODELS.TXT`) are kept off screen. The engine draws them in black behind the
   menu and expects blending to make them translucent. The software renderer draws them opaque, which
   hides the dark item plates and slider tracks.
+- **Race start.** A race with no opponents never starts (the cars don't move), so test races keep at
+  least one. The race starts about 15 s after launch, so input sent before then is ignored.
+- **Non-car props.** A prop is a direct child of the `"0 0"` column actor, named `&NNx####` (NN =
+  non-car index). The root actor's identifier ends with the non-car count, and each prop actor needs a
+  full `MATRIX34` transform: `FindNonCarsCB` reads the matrix rows, and a translation-only transform
+  reads as scaled to zero and the prop is moved 2000 units away. The `NONCARS` shape must be a
+  `polyhedron`: with a `box` the prop never moves. Snap (joint) angles are 0 because a jointed prop
+  acts as an immovable wall in the port at any torque.
+- **Car crush scale.** In this world a full-speed crash into a wall makes a crush force of about 0.26,
+  so `GENERAL.TXT`'s crush settings are scaled down to match (min crush force 0.05, normal force to
+  detach 0.005). A `.WAM` "bendability factor" of 0 turns crushing off completely, because
+  `CrushBendFlapRend` multiplies every crush by it.
+- **Pedestrians.** `gen_ped_character` writes the form (`PEDS/FORMS/TESTFORM.TXT`: bones and moves),
+  the personality and its models (`PEDS/PEEPS/TESTPED/`), the default moves
+  (`PEDS/MOVES/TESTMOVE.TXT`), one binary animation per move (`PEDS/MOVES/M<id>.MOV`) and the sound
+  list (`PEDS/SOUND/TESTPED.TXT`). Things that are easy to get wrong:
+  - `BuildPedestrian` needs a texture called `<personality>B`, or loading stops with a fatal error.
+  - The ped FSM falls back to a fixed set of core move IDs (0, 30, 40, 72, 74, 80, 81, 91, 94, 95,
+    111, 112), so all of them must exist. Peds start on move 30, and only the travelling moves (30,
+    40, 72, 74, 111, 112) move the ped, through the root bone's translation per frame.
+  - Animations are stored in 3DS axes; the loader maps (x, y, z) to (x, z, −y). Only the root's
+    translation and each bone's rotation are used.
+  - The engine stands the root bone's origin on the ground, so the body is modelled upwards from the
+    hips and the legs hang down from there.
+- **In-race HUD** (`hud.py`). The hardware HUD is textured quads at fixed 640x480 positions
+  (`globvrbm.c`), so each image is the size of its quad. They are RGBA_4444 with real alpha, because
+  the engine paints images into each other byte for byte (`DRPixelmapRectangleMaskedCopy` skips 0,
+  so transparent pixels are exactly 0). An RGB565 image there turns into stripes of wrong colours.
+  - The rev dial (`rev1..13.tif`, 128x128, top left) is also the speedometer: `DoInstruments` paints
+    the speedo digits and the gear into it, so their positions in the cockpit file are dial pixels.
+    The digit cells are opaque, because the dial texture is reused every frame.
+  - The damage diagram (`greytop5.tif`, 64x128, top right) gets one `DAMAGE.PIX` light per unit, at
+    the positions in the cockpit file.
+  - The APO meters (`powerbar.tif` plus icon and block images) are drawn by `DoTestPowerHeadup`.
+  - HUD text slots (`HEADUP.TXT`) start below the dial. `TEXT.TXT` holds readable labels for the
+    strings a race shows (`MISC_STRINGS`); the rest stay `TEXT <n>`.
+- **Minimap.** `MapOverlay` copies a window around the player out of the track's map image, using
+  the map matrix in the track file, and blanks it when the player is off the image. So the map
+  image (`TESTMAP`, 640x480) covers the whole track at `MAP_SCALE` pixels per unit. Its screen
+  position comes from `OPTIONS.TXT` (`HeadupMapX/Y/W/H`). Without that file the engine puts it at
+  (228, 150), in the middle of the view.
 - **Text colours are applied twice.** A poly font slot's FontCol colour tints the glyph texels and then
   the text quads' vertex colours, so the screen shows tint²/255. `POLY_FONT_COLOURS` holds the colours
   meant for the screen and `font_tint` stores their square roots.
