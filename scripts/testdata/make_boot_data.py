@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import brfile  # noqa: E402
 import glyphs  # noqa: E402
+import menus  # noqa: E402
 import palette  # noqa: E402
 
 
@@ -63,13 +64,16 @@ class DataTree:
     def mkdir(self, rel):
         os.makedirs(self.path(rel), exist_ok=True)
 
-    def image(self, rel_dir, name, width, height, indices=None, fill="grey"):
+    def image(self, rel_dir, name, width, height, indices=None, fill="grey", argb4444=False):
         """Write one image in both colour depths the engine may ask for.
 
         LoadBunchOfPixies (loading3.c) looks for ``<dir>/PIX8/<stem>.PIX`` in
         8-bit modes and ``<dir>/PIX16/<stem>.PIX`` in 16-bit modes (the SDL3
         port runs 16-bit once the screen is up), so both are written: an
-        indexed map and its RGB565 conversion through the test palette.
+        indexed map and its 16-bit conversion through the test palette.
+        The 16-bit map is RGB565, or opaque RGBA_4444 with ``argb4444`` for
+        images the front end copies byte-for-byte into its RGBA_4444 menu
+        textures (MenuSetCarImage, FRONTEND_CreateMenuButton in interface.c).
         ``indices`` is a row-major list of palette indices; by default the
         image is filled with colour ``fill``. The pixelmap identifier is
         ``name`` (BrMapFind looks maps up by identifier).
@@ -79,8 +83,12 @@ class DataTree:
         stem = name.rsplit(".", 1)[0]
         self.binary("%s/PIX8/%s.PIX" % (rel_dir, stem),
                     brfile.pixelmap_file([(name, width, height, bytes(indices))]))
+        if argb4444:
+            deep = (palette.to_argb4444(indices), brfile.BR_PMT_RGBA_4444)
+        else:
+            deep = (palette.to_rgb565(indices), brfile.BR_PMT_RGB_565)
         self.binary("%s/PIX16/%s.PIX" % (rel_dir, stem),
-                    brfile.pixelmap_file([(name, width, height, palette.to_rgb565(indices), brfile.BR_PMT_RGB_565)]))
+                    brfile.pixelmap_file([(name, width, height) + deep]))
 
 
 def v(value, comment):
@@ -273,9 +281,14 @@ def gen_misc_strings(t):
     """DATA/TEXT.TXT: LoadMiscStrings (loading2.c) reads up to 300 lines into
     gMisc_strings. Placeholders carry their index so a screenshot shows which
     string the engine picked. Index 294 is the thousands delimiter code
-    ('C' = comma). No format specifiers, so every sprintf use stays safe."""
+    ('C' = comma); 140..168 name the rebindable controls. No format
+    specifiers, so every sprintf use stays safe."""
     lines = ["TEXT %d" % i for i in range(300)]
     lines[294] = "C"
+    # Lines 140..168 name the 29 controls the Controls menu lists
+    # (RefreshScrollSet reads GetMiscString(140 + row)).
+    for n in range(menus.CONTROL_NAMES_COUNT):
+        lines[menus.CONTROL_NAMES_FIRST + n] = "CONTROL %d" % (n + 1)
     t.text("TEXT.TXT", lines)
 
 
@@ -554,8 +567,11 @@ RACES = [
 
 
 def gen_races(t):
-    """DATA/RACES.TXT: LoadRaces (loading2.c, file gRaces_file_names[0])
-    reads global opponent-count/nastiness ranges, then race records until
+    """DATA/RACES.TXT, NETRACES.TXT and PEDRACES.TXT: LoadRaces (loading2.c)
+    picks one by race type through gRaces_file_names (loading.c): RACES.TXT
+    for the career, NETRACES.TXT for most network game types (the network
+    menu loads it as soon as it opens) and PEDRACES.TXT for the pedestrian
+    one. All three get the same synthetic list. Each file has global opponent-count/nastiness ranges, then race records until
     END. A 'boundary' race closes a race group (the group's mission), so the
     last race is one. More than one race avoids the (count - 1) divisions the
     loader makes when interpolating per-race defaults."""
@@ -589,7 +605,8 @@ def gen_races(t):
             v(0, "expansion pack race"),
         ]
     lines.append("END")
-    t.text("RACES.TXT", lines)
+    for name in ("RACES.TXT", "NETRACES.TXT", "PEDRACES.TXT"):
+        t.text(name, lines)
 
 
 def gen_drones(t):
@@ -709,110 +726,16 @@ def gen_peds(t):
     ])
 
 
-# interface.txt slots used by gFrontend_MAIN (interface-main.c) items whose
-# stringId is below 0x400; their meaning follows from the item actions.
-INTERFACE_STRINGS = {
-    9: "ONE PLAYER",
-    10: "MULTIPLAYER",
-    12: "PLAYER NAME",
-    14: "START",
-    15: "OPTIONS",
-    78: "GROUP",        # MainMenuInfunc prints "<78> <n>" as the race group title
-    236: "CAR",
-    247: "CREDITS",
-}
-
-
 def gen_interface_strings(t):
     """DATA/INTRFACE/interface.txt, read by IString_Load (istring.c) with
     PFfopen (no '@' encryption check). Up to 300 lines, one menu/interface
-    string each, addressed by line index; each line here names its own index
-    so a screenshot shows which slot a widget reads, except the slots the
-    main menu labels with (INTERFACE_STRINGS)."""
+    string each, addressed by line index. Lines the menus use get a label
+    naming what the item does (menus.MENU_STRINGS); every other line names
+    its own index, so a screenshot shows which slot a widget reads."""
     t.text("INTRFACE/interface.txt",
-           [INTERFACE_STRINGS.get(i, "STR%d" % i) for i in range(300)])
+           [menus.MENU_STRINGS.get(i, "STR%d" % i) for i in range(300)])
 
 
-def menu_file(name, backdrop, items, count_groups=0, scrollers=(), radios=(), levels=()):
-    """Text of INTRFACE/<name>.TXT as LoadMenuSettings (interface.c) parses it.
-
-    ``items`` are dicts with text (``XXX`` = empty, ``_`` = space), x, y,
-    width, height (640x480 menu space), unlit/lit poly font slots, map_index
-    (gFrontend_images slot, 0 = none), greyed, selectable (0 button,
-    1 option), group, level_bar, wrap and no_glow. Their number must equal the
-    compiled-in count_items of the tFrontend_spec. ``scrollers`` are 11-int
-    tuples (id, count, shown at once, top item, first/last scrollable item,
-    greyed backdrop, grey area x, y, w, h); ``radios`` 10-int tuples (id,
-    count, first/last item, selected, greybox requested, greybox x, y, w, h);
-    ``levels`` 4-int tuples."""
-    lines = ["VERSION 3", v(name, "menu name"), v(len(items), "item count"),
-             v(count_groups, "group count"), v(backdrop, "backdrop image")]
-    for i, it in enumerate(items):
-        lines += [
-            "// item %d" % i,
-            v(it.get("text", "XXX").replace(" ", "_"), "text"),
-            "%d,%d" % (it["x"], it["y"]),
-            "%d,%d" % (it["w"], it["h"]),
-            "%d,%d" % (it.get("unlit", 0), it.get("lit", 1)),
-            v(it.get("map", 0), "image index"),
-            v(it.get("greyed", 0), "greyed backdrop"),
-            v(it.get("selectable", 0), "selectable type"),
-            v(it.get("group", 0), "group"),
-            v(it.get("level_bar", 0), "level bar id"),
-            v(it.get("wrap", 0), "wrap text"),
-            v(it.get("no_glow", 0), "glow disabled"),
-        ]
-
-    def pairs(values):
-        return ["%d,%d" % (values[k], values[k + 1]) for k in range(0, len(values) - 1, 2)]
-
-    lines.append(v(len(scrollers), "scrollers"))
-    for sc in scrollers:
-        lines += pairs(sc[0:6]) + [str(sc[6])] + pairs(sc[7:11])
-    lines.append(v(len(radios), "radio groups"))
-    for r in radios:
-        lines += pairs(r)
-    lines.append(v(len(levels), "level bars"))
-    for lv in levels:
-        lines += pairs(lv)
-    return lines
-
-
-def main_menu_items():
-    """The 26 items of gFrontend_MAIN (interface-main.c), in its order:
-    mode tabs, race-group title, race scroller (up arrow, 4 races, down arrow),
-    options, six car pictures, name/car fields, start, race description,
-    credits. Texts set at run time by MainMenuInfunc are left empty."""
-    items = [
-        dict(x=24, y=16, w=180, h=24),                     # 0 one player (string 9)
-        dict(x=216, y=16, w=180, h=24),                    # 1 multiplayer (string 10)
-        dict(x=24, y=64, w=280, h=20, unlit=4, lit=4),     # 2 race group title
-        dict(text="UP", x=24, y=88, w=280, h=18),          # 3 scroll up
-    ]
-    for i in range(4):                                     # 4-7 races (scroller 0)
-        items.append(dict(x=24, y=110 + 24 * i, w=280, h=20, selectable=1, group=1))
-    items += [
-        dict(text="DOWN", x=24, y=208, w=280, h=18),       # 8 scroll down
-        dict(x=448, y=16, w=168, h=24),                    # 9 options (string 15)
-    ]
-    for i in range(6):                                     # 10-15 car pictures
-        items.append(dict(x=24 + 72 * i, y=248, w=64, h=64, map=1 + i))
-    items += [
-        dict(x=24, y=336, w=200, h=20, unlit=10, lit=10),  # 16 "player name" (string 12)
-        dict(x=24, y=356, w=4, h=4),                       # 17 spacer
-        dict(x=24, y=360, w=280, h=20),                    # 18 player name entry
-        dict(x=336, y=336, w=200, h=20, unlit=10, lit=10), # 19 "car" (string 236)
-        dict(x=336, y=356, w=4, h=4),                      # 20 car name
-        dict(x=448, y=424, w=168, h=32, unlit=6, lit=7),   # 21 start (string 14)
-        dict(x=336, y=88, w=280, h=112, unlit=10, lit=10, wrap=1),  # 22 race description
-        dict(x=336, y=208, w=280, h=20, unlit=10, lit=10), # 23 credits amount
-        dict(x=336, y=188, w=200, h=20, unlit=10, lit=10), # 24 "credits" (string 247)
-        dict(x=552, y=248, w=64, h=64, map=7),             # 25 driver picture
-    ]
-    return items
-
-
-MENU_BACKDROP = "TESTBACK.TIF"
 # Backdrop panel models per morph set; index 0 means "no panel", so slot 0
 # is never drawn but is still loaded (gFrontend_[ABC]_models).
 MENU_MODEL_SETS = (("A", 13), ("B", 11), ("C", 6))
@@ -820,13 +743,16 @@ MENU_MODEL_SETS = (("A", 13), ("B", 11), ("C", 6))
 
 def backdrop_pixels(width, height):
     """Palette indices for the menu backdrop: a dark blue vertical gradient
-    with "CARPOCALYPSE2 TEST DATA" in 5x7 glyphs along the bottom edge."""
+    with "CARPOCALYPSE2 TEST DATA" in 5x7 glyphs centred along the bottom
+    edge, below the menus' bottom row of buttons (y 424-456)."""
     ramp = [palette.cube(0, 0, b) for b in (1, 1, 2, 2, 3)]
     px = [ramp[min(len(ramp) - 1, y * len(ramp) // height)] for y in range(height) for _ in range(width)]
     table = glyphs.glyph_table()
-    scale, ink = 2, palette.index("grey")
-    x0, y0 = 16, height - 16 - glyphs.GLYPH_H * scale
-    for n, ch in enumerate("CARPOCALYPSE2 TEST DATA"):
+    caption = "CARPOCALYPSE2 TEST DATA"
+    scale, ink = 1, palette.index("grey")
+    x0 = (width - len(caption) * (glyphs.GLYPH_W + 1) * scale) // 2
+    y0 = height - 4 - glyphs.GLYPH_H * scale
+    for n, ch in enumerate(caption):
         rows = table.get(ord(ch), table[ord(" ")])
         for gy, row in enumerate(rows):
             for gx, cell in enumerate(row):
@@ -840,7 +766,7 @@ def backdrop_pixels(width, height):
 
 def gen_frontend(t):
     """Front-end data read by FRONTEND_Setup and FRONTEND_CreateMenu
-    (interface.c) on the way to the main menu:
+    (interface.c):
 
     * PIXELMAP/64by64.tif: placeholder for the car/driver picture slots 1-7.
     * INTRFACE/MENUIMAGES.TXT: extra button images (none).
@@ -848,9 +774,9 @@ def gen_frontend(t):
       Menus morph vertex-by-vertex between panels (Morph_Initialise), so all
       panels share one topology (a quad) and differ only in height.
     * INTRFACE/BACKDROP/TESTBACK/: the full-screen 640x480 backdrop.
-    * INTRFACE/Main.TXT: the main menu layout."""
+    * INTRFACE/<name>.TXT: one layout per menu (menus.py)."""
     for d in GRAF_DIRS:
-        t.image("%s/PIXELMAP" % d, "64by64.tif", 64, 64, fill="dark_grey")
+        t.image("%s/PIXELMAP" % d, "64by64.tif", 64, 64, fill="dark_grey", argb4444=True)
     t.text("INTRFACE/MENUIMAGES.TXT", [v(0, "number of images")])
     lines = []
     for set_name, count in MENU_MODEL_SETS:
@@ -866,17 +792,113 @@ def gen_frontend(t):
                 dict(name=model, vertices=verts, faces=[(0, 1, 2), (0, 2, 3)])]))
             lines.append(model)
     t.text("INTRFACE/MENUMODELS.TXT", lines)
-    stem = MENU_BACKDROP.rsplit(".", 1)[0]
+    stem = menus.BACKDROP.rsplit(".", 1)[0]
     t.image("INTRFACE/BACKDROP/%s" % stem, stem, 640, 480, indices=backdrop_pixels(640, 480))
-    t.text("INTRFACE/Main.TXT", menu_file(
-        "Main", MENU_BACKDROP, main_menu_items(), count_groups=2,
-        scrollers=[(0, 4, 4, 4, 4, 7, 0, 0, 0, 0, 0)]))
+    for menu in menus.all_menus():
+        t.text("INTRFACE/%s.TXT" % menu["name"], menus.menu_file(menu))
+
+
+def gen_key_names(t):
+    """DATA/KEYNAMES.TXT: LoadKeyNames (options.c) reads 153 lines; the
+    Controls menu shows line ``code + 2`` as the name of engine key code
+    ``code``. Names follow the platform's gScan_code table (sdl3_input.c);
+    codes it leaves unmapped read "NONE"."""
+    named = dict(KEY_CODE_NAMES)
+    for n in range(10):
+        named[23 + n] = str(n)
+        named[93 + n] = "KP %d" % n
+    for n in range(26):
+        named[33 + n] = chr(ord("A") + n)
+    for n in range(12):
+        named[103 + n] = "F%d" % (n + 1)
+    lines = ["NONE"] * 153
+    for code, name in named.items():
+        lines[code + 2] = name
+    t.text("KEYNAMES.TXT", lines)
+
+
+# Engine key codes (gScan_code indices in sdl3_input.c) that are not digits,
+# letters, keypad digits or function keys, with the name the menus show.
+KEY_CODE_NAMES = {
+    16: "CAPS LOCK", 17: "RIGHT SHIFT", 18: "RIGHT ALT", 19: "RIGHT CTRL",
+    20: "LEFT SHIFT", 21: "LEFT ALT", 22: "LEFT CTRL",
+    59: "GRAVE", 60: "MINUS", 61: "EQUALS", 62: "BACKSPACE", 63: "RETURN",
+    64: "KP ENTER", 65: "TAB", 66: "SLASH", 67: "BACKSLASH", 68: "SEMICOLON",
+    69: "APOSTROPHE", 70: "PERIOD", 71: "COMMA", 72: "LEFT BRACKET",
+    73: "RIGHT BRACKET", 75: "ESCAPE", 76: "INSERT", 77: "DELETE", 78: "HOME",
+    79: "END", 80: "PAGE UP", 81: "PAGE DOWN", 82: "LEFT", 83: "RIGHT",
+    84: "UP", 85: "DOWN", 86: "NUM LOCK", 87: "KP DIVIDE", 88: "KP MULTIPLY",
+    89: "KP MINUS", 90: "KP PLUS", 91: "KP PERIOD", 115: "SYSREQ",
+    116: "SCROLL LOCK", 118: "SPACE",
+}
+
+
+def gen_credits(t):
+    """DATA/INTRFACE/creditslist.txt: CreditsScreenInfunc (interface.c)
+    reads a count of text lines, then text lines mixed with FONT <slot>,
+    SPACE <multiple of the font height> and THROB ON/OFF directives that
+    apply to the following text. It reads one line past the last text
+    line, so the file ends with a directive."""
+    body = [
+        "FONT 5", "THROB ON", "CARPOCALYPSE2", "THROB OFF",
+        "FONT 2", "SPACE 2", "SYNTHETIC TEST DATA",
+        "FONT 0", "SPACE 1", "GENERATED BY SCRIPTS/TESTDATA",
+        "FONT 2", "SPACE 3", "NO ORIGINAL GAME FILES",
+        "FONT 0", "SPACE 1", "WERE USED TO MAKE THIS SCREEN",
+        "THROB OFF",
+    ]
+    count = sum(1 for line in body if not line.startswith(("FONT ", "SPACE ", "THROB ")))
+    t.text("INTRFACE/creditslist.txt", [str(count)] + body)
+
+
+def car_picture_pixels(width, height):
+    """Palette indices for a side view of a box car on a dark background,
+    ``width`` x ``height``: body, cabin with a window, two wheels."""
+    bg, body, glass, tyre = (palette.index(c) for c in ("dark_blue", "red", "cyan", "black"))
+    px = [bg] * (width * height)
+
+    def fill(x0, y0, x1, y1, colour):
+        for y in range(max(0, y0), min(height, y1)):
+            for x in range(max(0, x0), min(width, x1)):
+                px[y * width + x] = colour
+
+    def disc(cx, cy, r, colour):
+        for y in range(max(0, cy - r), min(height, cy + r)):
+            for x in range(max(0, cx - r), min(width, cx + r)):
+                if (x - cx + 0.5) ** 2 + (y - cy + 0.5) ** 2 <= r * r:
+                    px[y * width + x] = colour
+
+    fill(16, 60, width - 16, 96, body)
+    fill(56, 32, 136, 60, body)
+    fill(64, 38, 128, 58, glass)
+    for cx in (52, width - 52):
+        disc(cx, 96, 16, tyre)
+    return px
+
+
+def gen_car_images(t):
+    """DATA/INTRFACE/CARIMAGE/<car stem>CI/: the pictures MenuSetCarImage and
+    MenuSetDriverImage (interface.c) show on the main and change-car menus.
+    The car's picture is six 64x64 tiles, <stem>A..F (a 3x2 grid of one
+    192x128 image, left to right then top to bottom); each driver has a
+    64x64 portrait <abbreviation>64. A missing file falls back to 64by64.tif."""
+    pixels = car_picture_pixels(192, 128)
+    portraits = ("green", "orange", "magenta", "yellow", "blue")
+    for n, (_, abbrev, _, car_file) in enumerate(OPPONENTS):
+        stem = car_file.rsplit(".", 1)[0]
+        pack = "INTRFACE/CARIMAGE/%sCI" % stem
+        for tile in range(6):
+            tx, ty = 64 * (tile % 3), 64 * (tile // 3)
+            tile_px = [pixels[(ty + y) * 192 + tx + x] for y in range(64) for x in range(64)]
+            t.image(pack, "%s%c.TIF" % (stem, "ABCDEF"[tile]), 64, 64, indices=tile_px, argb4444=True)
+        t.image(pack, "%s64.TIF" % abbrev, 64, 64, fill=portraits[n % len(portraits)], argb4444=True)
 
 
 GENERATORS = [
     gen_prog_act,
     gen_general,
     gen_keymaps,
+    gen_key_names,
     gen_fonts,
     gen_misc_strings,
     gen_registry,
@@ -895,6 +917,8 @@ GENERATORS = [
     gen_interface_strings,
     gen_poly_fonts,
     gen_frontend,
+    gen_credits,
+    gen_car_images,
 ]
 
 

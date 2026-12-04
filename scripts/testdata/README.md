@@ -1,8 +1,9 @@
 # Synthetic test data
 
 `make_boot_data.py` writes a small `DATA/` tree, made from scratch, that takes the SDL3 port from start-up
-through `InitialiseApplication` to the interactive main menu. It is for smoke-testing the engine without
-the retail game files. It is not a playable game: there is no track or car, so starting a race fails.
+through `InitialiseApplication` to the interactive front end, with data for every menu. It is for
+smoke-testing the engine without the retail game files. It is not a playable game: there is no track or
+car, so starting a race fails.
 
 ```sh
 python3 scripts/testdata/make_boot_data.py <out-dir> [--clean]   # writes <out-dir>/DATA
@@ -31,6 +32,8 @@ strings, tables or images are copied from, converted from or derived from the or
 | Fonts (`glyphs.py`) | A hand-drawn 5×7 bitmap font, used for the `.FNT` fonts and the polygon fonts |
 | Images, models, materials | Flat colours, gradients, quads and boxes |
 | Names | Generic (`Test Race One`, `Test Driver One`, `TESTCAR.TXT`…) |
+| Menu text and layouts (`menus.py`) | Labels named after what each item does; positions chosen for this data |
+| Key names (`KEYNAMES.TXT`) | The SDL3 port's own key-code table (`sdl3_input.c`) |
 
 Keep it that way. Don't paste values or names from retail files into a generator, even if the engine
 would accept them. No legal review has been done on any of this.
@@ -39,6 +42,8 @@ would accept them. No legal review has been done on any of this.
 
 - `brfile.py` writes BRender binary datafiles: pixelmaps (indexed, RGB565, RGBX888, RGBA4444), models,
   materials, and `.FNT` bitmap fonts.
+- `menus.py` has one layout function per `tFrontend_spec`, the interface strings they show, and the
+  `INTRFACE/<name>.TXT` writer.
 - `make_boot_data.py` has one `gen_*` function per loader. Each one's docstring names the engine function
   that reads its files, so when a loader changes, the generator to update is easy to find. `GENERATORS`
   lists them in the order the engine reads the files.
@@ -58,7 +63,20 @@ Things worth knowing when extending it:
 - **Model chunk order.** `MATERIAL_INDEX` must come straight before `FACE_MATERIAL`, after `FACES`,
   because of how the loader uses its datafile stack.
 - **Menus.** Each `INTRFACE/<name>.TXT` must have exactly the item count compiled into its
-  `tFrontend_spec`. Only `Main` is generated so far, so the other menus still fail to load.
+  `tFrontend_spec`; `menus.menu_file` refuses to write one that doesn't. The file also supplies the radio
+  groups, scrollers and level bars the menu's handlers index into: `SelectThisItemIn(menu, g, item)` uses
+  radio group `g`, and the network menu fills `scrollers[0..2]`. Each layout's docstring lists the item
+  indices its handlers touch.
+- **Menu pictures are RGBA_4444.** The front end copies car and driver pictures byte-for-byte into
+  RGBA_4444 textures, so their 16-bit files are written as ARGB4444 (`DataTree.image(..., argb4444=True)`),
+  not RGB565.
+- **Clicking.** The front end shrinks each item's hit box to its text, so click on the label itself.
+
+What has been checked in the game (clicking through under Xvfb): Main, Options, Graphics, Controls, Load
+Game (no saves), Change Car, New Game, Quit, Network and Network Options, and Credits (through a temporary
+patch, because it only appears after the last race group). NetSync, Network Summary and Wrecks need a
+network game or a finished race, so their layouts are plain grids that have not been seen in the game.
+Network play itself does not start in a sandbox without sockets; the menus still open.
 
 To find the next missing file after changing the engine, run with `CARPOCALYPSE2_FOPEN_DEBUG=1`, which logs
 failed opens. Read `DIAGNOST.TXT` in the working directory for the fatal error.

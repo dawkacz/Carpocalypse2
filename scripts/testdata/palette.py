@@ -72,6 +72,17 @@ def to_rgb565(indices):
     return out
 
 
+def to_argb4444(indices):
+    """Convert palette indices to opaque 16-bit ARGB4444 pixel values (alpha
+    in the top nibble), the layout of BR_PMT_RGBA_4444 menu textures."""
+    pal = colours()
+    out = []
+    for i in indices:
+        r, g, b = _rgb(pal[i])
+        out.append(0xF000 | ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4))
+    return out
+
+
 def _rgb(c):
     return (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF
 
