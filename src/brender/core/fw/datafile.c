@@ -2173,9 +2173,12 @@ int C2_NAKED C2_HOOK_STDCALL DfStructSizeBinary(br_datafile* df, br_file_struct*
             bytes += DfStructSizeBinary(df, sm->extra, mp);
             break;
         case DF_TYPE_ASCIZ:
+            /* DfStructWriteBinary always writes the terminating NUL (a NULL string is written as an empty one),
+             * and the original counts it on both paths (the `inc ebx` at L0052abf8), so chunk lengths match. */
             if (*(char**)mp != NULL) {
                 bytes += BrStrLen(*(char**)mp);
             }
+            bytes += 1;
             break;
         case DF_TYPE_BR_VECTOR2_X:
         case DF_TYPE_BR_VECTOR2_F:

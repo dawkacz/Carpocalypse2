@@ -1,7 +1,7 @@
 /* BRender v1db, pixelmap, and core/fw leaf tests and C-vs-asm benches.
  * Covers actsupt.c, custsupt.c, modrend.c, modsupt.c, otable.c, prepmap.c, prepmatl.c,
  * prepmesh.c, regsupt.c, render.c, genclip.c, pmmemops.c, assocarr.c, brlists.c,
- * bswap.c, pattern.c, register.c, resource.c, blockops.c, and brstdlib.c.
+ * bswap.c, pattern.c, register.c, resource.c, blockops.c, datafile.c (chunk sizes), and brstdlib.c.
  * Runs without game data, window, or renderer.
  */
 #include "test_harness.h"
@@ -1668,6 +1668,85 @@ static void test_asm_pixelmap_and_fw(void) {
 
 #endif /* _M_IX86 */
 
+/* Reads a whole file into a malloc'd buffer; returns NULL when it cannot. */
+static unsigned char* ReadWholeFile(const char* pPath, long* pLen) {
+    FILE* f;
+    unsigned char* buf;
+
+    f = fopen(pPath, "rb");
+    if (f == NULL) {
+        return NULL;
+    }
+    fseek(f, 0, SEEK_END);
+    *pLen = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    buf = malloc(*pLen > 0 ? (size_t)*pLen : 1);
+    if (buf != NULL && fread(buf, 1, (size_t)*pLen, f) != (size_t)*pLen) {
+        free(buf);
+        buf = NULL;
+    }
+    fclose(f);
+    return buf;
+}
+
+static br_uint_32 BigEndian32(const unsigned char* p) {
+    return ((br_uint_32)p[0] << 24) | ((br_uint_32)p[1] << 16) | ((br_uint_32)p[2] << 8) | p[3];
+}
+
+/* A pixelmap saved by BrPixelmapSave is a well-formed chunk list: every chunk's length covers exactly its
+ * payload, so the next chunk header follows it and the END chunk closes the file. The pixelmap chunk holds
+ * type (1), six u16 fields (12) and the identifier with its NUL; an unnamed pixelmap still writes the NUL.
+ * Regression: DfStructSizeBinary left the NUL out (the original counts it), so the port wrote chunk lengths
+ * one short, which the original game's chunk skipping (and any strict reader) misparses. */
+static void test_datafile_saved_pixelmap_chunk_lengths(void) {
+    static const char* names[] = { NULL, "abc" };
+    static const char* path = "c2_v1db_pmsave_test.pix";
+    int n;
+
+    for (n = 0; n < 2; n++) {
+        br_pixelmap* pm;
+        unsigned char* data;
+        long len;
+        long offset;
+        int saw_pixelmap;
+        int ended;
+
+        pm = BrPixelmapAllocate(BR_PMT_INDEX_8, 4, 2, NULL, BR_PMAF_NORMAL);
+        if (!ExpectTrue("pixelmap allocated", pm != NULL)) {
+            return;
+        }
+        pm->identifier = (char*)names[n];
+        ExpectTrue("saved", BrPixelmapSave(path, pm) == 1);
+        pm->identifier = NULL;
+        BrPixelmapFree(pm);
+        data = ReadWholeFile(path, &len);
+        remove(path);
+        if (!ExpectTrue("saved file readable", data != NULL && len >= 16)) {
+            free(data);
+            return;
+        }
+        offset = 0;
+        saw_pixelmap = 0;
+        ended = 0;
+        while (offset + 8 <= len && !ended) {
+            br_uint_32 id = BigEndian32(data + offset);
+            br_uint_32 size = BigEndian32(data + offset + 4);
+
+            if (id == 0x3d) {
+                saw_pixelmap = 1;
+                ExpectInt(names[n] ? "named pixelmap chunk length" : "unnamed pixelmap chunk length", (int)size,
+                    1 + 6 * 2 + (names[n] ? (int)strlen(names[n]) : 0) + 1);
+            }
+            ended = id == 0;
+            offset += 8 + (long)size;
+        }
+        ExpectTrue("pixelmap chunk present", saw_pixelmap);
+        ExpectTrue("chunk list ends with END", ended);
+        ExpectInt("END chunk is the last thing in the file", (int)offset, (int)len);
+        free(data);
+    }
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(actsupt_search_and_bounds),
     C2_TEST(camera_to_screen_matrix4_all_types),
@@ -1681,6 +1760,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(render_bounds_callback),
     C2_TEST(pixelmap_clip_and_memops),
     C2_TEST(fw_and_std_leaves),
+    C2_TEST(datafile_saved_pixelmap_chunk_lengths),
 #if defined(_M_IX86)
     C2_TEST(asm_actsupt_and_custsupt),
     C2_TEST(asm_models_otable_and_prepmesh),
