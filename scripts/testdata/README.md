@@ -29,6 +29,7 @@ strings, tables or images are copied from, converted from or derived from the or
 | --- | --- |
 | Text files (`GENERAL.TXT`, `RACES.TXT`, menus…) | Placeholder values chosen only to be valid: zero counts where a list may be empty |
 | Palette (`palette.py`) | Own layout: named colours, a 6×6×6 cube and a grey ramp |
+| Menu colour scheme, backdrop, car and driver pictures | Own design, drawn from rectangles, ellipses and gradients |
 | Fonts (`glyphs.py`) | A hand-drawn 5×7 bitmap font, used for the `.FNT` fonts and the polygon fonts |
 | Images, models, materials | Flat colours, gradients, quads and boxes |
 | Names | Generic (`Test Race One`, `Test Driver One`, `TESTCAR.TXT`…) |
@@ -71,6 +72,17 @@ Things worth knowing when extending it:
   RGBA_4444 textures, so their 16-bit files are written as ARGB4444 (`DataTree.image(..., argb4444=True)`),
   not RGB565.
 - **Clicking.** The front end shrinks each item's hit box to its text, so click on the label itself.
+- **Text colours are applied twice.** A poly font slot's FontCol colour tints the glyph texels and then
+  the text quads' vertex colours, so the screen shows tint²/255. `POLY_FONT_COLOURS` holds the colours
+  meant for the screen and `font_tint` stores their square roots.
+- **Font metrics.** The menu fonts draw the 5x7 glyphs at 2x with a 1-px drop shadow. FONT.TXT's
+  height is also the line step of multi-line text, so it includes leading. There is no space glyph: an
+  empty glyph would measure 1 px wide, while a missing one advances by the blank width. Word wrap
+  measures lines without the inter-character spacing, so wrapped boxes are narrowed
+  (`menus.wrap_width`).
+
+The look: off-white menu items, amber highlights, orange headings and blue-grey labels on a dark slate
+backdrop (a dithered RGB565 gradient with a faint grid).
 
 What has been checked in the game (clicking through under Xvfb): Main, Options, Graphics, Controls, Load
 Game (no saves), Change Car, New Game, Quit, Network and Network Options, and Credits (through a temporary

@@ -19,12 +19,14 @@ text, or text the menu code writes at run time.
 BACKDROP = "TESTBACK.TIF"
 
 # Poly font slots (kPolyfont_*): menu text pairs an unlit and a lit slot.
-FONT_TEXT = (0, 1)       # hand 15pt green
-FONT_RED = (2, 3)        # hand 15pt red
-FONT_HEADING = (4, 4)    # serp 15pt red, never highlighted
-FONT_BIG = (6, 7)        # serp 30pt green
-FONT_SMALL = (10, 11)    # hand 10pt green
-FONT_STATIC = (10, 10)   # hand 10pt, never highlighted
+# Colours come from make_boot_data.POLY_FONT_COLOURS: off-white items, amber
+# when highlighted, orange headings, blue-grey static labels.
+FONT_TEXT = (0, 1)       # hand 15pt (14 px): items
+FONT_RED = (2, 3)        # hand 15pt: orange, amber when lit
+FONT_HEADING = (4, 4)    # serp 15pt (14 px): orange headings, never highlighted
+FONT_BIG = (6, 7)        # serp 30pt (21 px): main buttons
+FONT_SMALL = (10, 11)    # hand 10pt (14 px): blue-grey items
+FONT_STATIC = (10, 10)   # hand 10pt: static labels, never highlighted
 
 # interface.txt lines (IString_Get index -> text) for every stringId below
 # 0x400 that a menu spec uses, named after what the item does (for the
@@ -45,7 +47,7 @@ MENU_STRINGS = {
     0x40: "MAX", 0x41: "HIGH", 0x42: "LOW", 0x43: "MIN",
     0x44: "HIGH", 0x45: "MEDIUM", 0x46: "LOW",
     0x4b: "DATE", 0x4e: "GROUP", 0x4f: "CREDITS",
-    0x56: "JOYSTICK ON", 0x57: "JOYSTICK OFF",
+    0x56: "STICK ON", 0x57: "STICK OFF",
     0x59: "STEERING", 0x5a: "THROTTLE", 0x5b: "X AXIS", 0x5c: "Y AXIS",
     0x5f: "SENSITIVITY", 0x60: "STRENGTH", 0x61: "MIN", 0x62: "MAX",
     0x63: "FORCE FEEDBACK", 0x68: "KEY SET",
@@ -54,7 +56,7 @@ MENU_STRINGS = {
     0xa3: "GAME TYPE", 0xa7: "OPEN GAME", 0xab: "WAITING FOR PLAYERS",
     0xb6: "SCORE", 0xb7: "NEXT", 0xb8: "PLAYED", 0xb9: "PLAYER", 0xbb: "WON",
     0xc6: "IN ORDER", 0xc7: "RANDOM", 0xc8: "STARTING CREDITS",
-    0xcd: "SHOW PLAYERS ON MAP", 0xcf: "POWERUP RESPAWN", 0xd0: "RACE ORDER", 0xd1: "RANDOM CAR",
+    0xcd: "PLAYERS ON MAP", 0xcf: "POWERUP RESPAWN", 0xd0: "RACE ORDER", 0xd1: "RANDOM CAR",
     0xd3: "MODE 1", 0xd4: "MODE 2", 0xd5: "MODE 3",
     0xd7: "WRECK GALLERY", 0xd9: "PRICE", 0xdd: "BUY",
     0xe2: "AUTO LOAD", 0xe3: "AMBIENT SOUND", 0xe4: "RACE", 0xe5: "GAME OPTIONS",
@@ -90,6 +92,15 @@ def radio(group, first, last, selected=None):
     menu code finds a group's items through this table in SelectThisItemIn).
     No grey box is requested."""
     return (group, last - first + 1, first, last, first if selected is None else selected, 0, 0, 0, 0, 0)
+
+
+def wrap_width(space):
+    """Box width for a word-wrapped (``wrap=1``) item whose text must stay
+    within ``space`` pixels. The wrap code (font.c) measures lines by glyph
+    widths alone, but drawing also adds the inter-character spacing: with the
+    2x menu fonts a letter measures 11 px (10 + shadow) and advances 13, so
+    the box is narrowed by 11/13."""
+    return space * 11 // 13
 
 
 def slider_items(x, y, height=12):
@@ -131,7 +142,7 @@ def main_menu():
         item(24, 304, 200, 20, font=FONT_STATIC),           # 19 "car" (236)
         item(24, 324, 280, 20, font=FONT_STATIC),           # 20 car name
         _ok(),                                              # 21 start (14)
-        item(336, 88, 280, 96, font=FONT_STATIC, wrap=1),   # 22 race description
+        item(336, 88, wrap_width(280), 96, font=FONT_STATIC, wrap=1),   # 22 race description
         item(336, 208, 280, 20, font=FONT_STATIC),          # 23 credits amount
         item(336, 188, 200, 20, font=FONT_STATIC),          # 24 "total" (247)
         item(552, 248, 64, 64, image=7),                    # 25 driver picture
@@ -244,7 +255,7 @@ def change_car_menu():
         item(120, 40, 400, 28, font=FONT_HEADING),          # 2 car name
         item(120, 72, 400, 20, font=FONT_STATIC),           # 3 driver name
         item(120, 276, 216, 80, font=FONT_STATIC, wrap=1),  # 4 stats
-        item(352, 276, 264, 100, font=FONT_STATIC, wrap=1), # 5 description
+        item(352, 276, wrap_width(264), 100, font=FONT_STATIC, wrap=1), # 5 description
     ]
     items += [item(224 + 64 * (i % 3), 112 + 64 * (i // 3), 64, 64, image=1 + i) for i in range(6)]
     items += [
@@ -297,8 +308,8 @@ def load_game_menu():
         item(42, 96, 70, 18, font=FONT_HEADING),                       # 9 date
         item(120, 96, 64, 18, font=FONT_HEADING),                      # 10 time
         item(262, 96, 64, 18, font=FONT_HEADING),                      # 11 group
-        item(366, 96, 80, 18, font=FONT_HEADING),                      # 12 credits
-        item(450, 96, 140, 18, font=FONT_HEADING),                     # 13 apo
+        item(358, 96, 96, 18, font=FONT_HEADING),                      # 12 credits
+        item(466, 96, 124, 18, font=FONT_HEADING),                     # 13 apo
         item(190, 96, 64, 18, font=FONT_HEADING),                      # 14 name
         item(24, 352, 200, 20, font=FONT_STATIC),                      # 15 range
         item(24, 424, 168, 32, font=FONT_BIG),                         # 16 cancel
@@ -366,7 +377,7 @@ def network_menu():
     items[25] = item(336, 168, 200, 18, font=FONT_STATIC)
     items[26] = item(336, 188, 280, 20)
     items[27] = item(552, 216, 64, 64, greyed=1)
-    items[30] = item(336, 216, 208, 120, font=FONT_STATIC, wrap=1)
+    items[30] = item(336, 216, wrap_width(208), 120, font=FONT_STATIC, wrap=1)
     items[29] = item(448, 360, 168, 32, font=FONT_BIG)
     items[16] = item(24, 424, 168, 32, font=FONT_BIG)
     items[28] = item(448, 424, 168, 32, font=FONT_BIG)

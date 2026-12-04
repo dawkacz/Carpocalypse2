@@ -21,6 +21,7 @@ changes the matching generator is easy to find.
 """
 
 import argparse
+import math
 import os
 import shutil
 import sys
@@ -64,7 +65,7 @@ class DataTree:
     def mkdir(self, rel):
         os.makedirs(self.path(rel), exist_ok=True)
 
-    def image(self, rel_dir, name, width, height, indices=None, fill="grey", argb4444=False):
+    def image(self, rel_dir, name, width, height, indices=None, fill="grey", argb4444=False, rgb=None):
         """Write one image in both colour depths the engine may ask for.
 
         LoadBunchOfPixies (loading3.c) looks for ``<dir>/PIX8/<stem>.PIX`` in
@@ -75,15 +76,24 @@ class DataTree:
         images the front end copies byte-for-byte into its RGBA_4444 menu
         textures (MenuSetCarImage, FRONTEND_CreateMenuButton in interface.c).
         ``indices`` is a row-major list of palette indices; by default the
-        image is filled with colour ``fill``. The pixelmap identifier is
-        ``name`` (BrMapFind looks maps up by identifier).
+        image is filled with colour ``fill``. Alternatively ``rgb`` is a
+        row-major list of (r, g, b) tuples: the 16-bit map then keeps those
+        colours (at RGB565 or ARGB4444 precision) and the 8-bit map uses the
+        nearest palette entries. The pixelmap identifier is ``name`` (BrMapFind looks maps
+        up by identifier).
         """
-        if indices is None:
+        if rgb is not None:
+            indices = [palette.nearest(*c) for c in rgb]
+        elif indices is None:
             indices = [palette.index(fill)] * (width * height)
         stem = name.rsplit(".", 1)[0]
         self.binary("%s/PIX8/%s.PIX" % (rel_dir, stem),
                     brfile.pixelmap_file([(name, width, height, bytes(indices))]))
-        if argb4444:
+        if rgb is not None and argb4444:
+            deep = ([palette.argb4444(*c) for c in rgb], brfile.BR_PMT_RGBA_4444)
+        elif rgb is not None:
+            deep = ([palette.rgb565(*c) for c in rgb], brfile.BR_PMT_RGB_565)
+        elif argb4444:
             deep = (palette.to_argb4444(indices), brfile.BR_PMT_RGBA_4444)
         else:
             deep = (palette.to_rgb565(indices), brfile.BR_PMT_RGB_565)
@@ -318,30 +328,74 @@ POLY_FONTS = {
 POLY_FONT_FIRST = 32  # ASCII offset: space
 POLY_FONT_LAST = 90   # 'Z'; CharacterWidth folds lower case onto upper case
 POLY_FONT_SLOTS = 27  # entries in gPoly_font_border_colours
-_DIM_GREEN, _GREEN = "96,176,96", "176,255,176"
-_DIM_RED, _RED = "176,72,72", "255,136,136"
-# Tint per tPolyfont slot (kPolyfont_* in carpocalypse2_types.h): menu
-# "unlit" slots are dim, "lit" (highlighted) slots bright; in-game slots
-# take the colour their name gives.
-POLY_FONT_TINTS = [
-    _DIM_GREEN, _GREEN, _DIM_RED, _RED,             # 0-3 hand 15pt
-    _RED, _RED, _DIM_GREEN, _GREEN,                 # 4-7 serp 15/30pt
-    _DIM_GREEN, _GREEN, _DIM_GREEN, _GREEN,         # 8-11 serp 38pt, hand 10pt
-    "255,224,64", "96,160,255", "255,80,80", "96,224,96",   # 12-15 tiny
-    "255,224,64",                                   # 16 big timer
-    "255,80,80", "96,160,255", "255,160,32", "96,224,96",   # 17-20 medium
-    "255,224,64", "96,224,96", "96,160,255", "255,80,80",   # 21-24 italic
-    "255,255,255", "255,255,255",                   # 25 netpos, 26 highlighter
+# Glyph scale per poly font directory where it differs from "as large as
+# fits the cell": the 15pt and 10pt menu fonts draw their 5x7 glyphs at 2x
+# (14 px tall, cell 16) so menu text is readable at 640x480. 10pt labels are
+# told apart from items by colour (POLY_FONT_COLOURS) rather than size.
+POLY_FONT_SCALES = {"HAND15": 2, "HAND15U": 2, "HAND15lo": 2, "SERP15": 2, "HAND10": 2, "HAND10U": 2}
+
+
+def poly_font_scale(name, size):
+    """Integer glyph scale for poly font directory ``name`` with ``size`` px
+    cells: POLY_FONT_SCALES, else the largest that leaves a one-pixel margin
+    for the drop shadow."""
+    return POLY_FONT_SCALES.get(name, max(1, (size - 1) // (glyphs.GLYPH_H + 1)))
+
+
+def font_tint(rgb):
+    """FontCol.TXT value (\"r,g,b\") that makes text show as ``rgb`` on screen.
+
+    The engine applies a slot's colour twice: CreatePolyFont (font.c)
+    multiplies the glyph texels by it, and the renderer multiplies by it
+    again through the text quads' vertex colours. The screen therefore shows
+    tint * tint / 255 per channel, so the stored tint is sqrt(c * 255)."""
+    return ",".join(str(min(255, int(round(math.sqrt(c * 255))))) for c in rgb)
+
+
+# On-screen text colours, as (top, bottom) of each glyph: FontCol's top
+# corners tint the top of the cell and its bottom corners the bottom, giving
+# letters a slight vertical gradient. Chosen for contrast on the dark
+# backdrop: off-white for items, amber for the highlighted item, orange for
+# headings and a cool blue-grey for static labels.
+_TEXT = ((232, 238, 246), (184, 194, 210))
+_HILITE = ((255, 222, 96), (246, 156, 40))
+_HEADING = ((255, 168, 88), (232, 104, 56))
+_LABEL = ((160, 204, 232), (118, 158, 192))
+
+
+def _flat(r, g, b):
+    return ((r, g, b), (r, g, b))
+
+
+# Colour per tPolyfont slot (kPolyfont_* in carpocalypse2_types.h). The
+# engine's slot names say green/red; the menus only need unlit/lit pairs and
+# headings to look distinct, so this data uses its own scheme. In-game slots
+# keep the colour their name gives.
+POLY_FONT_COLOURS = [
+    _TEXT, _HILITE, _HEADING, _HILITE,                  # 0-3 hand 15pt
+    _HEADING, _HEADING, _TEXT, _HILITE,                 # 4-7 serp 15/30pt
+    _TEXT, _HILITE, _LABEL, _HILITE,                    # 8-11 serp 38pt, hand 10pt
+    _flat(255, 224, 64), _flat(96, 160, 255), _flat(255, 80, 80), _flat(96, 224, 96),   # 12-15 tiny
+    _flat(255, 224, 64),                                # 16 big timer
+    _flat(255, 80, 80), _flat(96, 160, 255), _flat(255, 160, 32), _flat(96, 224, 96),   # 17-20 medium
+    _flat(255, 224, 64), _flat(96, 224, 96), _flat(96, 160, 255), _flat(255, 80, 80),   # 21-24 italic
+    _flat(255, 255, 255), _flat(255, 255, 255),         # 25 netpos, 26 highlighter
 ]
 
 
-def poly_glyph_pixels(rows, size):
-    """Render 5x7 glyph ``rows`` into a ``size`` x ``size`` RGBA_4444 cell:
-    opaque white ink (0xFFFF, tinted at load by the slot's FontCol colours),
-    0 (fully transparent) elsewhere. The glyph is scaled by an integer factor
-    so it fits with a one-cell margin and sits on the top-left corner, as
-    FindCharacterWidth measures width from the left edge."""
-    scale = max(1, (size - 1) // (glyphs.GLYPH_H + 1))
+# Drop-shadow texel: opaque black. CreatePolyFont's tint multiplies it, so it
+# stays black in every font colour.
+SHADOW_TEXEL = 0xF000
+
+
+def poly_glyph_pixels(rows, size, scale):
+    """Render 5x7 glyph ``rows`` at integer ``scale`` into a ``size`` x
+    ``size`` RGBA_4444 cell: opaque white ink (0xFFFF, tinted at load by the
+    slot's FontCol colours), a one-pixel black drop shadow below and to the
+    right of the ink (so text stays readable on any backdrop), 0 (fully
+    transparent) elsewhere. The glyph sits on the top-left corner, as
+    FindCharacterWidth measures width from the left edge; the shadow column
+    counts towards the width."""
     px = [0] * (size * size)
     for gy, row in enumerate(rows):
         for gx, cell in enumerate(row):
@@ -352,6 +406,10 @@ def poly_glyph_pixels(rows, size):
                     x, y = gx * scale + dx, gy * scale + dy
                     if x < size and y < size:
                         px[y * size + x] = 0xFFFF
+    for y in range(size - 1, 0, -1):
+        for x in range(size - 1, 0, -1):
+            if px[y * size + x] == 0 and px[(y - 1) * size + x - 1] == 0xFFFF:
+                px[y * size + x] = SHADOW_TEXEL
     return px
 
 
@@ -363,17 +421,20 @@ def gen_poly_fonts(t):
     through DRLdImg when no PIXIES.P16 bundle is present.
 
     DATA/FontCol.TXT gives four corner colours (TL, TR, BL, BR) for each of
-    the 27 poly font slots (InitPolyFonts)."""
+    the 27 poly font slots (InitPolyFonts), from POLY_FONT_COLOURS via
+    font_tint."""
     table = glyphs.glyph_table()
     count = POLY_FONT_LAST - POLY_FONT_FIRST + 1
     for name, size in POLY_FONTS.items():
-        scale = max(1, (size - 1) // (glyphs.GLYPH_H + 1))
+        scale = poly_font_scale(name, size)
         info = [
             v(count, "number of characters"),
             v(max(1, scale), "inter-character spacing"),
             v(POLY_FONT_FIRST, "ASCII offset"),
-            v(glyphs.GLYPH_H * scale, "character height"),
-            v((glyphs.GLYPH_W - 1) * scale, "blank width"),
+            # The height is also the line step of wrapped and multi-line
+            # text (PolyFontHeight), so it includes 2 glyph rows of leading.
+            v((glyphs.GLYPH_H + 2) * scale, "character height (line step)"),
+            v(glyphs.GLYPH_W * scale, "blank width (space advance)"),
         ]
         blank = brfile.pixelmap_file([("BLANK", size, size, [0] * (size * size), brfile.BR_PMT_RGBA_4444)])
         for d in GRAF_DIRS:
@@ -382,13 +443,18 @@ def gen_poly_fonts(t):
             t.binary(base + "/BLANK.P16", blank)
             for ascii_code in range(POLY_FONT_FIRST, POLY_FONT_LAST + 1):
                 rows = table.get(ascii_code)
-                if rows is None:
+                # No glyph for space: an empty glyph would measure 1 px wide
+                # (FindCharacterWidth), so words would run together. Without
+                # one, the text code advances by the blank width instead.
+                if rows is None or ascii_code == ord(" "):
                     continue
                 t.binary("%s/%d.P16" % (base, ascii_code), brfile.pixelmap_file([
-                    (str(ascii_code), size, size, poly_glyph_pixels(rows, size), brfile.BR_PMT_RGBA_4444)]))
+                    (str(ascii_code), size, size, poly_glyph_pixels(rows, size, scale), brfile.BR_PMT_RGBA_4444)]))
     lines = ["// Poly font corner colours: TL, TR, BL, BR per font slot (R,G,B 0..255)"]
-    for i in range(POLY_FONT_SLOTS):
-        lines += [v(POLY_FONT_TINTS[i], "slot %d corner %s" % (i, c)) for c in ("TL", "TR", "BL", "BR")]
+    assert len(POLY_FONT_COLOURS) == POLY_FONT_SLOTS
+    for i, (top, bottom) in enumerate(POLY_FONT_COLOURS):
+        for corner, rgb in (("TL", top), ("TR", top), ("BL", bottom), ("BR", bottom)):
+            lines.append(v(font_tint(rgb), "slot %d corner %s" % (i, corner)))
     t.text("FontCol.TXT", lines)
 
 
@@ -741,15 +807,37 @@ def gen_interface_strings(t):
 MENU_MODEL_SETS = (("A", 13), ("B", 11), ("C", 6))
 
 
+# Backdrop colours: a dark slate gradient (top, bottom), a faint 32-px grid
+# and the caption. Dark and low in saturation so every font colour stands
+# out against it.
+BACKDROP_TOP = (10, 14, 24)
+BACKDROP_BOTTOM = (30, 38, 58)
+BACKDROP_GRID = (8, 10, 14)   # added to the gradient on grid lines
+BACKDROP_CAPTION = (104, 116, 136)
+# 4x4 ordered-dither thresholds (0..15): break up RGB565 banding in the
+# gradient.
+_BAYER4 = (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
+
+
 def backdrop_pixels(width, height):
-    """Palette indices for the menu backdrop: a dark blue vertical gradient
-    with "CARPOCALYPSE2 TEST DATA" in 5x7 glyphs centred along the bottom
-    edge, below the menus' bottom row of buttons (y 424-456)."""
-    ramp = [palette.cube(0, 0, b) for b in (1, 1, 2, 2, 3)]
-    px = [ramp[min(len(ramp) - 1, y * len(ramp) // height)] for y in range(height) for _ in range(width)]
+    """RGB colours (row-major (r, g, b) tuples) for the menu backdrop: a
+    vertical BACKDROP_TOP -> BACKDROP_BOTTOM gradient, ordered-dithered to
+    RGB565 steps, with a faint grid every 32 px and "CARPOCALYPSE2 TEST DATA"
+    in 5x7 glyphs centred along the bottom edge, below the menus' bottom row
+    of buttons (y 424-456)."""
+    px = []
+    for y in range(height):
+        f = y / (height - 1)
+        base = [a + (b - a) * f for a, b in zip(BACKDROP_TOP, BACKDROP_BOTTOM)]
+        for x in range(width):
+            line = x % 32 == 0 or y % 32 == 0
+            # Dither by up to one RGB565 step (8 levels in red/blue, 4 in green).
+            d = (_BAYER4[(y % 4) * 4 + x % 4] + 0.5) / 16.0
+            c = [base[k] + (BACKDROP_GRID[k] if line else 0) for k in range(3)]
+            px.append((min(255, int(c[0] + 8 * d)), min(255, int(c[1] + 4 * d)), min(255, int(c[2] + 8 * d))))
     table = glyphs.glyph_table()
     caption = "CARPOCALYPSE2 TEST DATA"
-    scale, ink = 1, palette.index("grey")
+    scale = 1
     x0 = (width - len(caption) * (glyphs.GLYPH_W + 1) * scale) // 2
     y0 = height - 4 - glyphs.GLYPH_H * scale
     for n, ch in enumerate(caption):
@@ -760,7 +848,7 @@ def backdrop_pixels(width, height):
                     for dy in range(scale):
                         for dx in range(scale):
                             x = x0 + n * (glyphs.GLYPH_W + 1) * scale + gx * scale + dx
-                            px[(y0 + gy * scale + dy) * width + x] = ink
+                            px[(y0 + gy * scale + dy) * width + x] = BACKDROP_CAPTION
     return px
 
 
@@ -768,7 +856,8 @@ def gen_frontend(t):
     """Front-end data read by FRONTEND_Setup and FRONTEND_CreateMenu
     (interface.c):
 
-    * PIXELMAP/64by64.tif: placeholder for the car/driver picture slots 1-7.
+    * PIXELMAP/64by64.tif: placeholder for the car/driver picture slots 1-7
+      (placeholder_pixels).
     * INTRFACE/MENUIMAGES.TXT: extra button images (none).
     * INTRFACE/MENUMODELS.TXT + <set><n>.DAT: translucent backdrop panels.
       Menus morph vertex-by-vertex between panels (Morph_Initialise), so all
@@ -776,7 +865,7 @@ def gen_frontend(t):
     * INTRFACE/BACKDROP/TESTBACK/: the full-screen 640x480 backdrop.
     * INTRFACE/<name>.TXT: one layout per menu (menus.py)."""
     for d in GRAF_DIRS:
-        t.image("%s/PIXELMAP" % d, "64by64.tif", 64, 64, fill="dark_grey", argb4444=True)
+        t.image("%s/PIXELMAP" % d, "64by64.tif", 64, 64, rgb=placeholder_pixels(), argb4444=True)
     t.text("INTRFACE/MENUIMAGES.TXT", [v(0, "number of images")])
     lines = []
     for set_name, count in MENU_MODEL_SETS:
@@ -793,7 +882,7 @@ def gen_frontend(t):
             lines.append(model)
     t.text("INTRFACE/MENUMODELS.TXT", lines)
     stem = menus.BACKDROP.rsplit(".", 1)[0]
-    t.image("INTRFACE/BACKDROP/%s" % stem, stem, 640, 480, indices=backdrop_pixels(640, 480))
+    t.image("INTRFACE/BACKDROP/%s" % stem, stem, 640, 480, rgb=backdrop_pixels(640, 480))
     for menu in menus.all_menus():
         t.text("INTRFACE/%s.TXT" % menu["name"], menus.menu_file(menu))
 
@@ -819,17 +908,19 @@ def gen_key_names(t):
 
 # Engine key codes (gScan_code indices in sdl3_input.c) that are not digits,
 # letters, keypad digits or function keys, with the name the menus show.
+# At most 9 characters, so a name fits the Controls menu's key column in the
+# 14-px menu font.
 KEY_CODE_NAMES = {
-    16: "CAPS LOCK", 17: "RIGHT SHIFT", 18: "RIGHT ALT", 19: "RIGHT CTRL",
-    20: "LEFT SHIFT", 21: "LEFT ALT", 22: "LEFT CTRL",
+    16: "CAPS LOCK", 17: "R SHIFT", 18: "R ALT", 19: "R CTRL",
+    20: "L SHIFT", 21: "L ALT", 22: "L CTRL",
     59: "GRAVE", 60: "MINUS", 61: "EQUALS", 62: "BACKSPACE", 63: "RETURN",
     64: "KP ENTER", 65: "TAB", 66: "SLASH", 67: "BACKSLASH", 68: "SEMICOLON",
-    69: "APOSTROPHE", 70: "PERIOD", 71: "COMMA", 72: "LEFT BRACKET",
-    73: "RIGHT BRACKET", 75: "ESCAPE", 76: "INSERT", 77: "DELETE", 78: "HOME",
+    69: "QUOTE", 70: "PERIOD", 71: "COMMA", 72: "L BRACKET",
+    73: "R BRACKET", 75: "ESCAPE", 76: "INSERT", 77: "DELETE", 78: "HOME",
     79: "END", 80: "PAGE UP", 81: "PAGE DOWN", 82: "LEFT", 83: "RIGHT",
-    84: "UP", 85: "DOWN", 86: "NUM LOCK", 87: "KP DIVIDE", 88: "KP MULTIPLY",
+    84: "UP", 85: "DOWN", 86: "NUM LOCK", 87: "KP DIVIDE", 88: "KP TIMES",
     89: "KP MINUS", 90: "KP PLUS", 91: "KP PERIOD", 115: "SYSREQ",
-    116: "SCROLL LOCK", 118: "SPACE",
+    116: "SCRL LOCK", 118: "SPACE",
 }
 
 
@@ -851,29 +942,90 @@ def gen_credits(t):
     t.text("INTRFACE/creditslist.txt", [str(count)] + body)
 
 
+class Canvas:
+    """A ``width`` x ``height`` RGB image built from simple shapes, for the
+    menu pictures. ``px`` is the row-major list of (r, g, b) tuples."""
+
+    def __init__(self, width, height, colour):
+        self.width, self.height = width, height
+        self.px = [colour] * (width * height)
+
+    def gradient(self, top, bottom):
+        """Fill with a vertical gradient from colour ``top`` to ``bottom``."""
+        for y in range(self.height):
+            f = y / max(1, self.height - 1)
+            c = tuple(int(a + (b - a) * f) for a, b in zip(top, bottom))
+            self.px[y * self.width:(y + 1) * self.width] = [c] * self.width
+
+    def rect(self, x0, y0, x1, y1, colour):
+        """Fill the box x0 <= x < x1, y0 <= y < y1 (clipped)."""
+        for y in range(max(0, y0), min(self.height, y1)):
+            for x in range(max(0, x0), min(self.width, x1)):
+                self.px[y * self.width + x] = colour
+
+    def ellipse(self, cx, cy, rx, ry, colour):
+        """Fill the ellipse centred on (cx, cy) with radii rx, ry."""
+        for y in range(max(0, int(cy - ry)), min(self.height, int(cy + ry) + 1)):
+            for x in range(max(0, int(cx - rx)), min(self.width, int(cx + rx) + 1)):
+                if ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1.0:
+                    self.px[y * self.width + x] = colour
+
+
 def car_picture_pixels(width, height):
-    """Palette indices for a side view of a box car on a dark background,
-    ``width`` x ``height``: body, cabin with a window, two wheels."""
-    bg, body, glass, tyre = (palette.index(c) for c in ("dark_blue", "red", "cyan", "black"))
-    px = [bg] * (width * height)
+    """RGB pixels for the car picture: a side view of a red box car with
+    two-pane windows, lights and hubcaps, on a slate card with a floor
+    shadow. Drawn for 192 x 128 (the 3x2 grid of 64x64 tiles)."""
+    c = Canvas(width, height, (0, 0, 0))
+    c.gradient((44, 54, 78), (22, 28, 42))
+    c.rect(0, 108, width, height, (16, 20, 30))                    # floor
+    c.ellipse(96, 110, 88, 7, (8, 10, 16))                          # shadow
+    body, dark, light = (214, 58, 48), (150, 36, 32), (250, 118, 92)
+    c.rect(54, 34, 138, 62, body)                                   # cabin
+    c.rect(54, 34, 138, 36, light)
+    c.rect(62, 40, 94, 60, (150, 204, 238))                         # windows
+    c.rect(100, 40, 130, 60, (150, 204, 238))
+    c.rect(62, 40, 94, 44, (206, 234, 250))
+    c.rect(100, 40, 130, 44, (206, 234, 250))
+    c.rect(14, 62, 178, 96, body)                                   # body
+    c.rect(14, 62, 178, 65, light)
+    c.rect(14, 88, 178, 96, dark)
+    c.rect(170, 68, 178, 76, (255, 232, 140))                       # headlight
+    c.rect(14, 68, 20, 76, (255, 70, 60))                           # tail light
+    for cx in (52, 140):
+        c.ellipse(cx, 96, 16, 16, (18, 18, 22))                     # tyre
+        c.ellipse(cx, 96, 7, 7, (156, 162, 176))                    # hubcap
+    return c.px
 
-    def fill(x0, y0, x1, y1, colour):
-        for y in range(max(0, y0), min(height, y1)):
-            for x in range(max(0, x0), min(width, x1)):
-                px[y * width + x] = colour
 
-    def disc(cx, cy, r, colour):
-        for y in range(max(0, cy - r), min(height, cy + r)):
-            for x in range(max(0, cx - r), min(width, cx + r)):
-                if (x - cx + 0.5) ** 2 + (y - cy + 0.5) ** 2 <= r * r:
-                    px[y * width + x] = colour
+def placeholder_pixels():
+    """RGB pixels for 64by64.tif, the stand-in for a missing car or driver
+    picture: an empty slate card with a lighter one-pixel border."""
+    c = Canvas(64, 64, (0, 0, 0))
+    c.rect(0, 0, 64, 64, (96, 110, 140))
+    c.rect(1, 1, 63, 63, (0, 0, 0))
+    inner = Canvas(62, 62, (0, 0, 0))
+    inner.gradient((44, 54, 78), (22, 28, 42))
+    for y in range(62):
+        c.px[(y + 1) * 64 + 1:(y + 1) * 64 + 63] = inner.px[y * 62:(y + 1) * 62]
+    return c.px
 
-    fill(16, 60, width - 16, 96, body)
-    fill(56, 32, 136, 60, body)
-    fill(64, 38, 128, 58, glass)
-    for cx in (52, width - 52):
-        disc(cx, 96, 16, tyre)
-    return px
+
+# Helmet colour per driver portrait (cycled).
+PORTRAIT_COLOURS = [(64, 200, 120), (250, 150, 40), (200, 90, 220), (240, 220, 60), (80, 150, 250)]
+
+
+def portrait_pixels(colour):
+    """RGB pixels for a 64 x 64 driver portrait: a helmeted head and
+    shoulders in ``colour`` on a slate background."""
+    c = Canvas(64, 64, (0, 0, 0))
+    c.gradient((44, 54, 78), (22, 28, 42))
+    shade = tuple(v * 3 // 4 for v in colour)
+    c.ellipse(32, 64, 26, 18, shade)                                # shoulders
+    c.rect(26, 40, 38, 50, (196, 150, 116))                         # neck
+    c.ellipse(32, 26, 16, 18, colour)                               # helmet
+    c.rect(20, 22, 44, 32, (28, 36, 56))                            # visor
+    c.rect(20, 22, 44, 24, (120, 150, 190))
+    return c.px
 
 
 def gen_car_images(t):
@@ -883,15 +1035,15 @@ def gen_car_images(t):
     192x128 image, left to right then top to bottom); each driver has a
     64x64 portrait <abbreviation>64. A missing file falls back to 64by64.tif."""
     pixels = car_picture_pixels(192, 128)
-    portraits = ("green", "orange", "magenta", "yellow", "blue")
     for n, (_, abbrev, _, car_file) in enumerate(OPPONENTS):
         stem = car_file.rsplit(".", 1)[0]
         pack = "INTRFACE/CARIMAGE/%sCI" % stem
         for tile in range(6):
             tx, ty = 64 * (tile % 3), 64 * (tile // 3)
             tile_px = [pixels[(ty + y) * 192 + tx + x] for y in range(64) for x in range(64)]
-            t.image(pack, "%s%c.TIF" % (stem, "ABCDEF"[tile]), 64, 64, indices=tile_px, argb4444=True)
-        t.image(pack, "%s64.TIF" % abbrev, 64, 64, fill=portraits[n % len(portraits)], argb4444=True)
+            t.image(pack, "%s%c.TIF" % (stem, "ABCDEF"[tile]), 64, 64, rgb=tile_px, argb4444=True)
+        t.image(pack, "%s64.TIF" % abbrev, 64, 64, argb4444=True,
+                rgb=portrait_pixels(PORTRAIT_COLOURS[n % len(PORTRAIT_COLOURS)]))
 
 
 GENERATORS = [

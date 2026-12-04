@@ -61,6 +61,11 @@ def index(name):
     return NAMED[name]
 
 
+def rgb565(r, g, b):
+    """Pack an (r, g, b) colour (0..255 each) into a 16-bit RGB565 value."""
+    return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
+
+
 def to_rgb565(indices):
     """Convert palette indices to 16-bit RGB565 pixel values."""
     pal = colours()
@@ -70,6 +75,12 @@ def to_rgb565(indices):
         r, g, b = (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF
         out.append(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3))
     return out
+
+
+def argb4444(r, g, b):
+    """Pack an (r, g, b) colour (0..255 each) into an opaque 16-bit ARGB4444
+    value (alpha in the top nibble)."""
+    return 0xF000 | ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)
 
 
 def to_argb4444(indices):
