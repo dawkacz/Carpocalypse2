@@ -128,7 +128,15 @@ These are recorded as original quirks in `bug-patterns.md` too.
   NULL in tests: set them in the test.
 - **Original over-reads.** `ConvexHull3D` copies all 300 scratch points: give the world buffers the
   original's sizes.
-- **Callbacks** handed to `qsort` or an enumerator are cdecl both ways: keep the native one.
+- **Callbacks** handed to `qsort` or an enumerator are cdecl both ways: keep the native one. The game's own
+  fastcall callbacks (`PFForEveryFile`'s action routine) are called with the path in ecx: give the asm a
+  naked adapter that pushes ecx/edx and calls the cdecl recorder (`RecordFileAsm` in `loading_tests.c`).
+- **Globals laid out back to back.** Loops bounded by the next global (`cmp eax, offset
+  gDisableTiffConversionStackPos`, `cmp esi, offset gINT_00691b34`) run off a native global. Point the asm
+  at a test struct with the original layout (`gAsmPackLayout`), or rewrite the bound as `table+size`.
+- **Inlined MSVC CRT macros.** VC5 inlines `feof` (`FILE->_flag & 0x10`) and `isalnum` (`__mb_cur_max`,
+  `_pctype`). They read CRT internals that no other CRT has: map the data with `--raw` and replace the FILE
+  access with a call (`AsmFeof`, see `regen_asm_loading_leaves.sh`), or the asm loops or misclassifies.
 - **Existing coverage outside the benches**: `FUN_004c3b60` / `FUN_004bf490` were checked with
   recorded in-game inputs (0/5000 different). `FUN_004c4850` / `FUN_004c4f40` were too, and they now
   have a bench (`asm_physics_solver`).

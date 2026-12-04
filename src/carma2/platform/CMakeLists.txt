@@ -223,6 +223,7 @@ if(NOT CARPOCALYPSE2_MATCHING)
     c2_add_test_suite(brender_v1db ASM asm_brender_v1db.c)
     target_link_libraries(c2_brender_v1db_tests PRIVATE BRender::DDI)
     c2_add_test_suite(layout)
+    c2_add_test_suite(loading ASM asm_loading_leaves.c)
 endif()
 if(CARPOCALYPSE2_PLATFORM_SDL3 AND UNIX AND NOT APPLE)
     # Interpose fopen() with a case-insensitive resolver; the game requests its

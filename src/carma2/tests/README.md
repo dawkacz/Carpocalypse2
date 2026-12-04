@@ -39,6 +39,7 @@ One suite per subsystem. Put a test in the suite of the source module it exercis
 | `math_util` | fast trig, matrix rotations, BRender core math, string/path/random/timer helpers (`trig.c`, `utility.c`, `brender/core/math`) |
 | `brender_v1db` | BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`) |
 | `layout` | cross-module struct layout and callback-signature (ABI) checks |
+| `loading` | pack files and VFS streams, text-line readers, file encoding, save records, gzip skipping, option key names (`packfile.c`, `loading.c`, `loading1.c`, `loadsave.c`, `loadtif_zlib.c`, `drfile.c`, `options.c`) |
 
 `layout` is only for checks that span modules. A layout check that belongs to one subsystem (for example
 the `tCar_spec` pointer fields) goes in that subsystem's suite.

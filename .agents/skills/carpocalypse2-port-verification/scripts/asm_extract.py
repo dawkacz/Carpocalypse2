@@ -109,7 +109,9 @@ def symbolize_globals(line, fn, globals_by_addr):
         v = int(m.group(1), 16)
         if v in globals_by_addr:
             USED_GLOBALS.add(globals_by_addr[v])
-            return "offset " + globals_by_addr[v]
+            # inside a memory operand (`[0x673a50]`) the address is the operand itself, not an immediate
+            in_memory = line.count("[", 0, m.start()) > line.count("]", 0, m.start())
+            return ("" if in_memory else "offset ") + globals_by_addr[v]
         if 0x589000 <= v < 0x800000:
             print("warning: %s: raw address 0x%x is not a known GLOBAL; check it: %s" % (fn, v, line.strip()),
                   file=sys.stderr)
@@ -264,11 +266,18 @@ def decode_emits(lines, fn, exe):
         for x in insns:
             # a --raw mapping wins here too: it is how a caller names an address the harvest lacks
             text = re.sub(r"0x([0-9a-f]{6,8})(?=\])",
-                          lambda m: RAW_MAP.get(int(m.group(1), 16)) or (
-                              orig_ref(exe, int(m.group(1), 16)) if exe.contains(int(m.group(1), 16))
-                              else m.group(0)), x.op_str)
+                          lambda m: original_memory(exe, int(m.group(1), 16)) or m.group(0), x.op_str)
             out.append("%s%s %s" % (ind, x.mnemonic, text))
     return out
+
+
+def original_memory(exe, va):
+    """What a memory operand at original address va becomes: the --raw symbol when one was given (e.g. a CRT
+    variable such as _pctype, whose exe bytes are a pointer that means nothing natively), else the middle
+    of a copy of the exe's bytes; None when va is not in the exe."""
+    if va in RAW_MAP:
+        return RAW_MAP[va]
+    return orig_ref(exe, va) if exe.contains(va) else None
 
 
 MATCH_SYM = re.compile(r"\bgMatch([A-Za-z]*)_([0-9a-fA-F]{8})\b")
@@ -306,8 +315,8 @@ def resolve_original_data(line, fn, exe):
     warn_indexed_harvest(line, fn, exe)
     line = MATCH_SYM.sub(lambda m: RAW_MAP.get(int(m.group(2), 16)) or
                          orig_ref(exe, int(m.group(2), 16), MATCH_WIDTH.get(m.group(1), 1)), line)
-    line = RAW_MEM.sub(lambda m: m.group(1) + orig_ref(exe, int(m.group(2), 16))
-                       if exe.contains(int(m.group(2), 16)) else m.group(0), line)
+    line = RAW_MEM.sub(lambda m: m.group(1) + (original_memory(exe, int(m.group(2), 16)) or "0x" + m.group(2)),
+                       line)
 
     def imm(m):
         v = int(m.group(1), 16)

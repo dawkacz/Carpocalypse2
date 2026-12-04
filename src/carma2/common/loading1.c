@@ -526,10 +526,12 @@ void C2_HOOK_CDECL SubsStringJob(char *pFormat, ...) {
     va_end(ap);
 }
 
+/* Removes leading spaces and tabs from line in place (inlined into EncodeFile in the original). */
 C2_MATCHING_INLINE void StripCRNLPrefix(char *line) {
 
     while (line[0] == ' ' || line[0] == '\t') {
-        memmove(line, &line[1], strlen(line) - 1);
+        /* strlen(line) bytes from line + 1 include the terminator, as in the original's memmove. */
+        memmove(line, &line[1], strlen(line));
     }
 }
 
@@ -666,6 +668,10 @@ void C2_NAKED C2_HOOK_FASTCALL EncodeFile(char* pThe_path) {
             }
 
             if (decode) {
+                /* Departure: the original's inlined decoder only switches to gOther_long_key after a "//"
+                 * at index 3 or later (`i > 2`), while the encoder switches at index 2, so a line whose text
+                 * starts with "//" did not decode back to itself. DecodeLine2 (also used by
+                 * GetALineWithNoPossibleService) is the exact inverse of EncodeLine2. */
                 DecodeLine2(&result[decode]);
             } else {
                 EncodeLine2(&result[decode]);

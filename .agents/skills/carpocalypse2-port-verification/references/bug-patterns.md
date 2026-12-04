@@ -158,6 +158,20 @@ different names: `CullPlacementFaces` (physics.c) and `FUN_00423320` (raycast.c)
 approximation. `CullPlacementFaces`' slab test culled every flat face. Look for identical
 `L00xxxxxx` label addresses in two functions and have the extra copy forward to the verified one.
 
+## 26. Byte reads that lose the original's sign extension, and off-by-one copy lengths
+
+The original reads VFS bytes with `movsx`, so a 0xFF byte is -1 (EOF). `PFfgets` read through `tU8*` and
+copied 0xFF into the line. `StripCRNLPrefix` moved `strlen - 1` bytes where the inlined original
+moves `strlen` (the terminator too), so "  last" without a newline became "lasttt". Check every
+`movsx` / `movzx` and every `repne scasb` length (`not ecx` counts the NUL, `dec ecx` does not) against the C.
+
+## 27. An array the original lets overflow into its neighbour
+
+`gDisableTiffConversionStack` has 2 entries in the exe, but at depth 2 (DATA.TWT plus a car pack)
+`PackFileRevertTiffLoading` writes entry [2], which there is `gTwatVfsFiles[0].start`, a slot nothing
+uses. A native build places globals anywhere, so the same write corrupts an unrelated variable. Size
+the native array for the writes the original really makes (`C2_TIFF_CONVERSION_STACK_SIZE`).
+
 ## Not bugs: the original's own quirks
 
 `matching 1.0` in `reccmp-report/report.json`, for a function that is plain C even in the matching build, means the C is byte-identical to the original. Quirks there are original behaviour, so keep them. Examples: the `j >= i` insert-shift in `AddObjectObjectForce` (it copies the record before the slot), and `&= 0x1` where a flag was meant to be cleared, in `PHILSetObjectProperty`. For a C2_NAKED function, the score only covers the asm. Its C port is unverified until you test it.
@@ -178,3 +192,12 @@ Confirmed against the asm (C2_NAKED functions, so by a bench, not by reccmp), ke
   On that path it also dereferences `face->material->identifier` with no NULL check.
 - `FUN_004bddd0` reads `pObject2->parent` before its `pObject2 == NULL` branch, so that branch is dead
   (and a NULL argument crashes).
+- `PFfgets` reads the first byte without checking pos against end, so `GetALineWithNoPossibleService`
+  can read past the end of a packed file. `PFfseek` with an unknown whence takes whence itself as the
+  new position.
+- `PFfread`, partial read with size > 1: returns whole * size (a byte count) and copies size times too
+  many bytes. The C keeps it only with `CARPOCALYPSE2_FIX_BUGS` off.
+- `DRfsetpos` range-checks and stores the fpos_t *address*, not the position saved in it (kept with
+  `CARPOCALYPSE2_FIX_BUGS` off; nothing calls it).
+- `EncodeFile`'s inlined decoder switches to `gOther_long_key` only after a "//" at index 3 or later,
+  so a line whose text starts with "//" does not round-trip. The C uses `DecodeLine2`, the exact inverse.

@@ -332,6 +332,40 @@ class EmitRunAddresses(unittest.TestCase):
             self.assertNotIn("0x600040", text)
 
 
+RAW_MEMORY_SOURCE = FAKE_SOURCE.replace("        ret\n", "        mov edx, dword ptr [0x600030]\n        ret\n")
+
+
+class RawOverridesCopiedBytes(unittest.TestCase):
+    """--raw names the native symbol for an original address; it must win over a copy of the exe's bytes (and
+    over a harvest that lacks the address) for plain memory operands too (EmitRunAddresses covers `_emit`
+    operands), e.g. CRT variables such as _pctype whose exe bytes are a pointer that is meaningless natively."""
+
+    def run_extract(self, tmp, source):
+        src = os.path.join(tmp, "fake.c")
+        open(src, "w").write(source)
+        glob_c = os.path.join(tmp, "matching_globals.c")
+        open(glob_c, "w").write("const unsigned char gMatchFloat_00600010[4] = { 0x00, 0x00, 0x80, 0x3f };\n")
+        bench = os.path.join(tmp, "bench.c")
+        open(bench, "w").write("/* none */\n")
+        out = os.path.join(tmp, "asm_fake.c")
+        cmd = [sys.executable, os.path.join(SCRIPTS, "asm_extract.py"), src, "BrFake", "--entry", "BrFake=2",
+               "--orig-from-benches", bench, "--orig-globals", glob_c, "--raw", "0x600030=gNativeTable",
+               "-o", out]
+        return subprocess.run(cmd, capture_output=True, text=True), out
+
+    def check(self, source):
+        with tempfile.TemporaryDirectory() as tmp:
+            r, out = self.run_extract(tmp, source)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            text = open(out, encoding="latin-1").read()
+            self.assertIn("[gNativeTable]", text)
+            self.assertIn("extern char gNativeTable[];", text)
+            self.assertNotIn("ORIG_00600030", text)
+
+    def test_plain_memory_operand(self):
+        self.check(RAW_MEMORY_SOURCE)
+
+
 class WithoutCapstone(unittest.TestCase):
     """asm_extract must not need capstone unless a function has `_emit` runs (CI has no capstone)."""
 
