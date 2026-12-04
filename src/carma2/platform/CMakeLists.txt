@@ -167,6 +167,21 @@ if(NOT CARPOCALYPSE2_MATCHING)
     if(Python3_Interpreter_FOUND)
         add_test(NAME asm_extract_tests
                  COMMAND ${Python3_EXECUTABLE} -W ignore "${CMAKE_CURRENT_SOURCE_DIR}/../tests/asm_extract_tests.py")
+        # Original-data compatibility (scripts/compat/README.md). compat_tests: the tools' own unit tests.
+        # testdata_formats: the synthetic data parses and, once scripts/compat/original_fingerprint.json
+        # exists, uses only formats the original data uses. testdata_boot: the game reaches the front end on
+        # the synthetic data (skipped when the game is not built). original_data: the game boots and loads
+        # races on the original data named by C2_ORIGINAL_DATA (skipped when it is unset, as in CI).
+        set(c2_compat_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../../scripts/compat")
+        add_test(NAME compat_tests COMMAND ${Python3_EXECUTABLE} "${c2_compat_dir}/compat_tests.py")
+        add_test(NAME testdata_formats COMMAND ${Python3_EXECUTABLE} "${c2_compat_dir}/testdata_check.py" formats)
+        add_test(NAME testdata_boot
+                 COMMAND ${Python3_EXECUTABLE} "${c2_compat_dir}/testdata_check.py" boot
+                         --game "$<TARGET_FILE:carpocalypse2>")
+        add_test(NAME original_data
+                 COMMAND ${Python3_EXECUTABLE} "${c2_compat_dir}/check_original_data.py"
+                         --game "$<TARGET_FILE:carpocalypse2>")
+        set_tests_properties(testdata_boot original_data PROPERTIES SKIP_RETURN_CODE 77)
     endif()
     # Shared assertion helpers and runner for every c2_*_tests executable (tests/test_harness.h).
     add_library(c2_test_harness STATIC ../tests/test_harness.c)

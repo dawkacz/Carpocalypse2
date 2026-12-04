@@ -19,6 +19,8 @@
 #include <stdlib.h>
 
 #include "carpocalypse2_macros.h"
+#include "checkrun.h"
+#include "interface.h"
 #ifdef SDL_PLATFORM_WINDOWS
 #include <direct.h>
 #include <windows.h>
@@ -419,9 +421,32 @@ int PDServiceSystem(tU32 pTime_since_last_call) {
     return 0;
 }
 
+/* C2_CHECK_FRAMES (see checkrun.h): count this presented frame and, once the stage under test has drawn
+ * enough frames, log a marker and exit with status 0. The marker goes to stdout as well as DIAGNOST.TXT so
+ * a driver script can read it without knowing where the game's working directory is. */
+static void CheckRunPresentedFrame(void) {
+    static tCheck_run run;
+    static int initialised;
+
+    if (!initialised) {
+        initialised = 1;
+        CheckRunInit(&run, getenv("C2_CHECK_FRAMES"), getenv("C2_RACE"));
+    }
+    if (!CheckRunFrame(&run, gProgram_state.racing, gCurrent_frontend_spec != NULL)) {
+        return;
+    }
+    dr_dprintf("C2_CHECK: %s ran %d frames", CheckRunStageName(&run), run.frames);
+    printf("C2_CHECK: %s ran %d frames\n", CheckRunStageName(&run), run.frames);
+    fflush(stdout);
+    gExit_code = 0;
+    PDShutdownSystem();
+}
+
 void PDScreenBufferSwap(int pRendering_area_only) {
     extern void carpocalypse2_PresentFrame(void);
     (void)pRendering_area_only;
+
+    CheckRunPresentedFrame();
 
     if (carpocalypse2_UseHardwareRenderer()) {
         /* Hardware drivers composite the 3D scene (+ the CPU overlay) and call

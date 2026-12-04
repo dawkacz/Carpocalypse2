@@ -1,6 +1,6 @@
 /* World and effects tests (world.c, world2.c, oil.c, depth.c, explosions.c, skidmark.c, lighting.c, graphics.c,
- * mainloop.c): oil spills, actor and model helpers, world enumeration callbacks, road materials, sky and camera
- * wobble, explosions, skid marks, lighting, map checkpoints, lollipop actors and the frame/replay timing.
+ * mainloop.c, checkrun.c): oil spills, actor and model helpers, world enumeration callbacks, road materials, sky and camera
+ * wobble, explosions, skid marks, lighting, map checkpoints, lollipop actors, the frame/replay timing and the automated-run frame budget.
  *
  * Mostly behavioural regression tests for small C2_NAKED leaves. Each test states the invariant it enforces; the
  * expected values were derived by hand from the original x86 asm (the CARPOCALYPSE2_MATCHING __asm blocks) because
@@ -9,6 +9,7 @@
  * Runs without game data, a window or a renderer.
  */
 #include "carpocalypse2_macros.h"
+#include "checkrun.h"
 #include "depth.h"
 #include "explosions.h"
 #include "globvars.h"
@@ -1402,6 +1403,61 @@ static void test_road_material_callback(void) {
     ExpectTrue("an untextured face needs no road material", FUN_00448480(model, 0) == NULL);
 }
 
+/* C2_CHECK_FRAMES parsing: only a plain positive count enables the automated-run budget; C2_RACE (non-empty)
+ * switches the counted stage from the front end to the race. */
+static void test_check_run_init(void) {
+    tCheck_run run;
+
+    CheckRunInit(&run, NULL, NULL);
+    ExpectInt("unset disables", run.frame_limit, 0);
+    ExpectInt("no race: front end", run.want_race, 0);
+    ExpectStr("front-end stage name", CheckRunStageName(&run), "front end");
+    CheckRunInit(&run, "", "");
+    ExpectInt("empty disables", run.frame_limit, 0);
+    ExpectInt("empty race: front end", run.want_race, 0);
+    CheckRunInit(&run, "60", "Newsumo.TXT");
+    ExpectInt("plain count", run.frame_limit, 60);
+    ExpectInt("race set: race stage", run.want_race, 1);
+    ExpectStr("race stage name", CheckRunStageName(&run), "race");
+    ExpectInt("starts at zero", run.frames, 0);
+    CheckRunInit(&run, "0", NULL);
+    ExpectInt("zero disables", run.frame_limit, 0);
+    CheckRunInit(&run, "-5", NULL);
+    ExpectInt("negative disables", run.frame_limit, 0);
+    CheckRunInit(&run, "12abc", NULL);
+    ExpectInt("trailing junk disables", run.frame_limit, 0);
+    CheckRunInit(&run, "99999999999", NULL);
+    ExpectInt("absurd count disables", run.frame_limit, 0);
+}
+
+/* Only frames of the stage under test count (loading screens before it do not), the budget fires exactly once
+ * on the frame that reaches it, and a disabled run never fires. */
+static void test_check_run_counts_stage_frames(void) {
+    tCheck_run run;
+    int i, fired;
+
+    CheckRunInit(&run, "3", NULL);
+    ExpectInt("loading screen before the menu", CheckRunFrame(&run, 0, 0), 0);
+    ExpectInt("race frames do not count for the front end", CheckRunFrame(&run, 1, 1), 0);
+    ExpectInt("nothing counted yet", run.frames, 0);
+    ExpectInt("menu frame 1", CheckRunFrame(&run, 0, 1), 0);
+    ExpectInt("menu frame 2", CheckRunFrame(&run, 0, 1), 0);
+    ExpectInt("menu frame 3 reaches the budget", CheckRunFrame(&run, 0, 1), 1);
+    ExpectInt("fires only once", CheckRunFrame(&run, 0, 1), 0);
+
+    CheckRunInit(&run, "2", "TRACK.TXT");
+    ExpectInt("menu frames do not count for a race", CheckRunFrame(&run, 0, 1), 0);
+    ExpectInt("race frame 1", CheckRunFrame(&run, 1, 0), 0);
+    ExpectInt("race frame 2 reaches the budget", CheckRunFrame(&run, 1, 1), 1);
+
+    CheckRunInit(&run, NULL, NULL);
+    fired = 0;
+    for (i = 0; i < 1000; i++) {
+        fired |= CheckRunFrame(&run, i & 1, 1);
+    }
+    ExpectInt("disabled never fires", fired, 0);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(queue_oil_spill2_slot_selection),
     C2_TEST(oil_remove_cars_slicks_and_details),
@@ -1434,6 +1490,8 @@ static const tC2_test g_tests[] = {
     C2_TEST(world_enum_callbacks),
     C2_TEST(rename_special_actor_number),
     C2_TEST(road_material_callback),
+    C2_TEST(check_run_init),
+    C2_TEST(check_run_counts_stage_frames),
 };
 
 int main(int argc, char** argv) {

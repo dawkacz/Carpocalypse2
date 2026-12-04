@@ -18,7 +18,15 @@ fatal error. It can also save a screenshot (this needs `xwd` and ImageMagick):
 scripts/testdata/smoke_test.sh build/carpocalypse2 15 menu.png
 ```
 
+CTest runs the same check headless, without Xvfb: `testdata_boot` drives the game to the front end with
+SDL's offscreen video driver and `C2_CHECK_FRAMES`, and `testdata_formats` checks every generated file
+parses in its original format (`scripts/compat/README.md`).
+
 Generation takes about two seconds and writes about 11 MB, so the output is not committed.
+
+The generator must produce what the original data has, in the original formats: when the engine rejects
+generated data, fix the generator, never the engine's loaders (`AGENTS.md`, "Original Game Data
+Compatibility").
 
 ## Where the content comes from
 

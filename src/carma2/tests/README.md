@@ -16,6 +16,10 @@ struct having its x64 size. Nor may it read through a misaligned pointer: a test
 gives its pipe buffers the game's alignment (`ALIGNED_PIPE_BUFFER` in `replay_tests.c`). The C-vs-asm
 benches are not run in CI (see below).
 
+CTest also runs four Python entries for original-data compatibility: `compat_tests`, `testdata_formats`,
+`testdata_boot` (skipped where the game is not built) and `original_data` (skipped unless
+`C2_ORIGINAL_DATA` names the original game folder). `scripts/compat/README.md` explains them.
+
 ## Suites
 
 One suite per subsystem. Put a test in the suite of the source module it exercises.
@@ -30,7 +34,7 @@ One suite per subsystem. Put a test in the suite of the source module it exercis
 | `pedestrn` | pedestrian bones, movement, scaling, tables and callbacks (`pedestrn.c`) |
 | `powerup_spark` | powerups and repulse links, sparks, flames, smoke columns, replay splashes (`powerups.c`, `powerup.c`, `spark.c`) |
 | `smash` | smash targets and materials, glass fragments, repair animations, collectibles (`smashing.c`, `smash.c`) |
-| `world_fx` | world and actor helpers, oil spills, depth and sky, explosions, skid marks, lighting, graphics, frame timing (`world*.c`, `oil.c`, `depth.c`, `explosions.c`, `skidmark.c`, `lighting.c`, `graphics.c`, `mainloop.c`) |
+| `world_fx` | world and actor helpers, oil spills, depth and sky, explosions, skid marks, lighting, graphics, frame timing, the automated-run frame budget (`world*.c`, `oil.c`, `depth.c`, `explosions.c`, `skidmark.c`, `lighting.c`, `graphics.c`, `mainloop.c`, `checkrun.c`) |
 | `net` | wire-message layouts and sizes, guaranteed messages, scores, player bookkeeping (`network.c`, `netgame.c`, `win95net.c`) |
 | `replay` | action-replay pipe chunks, sessions, car-position replay, replay workers (`piping.c`, `replay*.c`) |
 | `controls` | joystick index cycling, actor-list callbacks, nearest-pedestrian search, key polling, headup text lists (`controls.c`, `input.c`, `joystick.c`) |
@@ -38,7 +42,7 @@ One suite per subsystem. Put a test in the suite of the source module it exercis
 | `frontend` | front-end menu specs (`tFrontend_spec` tables in `interface-*.c`) and menu handler helpers (`frontend_*.c`) |
 | `s3` | S3 audio engine: 3D, channels, outlets, samples, sound sources, DRS3 dispatch (`s3/src/*.c`, `sound.c`) |
 | `math_util` | fast trig, matrix rotations, BRender core math, string/path/random/timer helpers (`trig.c`, `utility.c`, `brender/core/math`) |
-| `brender_v1db` | BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`) |
+| `brender_v1db` | BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, datafile chunk sizes, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`) |
 | `layout` | cross-module struct layout and callback-signature (ABI) checks |
 | `loading` | pack files and VFS streams, text-line readers, file encoding, save records, gzip skipping, option key names (`packfile.c`, `loading.c`, `loading1.c`, `loadsave.c`, `loadtif_zlib.c`, `drfile.c`, `options.c`) |
 

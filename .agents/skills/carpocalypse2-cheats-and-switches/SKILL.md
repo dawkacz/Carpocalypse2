@@ -87,6 +87,7 @@ Fixing only the table lets Options-mode number keys run, and leaves the player s
 | `CARPOCALYPSE2_FOPEN_DEBUG` | Log file opens |
 | `CARPOCALYPSE2_NO_DIALOG` | Skip the fatal-error message box |
 | `C2_RACE` | Race file to load instead of the menu's choice, e.g. `Newsumo.TXT` |
+| `C2_CHECK_FRAMES` | Exit with status 0 after that many frames of the front end (or of the race, with `C2_RACE`), logging `C2_CHECK:`; used by `scripts/compat/check_original_data.py` |
 | `C2_TRACE` | Categories for `c2_trace.h` lines, only while they are compiled in (see `carpocalypse2-gameplay-diagnostics`) |
 | `C2_PHYS_TRACE=1` | `c2_physics_tests.exe` only: print every body every tick |
 

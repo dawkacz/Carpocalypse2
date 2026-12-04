@@ -19,6 +19,8 @@ add_library(c2_common STATIC
     camera.h
     car.c
     car.h
+    checkrun.c
+    checkrun.h
     compress.c
     compress.h
     controls.c
