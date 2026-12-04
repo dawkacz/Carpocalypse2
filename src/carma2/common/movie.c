@@ -13,6 +13,10 @@
 
 #include "platform.h"
 
+#ifndef CARPOCALYPSE2_MATCHING
+#include "sdlmovie.h"
+#endif
+
 #include <QTML.h>
 #include <Movies.h>
 
@@ -111,8 +115,9 @@ char gDefault_quick_time_compressor[] = "animation";
  * MovieStopRecordingIfNecessary at 0x004e1a20, which this implements for non-matching builds.  Always returns 1.
  *
  * Original: after the banner it ended the QuickTime image sequence and media edits, inserted the media into
- * the track, flattened the movie into `<stem><counter>.MOV` and deleted the temporary movie file.  Here the PNG
- * sequence was already written frame by frame, so closing the writer (MovieFinishOutput) is all that is left.
+ * the track, flattened the movie into `<stem><counter>.MOV` and deleted the temporary movie file.  Here the
+ * frames already went into the final `.MOV` as they were captured, so closing the writer (MovieFinishOutput,
+ * which appends the `moov` index) is all that is left.
  * The matching build does this work in MovieStopRecordingIfNecessary's asm and never calls this function.
  */
 int C2_HOOK_FASTCALL MovieStopRecordingAndSave(void) {
@@ -174,11 +179,11 @@ void C2_HOOK_CDECL InitQuickTimeStuff(void) {
 
     gQuickTime_initialized = 0;
 #ifndef CARPOCALYPSE2_MATCHING
-    /* Movie recording no longer needs QuickTime: non-matching builds always have the portable PNG encoder
-     * (moviewriter.c), whereas external/dummyqt's InitializeQTML only ever reports failure, which used to
-     * leave the Action Replay record button permanently disabled. */
+    /* Movie recording no longer needs QuickTime: non-matching builds write the movie with the SDL3 writer
+     * (sdlmovie.c), whereas external/dummyqt's InitializeQTML only ever reports failure, which used to leave
+     * the Action Replay record button permanently disabled.  Only a build without SDL3 keeps it disabled. */
     (void)err;
-    gQuickTime_initialized = 1;
+    gQuickTime_initialized = C2SdlMovie_IsAvailable();
 #else
     err = InitializeQTML(0);
     if (err == noErr) {

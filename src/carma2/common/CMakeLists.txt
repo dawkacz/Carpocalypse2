@@ -179,8 +179,6 @@ add_library(c2_common STATIC
     menuoptions.h
     movie.c
     movie.h
-    moviewriter.c
-    moviewriter.h
     netgame.c
     netgame.h
     network.c
@@ -296,6 +294,22 @@ target_link_libraries(c2_common
 )
 if(CARPOCALYPSE2_PLATFORM_WIN32)
     target_link_libraries(c2_common PUBLIC DirectX::dinput)
+endif()
+
+# Action Replay movie export (sdlmovie.c, non-matching builds only) writes QuickTime movies through SDL3's
+# SDL_IOStream. The SDL3 platform always has SDL3; a non-matching Win32-platform build uses it when it can be
+# found and otherwise compiles sdlmovie.c without C2_HAVE_SDL3_MOVIE, which reports movie export as unavailable.
+if(NOT CARPOCALYPSE2_MATCHING)
+    if(CARPOCALYPSE2_PLATFORM_SDL3)
+        find_package(SDL3 REQUIRED CONFIG)
+    else()
+        find_package(SDL3 CONFIG QUIET)
+    endif()
+    target_sources(c2_common PRIVATE sdlmovie.c sdlmovie.h)
+    if(TARGET SDL3::SDL3)
+        target_link_libraries(c2_common PUBLIC SDL3::SDL3)
+        target_compile_definitions(c2_common PUBLIC C2_HAVE_SDL3_MOVIE)
+    endif()
 endif()
 
 if(NOT MSVC)

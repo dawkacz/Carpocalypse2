@@ -1,30 +1,37 @@
-/* Action Replay movie export tests (moviewriter.c, and the portable recorder in video.c / movie.c).
+/* Action Replay movie export tests (sdlmovie.c, and the portable recorder in video.c / movie.c).
  *
- * Non-matching builds record replays as a PNG frame sequence instead of a QuickTime movie. Two layers:
+ * Non-matching builds record replays as a QuickTime `.MOV` (Animation or raw 16-bit video) written through SDL3's
+ * SDL_IOStream. Three layers:
  *
- *  1. The encoder in isolation ("encoder_*", "writer_*"): 555 -> RGB24 conversion, PNG framing (every chunk's CRC,
- *     the zlib stream and the scanlines are re-read independently with zlib), frame file names and the sequence
- *     writer, all on synthetic buffers.
- *  2. The recorder state machine around it ("recorder_*"): InitQuickTimeStuff, CreateMovie, GenerateOneMovieFrame,
- *     MovieRecordFrame's frame pacing and error path, driven with a synthetic 8-bit screen and palette. These need
- *     neither game data, a window nor a renderer; the banner (a data file) and MovieStopRecordingAndSave's two
- *     RenderAFrame calls (a renderer) are the parts that cannot run here.
+ *  1. The Animation codec in isolation ("codec_*"): exact bytes for small frames, opcode limits, long skips, band
+ *     headers of delta frames and randomised key/delta sequences, all decoded by an independent decoder below that
+ *     follows the QuickTime Animation format (and rejects anything a strict decoder would).
+ *  2. The movie writer ("writer_*"): movies are encoded offline into SDL_IOFromDynamicMem streams (or a file) and
+ *     re-read by an independent atom parser: ftyp/wide/mdat/moov layout, sample tables, timing, key frames,
+ *     codecs, failure rollback and argument checks.
+ *  3. The recorder state machine around it ("recorder_*"): InitQuickTimeStuff, CreateMovie, GenerateOneMovieFrame,
+ *     MovieRecordFrame's frame pacing and error path, driven with a synthetic 8-bit screen and palette.
  *
- * Frame files are written into the working directory and removed again. */
-/* zlib first: the QuickTime headers pulled in by video.h define __MACTYPES__, which makes zconf.h skip its Byte typedef. */
-#include <zlib.h>
-
+ * Nothing needs game data, a window, a renderer or SDL_Init; the banner (a data file) and
+ * MovieStopRecordingAndSave's two RenderAFrame calls (a renderer) are the parts that cannot run here. Movie files
+ * are written into the working directory and removed again. Layers 2 and 3 need SDL3 (C2_HAVE_SDL3_MOVIE). */
 #include "globvars.h"
 #include "globvrpb.h"
 #include "grafdata.h"
 #include "movie.h"
-#include "moviewriter.h"
 #include "platform.h"
+#include "sdlmovie.h"
 #include "video.h"
 
 #include "test_harness.h"
 
 #include <brender/brender.h>
+
+#ifdef C2_HAVE_SDL3_MOVIE
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_properties.h>
+#endif
 
 #include <stdint.h>
 #include <stdio.h>
@@ -39,100 +46,534 @@ extern int gQuickTime_initialized;
 extern const char* gDir_separator;
 extern struct Rect gQuicktime_rect;
 
+#define FOURCC(A, B, C, D) (((uint32_t)(A) << 24) | ((uint32_t)(B) << 16) | ((uint32_t)(C) << 8) | (uint32_t)(D))
+
 /* ---- helpers ---- */
 
 /* Stores a 0RRRRRGGGGGBBBBB colour the way the recorder does: byte-swapped (QuickTime is big-endian). */
-static uint16_t Stored555(unsigned r, unsigned g, unsigned b) {
-    unsigned value = (r << 10) | (g << 5) | b;
-
-    return (uint16_t)(((value & 0xff) << 8) | (value >> 8));
+static uint16_t Stored555(unsigned pValue) {
+    return (uint16_t)(((pValue & 0xff) << 8) | ((pValue >> 8) & 0xff));
 }
 
-static unsigned Expand5(unsigned v) {
-    return (v << 3) | (v >> 2);
+static unsigned ReadBE16(const uint8_t* p) {
+    return ((unsigned)p[0] << 8) | p[1];
 }
 
-static unsigned ReadBE32(const unsigned char* p) {
-    return ((unsigned)p[0] << 24) | ((unsigned)p[1] << 16) | ((unsigned)p[2] << 8) | p[3];
+static uint32_t ReadBE32(const uint8_t* p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
 }
 
-/* Independent PNG reader: checks the signature, the IHDR and every chunk CRC (zlib crc32), inflates the IDAT data and
- * removes the (all-zero) scanline filter bytes. Returns 0 when the stream is a valid 8-bit RGB PNG whose
- * rows all use filter 0; pWidth, pHeight and pRGB (pCapacity bytes) are then filled in. */
-static int DecodePng(const unsigned char* pPng, size_t pSize, int* pWidth, int* pHeight, unsigned char* pRGB, size_t pCapacity) {
-    static const unsigned char signature[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n' };
-    size_t pos = 8;
-    unsigned char* idat = NULL;
-    size_t idat_size = 0;
-    unsigned char* raw;
-    uLongf raw_size;
-    int width = 0, height = 0, seen_iend = 0, ok = 1, y;
-    size_t row_bytes;
+/* Deterministic generator so failures reproduce on every host. */
+static uint32_t g_rng = 12345;
+static uint32_t Rand(void) {
+    g_rng = g_rng * 1103515245u + 12345u;
+    return g_rng >> 8;
+}
 
-    if (pSize < 8 || memcmp(pPng, signature, 8) != 0) {
+/*
+ * Independent QuickTime Animation (16-bit) decoder. Applies one sample onto pFrame (pWidth * pHeight host-order
+ * 555 values, holding the previous frame for delta samples). Strict: returns non-zero when the chunk size differs
+ * from pSize, a band leaves the frame, a skip byte is 0, a run is shorter than 2 (code -1 is the terminator), any
+ * pixel lands outside its line, the final 0 byte is missing or bytes are left over. *pBand_first / *pBand_count
+ * receive the coded band.
+ */
+static int DecodeAnimation(const uint8_t* pData, size_t pSize, uint16_t* pFrame, int pWidth, int pHeight,
+    int* pBand_first, int* pBand_count) {
+    size_t pos;
+    unsigned header;
+    int first = 0;
+    int count = pHeight;
+    int y;
+
+    if (pSize < 7 || ReadBE32(pData) != pSize) {
         return 1;
     }
-    while (pos + 12 <= pSize && !seen_iend) {
-        unsigned length = ReadBE32(pPng + pos);
-        const unsigned char* type = pPng + pos + 4;
-        const unsigned char* data = pPng + pos + 8;
-        unsigned crc;
+    header = ReadBE16(pData + 4);
+    pos = 6;
+    if (header & 0x0008) {
+        if (pSize < 14) {
+            return 1;
+        }
+        first = (int)ReadBE16(pData + 6);
+        count = (int)ReadBE16(pData + 10);
+        pos = 14;
+    } else if (header != 0) {
+        return 1;
+    }
+    if (count < 1 || first + count > pHeight) {
+        return 1;
+    }
+    for (y = first; y < first + count; y++) {
+        uint16_t* line = pFrame + (size_t)y * pWidth;
+        int x;
 
-        if (pos + 12 + length > pSize) {
-            ok = 0;
-            break;
+        if (pos >= pSize || pData[pos] == 0) {
+            return 1;
         }
-        crc = (unsigned)crc32(crc32(0L, NULL, 0), type, length + 4);
-        if (crc != ReadBE32(data + length)) {
-            ok = 0;
-            break;
-        }
-        if (memcmp(type, "IHDR", 4) == 0) {
-            if (length != 13 || data[8] != 8 || data[9] != 2 || data[10] != 0 || data[11] != 0 || data[12] != 0) {
-                ok = 0;
+        x = pData[pos++] - 1;
+        for (;;) {
+            int code;
+
+            if (pos >= pSize || x > pWidth) {
+                return 1;
+            }
+            code = (int8_t)pData[pos++];
+            if (code == -1) {
                 break;
             }
-            width = (int)ReadBE32(data);
-            height = (int)ReadBE32(data + 4);
-        } else if (memcmp(type, "IDAT", 4) == 0) {
-            idat = realloc(idat, idat_size + length);
-            memcpy(idat + idat_size, data, length);
-            idat_size += length;
-        } else if (memcmp(type, "IEND", 4) == 0) {
-            seen_iend = 1;
+            if (code == 0) {
+                if (pos >= pSize || pData[pos] == 0) {
+                    return 1;
+                }
+                x += pData[pos++] - 1;
+            } else if (code < 0) {
+                int n = -code;
+                unsigned value;
+
+                if (pos + 2 > pSize || x + n > pWidth) {
+                    return 1;
+                }
+                value = ReadBE16(pData + pos);
+                pos += 2;
+                while (n-- > 0) {
+                    line[x++] = (uint16_t)value;
+                }
+            } else {
+                if (pos + 2 * (size_t)code > pSize || x + code > pWidth) {
+                    return 1;
+                }
+                while (code-- > 0) {
+                    line[x++] = (uint16_t)ReadBE16(pData + pos);
+                    pos += 2;
+                }
+            }
         }
-        pos += 12 + length;
     }
-    if (!ok || !seen_iend || width <= 0 || height <= 0 || idat == NULL || pos != pSize) {
-        free(idat);
+    if (pos + 1 != pSize || pData[pos] != 0) {
         return 1;
     }
-    row_bytes = (size_t)width * 3 + 1;
-    raw_size = (uLongf)(row_bytes * (size_t)height);
-    raw = malloc(raw_size);
-    if (uncompress(raw, &raw_size, idat, (uLong)idat_size) != Z_OK || raw_size != row_bytes * (size_t)height
-            || (size_t)width * (size_t)height * 3 > pCapacity) {
-        free(raw);
-        free(idat);
+    if (pBand_first != NULL) {
+        *pBand_first = first;
+    }
+    if (pBand_count != NULL) {
+        *pBand_count = count;
+    }
+    return 0;
+}
+
+/* Encodes pCurrent (against pPrevious, may be NULL) into a fresh buffer; returns it and its size in *pSize. */
+static uint8_t* Encode(const uint16_t* pCurrent, const uint16_t* pPrevious, int pWidth, int pHeight, size_t* pSize) {
+    size_t bound = C2SdlMovie_AnimationFrameBound(pWidth, pHeight);
+    uint8_t* buffer = malloc(bound);
+
+    *pSize = C2SdlMovie_EncodeAnimationFrame(buffer, bound, pCurrent, pPrevious, pWidth, pHeight);
+    return buffer;
+}
+
+/* Encodes and decodes one frame and checks the result equals pCurrent. A delta (pPrevious set) is decoded on top of
+ * pPrevious; a key frame on top of junk, which it must overwrite completely. Returns the encoded size, 0 on failure. */
+static size_t RoundTrip(const char* pWhat, const uint16_t* pCurrent, const uint16_t* pPrevious, int pWidth, int pHeight) {
+    size_t n = (size_t)pWidth * pHeight;
+    size_t size = 0;
+    uint8_t* data = Encode(pCurrent, pPrevious, pWidth, pHeight, &size);
+    uint16_t* frame = malloc(n * sizeof(uint16_t));
+    int ok;
+
+    if (pPrevious != NULL) {
+        memcpy(frame, pPrevious, n * sizeof(uint16_t));
+    } else {
+        memset(frame, 0xa5, n * sizeof(uint16_t));
+    }
+    ok = ExpectTrue(pWhat, size != 0 && size <= C2SdlMovie_AnimationFrameBound(pWidth, pHeight)
+        && DecodeAnimation(data, size, frame, pWidth, pHeight, NULL, NULL) == 0
+        && memcmp(frame, pCurrent, n * sizeof(uint16_t)) == 0);
+    free(frame);
+    free(data);
+    return ok ? size : 0;
+}
+
+/* ---- Animation codec ---- */
+
+/* Invariant: a tiny key frame codes to exactly the bytes the format prescribes: chunk size, header 0, skip byte 1,
+ * a run (-3) of A, a 1-pixel literal of B, the line terminator 0xFF and the final 0. */
+static void test_codec_key_frame_exact_bytes(void) {
+    static const uint16_t frame[4] = { 0x7c1f, 0x7c1f, 0x7c1f, 0x03e0 };
+    static const uint8_t want[15] = { 0, 0, 0, 15, 0, 0, 1, 0xfd, 0x7c, 0x1f, 1, 0x03, 0xe0, 0xff, 0 };
+    uint8_t out[64];
+    size_t size;
+
+    size = C2SdlMovie_EncodeAnimationFrame(out, sizeof(out), frame, NULL, 4, 1);
+    if (ExpectInt("size", (long long)size, 15)) {
+        ExpectTrue("bytes", memcmp(out, want, sizeof(want)) == 0);
+    }
+}
+
+/* Invariant: an unchanged frame is a one-line band that skips the whole line (17 bytes), never an empty sample. */
+static void test_codec_unchanged_frame_is_one_skip_line(void) {
+    static const uint8_t want[17] = { 0, 0, 0, 17, 0, 8, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0xff, 0 };
+    uint16_t frame[6 * 3];
+    uint8_t out[256];
+    size_t size;
+    int i;
+
+    for (i = 0; i < 18; i++) {
+        frame[i] = (uint16_t)(i * 1000);
+    }
+    size = C2SdlMovie_EncodeAnimationFrame(out, sizeof(out), frame, frame, 6, 3);
+    if (ExpectInt("size", (long long)size, 17)) {
+        ExpectTrue("bytes", memcmp(out, want, sizeof(want)) == 0);
+    }
+}
+
+/* Invariant: key frames of awkward sizes round-trip exactly, including lines wider than one literal or run. */
+static void test_codec_key_frames_round_trip(void) {
+    static const int sizes[][2] = { { 1, 1 }, { 2, 1 }, { 37, 23 }, { 129, 2 }, { 320, 200 }, { 641, 3 } };
+    size_t i;
+
+    for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        int w = sizes[i][0], h = sizes[i][1], x, y;
+        uint16_t* frame = malloc((size_t)w * h * sizeof(uint16_t));
+        char what[64];
+
+        for (y = 0; y < h; y++) {
+            for (x = 0; x < w; x++) {
+                /* runs of varying length mixed with noise */
+                frame[(size_t)y * w + x] = (uint16_t)(((x / (1 + y % 5)) % 3 == 0) ? (Rand() & 0x7fff) : (unsigned)(y * 77));
+            }
+        }
+        sprintf(what, "%dx%d key frame", w, h);
+        RoundTrip(what, frame, NULL, w, h);
+        free(frame);
+    }
+}
+
+/* Invariant: runs and literals are split at the codec limits (128 and 127 pixels): flat and noisy 300-pixel lines
+ * decode exactly, and a flat line costs only a few run opcodes. */
+static void test_codec_respects_run_and_literal_limits(void) {
+    enum { W = 300 };
+    uint16_t flat[W], noisy[W];
+    size_t size;
+    int x;
+
+    for (x = 0; x < W; x++) {
+        flat[x] = 0x1234;
+        noisy[x] = (uint16_t)(x * 2 + 1); /* no two neighbours equal */
+    }
+    size = RoundTrip("flat line", flat, NULL, W, 1);
+    /* 4 size + 2 header + 1 skip + 3 runs of 3 bytes (128 + 128 + 44) + 0xFF + final 0 */
+    ExpectInt("flat line size", (long long)size, 4 + 2 + 1 + 9 + 1 + 1);
+    size = RoundTrip("noisy line", noisy, NULL, W, 1);
+    /* 3 literals (127 + 127 + 46): 3 count bytes + 600 pixel bytes */
+    ExpectInt("noisy line size", (long long)size, 4 + 2 + 1 + 3 + 600 + 1 + 1);
+}
+
+/* Invariant: a delta frame codes only the band of changed lines and skips unchanged pixels, including skips longer
+ * than one skip byte can hold (254) at the start and in the middle of a line. */
+static void test_codec_delta_codes_band_and_long_skips(void) {
+    enum { W = 700, H = 9 };
+    static uint16_t prev[W * H], cur[W * H], frame[W * H];
+    size_t size = 0;
+    uint8_t* data;
+    int first = -1, count = -1, i;
+
+    for (i = 0; i < W * H; i++) {
+        prev[i] = (uint16_t)(Rand() & 0x7fff);
+    }
+    memcpy(cur, prev, sizeof(cur));
+    cur[3 * W + 600] ^= 0x7fff;         /* leading skip of 600 */
+    cur[5 * W + 10] ^= 0x0001;          /* short leading skip ... */
+    cur[5 * W + 690] ^= 0x0001;         /* ... then a middle skip of 679 */
+    data = Encode(cur, prev, W, H, &size);
+    memcpy(frame, prev, sizeof(frame));
+    if (ExpectInt("decodes", DecodeAnimation(data, size, frame, W, H, &first, &count), 0)) {
+        ExpectTrue("pixels", memcmp(frame, cur, sizeof(cur)) == 0);
+        ExpectInt("band starts at the first changed line", first, 3);
+        ExpectInt("band ends at the last changed line", count, 3);
+        ExpectAtMost("delta size", (double)size, 60.0);
+    }
+    free(data);
+}
+
+/* Invariant: random key/delta sequences with flat areas, noise, moving blocks and unchanged regions decode back to
+ * every input frame, and no sample exceeds the advertised bound. */
+static void test_codec_random_sequences_round_trip(void) {
+    enum { W = 97, H = 31, FRAMES = 60 };
+    static uint16_t prev[W * H], cur[W * H];
+    int f, x, y, failures = 0;
+
+    for (f = 0; f < FRAMES; f++) {
+        int bx = (int)(Rand() % W), by = (int)(Rand() % H), mode = (int)(Rand() % 4);
+
+        for (y = 0; y < H; y++) {
+            for (x = 0; x < W; x++) {
+                uint16_t* p = &cur[y * W + x];
+
+                if (mode == 0) {
+                    *p = (uint16_t)(Rand() & 0x7fff);
+                } else if (mode == 1 && x >= bx && x < bx + 9 && y >= by && y < by + 5) {
+                    *p = (uint16_t)(f * 31);
+                } else if (mode == 2 && (Rand() % 23) == 0) {
+                    *p = (uint16_t)(Rand() & 0x7fff);
+                } else if (f == 0) {
+                    *p = (uint16_t)(x / 7 + y);
+                }
+            }
+        }
+        if (RoundTrip("frame", cur, (f % 15 == 0) ? NULL : prev, W, H) == 0) {
+            failures++;
+        }
+        memcpy(prev, cur, sizeof(cur));
+    }
+    ExpectInt("failed frames", failures, 0);
+}
+
+/* Invariant: bad arguments and short buffers are refused (0 bytes), never overrun. */
+static void test_codec_rejects_bad_arguments(void) {
+    uint16_t px[4] = { 1, 2, 3, 4 };
+    uint8_t out[64];
+
+    ExpectInt("bound 0x0", (long long)C2SdlMovie_AnimationFrameBound(0, 1), 0);
+    ExpectInt("bound too tall", (long long)C2SdlMovie_AnimationFrameBound(1, C2_MOVIE_MAX_DIMENSION + 1), 0);
+    ExpectInt("capacity below bound", (long long)C2SdlMovie_EncodeAnimationFrame(out, C2SdlMovie_AnimationFrameBound(4, 1) - 1, px, NULL, 4, 1), 0);
+    ExpectInt("no pixels", (long long)C2SdlMovie_EncodeAnimationFrame(out, sizeof(out), NULL, NULL, 4, 1), 0);
+    ExpectInt("no buffer", (long long)C2SdlMovie_EncodeAnimationFrame(NULL, sizeof(out), px, NULL, 4, 1), 0);
+    ExpectInt("negative width", (long long)C2SdlMovie_EncodeAnimationFrame(out, sizeof(out), px, NULL, -4, 1), 0);
+}
+
+/* Invariant: the defaults are the original recorder's (Animation, key frame rate 15, 1000 units/s, 55 per frame,
+ * normal quality) and only 'raw ' escapes the Animation fallback. */
+static void test_codec_settings_and_compressor_mapping(void) {
+    tC2_movie_settings s;
+
+    C2SdlMovie_DefaultSettings(&s);
+    ExpectInt("codec", s.codec, C2_MOVIE_CODEC_ANIMATION);
+    ExpectInt("key frame interval", s.keyframe_interval, 15);
+    ExpectInt("timescale", s.timescale, 1000);
+    ExpectInt("frame duration", s.frame_duration, 0x37);
+    ExpectInt("quality", s.quality, 0x200);
+    ExpectInt("raw", C2SdlMovie_CodecForCompressor(FOURCC('r', 'a', 'w', ' ')), C2_MOVIE_CODEC_RAW);
+    ExpectInt("animation", C2SdlMovie_CodecForCompressor(FOURCC('r', 'l', 'e', ' ')), C2_MOVIE_CODEC_ANIMATION);
+    ExpectInt("cinepak falls back", C2SdlMovie_CodecForCompressor(FOURCC('c', 'v', 'i', 'd')), C2_MOVIE_CODEC_ANIMATION);
+    ExpectInt("unset falls back", C2SdlMovie_CodecForCompressor(0), C2_MOVIE_CODEC_ANIMATION);
+}
+
+#ifdef C2_HAVE_SDL3_MOVIE
+
+/* ---- independent QuickTime reader ---- */
+
+/* Finds the first atom of pType among the sibling atoms in [pData, pData + pSize). Returns its start (header
+ * included) and stores its total size, or NULL. Rejects atoms that overrun their parent. */
+static const uint8_t* FindAtom(const uint8_t* pData, size_t pSize, uint32_t pType, size_t* pAtom_size) {
+    size_t pos = 0;
+
+    while (pos + 8 <= pSize) {
+        uint32_t size = ReadBE32(pData + pos);
+
+        if (size < 8 || pos + size > pSize) {
+            return NULL;
+        }
+        if (ReadBE32(pData + pos + 4) == pType) {
+            *pAtom_size = size;
+            return pData + pos;
+        }
+        pos += size;
+    }
+    return NULL;
+}
+
+/* Follows a path of container atoms (each searched among the previous one's children). */
+static const uint8_t* FindPath(const uint8_t* pData, size_t pSize, const uint32_t* pPath, int pDepth, size_t* pAtom_size) {
+    const uint8_t* atom = NULL;
+    size_t size = pSize;
+    int i;
+
+    for (i = 0; i < pDepth; i++) {
+        atom = FindAtom(i == 0 ? pData : atom + 8, i == 0 ? size : size - 8, pPath[i], &size);
+        if (atom == NULL) {
+            return NULL;
+        }
+    }
+    *pAtom_size = size;
+    return atom;
+}
+
+/* What the reader extracts from a movie. */
+typedef struct tParsed_movie {
+    uint32_t codec;
+    int width;
+    int height;
+    int depth;
+    uint32_t timescale;
+    uint32_t duration;
+    uint32_t sample_duration;
+    int sample_count;
+    int key_count;      /* entries in stss, -1 when there is no stss (all samples are sync samples) */
+    uint32_t keys[64];
+    const uint8_t* samples[256];
+    uint32_t sizes[256];
+} tParsed_movie;
+
+/* Parses and validates a movie produced by the writer. pBase is the stream offset of pData[0] (the offsets in stco
+ * are absolute). Returns 0 when the layout is as specified: ftyp 'qt  ', wide, an mdat whose size covers exactly
+ * the media, then moov with consistent mvhd/tkhd/mdhd durations, a 'vide' handler and one sample description. */
+static int ParseMovie(const uint8_t* pData, size_t pSize, int64_t pBase, tParsed_movie* pOut) {
+    static const uint32_t stbl_path[] = { FOURCC('m', 'o', 'o', 'v'), FOURCC('t', 'r', 'a', 'k'), FOURCC('m', 'd', 'i', 'a'),
+        FOURCC('m', 'i', 'n', 'f'), FOURCC('s', 't', 'b', 'l') };
+    static const uint32_t mdhd_path[] = { FOURCC('m', 'o', 'o', 'v'), FOURCC('t', 'r', 'a', 'k'), FOURCC('m', 'd', 'i', 'a'), FOURCC('m', 'd', 'h', 'd') };
+    static const uint32_t hdlr_path[] = { FOURCC('m', 'o', 'o', 'v'), FOURCC('t', 'r', 'a', 'k'), FOURCC('m', 'd', 'i', 'a'), FOURCC('h', 'd', 'l', 'r') };
+    static const uint32_t tkhd_path[] = { FOURCC('m', 'o', 'o', 'v'), FOURCC('t', 'r', 'a', 'k'), FOURCC('t', 'k', 'h', 'd') };
+    static const uint32_t mvhd_path[] = { FOURCC('m', 'o', 'o', 'v'), FOURCC('m', 'v', 'h', 'd') };
+    const uint8_t *mdat, *moov, *stbl, *a, *mvhd, *tkhd, *mdhd, *hdlr;
+    size_t mdat_size = 0, moov_size = 0, stbl_size = 0, s = 0, mvhd_size = 0, tkhd_size = 0, mdhd_size = 0, hdlr_size = 0;
+    int i;
+
+    memset(pOut, 0, sizeof(*pOut));
+    if (pSize < 36 || ReadBE32(pData) != 20 || ReadBE32(pData + 4) != FOURCC('f', 't', 'y', 'p')
+            || ReadBE32(pData + 8) != FOURCC('q', 't', ' ', ' ')
+            || ReadBE32(pData + 20) != 8 || ReadBE32(pData + 24) != FOURCC('w', 'i', 'd', 'e')) {
         return 1;
     }
-    for (y = 0; y < height; y++) {
-        if (raw[(size_t)y * row_bytes] != 0) {
-            ok = 0;
-        }
-        memcpy(pRGB + (size_t)y * (size_t)width * 3, raw + (size_t)y * row_bytes + 1, (size_t)width * 3);
+    mdat = FindAtom(pData, pSize, FOURCC('m', 'd', 'a', 't'), &mdat_size);
+    moov = FindAtom(pData, pSize, FOURCC('m', 'o', 'o', 'v'), &moov_size);
+    if (mdat != pData + 28 || moov != mdat + mdat_size || moov + moov_size != pData + pSize) {
+        return 2;
     }
-    free(raw);
-    free(idat);
-    *pWidth = width;
-    *pHeight = height;
-    return ok ? 0 : 1;
+    mvhd = FindPath(pData, pSize, mvhd_path, 2, &mvhd_size);
+    tkhd = FindPath(pData, pSize, tkhd_path, 3, &tkhd_size);
+    mdhd = FindPath(pData, pSize, mdhd_path, 4, &mdhd_size);
+    hdlr = FindPath(pData, pSize, hdlr_path, 4, &hdlr_size);
+    stbl = FindPath(pData, pSize, stbl_path, 5, &stbl_size);
+    if (mvhd == NULL || mvhd_size != 108 || tkhd == NULL || tkhd_size != 92 || mdhd == NULL || mdhd_size != 32
+            || hdlr == NULL || stbl == NULL) {
+        return 3;
+    }
+    pOut->timescale = ReadBE32(mvhd + 20);
+    pOut->duration = ReadBE32(mvhd + 24);
+    if (ReadBE32(tkhd + 28) != pOut->duration || ReadBE32(mdhd + 20) != pOut->timescale || ReadBE32(mdhd + 24) != pOut->duration
+            || ReadBE32(tkhd + 20) != 1 || ReadBE32(mvhd + 104) != 2
+            || ReadBE32(hdlr + 12) != FOURCC('m', 'h', 'l', 'r') || ReadBE32(hdlr + 16) != FOURCC('v', 'i', 'd', 'e')) {
+        return 4;
+    }
+
+    a = FindAtom(stbl + 8, stbl_size - 8, FOURCC('s', 't', 's', 'd'), &s);
+    if (a == NULL || ReadBE32(a + 12) != 1 || ReadBE32(a + 16) != 86) {
+        return 5;
+    }
+    pOut->codec = ReadBE32(a + 20);
+    pOut->width = (int)ReadBE16(a + 16 + 32);
+    pOut->height = (int)ReadBE16(a + 16 + 34);
+    pOut->depth = (int)ReadBE16(a + 16 + 82);
+    if (ReadBE16(a + 16 + 84) != 0xffff || ReadBE32(tkhd + 84) != (uint32_t)pOut->width << 16
+            || ReadBE32(tkhd + 88) != (uint32_t)pOut->height << 16) {
+        return 6;
+    }
+
+    a = FindAtom(stbl + 8, stbl_size - 8, FOURCC('s', 't', 't', 's'), &s);
+    if (a == NULL || ReadBE32(a + 12) != 1) {
+        return 7;
+    }
+    pOut->sample_count = (int)ReadBE32(a + 16);
+    pOut->sample_duration = ReadBE32(a + 20);
+    if (pOut->sample_count > 256 || pOut->duration != (uint32_t)pOut->sample_count * pOut->sample_duration) {
+        return 8;
+    }
+
+    a = FindAtom(stbl + 8, stbl_size - 8, FOURCC('s', 't', 's', 's'), &s);
+    pOut->key_count = -1;
+    if (a != NULL) {
+        pOut->key_count = (int)ReadBE32(a + 12);
+        if (pOut->key_count > 64 || s != 16 + 4 * (size_t)pOut->key_count) {
+            return 9;
+        }
+        for (i = 0; i < pOut->key_count; i++) {
+            pOut->keys[i] = ReadBE32(a + 16 + 4 * i);
+        }
+    }
+
+    a = FindAtom(stbl + 8, stbl_size - 8, FOURCC('s', 't', 's', 'c'), &s);
+    if (a == NULL || ReadBE32(a + 12) != 1 || ReadBE32(a + 16) != 1 || ReadBE32(a + 20) != 1 || ReadBE32(a + 24) != 1) {
+        return 10;
+    }
+    a = FindAtom(stbl + 8, stbl_size - 8, FOURCC('s', 't', 's', 'z'), &s);
+    if (a == NULL || ReadBE32(a + 12) != 0 || ReadBE32(a + 16) != (uint32_t)pOut->sample_count) {
+        return 11;
+    }
+    for (i = 0; i < pOut->sample_count; i++) {
+        pOut->sizes[i] = ReadBE32(a + 20 + 4 * i);
+    }
+    a = FindAtom(stbl + 8, stbl_size - 8, FOURCC('s', 't', 'c', 'o'), &s);
+    if (a == NULL || ReadBE32(a + 12) != (uint32_t)pOut->sample_count) {
+        return 12;
+    }
+    /* Samples are stored back to back and fill the mdat payload exactly. */
+    {
+        int64_t expected = pBase + 36;
+
+        for (i = 0; i < pOut->sample_count; i++) {
+            int64_t offset = (int64_t)ReadBE32(a + 16 + 4 * i);
+
+            if (offset != expected) {
+                return 13;
+            }
+            pOut->samples[i] = pData + (offset - pBase);
+            expected += pOut->sizes[i];
+        }
+        if (expected - pBase != (int64_t)(28 + mdat_size)) {
+            return 14;
+        }
+    }
+    return 0;
+}
+
+/* Decodes every sample of an Animation or raw movie into pFrames (sample_count frames of width * height host 555
+ * values). Returns 0 when all samples decode. */
+static int DecodeMovie(const tParsed_movie* pMovie, uint16_t* pFrames) {
+    size_t n = (size_t)pMovie->width * pMovie->height;
+    int i;
+
+    for (i = 0; i < pMovie->sample_count; i++) {
+        uint16_t* frame = pFrames + n * i;
+
+        if (pMovie->codec == C2_MOVIE_CODEC_RAW) {
+            size_t p;
+
+            if (pMovie->sizes[i] != n * 2) {
+                return 1;
+            }
+            for (p = 0; p < n; p++) {
+                frame[p] = (uint16_t)ReadBE16(pMovie->samples[i] + 2 * p);
+            }
+        } else {
+            if (i == 0) {
+                memset(frame, 0, n * sizeof(uint16_t));
+            } else {
+                memcpy(frame, frame - n, n * sizeof(uint16_t));
+            }
+            if (DecodeAnimation(pMovie->samples[i], pMovie->sizes[i], frame, pMovie->width, pMovie->height, NULL, NULL) != 0) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/* Copies the content of a dynamic-memory stream into a malloc'ed buffer. */
+static uint8_t* TakeDynamicMem(SDL_IOStream* pIO, size_t* pSize) {
+    const void* data = SDL_GetPointerProperty(SDL_GetIOProperties(pIO), SDL_PROP_IOSTREAM_DYNAMIC_MEMORY_POINTER, NULL);
+    Sint64 size = SDL_GetIOSize(pIO);
+    uint8_t* copy = malloc(size > 0 ? (size_t)size : 1);
+
+    *pSize = size > 0 ? (size_t)size : 0;
+    if (data != NULL && size > 0) {
+        memcpy(copy, data, (size_t)size);
+    }
+    return copy;
 }
 
 /* Reads a whole file into a malloc'ed buffer; NULL if it does not exist. */
-static unsigned char* ReadFile(const char* pPath, size_t* pSize) {
+static uint8_t* ReadFile(const char* pPath, size_t* pSize) {
     FILE* f = fopen(pPath, "rb");
-    unsigned char* data;
+    uint8_t* data;
     long size;
 
     if (f == NULL) {
@@ -147,247 +588,337 @@ static unsigned char* ReadFile(const char* pPath, size_t* pSize) {
     return data;
 }
 
-/* Decodes the frame file <pStem>_<pFrame>.png; returns 0 on success. */
-static int LoadFrame(const char* pStem, int pFrame, int* pWidth, int* pHeight, unsigned char* pRGB, size_t pCapacity) {
-    char path[C2_MOVIE_PATH_MAX];
-    size_t size;
-    unsigned char* png;
-    int result;
+/* Probes attributes rather than opening the file: SDL's Windows backend opens writers without sharing, so fopen
+ * fails on a movie that is still being written. */
+static int FileExists(const char* pPath) {
+    SDL_PathInfo info;
 
-    C2MovieFormatFramePath(path, sizeof(path), pStem, pFrame);
-    png = ReadFile(path, &size);
-    if (png == NULL) {
-        return 1;
-    }
-    result = DecodePng(png, size, pWidth, pHeight, pRGB, pCapacity);
-    free(png);
-    return result;
+    return SDL_GetPathInfo(pPath, &info) && info.type == SDL_PATHTYPE_FILE;
 }
 
-static int FrameExists(const char* pStem, int pFrame) {
-    char path[C2_MOVIE_PATH_MAX];
-    FILE* f;
-
-    C2MovieFormatFramePath(path, sizeof(path), pStem, pFrame);
-    f = fopen(path, "rb");
-    if (f != NULL) {
-        fclose(f);
-    }
-    return f != NULL;
-}
-
-static void RemoveFrames(const char* pStem, int pCount) {
-    char path[C2_MOVIE_PATH_MAX];
+/* Fills pPixels (stored, byte-swapped form) with a frame that depends on pFrame; pValues receives host values. */
+static void MakeFrame(uint16_t* pPixels, uint16_t* pValues, int pWidth, int pHeight, int pFrame) {
     int i;
 
-    for (i = 1; i <= pCount; i++) {
-        C2MovieFormatFramePath(path, sizeof(path), pStem, i);
-        remove(path);
+    for (i = 0; i < pWidth * pHeight; i++) {
+        unsigned v = (i % 3 == 0) ? (unsigned)(pFrame * 7) : (unsigned)((i * 13 + (i % 5 == 0 ? pFrame : 0)) & 0x7fff);
+
+        pValues[i] = (uint16_t)v;
+        pPixels[i] = Stored555(v);
     }
 }
 
-/* ---- encoder ---- */
+/* ---- movie writer ---- */
 
-/* Invariant: the byte-swapped 555 values the recorder stores expand to the matching RGB888, with full-scale 31
- * reaching exactly 255 and 0 staying 0, whatever the host byte order. */
-static void test_encoder_converts_555_big_endian(void) {
-    const uint16_t src[6] = {
-        Stored555(0, 0, 0), Stored555(31, 31, 31), Stored555(31, 0, 0),
-        Stored555(0, 31, 0), Stored555(0, 0, 31), Stored555(16, 8, 1),
-    };
-    unsigned char rgb[18];
+/* Invariant: a recorded movie is a well-formed QuickTime file (layout, 'rle ' 16-bit description, timescale 1000,
+ * 55 units per frame, consistent durations) whose samples decode back to every frame, with the first frame the only
+ * sync sample of a short take. */
+static void test_writer_writes_playable_animation_movie(void) {
+    enum { W = 5, H = 3, FRAMES = 4 };
+    SDL_IOStream* io = SDL_IOFromDynamicMem();
+    tC2_sdl_movie* movie = C2SdlMovie_OpenIO(io, 0, W, H, NULL);
+    uint16_t pixels[W * H], values[FRAMES][W * H], decoded[FRAMES * W * H];
+    tParsed_movie parsed;
+    uint8_t* data;
+    size_t size;
+    int f, result;
 
-    C2MovieConvert555BEToRGB24(rgb, src, 6);
-    ExpectInt("black r", rgb[0], 0);
-    ExpectInt("black g", rgb[1], 0);
-    ExpectInt("black b", rgb[2], 0);
-    ExpectInt("white r", rgb[3], 255);
-    ExpectInt("white g", rgb[4], 255);
-    ExpectInt("white b", rgb[5], 255);
-    ExpectInt("red r", rgb[6], 255);
-    ExpectInt("red g", rgb[7], 0);
-    ExpectInt("red b", rgb[8], 0);
-    ExpectInt("green g", rgb[10], 255);
-    ExpectInt("green r", rgb[9], 0);
-    ExpectInt("blue b", rgb[14], 255);
-    ExpectInt("mixed r", rgb[15], (long long)Expand5(16));
-    ExpectInt("mixed g", rgb[16], (long long)Expand5(8));
-    ExpectInt("mixed b", rgb[17], (long long)Expand5(1));
-}
-
-/* Invariant: every distinct 555 value maps to a distinct, correctly ordered RGB triple (no channel bleed). */
-static void test_encoder_converts_every_555_value(void) {
-    enum { N = 0x8000 };
-    uint16_t* src = malloc(N * sizeof(uint16_t));
-    unsigned char* rgb = malloc(N * 3);
-    unsigned v, bad = 0;
-
-    for (v = 0; v < N; v++) {
-        src[v] = Stored555(v >> 10, (v >> 5) & 31, v & 31);
+    ExpectTrue("opened", movie != NULL);
+    ExpectInt("nothing written before the first frame", (long long)SDL_GetIOSize(io), 0);
+    for (f = 0; f < FRAMES; f++) {
+        MakeFrame(pixels, values[f], W, H, f);
+        ExpectInt("write", C2SdlMovie_WriteFrame555BE(movie, pixels), 0);
     }
-    C2MovieConvert555BEToRGB24(rgb, src, N);
-    for (v = 0; v < N; v++) {
-        if (rgb[3 * v] != Expand5(v >> 10) || rgb[3 * v + 1] != Expand5((v >> 5) & 31) || rgb[3 * v + 2] != Expand5(v & 31)) {
-            bad++;
+    ExpectInt("frame count", C2SdlMovie_FrameCount(movie), FRAMES);
+    ExpectInt("close", C2SdlMovie_Close(movie), 0);
+    data = TakeDynamicMem(io, &size);
+    SDL_CloseIO(io);
+
+    result = ParseMovie(data, size, 0, &parsed);
+    if (ExpectInt("parses", result, 0)) {
+        ExpectInt("codec", parsed.codec, C2_MOVIE_CODEC_ANIMATION);
+        ExpectInt("width", parsed.width, W);
+        ExpectInt("height", parsed.height, H);
+        ExpectInt("depth", parsed.depth, 16);
+        ExpectInt("timescale", parsed.timescale, 1000);
+        ExpectInt("sample duration", parsed.sample_duration, 55);
+        ExpectInt("duration", parsed.duration, FRAMES * 55);
+        ExpectInt("samples", parsed.sample_count, FRAMES);
+        ExpectInt("one sync sample", parsed.key_count, 1);
+        ExpectInt("first frame is the sync sample", parsed.keys[0], 1);
+        if (ExpectInt("decodes", DecodeMovie(&parsed, decoded), 0)) {
+            ExpectTrue("frames", memcmp(decoded, values, sizeof(values)) == 0);
         }
     }
-    ExpectInt("mismatching values", bad, 0);
-    free(src);
-    free(rgb);
+    free(data);
 }
 
-/* Invariant: the PNG is a structurally valid file (signature, CRCs, IEND last) that decodes to exactly the input,
- * for sizes that are not multiples of anything convenient. */
-static void test_encoder_png_round_trips(void) {
-    static const int sizes[][2] = { { 1, 1 }, { 37, 23 }, { 320, 240 }, { 641, 3 } };
-    size_t i;
+/* Invariant: the raw codec stores each pixel as its big-endian 555 value (the stored value undone arithmetically),
+ * labels the description 'raw ' and needs no sync-sample table. */
+static void test_writer_raw_codec_stores_big_endian_pixels(void) {
+    enum { W = 4, H = 2 };
+    SDL_IOStream* io = SDL_IOFromDynamicMem();
+    tC2_movie_settings settings;
+    tC2_sdl_movie* movie;
+    uint16_t pixels[W * H];
+    tParsed_movie parsed;
+    uint8_t* data;
+    size_t size;
+    int i;
 
-    for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
-        int w = sizes[i][0], h = sizes[i][1], dw = 0, dh = 0, x, y;
-        size_t png_size = 0, n = (size_t)w * h * 3;
-        unsigned char* rgb = malloc(n);
-        unsigned char* back = malloc(n);
-        unsigned char* png;
-        char what[64];
-
-        for (y = 0; y < h; y++) {
-            for (x = 0; x < w; x++) {
-                rgb[((size_t)y * w + x) * 3 + 0] = (unsigned char)(x * 7 + y);
-                rgb[((size_t)y * w + x) * 3 + 1] = (unsigned char)(y * 13);
-                rgb[((size_t)y * w + x) * 3 + 2] = (unsigned char)((x ^ y) * 5);
-            }
-        }
-        png = C2MovieEncodePNG(rgb, w, h, &png_size);
-        sprintf(what, "%dx%d encodes", w, h);
-        if (ExpectTrue(what, png != NULL)) {
-            sprintf(what, "%dx%d decodes", w, h);
-            ExpectInt(what, DecodePng(png, png_size, &dw, &dh, back, n), 0);
-            ExpectInt("width", dw, w);
-            ExpectInt("height", dh, h);
-            sprintf(what, "%dx%d pixels", w, h);
-            ExpectTrue(what, memcmp(rgb, back, n) == 0);
-        }
-        free(png);
-        free(rgb);
-        free(back);
+    C2SdlMovie_DefaultSettings(&settings);
+    settings.codec = C2_MOVIE_CODEC_RAW;
+    movie = C2SdlMovie_OpenIO(io, 0, W, H, &settings);
+    for (i = 0; i < W * H; i++) {
+        pixels[i] = Stored555((unsigned)(0x7c00 >> i) | (unsigned)i);
     }
-}
-
-/* Invariant: flat colour compresses (the encoder really deflates rather than storing). */
-static void test_encoder_png_compresses_flat_image(void) {
-    enum { W = 320, H = 240 };
-    unsigned char* rgb = calloc(W * H, 3);
-    size_t png_size = 0;
-    unsigned char* png = C2MovieEncodePNG(rgb, W, H, &png_size);
-
-    if (ExpectTrue("encodes", png != NULL)) {
-        ExpectAtMost("png size for a black 320x240 frame", (double)png_size, 2000.0);
-    }
-    free(png);
-    free(rgb);
-}
-
-/* Invariant: out-of-range sizes and missing buffers are rejected, not encoded. */
-static void test_encoder_rejects_bad_arguments(void) {
-    unsigned char px[3] = { 1, 2, 3 };
-    size_t size = 123;
-
-    ExpectPtr("zero width", C2MovieEncodePNG(px, 0, 1, &size), NULL);
-    ExpectInt("size cleared on failure", (long long)size, 0);
-    ExpectPtr("negative height", C2MovieEncodePNG(px, 1, -1, &size), NULL);
-    ExpectPtr("too wide", C2MovieEncodePNG(px, C2_MOVIE_MAX_DIMENSION + 1, 1, &size), NULL);
-    ExpectPtr("no pixels", C2MovieEncodePNG(NULL, 1, 1, &size), NULL);
-    ExpectPtr("no size out", C2MovieEncodePNG(px, 1, 1, NULL), NULL);
-}
-
-/* Invariant: frame names are `<stem>_<5-digit number>.png` and an over-long stem fails instead of truncating. */
-static void test_encoder_formats_frame_paths(void) {
-    char buf[32];
-    char tiny[8];
-
-    ExpectInt("ok", C2MovieFormatFramePath(buf, sizeof(buf), "MOVIE007", 1), 0);
-    ExpectStr("first frame", buf, "MOVIE007_00001.png");
-    ExpectInt("ok big", C2MovieFormatFramePath(buf, sizeof(buf), "m", 12345), 0);
-    ExpectStr("five digits", buf, "m_12345.png");
-    ExpectInt("too small", C2MovieFormatFramePath(tiny, sizeof(tiny), "MOVIE007", 1), 1);
-    ExpectStr("left empty", tiny, "");
-    ExpectInt("negative frame", C2MovieFormatFramePath(buf, sizeof(buf), "m", -1), 1);
-    ExpectInt("null stem", C2MovieFormatFramePath(buf, sizeof(buf), NULL, 1), 1);
-}
-
-/* ---- sequence writer ---- */
-
-/* Invariant: each WriteFrame creates the next numbered file with that frame's pixels, and frames are counted. */
-static void test_writer_writes_numbered_frames(void) {
-    enum { W = 5, H = 3 };
-    static const char stem[] = "c2_movie_test_writer";
-    tC2_movie_writer writer;
-    uint16_t frame[W * H];
-    unsigned char rgb[W * H * 3];
-    int dw = 0, dh = 0, i, f;
-
-    ExpectInt("open", C2MovieWriter_Open(&writer, stem, W, H), 0);
-    ExpectInt("is open", writer.is_open, 1);
-    ExpectInt("no file before first frame", FrameExists(stem, 1), 0);
-    for (f = 0; f < 3; f++) {
+    ExpectInt("write", C2SdlMovie_WriteFrame555BE(movie, pixels), 0);
+    ExpectInt("write again", C2SdlMovie_WriteFrame555BE(movie, pixels), 0);
+    ExpectInt("close", C2SdlMovie_Close(movie), 0);
+    data = TakeDynamicMem(io, &size);
+    SDL_CloseIO(io);
+    if (ExpectInt("parses", ParseMovie(data, size, 0, &parsed), 0)) {
+        ExpectInt("codec", parsed.codec, C2_MOVIE_CODEC_RAW);
+        ExpectInt("no stss", parsed.key_count, -1);
+        ExpectInt("sample size", parsed.sizes[0], W * H * 2);
         for (i = 0; i < W * H; i++) {
-            frame[i] = Stored555((unsigned)(f * 10 + i) & 31, (unsigned)(i * 3) & 31, (unsigned)(31 - f));
-        }
-        ExpectInt("write", C2MovieWriter_WriteFrame555BE(&writer, frame), 0);
-        ExpectInt("count", writer.frame_count, f + 1);
-        if (ExpectInt("decode", LoadFrame(stem, f + 1, &dw, &dh, rgb, sizeof(rgb)), 0)) {
-            ExpectInt("frame width", dw, W);
-            ExpectInt("frame height", dh, H);
-            for (i = 0; i < W * H; i++) {
-                unsigned r = (unsigned)(f * 10 + i) & 31, g = (unsigned)(i * 3) & 31, b = (unsigned)(31 - f);
+            unsigned want = (0x7c00u >> i) | (unsigned)i;
 
-                if (rgb[3 * i] != Expand5(r) || rgb[3 * i + 1] != Expand5(g) || rgb[3 * i + 2] != Expand5(b)) {
-                    ExpectInt("pixel of frame", i, -1);
-                    break;
-                }
+            if (ReadBE16(parsed.samples[1] + 2 * i) != want) {
+                ExpectInt("pixel", i, -1);
+                break;
             }
         }
     }
-    ExpectInt("no fourth file", FrameExists(stem, 4), 0);
-    C2MovieWriter_Close(&writer);
-    ExpectInt("closed", writer.is_open, 0);
-    ExpectInt("close is idempotent", (C2MovieWriter_Close(&writer), writer.is_open), 0);
-    RemoveFrames(stem, 3);
+    free(data);
 }
 
-/* Invariant: bad arguments never open a writer, and an unopened writer refuses frames. */
-static void test_writer_rejects_bad_use(void) {
-    tC2_movie_writer writer;
-    uint16_t px[4] = { 0, 0, 0, 0 };
-    char long_stem[C2_MOVIE_PATH_MAX + 8];
+/* Invariant: key frames follow every keyframe_interval frames, counted from the last key frame, and
+ * C2SdlMovie_RequestKeyFrame forces one (the recorder's re-armed key frame after the banner). */
+static void test_writer_key_frame_schedule(void) {
+    enum { W = 3, H = 2, FRAMES = 40 };
+    static const uint32_t want[] = { 1, 16, 21, 36 };
+    SDL_IOStream* io = SDL_IOFromDynamicMem();
+    tC2_sdl_movie* movie = C2SdlMovie_OpenIO(io, 0, W, H, NULL);
+    uint16_t pixels[W * H], values[W * H];
+    static uint16_t decoded[FRAMES * W * H];
+    tParsed_movie parsed;
+    uint8_t* data;
+    size_t size;
+    int f, i;
 
-    memset(long_stem, 'a', sizeof(long_stem));
-    long_stem[sizeof(long_stem) - 1] = '\0';
-    ExpectInt("empty stem", C2MovieWriter_Open(&writer, "", 2, 2), 1);
-    ExpectInt("zero size", C2MovieWriter_Open(&writer, "x", 0, 2), 1);
-    ExpectInt("oversized", C2MovieWriter_Open(&writer, "x", 2, C2_MOVIE_MAX_DIMENSION + 1), 1);
-    ExpectInt("stem too long", C2MovieWriter_Open(&writer, long_stem, 2, 2), 1);
-    ExpectInt("still closed", writer.is_open, 0);
-    ExpectInt("write while closed", C2MovieWriter_WriteFrame555BE(&writer, px), 1);
-    ExpectInt("null writer", C2MovieWriter_WriteFrame555BE(NULL, px), 1);
-    C2MovieWriter_Close(NULL);
+    for (f = 0; f < FRAMES; f++) {
+        MakeFrame(pixels, values, W, H, f);
+        if (f == 20) {
+            C2SdlMovie_RequestKeyFrame(movie);
+        }
+        C2SdlMovie_WriteFrame555BE(movie, pixels);
+    }
+    C2SdlMovie_Close(movie);
+    data = TakeDynamicMem(io, &size);
+    SDL_CloseIO(io);
+    if (ExpectInt("parses", ParseMovie(data, size, 0, &parsed), 0)
+            && ExpectInt("sync samples", parsed.key_count, 4)) {
+        for (i = 0; i < 4; i++) {
+            ExpectInt("sync sample", parsed.keys[i], want[i]);
+        }
+        /* A sync sample must decode without its predecessor: header 0 codes every line. */
+        ExpectInt("frame 21 is a full frame", (long long)ReadBE16(parsed.samples[20] + 4), 0);
+        ExpectInt("frame 22 is a band", (long long)ReadBE16(parsed.samples[21] + 4), 8);
+        ExpectInt("decodes", DecodeMovie(&parsed, decoded), 0);
+    }
+    free(data);
 }
 
-/* Invariant: a frame that cannot be written (missing directory) fails and is not counted, so the recorder aborts
- * instead of silently dropping frames. */
-static void test_writer_reports_unwritable_destination(void) {
-    tC2_movie_writer writer;
+/* Invariant: a movie started mid-stream records absolute sample offsets, and a stream the writer owns is closed by
+ * C2SdlMovie_Close. */
+static void test_writer_offsets_are_absolute(void) {
+    enum { W = 2, H = 2 };
+    static const char junk[] = "0123456789abc";
+    SDL_IOStream* io = SDL_IOFromDynamicMem();
+    tC2_sdl_movie* movie;
+    uint16_t pixels[W * H], values[W * H];
+    tParsed_movie parsed;
+    uint8_t* data;
+    size_t size;
+
+    SDL_WriteIO(io, junk, sizeof(junk));
+    movie = C2SdlMovie_OpenIO(io, 0, W, H, NULL);
+    MakeFrame(pixels, values, W, H, 1);
+    C2SdlMovie_WriteFrame555BE(movie, pixels);
+    ExpectInt("close", C2SdlMovie_Close(movie), 0);
+    data = TakeDynamicMem(io, &size);
+    SDL_CloseIO(io);
+    ExpectTrue("prefix kept", size > sizeof(junk) && memcmp(data, junk, sizeof(junk)) == 0);
+    ExpectInt("parses with absolute offsets", ParseMovie(data + sizeof(junk), size - sizeof(junk), (int64_t)sizeof(junk), &parsed), 0);
+    free(data);
+
+    /* ownership: pClose_io = 1 means Close closes the stream (no leak, no double close) */
+    io = SDL_IOFromDynamicMem();
+    movie = C2SdlMovie_OpenIO(io, 1, W, H, NULL);
+    C2SdlMovie_WriteFrame555BE(movie, pixels);
+    ExpectInt("close owned stream", C2SdlMovie_Close(movie), 0);
+}
+
+/* Invariant: an empty take writes nothing at all, and closing NULL is harmless. */
+static void test_writer_empty_movie_writes_nothing(void) {
+    SDL_IOStream* io = SDL_IOFromDynamicMem();
+    tC2_sdl_movie* movie = C2SdlMovie_OpenIO(io, 0, 8, 8, NULL);
+
+    ExpectInt("close", C2SdlMovie_Close(movie), 0);
+    ExpectInt("stream untouched", (long long)SDL_GetIOSize(io), 0);
+    SDL_CloseIO(io);
+    ExpectInt("close NULL", C2SdlMovie_Close(NULL), 0);
+    ExpectInt("frame count of NULL", C2SdlMovie_FrameCount(NULL), 0);
+    C2SdlMovie_RequestKeyFrame(NULL);
+}
+
+/* A stream that wraps a dynamic-memory stream and fails exactly one write call: the n-th (0-based). */
+typedef struct tFlaky_stream {
+    SDL_IOStream* inner;
+    int writes_until_failure;
+} tFlaky_stream;
+
+static Sint64 SDLCALL FlakySize(void* pData) {
+    return SDL_GetIOSize(((tFlaky_stream*)pData)->inner);
+}
+
+static Sint64 SDLCALL FlakySeek(void* pData, Sint64 pOffset, SDL_IOWhence pWhence) {
+    return SDL_SeekIO(((tFlaky_stream*)pData)->inner, pOffset, pWhence);
+}
+
+static size_t SDLCALL FlakyRead(void* pData, void* pPtr, size_t pSize, SDL_IOStatus* pStatus) {
+    (void)pStatus;
+    return SDL_ReadIO(((tFlaky_stream*)pData)->inner, pPtr, pSize);
+}
+
+static size_t SDLCALL FlakyWrite(void* pData, const void* pPtr, size_t pSize, SDL_IOStatus* pStatus) {
+    tFlaky_stream* s = pData;
+
+    if (s->writes_until_failure-- == 0) {
+        /* Simulate a full disk in the middle of the sample: part of it lands, then the write fails. */
+        SDL_WriteIO(s->inner, pPtr, pSize / 2);
+        *pStatus = SDL_IO_STATUS_ERROR;
+        return pSize / 2;
+    }
+    return SDL_WriteIO(s->inner, pPtr, pSize);
+}
+
+static bool SDLCALL FlakyClose(void* pData) {
+    (void)pData;
+    return true;
+}
+
+/* Invariant: a frame whose write fails is not counted and its partial bytes are rewound, so the following frames
+ * and the finished movie stay consistent (the recorder aborts on such a failure, but the take stays playable). */
+static void test_writer_failed_frame_is_rolled_back(void) {
+    enum { W = 6, H = 4 };
+    tFlaky_stream flaky;
+    SDL_IOStreamInterface iface;
+    SDL_IOStream* io;
+    tC2_sdl_movie* movie;
+    uint16_t pixels[W * H], values[3][W * H], decoded[3 * W * H];
+    tParsed_movie parsed;
+    uint8_t* data;
+    size_t size;
+
+    flaky.inner = SDL_IOFromDynamicMem();
+    /* StartFile writes ftyp + wide + mdat as 9 separate 32-bit writes; frames are one write each. */
+    flaky.writes_until_failure = 9 + 2;
+    SDL_INIT_INTERFACE(&iface);
+    iface.size = FlakySize;
+    iface.seek = FlakySeek;
+    iface.read = FlakyRead;
+    iface.write = FlakyWrite;
+    iface.close = FlakyClose;
+    io = SDL_OpenIO(&iface, &flaky);
+    movie = C2SdlMovie_OpenIO(io, 1, W, H, NULL);
+
+    MakeFrame(pixels, values[0], W, H, 0);
+    ExpectInt("frame 1", C2SdlMovie_WriteFrame555BE(movie, pixels), 0);
+    MakeFrame(pixels, values[1], W, H, 1);
+    ExpectInt("frame 2", C2SdlMovie_WriteFrame555BE(movie, pixels), 0);
+    MakeFrame(pixels, values[2], W, H, 2);
+    ExpectInt("frame 3 fails", C2SdlMovie_WriteFrame555BE(movie, pixels), 1);
+    ExpectInt("not counted", C2SdlMovie_FrameCount(movie), 2);
+    ExpectInt("frame 3 retried", C2SdlMovie_WriteFrame555BE(movie, pixels), 0);
+    ExpectInt("close", C2SdlMovie_Close(movie), 0);
+    data = TakeDynamicMem(flaky.inner, &size);
+    SDL_CloseIO(flaky.inner);
+    if (ExpectInt("parses", ParseMovie(data, size, 0, &parsed), 0)) {
+        ExpectInt("samples", parsed.sample_count, 3);
+        if (ExpectInt("decodes", DecodeMovie(&parsed, decoded), 0)) {
+            ExpectTrue("frames", memcmp(decoded, values, sizeof(values)) == 0);
+        }
+    }
+    free(data);
+}
+
+/* Invariant: the path-based writer creates its file on the first frame only, and a destination that cannot be
+ * created fails the frame instead of silently dropping it. */
+static void test_writer_file_is_created_on_first_frame(void) {
+    static const char path[] = "c2_movie_test_writer.MOV";
+    uint16_t pixels[4] = { 0, 0, 0, 0 };
+    tC2_sdl_movie* movie;
+    tParsed_movie parsed;
+    uint8_t* data;
+    size_t size = 0;
+
+    remove(path);
+    movie = C2SdlMovie_Open(path, 2, 2, NULL);
+    ExpectTrue("opened", movie != NULL);
+    ExpectInt("no file before the first frame", FileExists(path), 0);
+    ExpectInt("write", C2SdlMovie_WriteFrame555BE(movie, pixels), 0);
+    ExpectInt("file created", FileExists(path), 1);
+    ExpectInt("close", C2SdlMovie_Close(movie), 0);
+    data = ReadFile(path, &size);
+    ExpectInt("file parses", data != NULL ? ParseMovie(data, size, 0, &parsed) : -1, 0);
+    free(data);
+    remove(path);
+
+    movie = C2SdlMovie_Open("c2_movie_no_such_dir/clip.MOV", 2, 2, NULL);
+    ExpectTrue("open does not touch the disk", movie != NULL);
+    ExpectInt("write fails", C2SdlMovie_WriteFrame555BE(movie, pixels), 1);
+    ExpectInt("not counted", C2SdlMovie_FrameCount(movie), 0);
+    ExpectInt("close", C2SdlMovie_Close(movie), 0);
+}
+
+/* Invariant: bad arguments never open a writer. */
+static void test_writer_rejects_bad_arguments(void) {
+    tC2_movie_settings settings;
+    char long_path[C2_MOVIE_PATH_MAX + 8];
     uint16_t px[4] = { 0, 0, 0, 0 };
 
-    ExpectInt("open does not touch disk", C2MovieWriter_Open(&writer, "c2_movie_no_such_dir/clip", 2, 2), 0);
-    ExpectInt("write fails", C2MovieWriter_WriteFrame555BE(&writer, px), 1);
-    ExpectInt("not counted", writer.frame_count, 0);
-    C2MovieWriter_Close(&writer);
+    memset(long_path, 'a', sizeof(long_path));
+    long_path[sizeof(long_path) - 1] = '\0';
+    ExpectPtr("NULL path", C2SdlMovie_Open(NULL, 2, 2, NULL), NULL);
+    ExpectPtr("empty path", C2SdlMovie_Open("", 2, 2, NULL), NULL);
+    ExpectPtr("path too long", C2SdlMovie_Open(long_path, 2, 2, NULL), NULL);
+    ExpectPtr("zero width", C2SdlMovie_Open("x.MOV", 0, 2, NULL), NULL);
+    ExpectPtr("too tall", C2SdlMovie_Open("x.MOV", 2, C2_MOVIE_MAX_DIMENSION + 1, NULL), NULL);
+    ExpectPtr("NULL stream", C2SdlMovie_OpenIO(NULL, 0, 2, 2, NULL), NULL);
+    C2SdlMovie_DefaultSettings(&settings);
+    settings.codec = FOURCC('c', 'v', 'i', 'd');
+    ExpectPtr("unsupported codec", C2SdlMovie_Open("x.MOV", 2, 2, &settings), NULL);
+    C2SdlMovie_DefaultSettings(&settings);
+    settings.frame_duration = 0;
+    ExpectPtr("zero frame duration", C2SdlMovie_Open("x.MOV", 2, 2, &settings), NULL);
+    C2SdlMovie_DefaultSettings(&settings);
+    settings.timescale = 0;
+    ExpectPtr("zero timescale", C2SdlMovie_Open("x.MOV", 2, 2, &settings), NULL);
+    C2SdlMovie_DefaultSettings(&settings);
+    settings.keyframe_interval = 0;
+    ExpectPtr("zero key frame interval", C2SdlMovie_Open("x.MOV", 2, 2, &settings), NULL);
+    ExpectInt("write to NULL", C2SdlMovie_WriteFrame555BE(NULL, px), 1);
+    ExpectInt("available", C2SdlMovie_IsAvailable(), 1);
+}
+
+/* Invariant: the timestamp is "now" on the QuickTime 1904 epoch: past 2020-01-01 (3660681600). */
+static void test_writer_mac_time_is_current(void) {
+    ExpectTrue("after 2020", C2SdlMovie_CurrentMacTime() > 3660681600u);
 }
 
 /* ---- recorder (video.c / movie.c) ---- */
-
-#ifndef CARPOCALYPSE2_MATCHING
 
 enum { kScreenW = 16, kScreenH = 200 };
 
@@ -399,7 +930,8 @@ static uint8_t g_screen_pixels[kScreenW * kScreenH];
 static br_pixelmap* g_back_screen;
 
 /* Puts the globals the recorder reads into a known state: an 8-bit mode (the converter then reads 200 rows of
- * the screen through the palette), a deterministic palette, no banner and a fresh frame-buffer cache. */
+ * the screen through the palette), a deterministic palette, no banner, default compressor and quality options and
+ * a fresh frame-buffer cache. */
 static void SetupRecorder(int pWidth, const char* pStemBase, int pCounter) {
     int i;
 
@@ -433,6 +965,8 @@ static void SetupRecorder(int pWidth, const char* pStemBase, int pCounter) {
         gQuicktime_frame_pixel_conversion_table = NULL;
     }
     gQuick_time_banner_number = 0;
+    gQuickTime_compressor_code = 0;
+    gQuickTime_quality_code = -1;
     strcpy(gQuick_time_movie_path_stub, pStemBase);
     gQuicktime_movie_counter = pCounter;
     gNext_replay_record_state = 0;
@@ -449,13 +983,28 @@ static void FillScreen(unsigned pSeed) {
     }
 }
 
-/* Expected RGB of palette index pIndex after the 555 reduction FUN_004e1400 applies. */
-static void ExpectedRgb(unsigned pIndex, unsigned char pRGB[3]) {
+/* Expected 555 value of palette index pIndex after the reduction FUN_004e1400 applies. */
+static uint16_t Expected555(unsigned pIndex) {
     br_uint_32 c = g_palette[pIndex];
 
-    pRGB[0] = (unsigned char)Expand5((c >> 19) & 0x1f);
-    pRGB[1] = (unsigned char)Expand5((c >> 11) & 0x1f);
-    pRGB[2] = (unsigned char)Expand5((c >> 3) & 0x1f);
+    return (uint16_t)((((c >> 19) & 0x1f) << 10) | (((c >> 11) & 0x1f) << 5) | ((c >> 3) & 0x1f));
+}
+
+/* Loads and decodes a whole movie file into a malloc'ed frame array; returns NULL if it is missing or invalid. */
+static uint16_t* LoadMovie(const char* pPath, tParsed_movie* pParsed, uint8_t** pData) {
+    size_t size = 0;
+    uint16_t* frames;
+
+    *pData = ReadFile(pPath, &size);
+    if (*pData == NULL || ParseMovie(*pData, size, 0, pParsed) != 0) {
+        return NULL;
+    }
+    frames = malloc((size_t)pParsed->sample_count * pParsed->width * pParsed->height * sizeof(uint16_t) + 1);
+    if (DecodeMovie(pParsed, frames) != 0) {
+        free(frames);
+        return NULL;
+    }
+    return frames;
 }
 
 /* Invariant: movie export is available without QuickTime. The port used to leave gQuickTime_initialized at 0
@@ -483,14 +1032,16 @@ static void test_recorder_init_movie(void) {
     ExpectStr("configured stem kept", gQuick_time_movie_path_stub, "custom");
 }
 
-/* Invariant: CreateMovie opens the sequence, GenerateOneMovieFrame writes the screen through the palette, and
- * finishing the recording advances the movie counter so the next take gets a new name. Also covers a resolution
- * change between takes (the frame buffer is reallocated rather than overrun). */
+/* Invariant: CreateMovie opens `<stub><NNN>.MOV`, GenerateOneMovieFrame records the screen through the palette as
+ * Animation-coded samples, and finishing the take writes a playable movie and advances the counter. Also covers a
+ * resolution change between takes (the frame buffer is reallocated rather than overrun). */
 static void test_recorder_captures_screen_frames(void) {
-    static const char stem7[] = "c2_movie_test_rec007";
-    static const char stem8[] = "c2_movie_test_rec008";
-    unsigned char rgb[kScreenW * kScreenH * 3];
-    int dw = 0, dh = 0, i, bad;
+    static const char path7[] = "c2_movie_test_rec007.MOV";
+    static const char path8[] = "c2_movie_test_rec008.MOV";
+    tParsed_movie parsed;
+    uint16_t* frames;
+    uint8_t* data;
+    int i, bad;
 
     SetupRecorder(kScreenW, "c2_movie_test_rec", 7);
     ExpectInt("CreateMovie", CreateMovie(), 0);
@@ -498,67 +1049,131 @@ static void test_recorder_captures_screen_frames(void) {
     ExpectInt("frame 1", GenerateOneMovieFrame(&g_screen), 0);
     FillScreen(90);
     ExpectInt("frame 2", GenerateOneMovieFrame(&g_screen), 0);
-
-    if (ExpectInt("load frame 2", LoadFrame(stem7, 2, &dw, &dh, rgb, sizeof(rgb)), 0)) {
-        ExpectInt("width", dw, kScreenW);
-        ExpectInt("height", dh, kScreenH);
-        for (i = 0, bad = 0; i < kScreenW * kScreenH; i++) {
-            unsigned char want[3];
-
-            ExpectedRgb((uint8_t)(i * 7 + 90), want);
-            bad += memcmp(rgb + 3 * i, want, 3) != 0;
-        }
-        ExpectInt("pixels differing from palette lookup", bad, 0);
-    }
-    if (ExpectInt("load frame 1", LoadFrame(stem7, 1, &dw, &dh, rgb, sizeof(rgb)), 0)) {
-        unsigned char want[3];
-
-        ExpectedRgb(3, want);
-        ExpectTrue("frame 1 keeps its own content", memcmp(rgb, want, 3) == 0);
-    }
+    ExpectInt("frames so far", MovieOutputFrameCount(), 2);
     MovieFinishOutput();
     ExpectInt("counter advanced after a recorded take", gQuicktime_movie_counter, 8);
+
+    frames = LoadMovie(path7, &parsed, &data);
+    if (ExpectTrue("take 1 is a valid movie", frames != NULL)) {
+        ExpectInt("codec", parsed.codec, C2_MOVIE_CODEC_ANIMATION);
+        ExpectInt("width", parsed.width, kScreenW);
+        ExpectInt("height", parsed.height, kScreenH);
+        ExpectInt("samples", parsed.sample_count, 2);
+        for (i = 0, bad = 0; i < kScreenW * kScreenH; i++) {
+            bad += frames[i] != Expected555((uint8_t)(i * 7 + 3));
+            bad += frames[kScreenW * kScreenH + i] != Expected555((uint8_t)(i * 7 + 90));
+        }
+        ExpectInt("pixels differing from the palette lookup", bad, 0);
+    }
+    free(frames);
+    free(data);
 
     /* second take, half the width */
     g_graf.width = kScreenW / 2;
     ExpectInt("CreateMovie take 2", CreateMovie(), 0);
     FillScreen(5);
     ExpectInt("take 2 frame", GenerateOneMovieFrame(&g_screen), 0);
-    if (ExpectInt("load take 2", LoadFrame(stem8, 1, &dw, &dh, rgb, sizeof(rgb)), 0)) {
-        ExpectInt("take 2 width", dw, kScreenW / 2);
-        ExpectInt("take 2 height", dh, kScreenH);
-    }
     MovieFinishOutput();
     ExpectInt("counter after take 2", gQuicktime_movie_counter, 9);
     ExpectInt("finishing twice is harmless", (MovieFinishOutput(), gQuicktime_movie_counter), 9);
-    RemoveFrames(stem7, 2);
-    RemoveFrames(stem8, 1);
+    frames = LoadMovie(path8, &parsed, &data);
+    if (ExpectTrue("take 2 is a valid movie", frames != NULL)) {
+        ExpectInt("take 2 width", parsed.width, kScreenW / 2);
+        ExpectInt("take 2 height", parsed.height, kScreenH);
+    }
+    free(frames);
+    free(data);
+    remove(path7);
+    remove(path8);
 }
 
-/* Invariant: a take that wrote no frame does not consume a movie number. */
+/* Invariant: the "raw" compressor option records uncompressed video; compressors the port cannot encode (Cinepak)
+ * record with Animation instead of failing. */
+static void test_recorder_honours_compressor_option(void) {
+    static const char raw_path[] = "c2_movie_test_codec000.MOV";
+    static const char cvid_path[] = "c2_movie_test_codec001.MOV";
+    tParsed_movie parsed;
+    uint16_t* frames;
+    uint8_t* data;
+
+    SetupRecorder(kScreenW, "c2_movie_test_codec", 0);
+    gQuickTime_compressor_code = (int)FOURCC('r', 'a', 'w', ' ');
+    FillScreen(9);
+    ExpectInt("CreateMovie raw", CreateMovie(), 0);
+    GenerateOneMovieFrame(&g_screen);
+    MovieFinishOutput();
+    frames = LoadMovie(raw_path, &parsed, &data);
+    if (ExpectTrue("raw take is a valid movie", frames != NULL)) {
+        ExpectInt("raw codec", parsed.codec, C2_MOVIE_CODEC_RAW);
+        ExpectInt("raw pixel", frames[5], Expected555((uint8_t)(5 * 7 + 9)));
+    }
+    free(frames);
+    free(data);
+
+    gQuickTime_compressor_code = (int)FOURCC('c', 'v', 'i', 'd');
+    ExpectInt("CreateMovie cinepak", CreateMovie(), 0);
+    GenerateOneMovieFrame(&g_screen);
+    MovieFinishOutput();
+    frames = LoadMovie(cvid_path, &parsed, &data);
+    if (ExpectTrue("cinepak take is a valid movie", frames != NULL)) {
+        ExpectInt("falls back to Animation", parsed.codec, C2_MOVIE_CODEC_ANIMATION);
+    }
+    free(frames);
+    free(data);
+    remove(raw_path);
+    remove(cvid_path);
+}
+
+/* Invariant: WriteBannerFrame re-arms a key frame like the original's gQuicktime_frame_flags = 1, even with the
+ * banner disabled, so the frame after it decodes on its own. */
+static void test_recorder_banner_rearms_key_frame(void) {
+    static const char path[] = "c2_movie_test_key000.MOV";
+    tParsed_movie parsed;
+    uint16_t* frames;
+    uint8_t* data;
+    int i;
+
+    SetupRecorder(kScreenW, "c2_movie_test_key", 0);
+    ExpectInt("CreateMovie", CreateMovie(), 0);
+    for (i = 0; i < 3; i++) {
+        FillScreen((unsigned)i);
+        GenerateOneMovieFrame(&g_screen);
+    }
+    ExpectInt("banner disabled", WriteBannerFrame(), 0);
+    ExpectInt("banner disabled writes no frames", MovieOutputFrameCount(), 3);
+    FillScreen(50);
+    GenerateOneMovieFrame(&g_screen);
+    MovieFinishOutput();
+    frames = LoadMovie(path, &parsed, &data);
+    if (ExpectTrue("valid movie", frames != NULL) && ExpectInt("sync samples", parsed.key_count, 2)) {
+        ExpectInt("first", parsed.keys[0], 1);
+        ExpectInt("after the banner", parsed.keys[1], 4);
+    }
+    free(frames);
+    free(data);
+    remove(path);
+}
+
+/* Invariant: a take that wrote no frame does not consume a movie number and leaves no file behind. */
 static void test_recorder_empty_take_keeps_counter(void) {
     SetupRecorder(kScreenW, "c2_movie_test_empty", 4);
     ExpectInt("CreateMovie", CreateMovie(), 0);
+    ExpectInt("closed writer, banner disabled", (WriteBannerFrame(), MovieOutputFrameCount()), 0);
     MovieFinishOutput();
     ExpectInt("counter unchanged", gQuicktime_movie_counter, 4);
-    ExpectInt("no banner means no files", FrameExists("c2_movie_test_empty004", 1), 0);
-}
-
-/* Invariant: WriteBannerFrame does nothing, successfully, when the banner is disabled or no recording is open. */
-static void test_recorder_banner_disabled_is_a_no_op(void) {
-    SetupRecorder(kScreenW, "c2_movie_test_banner", 0);
-    ExpectInt("closed writer", WriteBannerFrame(), 0);
-    ExpectInt("CreateMovie with banner disabled", CreateMovie(), 0);
-    ExpectInt("banner disabled", WriteBannerFrame(), 0);
-    MovieFinishOutput();
-    ExpectInt("nothing written", FrameExists("c2_movie_test_banner000", 1), 0);
+    ExpectInt("no file", FileExists("c2_movie_test_empty004.MOV"), 0);
+    ExpectInt("no movie open", MovieOutputFrameCount(), 0);
+    ExpectInt("banner without a movie", WriteBannerFrame(), 0);
+    ExpectInt("frame without a movie fails", GenerateOneMovieFrame(&g_screen), 1);
 }
 
 /* Invariant: MovieRecordFrame's pacing matches the original: a frame is emitted each time at least 55 ms
- * (1000/18, 0x37 in the asm) of game time has accumulated, and the remainder carries over. The C port used `>`,
- * which dropped a frame when the period was exactly 55 ms. */
+ * (1000/18, 0x37 in the asm) of game time has accumulated, and the remainder carries over. */
 static void test_recorder_frame_pacing(void) {
-    static const char stem[] = "c2_movie_test_pace000";
+    static const char path[] = "c2_movie_test_pace000.MOV";
+    tParsed_movie parsed;
+    uint16_t* frames;
+    uint8_t* data;
 
     SetupRecorder(kScreenW, "c2_movie_test_pace", 0);
     FillScreen(1);
@@ -566,27 +1181,31 @@ static void test_recorder_frame_pacing(void) {
     gNext_replay_record_state = 4;
 
     MovieRecordFrame(&g_screen, 54);
-    ExpectInt("54 ms: no frame yet", FrameExists(stem, 1), 0);
+    ExpectInt("54 ms: no frame yet", MovieOutputFrameCount(), 0);
     ExpectInt("54 ms carried", (int)gRecording_time, 54);
 
     MovieRecordFrame(&g_screen, 1);
-    ExpectInt("exactly 55 ms: one frame", FrameExists(stem, 1), 1);
-    ExpectInt("only one", FrameExists(stem, 2), 0);
+    ExpectInt("exactly 55 ms: one frame", MovieOutputFrameCount(), 1);
     ExpectInt("nothing left over", (int)gRecording_time, 0);
 
     MovieRecordFrame(&g_screen, 120);
-    ExpectInt("120 ms: two more frames", FrameExists(stem, 3), 1);
-    ExpectInt("not three", FrameExists(stem, 4), 0);
+    ExpectInt("120 ms: two more frames", MovieOutputFrameCount(), 3);
     ExpectInt("remainder", (int)gRecording_time, 10);
     ExpectInt("still recording", gNext_replay_record_state, 4);
 
     gRecording_paused = 1;
     MovieRecordFrame(&g_screen, 500);
-    ExpectInt("paused: no more frames", FrameExists(stem, 4), 0);
+    ExpectInt("paused: no more frames", MovieOutputFrameCount(), 3);
     ExpectInt("paused: time untouched", (int)gRecording_time, 10);
 
     MovieFinishOutput();
-    RemoveFrames(stem, 3);
+    frames = LoadMovie(path, &parsed, &data);
+    if (ExpectTrue("valid movie", frames != NULL)) {
+        ExpectInt("three samples of 55 ms", (long long)parsed.duration, 165);
+    }
+    free(frames);
+    free(data);
+    remove(path);
 }
 
 /* Invariant: the start-up states advance 1 -> 2 and 3 -> 4 (3 creates the movie), and state 5 re-enables the mouse. */
@@ -610,12 +1229,12 @@ static void test_recorder_start_states(void) {
 }
 
 /* Invariant: a write error aborts the take (state 10, "movie error"), and the cleanup state returns the recorder to
- * idle (state 0) so the record button works again; the original asm does the same. The C port left it stuck at 10. */
+ * idle (state 0) so the record button works again; the original asm does the same. */
 static void test_recorder_error_aborts_and_recovers(void) {
     SetupRecorder(kScreenW, "c2_movie_no_such_dir/clip", 2);
     FillScreen(1);
     PDInitTimer();
-    ExpectInt("CreateMovie (nothing is written yet)", CreateMovie(), 0);
+    ExpectInt("CreateMovie (the file is created on the first frame)", CreateMovie(), 0);
     gNext_replay_record_state = 4;
     MovieRecordFrame(&g_screen, 60);
     ExpectInt("aborting", gNext_replay_record_state, 10);
@@ -625,7 +1244,7 @@ static void test_recorder_error_aborts_and_recovers(void) {
     MovieRecordFrame(&g_screen, 10);
     ExpectInt("back to idle", gNext_replay_record_state, 0);
     ExpectInt("counter not consumed by a take with no frames", gQuicktime_movie_counter, 2);
-    ExpectInt("writer released", (MovieFinishOutput(), gQuicktime_movie_counter), 2);
+    ExpectInt("writer released", MovieOutputFrameCount(), 0);
 }
 
 /* Invariant: stopping only acts on a recording in progress; otherwise it just clears the status message. */
@@ -639,24 +1258,33 @@ static void test_recorder_stop_without_recording(void) {
     ExpectInt("counter unchanged", gQuicktime_movie_counter, 3);
 }
 
-#endif /* !CARPOCALYPSE2_MATCHING */
+#endif /* C2_HAVE_SDL3_MOVIE */
 
 static const tC2_test g_tests[] = {
-    C2_TEST(encoder_converts_555_big_endian),
-    C2_TEST(encoder_converts_every_555_value),
-    C2_TEST(encoder_png_round_trips),
-    C2_TEST(encoder_png_compresses_flat_image),
-    C2_TEST(encoder_rejects_bad_arguments),
-    C2_TEST(encoder_formats_frame_paths),
-    C2_TEST(writer_writes_numbered_frames),
-    C2_TEST(writer_rejects_bad_use),
-    C2_TEST(writer_reports_unwritable_destination),
-#ifndef CARPOCALYPSE2_MATCHING
+    C2_TEST(codec_key_frame_exact_bytes),
+    C2_TEST(codec_unchanged_frame_is_one_skip_line),
+    C2_TEST(codec_key_frames_round_trip),
+    C2_TEST(codec_respects_run_and_literal_limits),
+    C2_TEST(codec_delta_codes_band_and_long_skips),
+    C2_TEST(codec_random_sequences_round_trip),
+    C2_TEST(codec_rejects_bad_arguments),
+    C2_TEST(codec_settings_and_compressor_mapping),
+#ifdef C2_HAVE_SDL3_MOVIE
+    C2_TEST(writer_writes_playable_animation_movie),
+    C2_TEST(writer_raw_codec_stores_big_endian_pixels),
+    C2_TEST(writer_key_frame_schedule),
+    C2_TEST(writer_offsets_are_absolute),
+    C2_TEST(writer_empty_movie_writes_nothing),
+    C2_TEST(writer_failed_frame_is_rolled_back),
+    C2_TEST(writer_file_is_created_on_first_frame),
+    C2_TEST(writer_rejects_bad_arguments),
+    C2_TEST(writer_mac_time_is_current),
     C2_TEST(recorder_available_without_quicktime),
     C2_TEST(recorder_init_movie),
     C2_TEST(recorder_captures_screen_frames),
+    C2_TEST(recorder_honours_compressor_option),
+    C2_TEST(recorder_banner_rearms_key_frame),
     C2_TEST(recorder_empty_take_keeps_counter),
-    C2_TEST(recorder_banner_disabled_is_a_no_op),
     C2_TEST(recorder_frame_pacing),
     C2_TEST(recorder_start_states),
     C2_TEST(recorder_error_aborts_and_recovers),
