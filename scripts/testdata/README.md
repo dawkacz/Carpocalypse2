@@ -3,8 +3,8 @@
 `make_boot_data.py` writes a small `DATA/` tree, made from scratch, that takes the SDL3 port from start-up
 through `InitialiseApplication` to the interactive front end, with data for every menu. It is for
 smoke-testing the engine without the retail game files. It also writes one track (`RACES/TESTTRK`: a
-sunny cartoon day, with a sky texture, grass, a square road loop with red and white kerbs, and a few
-box houses and trees), four vehicles built from boxes and wheels (`VEHICLES`: the player's red car
+sunny cartoon day, with a sky texture, grass, a winding road loop with a chicane, bends of different radii, a bypass and red and white kerbs,
+and a few box houses and trees), four vehicles built from boxes and wheels (`VEHICLES`: the player's red car
 `CARS/TESTCAR`, with an analogue tacho because the digital one overruns `gRevs`, plus a blue pickup,
 an orange off-roader and a purple lorry that the three opponents drive) and the race effects they
 need, so a race starts: run with `C2_RACE=TESTTRK.TXT` to skip the front end. The track file is
@@ -16,7 +16,7 @@ The track also has things to hit and collect:
 - **Loose props** (`NON_CARS`, read from `NONCARS/<model>.TXT`): street lamps, road signs, striped
   poles and trash bins along the road. The car knocks them over and keeps going.
 - **Breakables** (`SMASHABLES`): two shops with glass fronts, two barns with plank walls, and a picket
-  fence along the north edge. All break into shards.
+  fence along the bottom straight. All break into shards.
 - **Collectibles:** spinning coins on the road and in the barns (cash, powerup 66), and toolboxes in
   the shops (repair, powerup 67).
 - **Detachable car parts:** every vehicle has chrome bumpers and four pale window panes. Each one is its
@@ -25,6 +25,42 @@ The track also has things to hit and collect:
 - **Pedestrians:** one boxy character (`PEDS/PEEPS/TESTPED`: purple shirt, dark trousers, pelvis,
   torso, head, two arms and two legs) spawns on the grass all over the track. Peds walk with a
   swinging-limb animation, dodge or panic when a car comes, and splatter when hit.
+
+## The track layout
+
+`track.py` holds the whole layout, so the road, the ground, the gates and the opponents' routes cannot
+drift apart. Run `python3 scripts/testdata/track_preview.py out.png [px-per-unit]` to draw it (road,
+kerbs, finish line, gates, opponent path graph and scenery) without starting the game.
+
+- **Road.** A clockwise loop made of straights joined by tangent arcs: a 40-unit start straight, a wide
+  bend (radius 11) into the top straight, a chicane (two 45 degree bends), a 90 degree corner
+  (radius 6) onto the right-hand straight, a sweeping bottom-right bend (radius 10) and a tight
+  corner (radius 4) back onto the start straight. A second road, the bypass, leaves the top straight at a
+  junction, curves through the infield and joins the right-hand straight at a T junction. It skips the
+  chicane and the right corner and is about as long as the part it skips. Ground tiles are half a unit
+  and are textured by distance to the nearest road (road, kerb stripes by distance along the road,
+  checkered finish line).
+- **Checkpoints.** Five gates (the engine's maximum: `tRace_info.checkpoints[5]` is not bounds checked):
+  on the start straight past the grid, on the top straight before the junction, on the right-hand straight (past
+  the bypass junction, so both routes cross it), on the bottom straight, and the finish gate on the start
+  straight just behind the grid. Quad winding sets the gate's normal, which must point along the
+  direction of travel, and gates must be crossed in order (a gate out of order shows "wrong checkpoint").
+  The last gate is the finish: `gCheckpoint` must reach the count for a lap to end. The race asks for
+  two laps (`TRACK_LAPS`), so CP and lap counters both roll over.
+- **Opponent paths.** `track.path_graph()` places a node every few units (on both ends of every bend)
+  and joins them with sections. The two junction nodes have three sections, so opponents choose
+  between the main route and the bypass. Straights allow full speed (255), bends limit it to 170; both
+  are in the engine's 0 to 255 speed-limit units and have not been tuned against lap times.
+- **Scenery** is placed deterministically (seed in `track.SEED`) relative to the road.
+
+Checks without the game: `python3 scripts/testdata/test_track.py` (road shape and smoothness, gate
+normals and order, five-gate limit, path graph connectivity and on-road sections, scenery clearance,
+ground materials, and the generated `TESTTRK.TXT`).
+
+To check in the game (under Xvfb, `C2_RACE=TESTTRK.TXT C2_RENDERER=software`; the race starts ~15 s in):
+the HUD should read `CP 1/5 LAP 1/2` at the grid; drive up the start straight past the first gate
+(CP 2/5), and follow the loop; the minimap shows the road and the checkered finish line; opponents drive
+the road and some take the bypass.
 
 Everything is built to real-world size at the engine's scale of 1 unit = 6.9 m: a 4 m car, an 8 m
 lorry, a 14 m road, 10 m houses. `OPPONENT.TXT` entry 0 is the player's own car, because a new game

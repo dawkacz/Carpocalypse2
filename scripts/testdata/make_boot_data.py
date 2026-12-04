@@ -33,6 +33,7 @@ import glyphs  # noqa: E402
 import hud  # noqa: E402
 import menus  # noqa: E402
 import palette  # noqa: E402
+import track  # noqa: E402
 
 
 class DataTree:
@@ -757,6 +758,11 @@ RACES = [
 ]
 
 
+# Laps in every race: two, so the second pass over the checkpoints (and the
+# final-lap message) get exercised.
+TRACK_LAPS = 2
+
+
 def gen_races(t):
     """DATA/RACES.TXT, NETRACES.TXT and PEDRACES.TXT: LoadRaces (loading2.c)
     picks one by race type through gRaces_file_names (loading.c): RACES.TXT
@@ -788,7 +794,7 @@ def gen_races(t):
             v(boundary, "is boundary (mission) race"),
             v(0, "race type: classic (laps, peds or wasting)"),
             v("120,120,120", "initial timer, each skill level"),
-            v(1, "number of laps"),
+            v(TRACK_LAPS, "number of laps"),
             v("100,100,100", "completion bonus"),
             v("100,100,100", "completion bonus, all peds"),
             v("100,100,100", "completion bonus, all opponents"),
@@ -801,35 +807,25 @@ def gen_races(t):
 
 
 # The synthetic track: a flat square of grass, TRACK_HALF units from the
-# centre each way (1 unit = 6.9 m), with a square road loop TRACK_RING units
-# from the centre, a few houses and trees, and one checkpoint gate across the
-# road ahead of the grid. A bright cartoon daytime look: flat, saturated
-# colours that contrast with each other.
+# centre each way (1 unit = 6.9 m), crossed by a winding road circuit with a
+# bypass, five checkpoint gates, scenery and props. The shape and where
+# everything stands is in track.py (LAYOUT); this file turns it into files. A
+# bright cartoon daytime look: flat, saturated colours that contrast with each
+# other.
 TRACK_NAME = "TESTTRK"
-TRACK_HALF = 30.0
-TRACK_TILES = 60  # 1-unit tiles, so the road and kerbs have crisp edges
-TRACK_RING = 20.0
-# Real-world sizes, like the vehicles: a 14 m road (two tiles) between 7 m
-# kerbs. The tiles are 1 unit, so these are whole numbers of tiles.
-ROAD_HALF_WIDTH = 1.0
-KERB_WIDTH = 1.0
-# Opponent path: the road loop's centre line.
+TRACK_HALF = track.TRACK_HALF
+# Half-unit tiles, so the curved road and kerbs have fairly crisp edges.
+TRACK_TILES = int(2 * TRACK_HALF * 2)
 SKY_SIZE = (128, 48)  # sky texture, wrapped twice around the horizon
-TRACK_PATH = [(-20.0, 0.0, -20.0), (20.0, 0.0, -20.0), (20.0, 0.0, 20.0), (-20.0, 0.0, 20.0)]
-# Grid start on the left side of the loop, cars facing -z along the road.
-# SetInitialPosition puts every other car 1 unit to the left (-x), so the
-# start sits half a unit right of the centre line to keep both columns on the road.
-TRACK_START = (-19.5, 0.1, 10.0)
-# Scenery, kept at least 5 units off the road: (x, z, wall colour) houses and
-# (x, z) trees.
-TRACK_HOUSES = [(-8, -8, 0xFFD23F), (8, -8, 0x80CBC4), (8, 8, 0xB39DDB), (-8, 8, 0xFFAB76),
-                (26, 0, 0xFFD23F), (0, 26, 0x80CBC4), (0, -26, 0xB39DDB)]
-TRACK_TREES = [(0, 0), (0, -12), (0, 12), (-12, 0), (12, 0),
-               (-26, -26), (26, -26), (26, 26), (-26, 26), (26, -12), (26, 12), (-12, 26), (12, -26)]
+# Grid start on the left straight, cars facing -z along the road.
+TRACK_START = track.TRACK_START
+# Scenery: (x, z, wall colour) houses and (x, z) trees.
+TRACK_HOUSES = track.LAYOUT.houses
+TRACK_TREES = track.LAYOUT.trees
 # Ground and scenery colours (material name -> RGB).
 TRACK_COLOURS = {
     "GRASS.MAT": 0x5DBB4B, "GRASS2.MAT": 0x6CCB58, "ROAD.MAT": 0x8A8F98,
-    "KERBRED.MAT": 0xE53935, "KERBWHT.MAT": 0xFFFFFF, "ROOF.MAT": 0xC0392B,
+    "KERBRED.MAT": 0xE53935, "KERBWHT.MAT": 0xFFFFFF, "FINISH.MAT": 0x202020, "ROOF.MAT": 0xC0392B,
     "TRUNK.MAT": 0x8B5A2B, "LEAVES.MAT": 0x2E9E3E,
     "SHOPWALL.MAT": 0xF48FB1, "AWNING.MAT": 0x26A69A, "BARNWALL.MAT": 0xB5651D,
 }
@@ -838,10 +834,10 @@ TRACK_COLOURS = {
 # (x, z) of the centre. The open side is closed by a breakable shop window or
 # plank wall, so a car can smash its way in. The roof is above the chase
 # camera (about 3.5 m up), which otherwise ends up above it, looking through.
-SHED_HALF = 0.6
+SHED_HALF = track.SHED_HALF
 SHED_HEIGHT = 0.72
-TRACK_SHOPS = [(24.8, -8.0), (24.8, 10.0)]
-TRACK_BARNS = [(-10.0, -24.8), (10.0, -24.8)]
+TRACK_SHOPS = track.TRACK_SHOPS
+TRACK_BARNS = track.TRACK_BARNS
 
 # Props: models in PROPS.DAT, each with its origin on the ground. Colours of
 # every prop material (also written to GROUND.MAT, the track's material file).
@@ -919,16 +915,14 @@ NON_CARS = [
     dict(index=3, model="POLE", mass=0.1, snap=0.0, torque=4.0),
     dict(index=4, model="BIN", mass=0.04, snap=0.0, torque=0.5),
 ]
-# Placements (model, x, z). The road and kerbs run 18..22 units from the
-# centre, so the outer verge is at 22.8 and the inner one at 17.3.
+# Placements (model, x, z), all chosen in track.py: lamps along the outside of
+# the main loop, signs before each bend and on the bypass, poles at each
+# bend's apex and either side of each checkpoint gate, and bins on the verges.
 TRACK_NON_CARS = (
-    [("LAMP", sx * 22.8, a) for sx in (-1, 1) for a in (-15.0, -5.0, 5.0, 15.0)]
-    + [("LAMP", a, sz * 22.8) for sz in (-1, 1) for a in (-15.0, -5.0, 5.0, 15.0)]
-    + [("SIGN", -17.3, 0.0), ("SIGN", 17.3, 0.0), ("SIGN", 0.0, -17.3), ("SIGN", 0.0, 17.3)]
-    + [("POLE", sx * 17.3, sz * 10.0) for sx in (-1, 1) for sz in (-1, 1)]
-    + [("POLE", sx * 10.0, sz * 17.3) for sx in (-1, 1) for sz in (-1, 1)]
-    + [("BIN", -22.8, -10.0), ("BIN", -22.6, 0.0), ("BIN", 22.8, 0.0), ("BIN", 22.8, -12.0),
-       ("BIN", -6.0, 22.8), ("BIN", 6.0, -22.8), ("BIN", 22.6, 11.5), ("BIN", -12.0, 22.6)]
+    [("LAMP", x, z) for x, z in track.LAYOUT.lamps]
+    + [("SIGN", x, z) for x, z in track.LAYOUT.signs]
+    + [("POLE", x, z) for x, z in track.LAYOUT.poles + track.LAYOUT.gate_poles]
+    + [("BIN", x, z) for x, z in track.LAYOUT.bins]
 )
 
 # Breakables, one smashable spec each (ReadSmashableEnvironment, world.c),
@@ -941,36 +935,22 @@ SMASHABLES = [
     dict(model="FENCE", shard="FENCESHR.MAT", threshold=0.005),
 ]
 # (model, x, z): a window on every shop's open side, a plank wall on every
-# barn's, and picket fences along the outer verge of the bottom straight.
+# barn's, and picket fences along the outer verge of the bottom straight
+# (with a gap to drive through).
 TRACK_SMASHABLES = (
     [("SHOPGLAS", x - SHED_HALF, z) for x, z in TRACK_SHOPS]
     + [("PLANKS", x, z + SHED_HALF) for x, z in TRACK_BARNS]
-    + [("FENCE", x + 0.5, 23.4) for x in range(-14, 14) if abs(x + 0.5) > 2]
+    + [("FENCE", x + 0.5, track.FENCE_Z) for x in track.FENCE_XS]
 )
 
 # Collectibles: powerups in POWERUP.TXT (indices 66..85 spin in place,
 # SetSpinningPowerup), placed as track actors named "&<pound><index>...".
 COLLECTIBLE_CASH, COLLECTIBLE_REPAIR = 66, 67
 TRACK_COLLECTIBLES = (
-    [("COIN", COLLECTIBLE_CASH, -20.0, z) for z in (-14.0, -8.0, 0.0, 4.0)]
-    + [("COIN", COLLECTIBLE_CASH, x, -20.0) for x in (-8.0, 0.0, 8.0)]
-    + [("COIN", COLLECTIBLE_CASH, 20.0, z) for z in (-4.0, 4.0)]
-    + [("COIN", COLLECTIBLE_CASH, x, 20.0) for x in (-4.0, 4.0)]
-    + [("TOOLBOX", COLLECTIBLE_REPAIR, x, z) for x, z in TRACK_SHOPS]
+    [("COIN", COLLECTIBLE_CASH, x, z) for x, z in track.LAYOUT.coins]
+    + [("TOOLBOX", COLLECTIBLE_REPAIR, x, z) for x, z in TRACK_SHOPS + track.LAYOUT.toolboxes]
     + [("COIN", COLLECTIBLE_CASH, x, z) for x, z in TRACK_BARNS]
 )
-
-
-def track_ground_material(x, z, i, j):
-    """Ground material for the tile centred at (x, z), tile indices (i, j):
-    road within ROAD_HALF_WIDTH of the loop, red / white kerbs just outside
-    it, two alternating greens elsewhere (a checkerboard that shows motion)."""
-    d = abs(max(abs(x), abs(z)) - TRACK_RING)
-    if d < ROAD_HALF_WIDTH:
-        return "ROAD.MAT"
-    if d < ROAD_HALF_WIDTH + KERB_WIDTH:
-        return ("KERBRED.MAT", "KERBWHT.MAT")[(i + j) % 2]
-    return ("GRASS.MAT", "GRASS2.MAT")[(i + j) % 2]
 
 
 def track_mesh():
@@ -990,7 +970,7 @@ def track_mesh():
             c, e = a + n + 1, b + n + 1
             # Wound so the normals point up (+y), as the engine's floor test expects.
             mesh.faces += [(a, c, b), (b, c, e)]
-            mat = track_ground_material(-h + step * (i + 0.5), -h + step * (j + 0.5), i, j)
+            mat = track.ground_material(-h + step * (i + 0.5), -h + step * (j + 0.5), i, j)
             mesh.face_materials += [mesh.materials.index(mat) + 1] * 2
     for x, z, colour in TRACK_HOUSES:
         wall = "WALL%06X.MAT" % colour
@@ -1020,15 +1000,19 @@ def track_mesh():
     return mesh
 
 
+# Ground materials are unlit; everything else on the track is lit.
+GROUND_MATERIALS = ("GRASS", "ROAD", "KERB", "FINISH")
+
+
 def track_materials():
     """Material dicts for every name track_mesh uses. Ground is unlit (flat
     colour, as bright as the colour itself); scenery is lit but flat-shaded
     so each face of a box reads as its own shade."""
     mats = [dict(name=k, colour=c, flags=0) for k, c in TRACK_COLOURS.items()
-            if k.startswith(("GRASS", "ROAD", "KERB"))]
+            if k.startswith(GROUND_MATERIALS)]
     lit = dict(TRACK_COLOURS, **{"WALL%06X.MAT" % c: c for _, _, c in TRACK_HOUSES}, **PROP_COLOURS)
     mats += [dict(name=k, colour=c, flags=brfile.BR_MATF_LIGHT, ka=0.7, kd=0.5)
-             for k, c in lit.items() if not k.startswith(("GRASS", "ROAD", "KERB"))]
+             for k, c in lit.items() if not k.startswith(GROUND_MATERIALS)]
     return mats
 
 
@@ -1149,7 +1133,7 @@ def map_pixels():
             if abs(x) > h or abs(z) > h:
                 rows.append(MAP_OUTSIDE)
                 continue
-            m = track_ground_material(x, z, int(x + h), int(z + h))
+            m = track.ground_material(x, z, int((x + h) * 2), int((z + h) * 2))
             rows.append(rgb_tuple(TRACK_COLOURS["GRASS.MAT" if m == "GRASS2.MAT" else m]))
     return rows
 
@@ -1157,6 +1141,13 @@ def map_pixels():
 def rgb_tuple(colour):
     """0xRRGGBB -> (r, g, b)."""
     return (colour >> 16) & 0xFF, (colour >> 8) & 0xFF, colour & 0xFF
+
+
+# Seconds added to the race timer at each checkpoint, per skill level.
+CHECKPOINT_TIMER = 20
+# How far (units) from a path section's centre line an opponent may be and
+# still count as on it: the road plus its kerbs.
+PATH_WIDTH = track.REACH
 
 
 def gen_track(t):
@@ -1175,7 +1166,6 @@ def gen_track(t):
     material modifiers, splashes) are empty. PROPS.DAT holds the models of
     every placed prop: hittable non-cars, breakables and collectibles."""
     d = "RACES/" + TRACK_NAME
-    h = TRACK_HALF
     t.binary(d + "/GROUND.DAT", brfile.file_info(brfile.FILE_TYPE_MODEL)
              + track_mesh().chunks("GROUND", flags=brfile.BR_MODF_KEEP_ORIGINAL))
     t.binary(d + "/GROUND.MAT", brfile.material_file(track_materials()))
@@ -1199,7 +1189,9 @@ def gen_track(t):
     t.image(d, "TESTMAP", MAP_W, MAP_H, rgb=map_pixels())
     t.image(d, "TESTSKY", SKY_SIZE[0], SKY_SIZE[1], rgb=sky_pixels(*SKY_SIZE))
 
-    gate_z = -15.0  # ahead of the grid: cars face -z
+    quads = track.checkpoint_quads()
+    assert len(quads) <= track.MAX_CHECKPOINTS
+    path_nodes, path_sections = track.path_graph()
     lines = [
         # Version 1 adds the global lighting block (ReadGlobalLightingInfo).
         # Without it the lighting stays zero: in 16-bit modes
@@ -1212,13 +1204,13 @@ def gen_track(t):
         v("0.65,0.45", "ambient, diffuse otherwise (all track materials)"),
         v("%s,%s,%s" % TRACK_START, "grid start"),
         v(0, "grid direction (yaw, degrees)"),
-        v(1, "number of checkpoints"),
-        v("10,10,10", "checkpoint timer increment, each skill level"),
-        v(1, "number of quads"),
-        v("-%s,0,%s" % (h, gate_z), "quad point 0"),
-        v("-%s,2,%s" % (h, gate_z), "quad point 1"),
-        v("%s,2,%s" % (h, gate_z), "quad point 2"),
-        v("%s,0,%s" % (h, gate_z), "quad point 3"),
+        v(len(quads), "number of checkpoints"),
+    ]
+    for k, quad in enumerate(quads):
+        lines += [v("%d,%d,%d" % ((CHECKPOINT_TIMER,) * 3), "checkpoint %d: timer increment, each skill level" % (k + 1)),
+                  v(1, "checkpoint %d: number of quads" % (k + 1))]
+        lines += [v("%.3f,%.3f,%.3f" % p, "quad point %d" % i) for i, p in enumerate(quad)]
+    lines += [
         v(len(SMASHABLES), "number of smashable specs"),
     ]
     for spec in SMASHABLES:
@@ -1256,12 +1248,12 @@ def gen_track(t):
         "START OF GROOVE",
         "END OF GROOVE",
         "START OF OPPONENT PATHS",
-        v(len(TRACK_PATH), "number of path nodes"),
+        v(len(path_nodes), "number of path nodes"),
     ]
-    lines += [v("%s,%s,%s" % p, "node %d" % i) for i, p in enumerate(TRACK_PATH)]
-    lines.append(v(len(TRACK_PATH), "number of path sections"))
-    for i in range(len(TRACK_PATH)):
-        lines.append(v("%d,%d,0,255,0,255,3,0" % (i, (i + 1) % len(TRACK_PATH)),
+    lines += [v("%.3f,%.3f,%.3f" % p, "node %d" % i) for i, p in enumerate(path_nodes)]
+    lines.append(v(len(path_sections), "number of path sections"))
+    for i, (a, b, speed, _) in enumerate(path_sections):
+        lines.append(v("%d,%d,0,%d,0,%d,%s,0" % (a, b, speed, speed, PATH_WIDTH),
                        "section %d: nodes, min/max speed each way, width, type" % i))
     lines += [
         v(0, "number of cop start points"),
