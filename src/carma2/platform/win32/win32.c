@@ -3259,7 +3259,6 @@ void C2_NAKED C2_HOOK_FASTCALL PDGetMousePosition(int *pX, int *pY) {
 void C2_HOOK_FASTCALL PDRevertPalette(void) {
 }
 
-// FUNCTION: CARMA2_HW 0x0051c8e0
 void C2_HOOK_FASTCALL PDDrawAbove2D(int pOn) {
     /* One back buffer: draws already land on top of earlier 2D. */
     (void)pOn;
@@ -3271,6 +3270,7 @@ float C2_HOOK_FASTCALL PDSetWidescreenWorld(int pOn) {
     return 1.f;
 }
 
+// FUNCTION: CARMA2_HW 0x0051c8e0
 void C2_HOOK_FASTCALL PDMouseButtons(int *pLeftButtonDown, int *pRightButtonDown) {
     *pLeftButtonDown = gMouseLButtonDown;
     if (pRightButtonDown != NULL) {

@@ -101,7 +101,6 @@ int C2_HOOK_FASTCALL QuitVerifyDone(int pCurrent_choice, int pCurrent_mode, int 
     return pCurrent_choice == 0;
 }
 
-// FUNCTION: CARMA2_HW 0x00494450
 #ifndef CARPOCALYPSE2_MATCHING
 /* Quit-confirmation screen start_proc (0x004943f0 is a bare jmp to it). */
 static void C2_HOOK_FASTCALL QuitVerifyStart(void) {
@@ -153,6 +152,7 @@ static tInterface_spec gQuit_verify_spec = {
  * re-enters the race interface around it when called while racing, and
  * hides/restores the mouse cursor.  Returns non-zero when the player chose to
  * quit (choice 0); always quits without asking in austerity mode. */
+// FUNCTION: CARMA2_HW 0x00494450
 int C2_NAKED C2_HOOK_FASTCALL DoVerifyQuit(int pReplace_background) {
 #ifndef CARPOCALYPSE2_MATCHING
     int was_racing;
