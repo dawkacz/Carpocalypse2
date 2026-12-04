@@ -1042,6 +1042,26 @@ static void test_portable_test_data_dent_is_realistic(void) {
     P_RestoreCrushGlobals(&saved);
 }
 
+/* Invariant: at the synthetic race crush scale, detachable bits (bumpers, panes) give well before the
+ * car can split. A full-speed wall hit is about force 0.26; normal_force_to_detach is far below that
+ * and below min crush, while split force per tonne sits at the top of the scale. */
+static void test_portable_test_data_doors_come_off_before_the_car_splits(void) {
+    tCrush_globals saved;
+
+    P_SaveCrushGlobals(&saved);
+    if (!P_LoadTestDataCrushSettings()) {
+        P_RestoreCrushGlobals(&saved);
+        return;
+    }
+    ExpectTrue("parts detach below a light crush", gNormal_force_to_detach < gMin_crush_force);
+    ExpectTrue("a full-speed wall hit (~0.26) is above the detach threshold",
+        gNormal_force_to_detach < 0.26f);
+    ExpectTrue("splitting needs far more force than detaching a part",
+        gMin_force_to_split_XZ_per_tonne >= 100.f * gNormal_force_to_detach);
+    ExpectTrue("hinged parts can still snap", gTorque_to_snap_per_tonne > 0.f);
+    P_RestoreCrushGlobals(&saved);
+}
+
 static const tC2_test gPortable_tests[] = {
     C2_TEST(portable_net_bit_list_layouts),
     C2_TEST(portable_enum_callbacks_return_intptr),
@@ -1062,6 +1082,7 @@ static const tC2_test gPortable_tests[] = {
     C2_TEST(crush_helpers),
     C2_TEST(portable_test_data_crush_settings_are_sane),
     C2_TEST(portable_test_data_dent_is_realistic),
+    C2_TEST(portable_test_data_doors_come_off_before_the_car_splits),
 };
 
 #if defined(_M_IX86)

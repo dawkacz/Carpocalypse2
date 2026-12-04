@@ -709,6 +709,10 @@ OPPONENTS = [
     ("Test Driver One", "ONE", "Test Pickup", "PICKUP.TXT"),
     ("Test Driver Two", "TWO", "Test Off-roader", "OFFROAD.TXT"),
     ("Test Driver Three", "THREE", "Test Lorry", "LORRY.TXT"),
+    # Extra vehicles that use the detailed two-door carart menu pictures.
+    ("Test Driver Four", "FOUR", "Test Coupe", "COUPE.TXT"),
+    ("Test Driver Five", "FIVE", "Test Hatchback", "HATCHBACK.TXT"),
+    ("Test Driver Six", "SIX", "Test Flatbed", "FLATBED.TXT"),
 ]
 # ChooseOpponent loops forever when a race asks for more opponents than
 # there are entries besides the player's.
@@ -1282,6 +1286,8 @@ def gen_track(t):
 #   wheels    the four physics wheels (x, z, steerable); front wheels are at -z
 #   mass (tonnes), speed (red line in top gear), accel (in top gear), turn (min turning circle)
 # SmoothificateCarMaterial lights cars at ka 0.6 + kd 0.2, so colours are picked extra bright.
+# Optional menu_style / menu_paint: when set, gen_car_images draws the menu picture with
+# carart.py instead of the flat box side view.
 VEHICLES = [
     dict(name="TESTCAR", kind="car", colour=0xFF4030, extra={},
          min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
@@ -1299,6 +1305,23 @@ VEHICLES = [
          min=(-0.225, 0.0, -0.58), max=(0.225, 0.5, 0.58), body_x=0.16, radius=0.07,
          axles=(-0.45, 0.3, 0.45), wheels=[(-0.16, -0.45, 1), (0.16, -0.45, 1), (-0.16, 0.38, 0), (0.16, 0.38, 0)],
          mass=5.0, speed=110, accel=5.0, turn=10.0),
+    # Detailed two-door menu art (carart.py). In-race meshes stay the same box
+    # geometry for now; only the menu picture uses menu_style / menu_paint.
+    dict(name="COUPE", kind="car", colour=0xFF4030, extra={},
+         menu_style="coupe", menu_paint="red",
+         min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
+         axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
+         mass=1.2, speed=155, accel=8.5, turn=6.0),
+    dict(name="HATCHBACK", kind="car", colour=0x2F80ED, extra={},
+         menu_style="hatchback", menu_paint="blue",
+         min=(-0.16, 0.0, -0.3), max=(0.16, 0.18, 0.3), body_x=0.12, radius=0.045,
+         axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
+         mass=1.3, speed=145, accel=7.5, turn=6.5),
+    dict(name="FLATBED", kind="pickup", colour=0xF0C020, extra={},
+         menu_style="pickup", menu_paint="yellow",
+         min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), body_x=0.125, radius=0.05,
+         axles=(-0.25, 0.25), wheels=[(-0.13, -0.25, 1), (0.13, -0.25, 1), (-0.13, 0.25, 0), (0.13, 0.25, 0)],
+         mass=1.8, speed=140, accel=7.0, turn=7.0),
 ]
 PLAYER_VEHICLE = VEHICLES[0]
 assert OPPONENTS[0][3] == PLAYER_VEHICLE["name"] + ".TXT", "opponent 0 must drive the player's car"
@@ -2164,11 +2187,17 @@ def gen_car_images(t):
     """DATA/INTRFACE/CARIMAGE/<car stem>CI/: the pictures MenuSetCarImage and
     MenuSetDriverImage (interface.c) show on the main and change-car menus.
     The car's picture is six 64x64 tiles, <stem>A..F (a 3x2 grid of one
-    192x128 image, left to right then top to bottom); each driver has a
+    192x128 image, left to right then top to bottom). Vehicles with a
+    ``menu_style`` (a carart.STYLES key) use carart.py in that style and
+    paint; the older ones keep the flat box drawing. Each driver has a
     64x64 portrait <abbreviation>64. A missing file falls back to 64by64.tif."""
     for spec in VEHICLES:
         stem = spec["name"]
-        pixels = car_picture_pixels(192, 128, spec["colour"])
+        style = spec.get("menu_style")
+        if style:
+            pixels = carart.car_picture_pixels(192, 128, spec.get("menu_paint", "red"), style)
+        else:
+            pixels = car_picture_pixels(192, 128, spec["colour"])
         for tile in range(6):
             tx, ty = 64 * (tile % 3), 64 * (tile // 3)
             tile_px = [pixels[(ty + y) * 192 + tx + x] for y in range(64) for x in range(64)]

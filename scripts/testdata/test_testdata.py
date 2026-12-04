@@ -9,6 +9,7 @@ same crush_settings.txt.
 """
 
 import os
+import struct
 import sys
 import tempfile
 import unittest
@@ -54,12 +55,97 @@ class CarArtTests(unittest.TestCase):
         px = carart.car_picture_pixels(192, 128, "red")
         self.assertGreater(len(set(px)), 400)
 
-    def test_opponents_have_distinct_car_files_and_paints(self):
+    def test_opponents_have_distinct_car_files(self):
         stems = [car_file for _, _, _, car_file in make_boot_data.OPPONENTS]
         self.assertEqual(len(set(stems)), len(stems))
-        for paint in make_boot_data.OPPONENT_PAINTS:
-            self.assertIn(paint, carart.PAINTS)
-        self.assertGreaterEqual(len(make_boot_data.OPPONENT_PAINTS), len(make_boot_data.OPPONENTS))
+
+
+def luma(p):
+    return 0.3 * p[0] + 0.59 * p[1] + 0.11 * p[2]
+
+
+class VehicleStyleTests(unittest.TestCase):
+    """The test cars are two-door, front and rear differ, and a crash can open
+    or remove the door and show the interior (see carart.py)."""
+
+    def door_mean_luma(self, name, damage):
+        st = carart.STYLES[name]
+        px = carart.car_picture_pixels(192, 128, st["paint"], name, damage)
+        x0, y0, x1, y1 = carart._bbox(st["door"])
+        region = [px[y * 192 + x] for y in range(y0 + 6, y1 - 4) for x in range(x0 + 3, x1 - 3)]
+        return sum(luma(p) for p in region) / len(region)
+
+    def test_two_doors_one_per_side(self):
+        """One long door per side and no glass behind it that a second door
+        could belong to: the quarter glass base ends where the door begins."""
+        for name, st in carart.STYLES.items():
+            self.assertEqual(st["doors"], 1, name)
+            dx0, dy0, dx1, _ = carart._bbox(st["door"])
+            self.assertGreaterEqual(dx1 - dx0, 50, name)       # a 2-door's door is long
+            for quarter in st["quarter"]:
+                for x, y in quarter:
+                    if y >= dy0 - 3:      # the glass's base; its top follows the roof over the door
+                        self.assertLessEqual(x, dx0 + 2, name)
+
+    def test_nose_differs_from_tail(self):
+        """Mirrored about the car's centre, the outline must not match: the
+        old symmetric saloon scored about 2 px."""
+        for name, st in carart.STYLES.items():
+            art = carart.car_picture(192, 128, st["paint"], name)
+            self.assertGreater(carart.silhouette_asymmetry(art), 4.0, name)
+
+    def test_vehicles_differ_from_each_other(self):
+        pics = {n: carart.car_picture_pixels(192, 128, "red", n) for n in carart.STYLES}
+        names = sorted(pics)
+        for i, a in enumerate(names):
+            for b in names[i + 1:]:
+                differing = sum(1 for p, q in zip(pics[a], pics[b]) if p != q)
+                self.assertGreater(differing, 192 * 128 * 0.10, (a, b))
+
+    def test_door_states_expose_the_interior(self):
+        """Intact: bright paint in the door area. Ajar: part of it is dark
+        interior. Detached: the whole doorway is dark interior, and the door
+        lies on the ground at the tail (bright pixels on the floor strip)."""
+        for name, st in carart.STYLES.items():
+            intact = self.door_mean_luma(name, "intact")
+            ajar = self.door_mean_luma(name, "ajar")
+            detached = self.door_mean_luma(name, "detached")
+            self.assertLess(detached, intact * 0.65, name)
+            self.assertLess(detached, ajar, name)
+            self.assertLess(ajar, intact, name)
+
+            def floor_door(damage):
+                px = carart.car_picture_pixels(192, 128, st["paint"], name, damage)
+                return sum(1 for y in range(114, 128) for x in range(3, 66) if luma(px[y * 192 + x]) > 100)
+
+            self.assertEqual(floor_door("intact"), 0, name)
+            self.assertGreater(floor_door("detached"), 100, name)
+
+    def test_unknown_damage_state_is_rejected(self):
+        with self.assertRaises(ValueError):
+            carart.car_picture_pixels(192, 128, "red", "coupe", "exploded")
+
+    def test_contact_sheet_is_a_png(self):
+        png = carart.contact_sheet(scale=1)
+        self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+        w, h = struct.unpack(">II", png[16:24])
+        self.assertEqual((w, h), (192 * len(carart.DOOR_DAMAGE_STATES), 128 * len(carart.STYLES)))
+
+    def test_new_art_vehicles_use_distinct_carart_styles(self):
+        """COUPE / HATCHBACK / FLATBED are extra vehicles with menu_style set; the
+        older TESTCAR / PICKUP / OFFROAD / LORRY keep the flat menu drawing."""
+        styled = [v for v in make_boot_data.VEHICLES if v.get("menu_style")]
+        plain = [v for v in make_boot_data.VEHICLES if not v.get("menu_style")]
+        self.assertEqual({v["name"] for v in plain}, {"TESTCAR", "PICKUP", "OFFROAD", "LORRY"})
+        self.assertEqual({v["name"] for v in styled}, {"COUPE", "HATCHBACK", "FLATBED"})
+        styles = [v["menu_style"] for v in styled]
+        self.assertEqual(len(set(styles)), len(styles))
+        for v in styled:
+            self.assertIn(v["menu_style"], carart.STYLES)
+            self.assertIn(v["menu_paint"], carart.PAINTS)
+        stems = {car_file for _, _, _, car_file in make_boot_data.OPPONENTS}
+        for v in styled:
+            self.assertIn(v["name"] + ".TXT", stems)
 
 
 class CrushSettingsTests(unittest.TestCase):
