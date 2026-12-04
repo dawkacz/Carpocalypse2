@@ -217,6 +217,7 @@ if(NOT CARPOCALYPSE2_MATCHING)
     c2_add_test_suite(replay)
     c2_add_test_suite(controls ASM asm_controls_leaves.c)
     c2_add_test_suite(hud ASM asm_hud_leaves.c)
+    c2_add_test_suite(frontend)
     c2_add_test_suite(s3 OPTIONAL_ASM asm_wave4_f_s3.c C2_HAVE_ASM_WAVE4_F_S3)
     c2_add_test_suite(math_util ASM asm_trig.c asm_brender_math.c
         OPTIONAL_ASM asm_utility_leaves.c C2_HAVE_ASM_UTILITY_LEAVES asm_wave4_f_math.c C2_HAVE_ASM_WAVE4_F_MATH)

@@ -512,6 +512,13 @@ void C2_HOOK_FASTCALL NetworkJoinUpdateScroller(tFrontend_spec* pFrontend) {
     FuckWithWidths(pFrontend);
 }
 
+/* Returns 1 if pKey (PDAnyKeyDown's result: an engine key code, or -1 for
+ * none) should end mouse mode in a menu handler: any key except code 4.
+ * The other front-end handlers write the same test inline. */
+int C2_HOOK_FASTCALL FRONTEND_KeyEndsMouseMode(int pKey) {
+    return pKey != -1 && pKey != 4;
+}
+
 // FUNCTION: CARMA2_HW 0x00469320
 int C2_NAKED C2_HOOK_FASTCALL FRONTEND_NetworkJoinMenuHandler(tFrontend_spec* pFrontend) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -535,7 +542,11 @@ int C2_NAKED C2_HOOK_FASTCALL FRONTEND_NetworkJoinMenuHandler(tFrontend_spec* pF
         PollKeys();
         EdgeTriggerModeOff();
         key_down = PDAnyKeyDown();
-        if (key_down == -1 && key_down != 4) {
+        /* A key press (other than code 4) hands control back to the
+         * keyboard. The port had `key_down == -1` here, which switched the
+         * mouse off on every frame without a key, so clicks never reached
+         * the menu; the original (asm below) skips on -1 and on 4. */
+        if (FRONTEND_KeyEndsMouseMode(key_down)) {
             gMouse_in_use = 0;
             ResetInterfaceTimeout();
         }
