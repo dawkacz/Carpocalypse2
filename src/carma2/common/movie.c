@@ -105,8 +105,31 @@ char gDefault_quick_time_compressor[] = "animation";
 
 // FreeOffQTshite
 
+/*
+ * Finishes the current recording: shows the "post processing" message, writes the closing banner frames and
+ * closes the movie output.  Does nothing unless a recording is in progress (state 4), exactly like the original
+ * MovieStopRecordingIfNecessary at 0x004e1a20, which this implements for non-matching builds.  Always returns 1.
+ *
+ * Original: after the banner it ended the QuickTime image sequence and media edits, inserted the media into
+ * the track, flattened the movie into `<stem><counter>.MOV` and deleted the temporary movie file.  Here the PNG
+ * sequence was already written frame by frame, so closing the writer (MovieFinishOutput) is all that is left.
+ * The matching build does this work in MovieStopRecordingIfNecessary's asm and never calls this function.
+ */
 int C2_HOOK_FASTCALL MovieStopRecordingAndSave(void) {
-    // Implementation should be in video.c
+#ifndef CARPOCALYPSE2_MATCHING
+    if (gNext_replay_record_state != 4) {
+        return 1;
+    }
+    ShowStatusMessage(eMiscString_post_processing, eMiscString_please_wait);
+    /* State 20 makes MovieRecordFrame ignore the frames rendered here, so they are not captured. */
+    gNext_replay_record_state = 20;
+    RenderAFrame(1);
+    RenderAFrame(1);
+    gNext_replay_record_state = 5;
+    WriteBannerFrame();
+    gNext_replay_record_state = 0;
+    MovieFinishOutput();
+#endif
     return 1;
 }
 
@@ -150,6 +173,13 @@ void C2_HOOK_CDECL InitQuickTimeStuff(void) {
     OSErr err;
 
     gQuickTime_initialized = 0;
+#ifndef CARPOCALYPSE2_MATCHING
+    /* Movie recording no longer needs QuickTime: non-matching builds always have the portable PNG encoder
+     * (moviewriter.c), whereas external/dummyqt's InitializeQTML only ever reports failure, which used to
+     * leave the Action Replay record button permanently disabled. */
+    (void)err;
+    gQuickTime_initialized = 1;
+#else
     err = InitializeQTML(0);
     if (err == noErr) {
         err = EnterMovies();
@@ -157,6 +187,7 @@ void C2_HOOK_CDECL InitQuickTimeStuff(void) {
             gQuickTime_initialized = 1;
         }
     }
+#endif
     gQuick_time_temp_path[0] = '\0';
     gQuick_time_movie_path_stub[0] = '\0';
     gQuick_time_banner_texture_name[0] = '\0';

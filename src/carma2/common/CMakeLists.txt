@@ -179,6 +179,8 @@ add_library(c2_common STATIC
     menuoptions.h
     movie.c
     movie.h
+    moviewriter.c
+    moviewriter.h
     netgame.c
     netgame.h
     network.c
