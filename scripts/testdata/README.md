@@ -72,6 +72,9 @@ Things worth knowing when extending it:
   RGBA_4444 textures, so their 16-bit files are written as ARGB4444 (`DataTree.image(..., argb4444=True)`),
   not RGB565.
 - **Clicking.** The front end shrinks each item's hit box to its text, so click on the label itself.
+- **Backdrop panels** (`MENUMODELS.TXT`) are kept off screen. The engine draws them in black behind the
+  menu and expects blending to make them translucent. The software renderer draws them opaque, which
+  hides the dark item plates and slider tracks.
 - **Text colours are applied twice.** A poly font slot's FontCol colour tints the glyph texels and then
   the text quads' vertex colours, so the screen shows tint²/255. `POLY_FONT_COLOURS` holds the colours
   meant for the screen and `font_tint` stores their square roots.

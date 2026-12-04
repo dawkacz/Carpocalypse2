@@ -805,6 +805,14 @@ def gen_interface_strings(t):
 # Backdrop panel models per morph set; index 0 means "no panel", so slot 0
 # is never drawn but is still loaded (gFrontend_[ABC]_models).
 MENU_MODEL_SETS = (("A", 13), ("B", 11), ("C", 6))
+# Model-space x of the panels' left edge. LoadMenuModels (interface.c) puts
+# the panel actors (gFrontend_backdrop_actors) at x = 300 + 1.25 * model x
+# behind the menu, and FRONTEND_Setup2D gives them a black material that
+# relies on blending to be translucent. The
+# software renderer draws them opaque, which covers the dark item plates
+# and slider tracks, so this data places them past the right edge of the
+# 640-px screen (300 + 1.25 * 400 = 800) instead.
+MENU_PANEL_X = 400.0
 
 
 # Backdrop colours: a dark slate gradient (top, bottom), a faint 32-px grid
@@ -859,9 +867,9 @@ def gen_frontend(t):
     * PIXELMAP/64by64.tif: placeholder for the car/driver picture slots 1-7
       (placeholder_pixels).
     * INTRFACE/MENUIMAGES.TXT: extra button images (none).
-    * INTRFACE/MENUMODELS.TXT + <set><n>.DAT: translucent backdrop panels.
-      Menus morph vertex-by-vertex between panels (Morph_Initialise), so all
-      panels share one topology (a quad) and differ only in height.
+    * INTRFACE/MENUMODELS.TXT + <set><n>.DAT: the backdrop panels the menus
+      morph between (Morph_Initialise, vertex by vertex, so all share one
+      topology: a quad). They are kept off screen (MENU_PANEL_X).
     * INTRFACE/BACKDROP/TESTBACK/: the full-screen 640x480 backdrop.
     * INTRFACE/<name>.TXT: one layout per menu (menus.py)."""
     for d in GRAF_DIRS:
@@ -872,11 +880,11 @@ def gen_frontend(t):
         lines.append(v(count, "number of %s models" % set_name))
         for n in range(count):
             model = "%s%02d" % (set_name, n)
-            # A thin vertical divider between the menu's two columns: the
-            # panel material asks for blending, which the software renderer
-            # ignores, so a large panel would hide the menu behind black.
-            half_w, half_h = 2.0, 120.0 + 8 * n
-            verts = [(-half_w, -half_h, 0.0), (-half_w, half_h, 0.0), (half_w, half_h, 0.0), (half_w, -half_h, 0.0)]
+            # Kept out of view (see MENU_PANEL_X). Real quads, not zero-area
+            # ones, so the renderer never sees a degenerate face; heights
+            # differ per index only so morphs still have something to move.
+            x0, x1, half_h = MENU_PANEL_X, MENU_PANEL_X + 16.0, 120.0 + 8 * n
+            verts = [(x0, -half_h, 0.0), (x0, half_h, 0.0), (x1, half_h, 0.0), (x1, -half_h, 0.0)]
             t.binary("INTRFACE/%s.DAT" % model, brfile.model_file([
                 dict(name=model, vertices=verts, faces=[(0, 1, 2), (0, 2, 3)])]))
             lines.append(model)
