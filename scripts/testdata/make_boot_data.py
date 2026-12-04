@@ -24,6 +24,7 @@ import argparse
 import math
 import os
 import shutil
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -34,6 +35,7 @@ import glyphs  # noqa: E402
 import hud  # noqa: E402
 import menus  # noqa: E402
 import palette  # noqa: E402
+import sounds  # noqa: E402
 import track  # noqa: E402
 
 
@@ -131,14 +133,15 @@ def bunch(single3, network, comment):
     ]
 
 
-def empty_smashable_connotations(label):
-    """Lines for a smashable 'connotations' block with no effects at all
-    (ReadPowerupSmashable in powerups.c): zero sounds, zero shrapnel, no
+def empty_smashable_connotations(label, sound_ids=()):
+    """Lines for a smashable 'connotations' block with no visual effects at all
+    (ReadPowerupSmashable in powerups.c): ``sound_ids`` sounds, zero shrapnel, no
     explosion, no slick, no cuboid activations, no side effects, no
     extension flags, no room turn-on, no award, no variable changes."""
     return [
         "// " + label,
-        v(0, "number of sounds"),
+        v(len(sound_ids), "number of sounds"),
+    ] + [v(i, "sound id") for i in sound_ids] + [
         v(0, "number of shrapnel types"),
         v(0, "number of explosion groups"),
         v("none", "slick material"),
@@ -204,8 +207,8 @@ def gen_general(t):
         v(0, "camera effect index"),
         v(0, "sky colour"),
         v("none", "windscreen material"),
-        v(0, "entry noise"),
-        v(0, "exit noise"),
+        v(sounds.VOLUME_ENTRY, "entry noise"),
+        v(sounds.VOLUME_EXIT, "exit noise"),
         v(0, "engine noise index"),
         v(0, "material index"),
     ]
@@ -247,16 +250,108 @@ def gen_general(t):
         v(1.0, "mine mass"),
         "// wasted explosion (ReadExplosionInfo)",
         v(0, "percentage chance of car exploding"),
-        v(0, "sound id"),
+        v(sounds.EXPLOSION, "sound id"),
         v("EXPLODE.PIX", "pixelmap directory (COMMON/EXPLODE)"),
         v(0, "number of explosion groups"),
     ]
-    lines += empty_smashable_connotations("powerup pickup smashable")
-    lines += empty_smashable_connotations("powerup respawn smashable")
+    lines += empty_smashable_connotations("powerup pickup smashable", [sounds.POWERUP_PICKUP])
+    lines += empty_smashable_connotations("powerup respawn smashable", [sounds.POWERUP_RESPAWN])
     i = lines.index("@@CRUSH_SETTINGS@@")
     lines[i:i + 1] = crush_settings_block()
     t.text("GENERAL.TXT", lines)
     t.mkdir("COMMON/EXPLODE")
+
+
+def sound_entry(snd):
+    """SOUND.TXT lines for one WAV effect (S3SoundBankReadEntry, s3/audio.c).
+
+    One field per line, in this order: sample id; "type,flags" (0 = wav,
+    flags 0 = load on first use); file name (the reader prefixes
+    DATA/SOUND/); priority; repeat rate (1 = once, 0 = loop until stopped);
+    "minvol,maxvol" (0..255; min == max means no randomisation, and -1 would
+    select the default 128); "minpitch,maxpitch" and "minspeed,maxspeed"
+    ratios (0 = unscaled); special FX index; number of low-memory
+    alternatives. The reader skips lines that do not start with a letter,
+    digit or '-', so the '//' line is a comment. Trailing text after a value
+    is not guaranteed to be skipped, so comments stand on their own line."""
+    return [
+        "// %s" % snd.role,
+        str(snd.sound_id),
+        "0,0",
+        snd.filename,
+        str(snd.priority),
+        "0" if snd.loop else "1",
+        "%d,%d" % (snd.volume, snd.volume),
+        "%g,%g" % snd.pitch,
+        "0,0",
+        "0",
+        "0",
+    ]
+
+
+def cda_entry(sound_id, track):
+    """SOUND.TXT lines for a CD-audio (music) id: type 2, whose 'file name' is
+    the track number; the SDL3 port plays <cwd>/MUSIC/Track<NN>.ogg
+    (PDS3PlayCDAChannel in sdl3_audio.c)."""
+    return ["// music: MUSIC/Track%02d.ogg" % track, str(sound_id), "2,0", str(track), "5", "1", "200,200", "0,0", "0,0", "0", "0"]
+
+
+def have_ogg_encoder():
+    """Name of an available Ogg Vorbis encoder command, or None."""
+    for exe in ("ffmpeg", "oggenc"):
+        if shutil.which(exe):
+            return exe
+    return None
+
+
+def gen_sound(t):
+    """DATA/SOUND: the soundbank and its synthesised WAVs (sounds.py), plus
+    MUSIC/Track*.ogg next to DATA when an Ogg encoder is installed.
+
+    InitSound (sound.c) calls S3Init with DATA/SOUND/SOUND.TXT; without that
+    file the whole audio engine stays off and the game is silent. Every id
+    the C code hard-codes or the generated data files reference has an
+    entry, so no LoadSingleSound lookup or on-demand sample load fails.
+    SOUND.TXT is plain text, one S3SoundBankReadEntry record per sound;
+    WAVs are mono 16-bit PCM at 22050 Hz. Music uses CDA entries, which
+    resolve to MUSIC/Track<NN>.ogg in the working directory (outside DATA/),
+    skipped with a note when neither ffmpeg nor oggenc is available."""
+    lines = ["// Synthesised test soundbank: see scripts/testdata/sounds.py"]
+    t.mkdir("SOUND")
+    for snd in sounds.build_catalogue():
+        sounds.write_wav(t.path("SOUND/" + snd.filename), snd.render())
+        lines += sound_entry(snd)
+    for sound_id, track in sorted(sounds.MUSIC_TRACKS.items()):
+        lines += cda_entry(sound_id, track)
+    t.text("SOUND/SOUND.TXT", lines)
+    gen_music(t)
+
+
+def gen_music(t):
+    """Render MUSIC/Track02..Track08.ogg beside DATA/ (outside DATA/ by design
+    of the CDA player) with ffmpeg or oggenc; prints a note and skips when
+    neither is installed."""
+    encoder = have_ogg_encoder()
+    music_dir = os.path.join(os.path.dirname(t.root), "MUSIC")
+    if encoder is None:
+        print("note: no ffmpeg/oggenc found, MUSIC/Track*.ogg not written (CDA music stays silent)", file=sys.stderr)
+        return
+    os.makedirs(music_dir, exist_ok=True)
+    for track in sorted(set(sounds.MUSIC_TRACKS.values())):
+        wav = os.path.join(music_dir, "Track%02d.wav" % track)
+        ogg = os.path.join(music_dir, "Track%02d.ogg" % track)
+        sounds.write_wav(wav, sounds.music_track(track))
+        if encoder == "ffmpeg":
+            cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-c:a", "libvorbis", "-q:a", "3", ogg]
+        else:
+            cmd = ["oggenc", "-Q", "-q", "3", "-o", ogg, wav]
+        try:
+            subprocess.run(cmd, check=True)
+        except (subprocess.CalledProcessError, OSError) as e:
+            print("note: %s could not encode Ogg Vorbis (%s); CDA music stays silent" % (encoder, e), file=sys.stderr)
+            os.remove(wav)
+            return
+        os.remove(wav)
 
 
 def gen_prog_act(t):
@@ -1366,7 +1461,16 @@ def gen_track(t):
         v("0,0,0", "depth cue colour"),
         v(0, "default engine noise"),
         v(0, "number of special volumes"),
-        v(0, "number of sound generators"),
+        v(2, "number of sound generators (ReadSoundGenerators, sound.c)"),
+        "POINT", v("%.1f,1.0,%.1f" % (TRACK_START[0] + 2.0, TRACK_START[2] - 4.0), "generator 0: position"),
+        "RANDOM", v("3.0,8.0", "random gap between sounds (seconds)"),
+        v(20, "max deviation percent"),
+        v(2, "number of sound alternatives"),
+        v(sounds.AMBIENT_DRIP, "sound id"), v(sounds.AMBIENT_BIRDS, "sound id"),
+        "POINT", v("0.0,1.0,0.0", "generator 1: position (track centre)"),
+        "CONTINUOUS", v(0, "max deviation percent"),
+        v(1, "number of sound alternatives"),
+        v(sounds.AMBIENT_WIND, "sound id"),
         v("none", "default windscreen"),
         v("none", "windscreen in darkness"),
         v("none", "windscreen in fog"),
@@ -1631,7 +1735,8 @@ def car_text(spec):
         v("0,%.3f,0,40" % (y1 * 0.65), "mirror camera offset, viewing angle"),
         v("none,none,none,none", "pratcam border images"),
         "END OF DRIVABLE STUFF",
-        v("0,0,0", "engine noise: normal, enclosed, underwater"),
+        v("%d,%d,%d" % (sounds.ENGINE_NORMAL, sounds.ENGINE_ENCLOSED, sounds.ENGINE_UNDERWATER),
+          "engine noise: normal, enclosed, underwater"),
         v("stealworthy", "can be stolen"),
     ]
     for side in ("top", "bottom", "left", "right", "front", "rear"):
@@ -1926,7 +2031,7 @@ def gen_ped_character(t):
     - PEEPS/TESTPED/: the bone models and materials, bulk loaded, and
       TESTPED.TXT, the personality: form, moves file, bone models and joint
       points, bounding box, centre of mass, sound file, jump height.
-    - SOUND/TESTPED.TXT: no sounds for any of the 11 sound slots."""
+    - SOUND/TESTPED.TXT: two voice/splat sounds (sounds.py) for each of the 11 sound slots."""
     form = [
         v(4, "max simple physicing at once"),
         v(2, "max boned physicing at once"),
@@ -1984,7 +2089,11 @@ def gen_ped_character(t):
         "JUMPHEIGHT", v(0.05, "jump height"),
     ]
     t.text(d + "/%s.TXT" % PED_NAME, peep)
-    t.text("PEDS/SOUND/%s.TXT" % PED_NAME, [v(0, "sounds in slot %d" % i) for i in range(11)])
+    ped_sounds = []
+    for i in range(sounds.PED_SLOT_COUNT):
+        ped_sounds += [v(2, "sounds in slot %d" % i)]
+        ped_sounds += [v(sounds.PED_SLOT_FIRST + 2 * i + k, "sound id") for k in range(2)]
+    t.text("PEDS/SOUND/%s.TXT" % PED_NAME, ped_sounds)
 
 
 def gen_peds(t):
@@ -2374,6 +2483,7 @@ GENERATORS = [
     gen_frontend,
     gen_credits,
     gen_car_images,
+    gen_sound,
 ]
 
 

@@ -83,7 +83,7 @@ fatal error. It can also save a screenshot (this needs `xwd` and ImageMagick):
 scripts/testdata/smoke_test.sh build/carpocalypse2 15 menu.png
 ```
 
-Generation takes about two seconds and writes about 11 MB, so the output is not committed.
+Generation takes about a dozen seconds (most of it synthesising audio) and writes about 20 MB, so the output is not committed.
 
 ## Where the content comes from
 
@@ -215,6 +215,30 @@ Things worth knowing when extending it:
   empty glyph would measure 1 px wide, while a missing one advances by the blank width. Word wrap
   measures lines without the inter-character spacing, so wrapped boxes are narrowed
   (`menus.wrap_width`).
+- **Sound** (`sounds.py`, `gen_sound`). Without `DATA/SOUND/SOUND.TXT`, `InitSound` leaves the S3 audio
+  engine off and the game is completely silent, so the generator writes a soundbank and a WAV for every
+  id the game can ask for: the ids hard-coded in C (UI, crunches, scrapes, skids, siren, explosion,
+  countdown and announcer, powerups), plus the ones the generated data files reference (car engine
+  noises `5100..5102` in `CARS/*.TXT`, `PEDS/SOUND/TESTPED.TXT` voice slots `6000..6021`, the wasted-car
+  explosion and powerup pickup/respawn ids in `GENERAL.TXT`, the underwater special volume splashes
+  `5300/5301`, and the two ambient sound generators in `TESTTRK` that play drips, birds and wind).
+  - Every sample is synthesised from sine/saw/noise oscillators, resonant filters and envelopes with fixed
+    seeds (mono, 16-bit, 22050 Hz), so the output is reproducible and copyright-free. They are stand-ins:
+    they only suggest the sound's role. Real audio drops in by replacing the WAV (same name) or editing the
+    file name in `SOUND.TXT`.
+  - `SOUND.TXT` has one record per sound, one field per line: id; `type,flags`; file; priority; repeat
+    rate (0 loops, 1 once); `minvol,maxvol` (0..255, min == max means no randomisation; `-1` would pick
+    128); pitch ratios; speed ratios; effects index; low-memory alternatives. Comments must be whole
+    lines. Preload (`flags` bit 0) is off, so a missing sample only matters when that sound plays.
+  - Music uses CDA ids `9600..9607`, which the SDL3 port maps to `MUSIC/Track<NN>.ogg` in the working
+    directory (not inside `DATA/`). `gen_music` renders seven short chiptune loops (`Track02..Track08`)
+    when `ffmpeg` (libvorbis) or `oggenc` is installed, and prints a note and skips them otherwise.
+  - `python3 scripts/testdata/sounds.py` checks the catalogue against the `eSoundId_*` enum and the known
+    hard-coded ids; `smoke_test.sh` runs it first. When code starts using a new id, add it to
+    `build_catalogue` (and to `HARD_CODED_IDS` if it is not in the enum).
+  - To hear or capture the game's audio headlessly, run with `SDL_AUDIO_DRIVER=disk` (writes
+    `sdlaudio.raw`, S16 stereo 44.1 kHz, in the working directory). Without the soundbank the device is
+    never opened.
 
 ## Test vehicles: menu art and crush
 
