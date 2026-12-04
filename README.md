@@ -51,6 +51,21 @@ Debug-signed builds can only be replaced with `adb install -r` while the
 signature still matches — reinstalling over a future release-signed build
 requires uninstalling first.
 
+### Action Replay movies
+
+The record button in Action Replay saves the replay as a QuickTime movie,
+`MOVIE000.MOV`, `MOVIE001.MOV`, ... in the game directory (or under the
+`QuickTimeMoviePathStub` set in `OPTIONS.TXT`), like the original game did.
+The port writes the files itself through SDL3, with no QuickTime install
+needed. The video is 16-bit and lossless at about 18 fps, using the QuickTime
+Animation codec by default or uncompressed video for `QuickTimeCompressor raw`.
+There is no sound. VLC, mpv, ffmpeg and QuickTime play the files. To convert
+one to MP4:
+
+   ```
+   ffmpeg -i MOVIE000.MOV -c:v libx264 -pix_fmt yuv420p MOVIE000.mp4
+   ```
+
 ## Build requirements
 
 - SDL3

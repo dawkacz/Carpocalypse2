@@ -36,9 +36,13 @@ void C2_HOOK_FASTCALL TidyMovieARDisplay(void);
 void C2_HOOK_FASTCALL FreeOffQTshite(void);
 
 #ifndef CARPOCALYPSE2_MATCHING
-/* Closes the PNG sequence of the current recording (if any) and advances the movie counter when it wrote at
+/* Completes the `.MOV` file of the current recording (if any) and advances the movie counter when it wrote at
  * least one frame.  Idempotent.  Non-matching builds only; see the portable movie notes in video.c. */
 void C2_HOOK_FASTCALL MovieFinishOutput(void);
+
+/* Number of frames written to the movie being recorded (banner frames included), or 0 when no movie is open.
+ * Non-matching builds only. */
+int C2_HOOK_FASTCALL MovieOutputFrameCount(void);
 #endif
 
 int C2_HOOK_FASTCALL MovieStopRecordingAndSave(void);
