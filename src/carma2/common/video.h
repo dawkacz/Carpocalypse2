@@ -26,13 +26,20 @@ void C2_HOOK_CDECL InitQuickTimeStuff(void);
 
 void C2_HOOK_FASTCALL KillStatusMessage(void);
 
-void C2_HOOK_FASTCALL WriteBannerFrame(void);
+/* Writes the Action Replay banner frames; returns 0 on success (or when there is no banner), non-zero on error. */
+int C2_HOOK_FASTCALL WriteBannerFrame(void);
 
 void C2_HOOK_FASTCALL ShowStatusMessage(int msg1, int msg2);
 
 void C2_HOOK_FASTCALL TidyMovieARDisplay(void);
 
 void C2_HOOK_FASTCALL FreeOffQTshite(void);
+
+#ifndef CARPOCALYPSE2_MATCHING
+/* Closes the PNG sequence of the current recording (if any) and advances the movie counter when it wrote at
+ * least one frame.  Idempotent.  Non-matching builds only; see the portable movie notes in video.c. */
+void C2_HOOK_FASTCALL MovieFinishOutput(void);
+#endif
 
 int C2_HOOK_FASTCALL MovieStopRecordingAndSave(void);
 
