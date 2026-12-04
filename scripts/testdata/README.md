@@ -180,6 +180,30 @@ Things worth knowing when extending it:
   image (`TESTMAP`, 640x480) covers the whole track at `MAP_SCALE` pixels per unit. Its screen
   position comes from `OPTIONS.TXT` (`HeadupMapX/Y/W/H`). Without that file the engine puts it at
   (228, 150), in the middle of the view.
+- **Perimeter blockers** (`add_perimeter` in `make_boot_data.py`). The test map's ground is a flat
+  square with an edge a car would fall off, so a square ring of scenery closes it, in rings measured
+  as `max(|x|, |z|)` from the centre (all part of `GROUND.DAT`, so cars collide with it):
+  - **Woods** (`WOODS_INNER`..`WALL_INNER`, 27..28): two staggered rows of 4-sided pine pyramids on
+    `FOREST.MAT` ground. They slow a car and read as the edge of the map; the rows leave no gap a car
+    can drive through, except beside a house (a house's own box fills it).
+  - **Cliff** (`WALL_INNER`..`WALL_OUTER`, 28..32): solid rock boxes `WALL_HEIGHT` (1.5 units, 10 m)
+    high, built from pieces of at most `WALL_SEGMENT` because the renderer drops huge polygons. It
+    reaches past the ground's edge (30), so no drivable ground lies behind it. This is the part that
+    actually stops a car; the woods and peaks are extra.
+  - **Mountains**: snow-capped pyramids (`ROCK.MAT`, `SNOW.MAT`) standing on the cliff, up to 3.9
+    units, so the ring reads as a mountain range and a car thrown by a crash cannot clear it.
+  - Rock and forest ground tiles are not `GRASS2.MAT`, so peds never spawn in the thicket or under the
+    mountains. The minimap image paints both rings, and the whole perimeter stays inside it.
+  - The five checkpoint gates from `track.py` stay across the road (unchanged); driving around them off
+    the map is blocked by the cliff. The start grid, path graph, props, shops and barns are unchanged.
+    Shops sit near ring 26.8, so their footprints reach into the woods band; pines leave a gap there
+    (the shed and then the cliff fill it), the same way they do beside a house.
+  - `src/carma2/tests/testdata_boundary_tests.py` (ctest `testdata_boundary_tests`) checks that the cliff
+    is gap-free at every height, thick, tall and past the ground's edge, that the woods leave no straight
+    gap (except beside houses/sheds), that gameplay stays inside the cliff, and that every gate stays
+    inside the woods.
+  - To check the cliff alone in game, run with `perimeter_pines` returning an empty list (see the
+    validation notes in the PR); a full-speed car stops at ring 27.7, half a car length short of the cliff face.
 - **Text colours are applied twice.** A poly font slot's FontCol colour tints the glyph texels and then
   the text quads' vertex colours, so the screen shows tint²/255. `POLY_FONT_COLOURS` holds the colours
   meant for the screen and `font_tint` stores their square roots.
