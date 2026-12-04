@@ -1881,6 +1881,8 @@ static int C2_HOOK_FASTCALL CheckPipeCarState(tPipe_chunk* pChunk, int pChunk_co
 // FUNCTION: CARMA2_HW 0x004c6c90
 int C2_HOOK_FASTCALL GetPipeCarStateAtTime(tS32 pOffset, tS32* pMode, br_scalar* pTowards, uintptr_t* pData, tS32* pTime) {
     tU8* temp_ptr;
+    /* Declared at function scope: the matching build uses MSVC 5 (C89), which rejects mid-block declarations. */
+    tU8* data;
 
     temp_ptr = ARGetPipePlayPtr();
     gTrigger_time = 0;
@@ -1894,7 +1896,7 @@ int C2_HOOK_FASTCALL GetPipeCarStateAtTime(tS32 pOffset, tS32* pMode, br_scalar*
         *pTime = gTrigger_time - GetTotalTime();
         /* The subchunk starts with the uintptr_t owner (the mode), so the data follows at sizeof(uintptr_t):
          * the x86 +4 / +8 / +0xc offsets below are data + 0 / 4 / 8. */
-        tU8* data = gPipe_car_state_chunk + sizeof(uintptr_t);
+        data = gPipe_car_state_chunk + sizeof(uintptr_t);
 
         *pMode = *(tS32*)gPipe_car_state_chunk;
         *pTowards = *(br_scalar*)(data + 0);
