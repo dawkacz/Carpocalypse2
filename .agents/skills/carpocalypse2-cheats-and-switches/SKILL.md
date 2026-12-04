@@ -70,11 +70,13 @@ Fixing only the table lets Options-mode number keys run, and leaves the player s
 | Argument | Effect |
 | --- | --- |
 | `-NOCUTSCENE`, `-NOCUTSCENES` | Skip cutscenes |
+| `-NOSOUND` | Silent test mode: sets `gSound_override`, so `InitSound` never runs `S3Init` and all audio (cars, SFX, pedestrians, ambient, driver/info, music) is off; also skips cutscenes |
 | `-ZOMBIE`, `-BLOOD`, `-ALIEN` | Alternate pedestrian folders |
 | `-AFE` | Alternate spark colors |
 
 | Variable | Effect |
 | --- | --- |
+| `C2_NO_SOUND=1` | Same as `-NOSOUND` (SDL3 and Win32: read by `ConfigureNoSoundTestMode` in `InitSound`; `0`, `false`, `off`, `no` and empty leave sound on) |
 | `CARMA2_TEST_TRACK` | Load one track, draw a frame, quit |
 | `CARMA2_TRACK` | Track for that harness; default `NEWCITY2.TWT` |
 | `C2_RENDERER` | `sdl3gpu` (default), `gl` / `opengl`, or `software` |

@@ -1285,6 +1285,107 @@ static void test_drs3_dispatch(void) {
     gSound_enabled = saved_enabled;
 }
 
+/* Sets (pValue != NULL) or removes (NULL) an environment variable portably for the no-sound tests. */
+static void set_env(const char* pName, const char* pValue) {
+#if defined(_WIN32)
+    _putenv_s(pName, pValue != NULL ? pValue : "");
+#else
+    if (pValue != NULL) {
+        setenv(pName, pValue, 1);
+    } else {
+        unsetenv(pName);
+    }
+#endif
+}
+
+/* Invariant: only unset, empty, "0", "false", "off" and "no" (any case) leave the no-sound test mode off. */
+static void test_no_sound_value_parsing(void) {
+    ExpectInt("NULL is off", SoundTestModeValueIsOn(NULL), 0);
+    ExpectInt("empty is off", SoundTestModeValueIsOn(""), 0);
+    ExpectInt("0 is off", SoundTestModeValueIsOn("0"), 0);
+    ExpectInt("false is off", SoundTestModeValueIsOn("false"), 0);
+    ExpectInt("FALSE is off", SoundTestModeValueIsOn("FALSE"), 0);
+    ExpectInt("Off is off", SoundTestModeValueIsOn("Off"), 0);
+    ExpectInt("no is off", SoundTestModeValueIsOn("no"), 0);
+    ExpectInt("1 is on", SoundTestModeValueIsOn("1"), 1);
+    ExpectInt("yes is on", SoundTestModeValueIsOn("yes"), 1);
+    ExpectInt("true is on", SoundTestModeValueIsOn("true"), 1);
+    ExpectInt("any other text is on", SoundTestModeValueIsOn("silent"), 1);
+    ExpectInt("prefix of an off word is on", SoundTestModeValueIsOn("of"), 1);
+    ExpectInt("off word with a suffix is on", SoundTestModeValueIsOn("0x"), 1);
+}
+
+/* Invariant: ConfigureNoSoundTestMode raises gSound_override for the switch or C2_NO_SOUND, and never lowers it. */
+static void test_no_sound_configure(void) {
+    int saved_override = gSound_override;
+
+    set_env("C2_NO_SOUND", NULL);
+    gSound_override = 0;
+    ExpectInt("nothing requested", ConfigureNoSoundTestMode(0), 0);
+    ExpectInt("flag untouched", gSound_override, 0);
+
+    set_env("C2_NO_SOUND", "0");
+    ExpectInt("C2_NO_SOUND=0 stays off", ConfigureNoSoundTestMode(0), 0);
+
+    set_env("C2_NO_SOUND", "1");
+    ExpectInt("C2_NO_SOUND=1 mutes", ConfigureNoSoundTestMode(0), 1);
+    ExpectInt("flag raised", gSound_override, 1);
+
+    set_env("C2_NO_SOUND", NULL);
+    ExpectInt("flag is never lowered", ConfigureNoSoundTestMode(0), 1);
+
+    gSound_override = 0;
+    ExpectInt("-NOSOUND switch mutes", ConfigureNoSoundTestMode(1), 1);
+    gSound_override = saved_override;
+}
+
+/* Invariant: with the test mode on, the first InitSound leaves audio unavailable and disabled, creates no outlet
+ * (so no car, effect, pedestrian, driver/info, ambient or music sound can start), and every DRS3 entry point and the
+ * sound toggle stay inert. */
+static void test_no_sound_init_is_silent(void) {
+    int saved_override = gSound_override;
+    int saved_virgin = gVirgin_pass;
+    int saved_available = gSound_available;
+    int saved_enabled = gSound_enabled;
+    int saved_cd_installed = gCD_fully_installed;
+    const char* saved_separator = gDir_separator;
+    tPath_name saved_path;
+
+    memcpy(saved_path, gApplication_path, sizeof(saved_path));
+    strcpy(gApplication_path, "c2_no_sound_test_missing_dir");
+    gDir_separator = "/";
+    set_env("C2_NO_SOUND", NULL);
+    gSound_override = 1;
+    gVirgin_pass = 1;
+    gSound_available = 1;
+    gSound_enabled = 1;
+    InitSound();
+    ExpectInt("sound unavailable", gSound_available, 0);
+    ExpectInt("sound disabled", gSound_enabled, 0);
+    ExpectInt("first pass consumed", gVirgin_pass, 0);
+    ExpectPtr("no driver/info outlet", gDriver_outlet, NULL);
+    ExpectPtr("no music outlet", gMusic_outlet, NULL);
+    ExpectPtr("no engine outlet", gEngine_outlet, NULL);
+    ExpectPtr("no effects outlet", gEffects_outlet, NULL);
+    ExpectPtr("no pedestrian outlet", gPedestrians_outlet, NULL);
+    ExpectInt("DRS3StartSound is inert", (int)DRS3StartSound(NULL, 100), 0);
+    ExpectInt("DRS3StartSound2 is inert", DRS3StartSound2(NULL, 100, 1, 255, 255, 0, 0), 0);
+    ExpectInt("DRS3StartSound3D is inert", DRS3StartSound3D(NULL, 100, NULL, NULL, 1, 255, 0, 0), 0);
+    ExpectInt("DRS3StartCDA is inert", DRS3StartCDA(9999), 0);
+    ToggleSoundEnable();
+    ExpectInt("toggle cannot re-enable sound", gSound_enabled, 0);
+    InitSoundSources();
+    ExpectInt("no sound sources created", gSound_sources_inited, 0);
+
+    gDir_separator = saved_separator;
+    memcpy(gApplication_path, saved_path, sizeof(saved_path));
+    gCD_fully_installed = saved_cd_installed;
+    gSound_enabled = saved_enabled;
+    gSound_available = saved_available;
+    gVirgin_pass = saved_virgin;
+    gSound_override = saved_override;
+}
+
 /* Reads everything written to a tmpfile back as a string (test fixture, <= 1 KiB). */
 static const char* slurp(FILE* f, char* buf, size_t size) {
     size_t n;
@@ -1633,6 +1734,9 @@ static const tC2_test g_tests[] = {
     C2_TEST(outlet_controls),
     C2_TEST(service),
     C2_TEST(drs3_dispatch),
+    C2_TEST(no_sound_value_parsing),
+    C2_TEST(no_sound_configure),
+    C2_TEST(no_sound_init_is_silent),
     C2_TEST(write_out_sound_spec),
 #if defined(_M_IX86) && defined(C2_HAVE_ASM_WAVE4_F_S3)
     C2_TEST(asm_wave4_f_s3),

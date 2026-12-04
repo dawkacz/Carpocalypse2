@@ -50,6 +50,13 @@ extern int C2_HOOK_FASTCALL DRS3StopAllOutletSounds(void);
 
 extern int C2_HOOK_FASTCALL DRS3StopAllOutletSoundsExceptCDA(void);
 
+/* Returns 1 when pValue (an environment variable's text, may be NULL) enables a test switch; 0 for NULL, "", "0", "false", "off", "no". */
+extern int C2_HOOK_FASTCALL SoundTestModeValueIsOn(const char* pValue);
+
+/* Mutes all game audio for test scenarios: sets gSound_override when pSwitch_given (-NOSOUND) or C2_NO_SOUND is on.
+ * Run before GameMain() (SDL3 main) and again from InitSound(). Returns the resulting gSound_override. Also disables cutscenes. */
+extern int C2_HOOK_FASTCALL ConfigureNoSoundTestMode(int pSwitch_given);
+
 extern void C2_HOOK_FASTCALL ToggleSoundEnable(void);
 
 extern void C2_HOOK_FASTCALL SoundService(void);

@@ -18,6 +18,7 @@
 #include "loading.h"
 #include "main.h"
 #include "pedestrn.h"
+#include "sound.h"
 
 extern int carpocalypse2_MenuQuitRequested(void);
 extern void carpocalypse2_RequestQuit(void);
@@ -167,6 +168,7 @@ static int carpocalypse2_EnterAndroidDataDir(void) {
 
 int main(int argc, char *argv[]) {
     int i;
+    int no_sound_switch;
     char *path;
 
 #if defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC)
@@ -177,9 +179,12 @@ int main(int argc, char *argv[]) {
 
     gAFE = 0;
     SetDefaultPedFolderNames();
+    no_sound_switch = 0;
     for (i = 1; i < argc; i++) {
         if (SDL_strcmp(argv[i], "-NOCUTSCENE") == 0 || SDL_strcmp(argv[i], "-NOCUTSCENES") == 0) {
             gNoCutscenes = 1;
+        } else if (SDL_strcmp(argv[i], "-NOSOUND") == 0) {
+            no_sound_switch = 1;
         } else if (SDL_strcmp(argv[i], "-ZOMBIE") == 0) {
             ConfigurePedZombiePaths();
         } else if (SDL_strcmp(argv[i], "-BLOOD") == 0) {
@@ -195,6 +200,9 @@ int main(int argc, char *argv[]) {
             return 1;
         }
     }
+
+    /* -NOSOUND or C2_NO_SOUND=1: silent test mode (see ConfigureNoSoundTestMode). */
+    ConfigureNoSoundTestMode(no_sound_switch);
 
     // Before the first path lookup: on Android this chdirs into the data
     // directory, and SDL_GetCurrentDirectory() below must report where the

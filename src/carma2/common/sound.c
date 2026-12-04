@@ -19,6 +19,9 @@
 
 #include "c2_string.h"
 
+#include <ctype.h>
+#include <stdlib.h>
+
 #include "carpocalypse2_macros.h"
 #include "sound.h"
 
@@ -1394,6 +1397,7 @@ void C2_NAKED C2_HOOK_FASTCALL InitSound(void) {
     if (gVirgin_pass) {
         PathCat(the_path, gApplication_path, "SOUND");
         PathCat(the_path, the_path, "SOUND.TXT");
+        ConfigureNoSoundTestMode(0);
         if (gSound_override) {
             gSound_available = gSound_enabled = 0;
         } else {
@@ -2149,8 +2153,61 @@ int C2_HOOK_FASTCALL DRS3StopAllOutletSoundsExceptCDA(void) {
     }
 }
 
+/*
+ * Decide whether an environment-variable / switch value turns the no-sound test mode on.
+ * pValue: the text of the variable, or NULL when it is not set.
+ * Returns 0 for NULL, "", "0", "false", "off" and "no" (case-insensitive), 1 for anything else.
+ */
+int C2_HOOK_FASTCALL SoundTestModeValueIsOn(const char* pValue) {
+    static const char* const off_values[] = { "0", "false", "off", "no" };
+    size_t i;
+
+    if (pValue == NULL || pValue[0] == '\0') {
+        return 0;
+    }
+    for (i = 0; i < sizeof(off_values) / sizeof(off_values[0]); i++) {
+        const char* a = pValue;
+        const char* b = off_values[i];
+
+        while (*a != '\0' && *b != '\0' && tolower((unsigned char)*a) == *b) {
+            a++;
+            b++;
+        }
+        if (*a == '\0' && *b == '\0') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/*
+ * Test-mode switch for deterministic, silent test scenarios (port addition, not in the original exe).
+ * Sets the original game's own gSound_override flag when pSwitch_given is non-zero (the -NOSOUND command-line
+ * switch) or the C2_NO_SOUND environment variable is on (see SoundTestModeValueIsOn). The flag is never cleared here.
+ *
+ * With gSound_override set, InitSound() skips S3Init() and leaves gSound_available = gSound_enabled = 0, so no
+ * SOUND.TXT is read and no outlet, sample, CD-audio track or sound source is ever created: car engine/skid/crash,
+ * effects, pedestrian, driver/info, ambient (environmental) and music audio are all silent, and every DRS3*
+ * wrapper, SoundService, MungeEngineNoise and InitSoundSources early-out. It also makes PlayFlic skip cutscenes,
+ * because their audio would otherwise play through SmackSoundUseDirectSound. The SDL3 main() calls it before GameMain()
+ * (so -NOSOUND and the cutscene skip apply from the start); the non-matching InitSound() calls it again so the
+ * environment variable also works on builds with another entry point (Win32 WinMain is matching code and untouched).
+ *
+ * Returns the resulting gSound_override value (non-zero when the game will run silent).
+ */
+int C2_HOOK_FASTCALL ConfigureNoSoundTestMode(int pSwitch_given) {
+    if (pSwitch_given || SoundTestModeValueIsOn(getenv("C2_NO_SOUND"))) {
+        gSound_override = 1;
+    }
+    return gSound_override;
+}
+
 // FUNCTION: CARMA2_HW 0x00455a50
 void C2_HOOK_FASTCALL ToggleSoundEnable(void) {
+    /* The F-key / cheat toggles must not switch S3 on when the test mode never initialised it: there are no outlets. */
+    if (gSound_override) {
+        return;
+    }
     if (gSound_enabled) {
         S3StopAllOutletSounds();
         S3Disable();
