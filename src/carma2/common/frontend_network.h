@@ -26,6 +26,11 @@ int C2_HOOK_FASTCALL NetworkJoinMenuOutfunc(tFrontend_spec* pFrontend);
 
 void C2_HOOK_FASTCALL NetworkJoinUpdateScroller(tFrontend_spec* pFrontend);
 
+/* Returns 1 if menu key pKey (an engine key code from PDAnyKeyDown, -1 for
+ * none) switches a front-end menu from mouse to keyboard control: any key
+ * except code 4; 0 otherwise. */
+int C2_HOOK_FASTCALL FRONTEND_KeyEndsMouseMode(int pKey);
+
 int C2_HOOK_FASTCALL FRONTEND_NetworkJoinMenuHandler(tFrontend_spec* pFrontend);
 
 void C2_HOOK_FASTCALL RefreshNetRacesScroller(tFrontend_spec* pFrontend);

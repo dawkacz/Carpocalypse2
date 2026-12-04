@@ -6,6 +6,8 @@
 #include "carpocalypse2_macros.h"
 
 #include "c2_string.h"
+
+#include <stddef.h>
 // GLOBAL: CARMA2_HW 0x006b7818
 int gTimers_stack_size;
 
@@ -134,13 +136,23 @@ void C2_HOOK_FASTCALL Timers_Init(void) {
 #undef LEN_IDENTIFIER
 }
 
+/* The duration slot that the timer's `index` selects. The original addresses it as
+ * gTimers + 4 + (i * 7 + index) * 4 with no bound, and `durations` has one entry, so index 1 lands on the
+ * `index` byte and its padding. Rebase from the struct so the alias stays exact without forming
+ * durations[1], which is an out-of-bounds subscript (UBSan rejects it). */
+#ifndef CARPOCALYPSE2_MATCHING
+static tU32* TimerCurrentDuration(tTimer* pTimer) {
+    return (tU32*)((char*)pTimer + offsetof(tTimer, durations)) + pTimer->index;
+}
+#endif
+
 // FUNCTION: CARMA2_HW 0x00504700
 void C2_NAKED C2_HOOK_FASTCALL Timers_StartFrame(void) {
 #ifndef CARPOCALYPSE2_MATCHING
     int i;
 
     for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gTimers); i++) {
-        gTimers[i].durations[gTimers[i].index] = 0;
+        *TimerCurrentDuration(&gTimers[i]) = 0;
     }
     gTimers[TIMER_OQQ].start_time = PDGetMicroseconds();
     gTimers_frame_start_time = PDGetMicroseconds();
@@ -185,7 +197,7 @@ void C2_NAKED C2_HOOK_FASTCALL Timers_EndFrame(void) {
     if (gTimers_stack_size != 0) {
         PDFatalError("Timers_EndFrame(): Timer stack mismatch.");
     }
-    gTimers[TIMER_OQQ].durations[gTimers[TIMER_OQQ].index] += PDGetMicroseconds() - gTimers[TIMER_OQQ].start_time;
+    *TimerCurrentDuration(&gTimers[TIMER_OQQ]) += PDGetMicroseconds() - gTimers[TIMER_OQQ].start_time;
     gTimers_frame_end_time = PDGetMicroseconds();
     gTimers_frame_count += 1;
     if (!gTimers_enough_samples && gTimers_frame_count > 64) {

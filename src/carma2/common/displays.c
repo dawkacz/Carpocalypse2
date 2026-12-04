@@ -5239,7 +5239,9 @@ int C2_NAKED C2_HOOK_FASTCALL NewTextHeadupSlot2(int pSlot_index, int pFlash_rat
     if (pSlot_index == 4) {
         gLast_centre_headup = time;
     }
-    headup_slot = &gProgram_state.current_car.headup_slots[gProgram_state.cockpit_on][pSlot_index];
+    /* Slot -1 means "no slot": the original still forms (and reads through) the address one slot before the
+     * cockpit's row, so index the flattened [2][20] table rather than [cockpit][-1], which is out of bounds. */
+    headup_slot = &gProgram_state.current_car.headup_slots[0][0] + gProgram_state.cockpit_on * 20 + pSlot_index;
     the_headup = &gHeadups[index];
     the_headup->data.coloured_text_info.coloured_font = &gFonts[-pFont_index];
     if (pSlot_index == 4) {
@@ -5506,7 +5508,8 @@ int C2_HOOK_FASTCALL NewImageHeadupSlot(int pSlot_index, int pFlash_rate, int pL
 
     index = FindAHeadupHoleWoofBarkSoundsABitRude(pSlot_index);
     if (index >= 0) {
-        headup_slot = &gProgram_state.current_car.headup_slots[gProgram_state.cockpit_on][pSlot_index];
+        /* See NewTextHeadupSlot2: slot -1 must index the flattened table, not [cockpit][-1]. */
+        headup_slot = &gProgram_state.current_car.headup_slots[0][0] + gProgram_state.cockpit_on * 20 + pSlot_index;
         the_headup = &gHeadups[index];
         the_headup->type = eHeadup_image;
         the_headup->slot_index = pSlot_index;

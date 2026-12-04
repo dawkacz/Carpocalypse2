@@ -1869,6 +1869,32 @@ void C2_NAKED C2_HOOK_FASTCALL LoadInterfaceFonts(void) {
 
 
 #ifndef CARPOCALYPSE2_MATCHING
+/* See font.h: size of a TWT pack file, or -1 if pF is not one. */
+long C2_HOOK_FASTCALL PolyPixPackFileSize(FILE* pF) {
+    long sz;
+
+    /* A directory opened with fopen (POSIX allows it) fails its first read
+     * with EISDIR; probe one byte before trusting fseek/ftell. */
+    if (fseek(pF, 0, SEEK_SET) != 0 || fgetc(pF) == EOF) {
+        clearerr(pF);
+        return -1;
+    }
+    if (fseek(pF, 0, SEEK_END) != 0) {
+        clearerr(pF);
+        return -1;
+    }
+    sz = ftell(pF);
+    if (fseek(pF, 0, SEEK_SET) != 0) {
+        clearerr(pF);
+        return -1;
+    }
+    /* A TWT archive starts with an 8-byte header (total size, file count). */
+    if (sz < 8) {
+        return -1;
+    }
+    return sz;
+}
+
 /* ==== direct PIXIES.P16 parser (x64-safe) ====
  * The retail BrPixelmapLoadMany chunk walker misparses multi-chunk font
  * archives on 64-bit hosts, so CreatePolyFont sources glyphs from this
@@ -1907,9 +1933,14 @@ static tPolyPixSet* PolyPixGet(const char* the_path) {
 
     f = PFfopen(the_path, "rb"); /* TWT-aware: reads from mounted archive */
     if (f == NULL) return ps;
-    fseek(f, 0, SEEK_END);
-    sz = ftell(f);
-    fseek(f, 0, SEEK_SET);
+    /* Unpacked font directories (no .TWT) reach here with the_path naming a
+     * directory, which POSIX fopen opens happily; its ftell size is garbage.
+     * Leave the set empty so CreatePolyFont falls back to per-glyph files. */
+    sz = PolyPixPackFileSize(f);
+    if (sz < 0) {
+        PFfclose(f);
+        return ps;
+    }
     buf = BrMemAllocate(sz, BR_MEMORY_APPLICATION);
     if (buf == NULL || fread(buf, 1, sz, f) != (size_t)sz) {
         BrMemFree(buf);

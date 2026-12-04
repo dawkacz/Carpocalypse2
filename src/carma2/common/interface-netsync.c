@@ -1,9 +1,10 @@
 #include "interface-netsync.h"
 
 #include "interface.h"
+#include "interface-main.h"
+#include "frontend_netsync.h"
 // GLOBAL: CARMA2_HW 0x0061bad0
 tFrontend_spec gFrontend_NETSYNC = {
-#if 0 // FIXME: enable this
     "NetSync",
     0,
     28,
@@ -47,7 +48,4 @@ tFrontend_spec gFrontend_NETSYNC = {
         { 0xe,      NetSync_Start,  NULL, 1, 17, 18, 0, 0, 0, 0, 1, 1, },
         { 0x15,     NetSync_Abort,  NULL, 1, 17, 18, 0, 0, 0, 0, 1, 1, },
     }
-#else
-    0
-#endif
 };

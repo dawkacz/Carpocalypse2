@@ -1,9 +1,11 @@
 #include "interface-networksummary.h"
 
 #include "interface.h"
+#include "interface-main.h"
+#include "frontend_networksummary.h"
+#include "frontend.h"
 // GLOBAL: CARMA2_HW 0x00627398
 tFrontend_spec gFrontend_NETWORK_SUMMARY = {
-#if 0 // FIXME: enable this
     "NetworkSummary",
     30000,
     80,
@@ -99,7 +101,4 @@ tFrontend_spec gFrontend_NETWORK_SUMMARY = {
         { 0x404, temp, NULL, 0, 17, 18, 0, 0, 0, 0, 0, 1, },
         { 0xb7,  temp, NULL, 1, 17, 18, 0, 0, 0, 0, 1, 1, },
     }
-#else
-    0
-#endif
 };
