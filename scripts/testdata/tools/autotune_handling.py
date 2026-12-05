@@ -273,7 +273,8 @@ def frame_gap(rows):
 def launch_metrics(rows):
     """launch_g: mean acceleration 3 -> 10 m/s (g); tc_end: highest speed at
     which the rear tyres were the limit (drive >= 97% of their grip);
-    rear_grip: the rear tyres' static grip per tonne (m/s^2); spin: share of driving samples with the rear wheels slipping; t20: time
+    rear_grip: the rear tyres' static grip per tonne (m/s^2); spin: share of
+    the 3 -> 10 m/s samples with the rear wheels slipping; t20: time
     to 20 m/s from the first input; brake_g: mean deceleration while
     braking; lock: share of braking samples with locked/slipping wheels."""
     acc = [r for r in rows if r["phase"] == PHASE_ACCEL]
@@ -284,8 +285,11 @@ def launch_metrics(rows):
     m["launch_g"] = (10.0 - 3.0) / (t10 - t3) / G if t3 is not None and t10 is not None and t10 > t3 else float("nan")
     limited = [r["v_fwd"] for r in acc if r["max_force_rear"] > 0 and r["acc_force"] >= 0.97 * r["max_force_rear"]]
     m["tc_end"] = max(limited) if limited else 0.0
-    moving = [r for r in acc if r["v_fwd"] > 1.0]
-    m["spin"] = sum(1 for r in moving if int(r["wheel_slip"]) & 2) / max(1, len(moving))
+    # Only the launch_g window counts: the rear wheels also slip for a few
+    # tenths of a second off the line and just after a gear change, which
+    # does not make launch_g grip-limited; spinning through the window does.
+    window = [r for r in acc if 3.0 <= r["v_fwd"] <= 10.0]
+    m["spin"] = sum(1 for r in window if int(r["wheel_slip"]) & 2) / max(1, len(window))
     t20 = time_to(acc, 20.0)
     m["t20"] = t20 - t0 if t20 is not None else float("nan")
     m["v_end"] = max((r["v_fwd"] for r in acc), default=0.0)

@@ -138,9 +138,10 @@ def row(t, v, phase=2, **kw):
 class MetricTests(unittest.TestCase):
     def test_launch_metrics(self):
         """A constant 5 m/s^2 launch reads 0.5 g; the drive at the grip up to
-        12 m/s marks the traction-control limit; braking 30 -> 0 m/s in 3 s
-        is 1 g."""
-        rows = [row(i * 0.01, 5.0 * i * 0.01, acc_force=1.0 if 5.0 * i * 0.01 <= 12.0 else 0.5)
+        12 m/s marks the traction-control limit; wheelspin counts only inside
+        the 3 -> 10 m/s window; braking 30 -> 0 m/s in 3 s is 1 g."""
+        rows = [row(i * 0.01, 5.0 * i * 0.01, acc_force=1.0 if 5.0 * i * 0.01 <= 12.0 else 0.5,
+                    wheel_slip=2 if 5.0 * i * 0.01 < 3.0 or 7.0 <= 5.0 * i * 0.01 < 8.0 else 0)
                 for i in range(600)]
         rows += [row(6.0 + i * 0.01, 30.0 - 10.0 * i * 0.01, phase=3) for i in range(301)]
         m = at.launch_metrics(rows)
@@ -148,6 +149,9 @@ class MetricTests(unittest.TestCase):
         self.assertAlmostEqual(m["tc_end"], 12.0, delta=0.06)
         self.assertAlmostEqual(m["brake_g"], 1.0, places=6)
         self.assertAlmostEqual(m["t20"], 4.0, delta=0.02)
+        # Slip off the line (below 3 m/s) does not count; 7 -> 8 m/s is a
+        # seventh of the 3 -> 10 m/s window.
+        self.assertAlmostEqual(m["spin"], 1.0 / 7.0, delta=0.01)
 
     def test_circle_metrics(self):
         """Speed times yaw rate is the lateral acceleration: 10 m/s at
