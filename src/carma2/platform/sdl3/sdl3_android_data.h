@@ -8,6 +8,8 @@
  * chdir into the writable app files directory, call
  * carpocalypse2_EnsureAndroidBundledData() so races can start without adb
  * push. No-ops on non-Android builds.
+ *
+ * Pure manifest helpers live in sdl3_android_data_layout.h (host unit tests).
  */
 
 #ifdef __cplusplus

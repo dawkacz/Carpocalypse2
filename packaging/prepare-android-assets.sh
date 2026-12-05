@@ -77,6 +77,22 @@ if [[ "$FILE_COUNT" -le 0 ]]; then
     exit 1
 fi
 
+# Gameplay smoke invariant: StartLoadingScreen → SplashScreenWith("LOADSCRN.PIX")
+# needs PIX8+PIX16 under every synthesised graf tree (scripts/testdata GRAF_DIRS).
+for graf in 32X20X8 64X48X8; do
+    for depth in PIX8 PIX16; do
+        rel="DATA/${graf}/PIXELMAP/${depth}/LOADSCRN.PIX"
+        if ! grep -qxF "$rel" "$MANIFEST"; then
+            echo "prepare-android-assets.sh: manifest missing $rel (LOADSCRN splash)" >&2
+            exit 1
+        fi
+        if [[ ! -f "$OUTPUT_DIR/$rel" ]]; then
+            echo "prepare-android-assets.sh: missing asset $rel" >&2
+            exit 1
+        fi
+    done
+done
+
 # Stamp content: count + sha256 of the path list. The extractor writes this
 # into DATA/.c2_apk_testdata after a successful copy so relaunches skip work.
 STAMP_BODY=$(grep '^DATA/' "$MANIFEST" | sha256sum | awk '{print $1}')
@@ -84,4 +100,5 @@ printf 'testdata %s files=%s\n' "$STAMP_BODY" "$FILE_COUNT" > "$OUTPUT_DIR/C2_AP
 
 BYTES=$(du -sb "$OUTPUT_DIR/DATA" | awk '{print $1}')
 echo "[prepare-android-assets] $FILE_COUNT files, $BYTES bytes under DATA/"
+echo "[prepare-android-assets] LOADSCRN.PIX present for all GRAF_DIRS (PIX8+PIX16)"
 echo "[prepare-android-assets] manifest: $MANIFEST"

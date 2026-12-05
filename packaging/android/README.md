@@ -91,6 +91,19 @@ prepared assets tree.
 7. Confirm landscape lock and that uninstalling is required before switching
    between debug-signed and release-signed builds (saves are wiped).
 
+### Automated checks (no retail data)
+
+| Layer | Command | What it covers |
+|-------|---------|----------------|
+| C unit (ctest) | `c2_controls_tests` | Race pad hit regions / KEYMAP codes, menu pointer policy, APK manifest line parsing (`sdl3_touch_layout.h`, `sdl3_android_data_layout.h`) |
+| Python (ctest) | `android_apk_assets_tests` | LOADSCRN under every graf tree, manifest DATA/-only paths, host extract simulation (stage → `DATA/`, no overwrite) |
+| Host packaging | `packaging/android/host-assets-smoke.sh` | Full `prepare-android-assets.sh` (~tens of seconds) + LOADSCRN in manifest + extract simulation |
+| Device / emulator | `packaging/android/sideload-smoke.sh --apk path/to.apk` | `adb install`, launch, best-effort `DATA/` + LOADSCRN + logcat probe |
+
+`prepare-android-assets.sh` itself refuses to finish if `LOADSCRN.PIX` is missing from any `GRAF_DIRS` PIX8/PIX16 tree.
+
+**Still manual on device:** confirming menus respond to taps/drags, race pads feel right, LOADSCRN is *visible* when starting a race, landscape lock, and debug↔release uninstall. CI does not boot an emulator; PR jobs compile both ABIs, and tag/`workflow_dispatch` packaging embeds synthesised DATA.
+
 ## Local bundle
 
 After an NDK CMake build of `libcarpocalypse2.so` and an SDL3 Android prefix:
