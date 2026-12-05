@@ -6,10 +6,11 @@
 No game needed (CTest ``vehicle_handling_tests``). The tuned numbers in
 ``vehicles/handling.py`` come from ``tools/autotune_handling.py``, which
 measures them in the running game; these tests check what can be checked
-without it: every stem is tuned, the power matches the engine model's
-red-line top speed, the grip split and turning circles follow the rules in
-``vehicles/specs.py``, the car file carries the values to ReadMechanics, and
-the tuner's telemetry metrics read a known trace correctly.
+without it: every stem is tuned, first gear stays inside the rear tyres'
+traction-scaled grip (model), top speed is sensible, the grip split and
+turning circles follow the rules in ``vehicles/specs.py``, the car file
+carries the values to ReadMechanics, and the tuner's telemetry metrics and
+update step behave on known inputs.
 """
 
 import math
@@ -44,20 +45,35 @@ class HandlingDataTests(unittest.TestCase):
             for key in ("accel", "grip", "traction"):
                 self.assertIn(key, spec, spec["name"])
 
-    def test_power_puts_top_speed_at_the_red_line(self):
-        """accel is the closed-form value: top speed in top gear is the
-        red-line speed (more power only spins the tyres and over-revs)."""
+    def test_first_gear_stays_inside_the_rear_grip(self):
+        """First gear's peak drive (accel * gears) over the traction-scaled
+        rear grip stays under 1, or the rear wheels never stop spinning and
+        the box never leaves first gear. The grip here is the model's
+        static value (2.5 * tan(rear angle) * rear axle share per tonne);
+        the game measures about 5% less, which the tuner's 0.85 margin
+        covers."""
         for spec in specs.VEHICLES:
-            self.assertAlmostEqual(spec["accel"], at.top_gear_accel(spec), places=2, msg=spec["name"])
-            self.assertAlmostEqual(at.top_speed(spec, spec["accel"]), at.redline_speed(spec), delta=0.5,
-                                   msg=spec["name"])
+            zs = [z for _x, z, steer in spec["wheels"] if steer]
+            zr = [z for _x, z, steer in spec["wheels"] if not steer]
+            share = (zs[0] - 0.0) / (zs[0] - zr[0])  # centre of mass at z = 0
+            grip = 2.5 * math.tan(math.radians(spec["grip"][1])) * share
+            ratio = at.first_gear_demand(spec["accel"]) / (spec["traction"] * grip)
+            self.assertLess(ratio, 0.95, spec["name"])
 
-    def test_heavier_and_slower_stems_have_less_power(self):
-        """Power per tonne falls with the red-line speed: the loader is the
-        weakest, the coupe the strongest."""
+    def test_top_speed_is_sensible(self):
+        """With the launch setting the power, top speed (model) stays within
+        25% of the red-line speed: no stem runs far past its rev limit, and
+        none is too weak to reach most of it."""
+        for spec in specs.VEHICLES:
+            top = at.top_speed(spec, spec["accel"])
+            self.assertLess(abs(top / at.redline_speed(spec) - 1.0), 0.25, spec["name"])
+
+    def test_heavier_stems_launch_slower(self):
+        """Power per tonne follows the launch targets: the loader is the
+        weakest, a car the strongest."""
         accel = {s["name"]: s["accel"] for s in specs.VEHICLES}
         self.assertEqual(min(accel, key=accel.get), "LOADER")
-        self.assertEqual(max(accel, key=accel.get), "COUPE")
+        self.assertIn(max(accel, key=accel.get), ("COUPE", "TESTCAR", "HATCHBACK"))
 
     def test_grip_split_and_range(self):
         """Rear friction angle = front + the class's rear_bias (understeer at
@@ -145,19 +161,30 @@ class MetricTests(unittest.TestCase):
 
     def test_step_moves_toward_the_targets(self):
         """Too little grip raises the friction angle (tan scales with the
-        lateral-g error); a grip-limited launch that is too slow raises the
-        traction multiplier; the power is the red-line value."""
+        lateral-g error); a slow launch scales the drive part of the launch
+        (launch + rolling resistance) up; the traction multiplier puts first
+        gear's peak drive at 85% of the measured rear grip, never below 1."""
         spec = dict(specs.VEHICLES[0])
         target = specs.HANDLING_CLASSES[spec["handling"]]
-        h = dict(accel=8.0, grip=(70.0, 71.0), traction=1.0)
-        m = dict(lat_g=target["lat_g"] / 2, launch_g=target["launch_g"] / 2, tc_end=20.0)
+        h = dict(accel=2.0, grip=(70.0, 71.0), traction=1.0)
+        m = dict(lat_g=target["lat_g"] / 2, launch_g=0.45, rear_grip=6.0)
         new = at.step(spec, h, m)
         self.assertAlmostEqual(math.tan(math.radians(new["grip"][0])), 2 * math.tan(math.radians(70.0)), delta=0.05)
-        self.assertAlmostEqual(new["traction"], 2.0)
-        self.assertAlmostEqual(new["accel"], round(at.top_gear_accel(spec), 3))
-        # An engine-limited launch keeps the traction multiplier.
-        m["tc_end"] = 2.0
+        self.assertEqual(new["grip"][1] - new["grip"][0], target["rear_bias"])
+        self.assertAlmostEqual(new["accel"], round(2.0 * (target["launch_g"] + 0.05) / 0.5, 3))
+        self.assertAlmostEqual(new["traction"], round(new["accel"] * 4 / (0.85 * 6.0), 3))
+        # Plenty of grip: no traction multiplier below 1.
+        m["rear_grip"] = 100.0
         self.assertEqual(at.step(spec, h, m)["traction"], 1.0)
+
+    def test_launch_guess(self):
+        """The model's first guess for the power gives the launch target:
+        mean first-gear drive over 3 -> 10 m/s less rolling resistance."""
+        spec = specs.VEHICLES[0]
+        a = at.launch_accel_guess(spec, 0.75)
+        n = 20
+        mean = sum(at.drive_accel(spec, a, 3.0 + 7.0 * (i + 0.5) / n) for i in range(n)) / n
+        self.assertAlmostEqual(mean - 0.5, 7.5, places=6)
 
 
 if __name__ == "__main__":

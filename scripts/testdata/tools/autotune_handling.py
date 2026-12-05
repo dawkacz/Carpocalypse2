@@ -4,10 +4,10 @@
 Usage::
 
     python3 scripts/testdata/tools/autotune_handling.py --game build/carpocalypse2 \\
-        [--work DIR] [--jobs 4] [--vehicles TESTCAR,LORRY] [--iterations 4] \\
-        [--measure-only] [--write]
+        [--work DIR] [--jobs 3] [--vehicles TESTCAR,LORRY] [--iterations 3] \\
+        [--fresh] [--measure-only] [--write]
 
-What it does:
+Only the vehicle data is tuned; the engine is used as it is. What it does:
 
 1. Generates the synthetic ``DATA/`` tree once (``make_boot_data``), with the
    race asking for no opponents so nothing runs into the test car, and copies
@@ -23,20 +23,30 @@ What it does:
    telemetry (``C2_TELEMETRY``):
 
    * ``launch``: full throttle down the start straight holding the heading,
-     then full brakes. Gives the launch acceleration (3 to 10 m/s), the
-     speed up to which traction control limits the drive, wheelspin, the
-     0-20 m/s time and braking.
-   * ``circle``: full right lock on the grass beside the grid with the
-     throttle ramped up. Gives the peak steady lateral acceleration and
-     whether the car understeers or spins.
+     then full brakes. Gives the launch acceleration (3 to 10 m/s), the rear
+     tyres' static grip, wheelspin, the gear reached, the 0-20 m/s time and
+     braking.
+   * ``circle``: full left lock from the right-hand kerb with the speed
+     ramped up until the car slides off its circle. Gives the peak steady
+     lateral acceleration and whether the car understeers or spins.
 
 4. Updates each vehicle toward its class targets (``HANDLING_CLASSES`` in
-   ``specs.py``): the friction angles scale tan(angle) with the lateral-g
-   error (grip is proportional to tan(angle) in ReadMechanics), the traction
-   multiplier scales with the launch error when the launch is grip-limited,
-   and the power (``accel``) is solved in closed form so that top speed in top
-   gear is the red-line speed (``top_gear_accel``). Repeats ``--iterations``
-   times, then measures the result once more.
+   ``specs.py``):
+
+   * friction angles: tan(angle) scales with the lateral-g error (grip is
+     proportional to tan(angle) in ReadMechanics);
+   * power (``accel``): the launch is engine-limited, so the drive part of
+     the launch acceleration scales to the target;
+   * traction multiplier: first gear's peak drive (accel * gears) must stay
+     under the rear tyres' grip. The engine's traction control does not bring
+     slipping wheels back under it, and the box does not change up while they
+     slip, so a stronger first gear leaves the car spinning its wheels in
+     first. The multiplier puts that drive at ``TRACTION_MARGIN`` of the
+     measured rear grip.
+
+   Repeats ``--iterations`` times, then measures the result once more.
+   ``--fresh`` starts the power from the model's guess for the launch target
+   instead of the stem's current value.
 
 ``--write`` rewrites ``vehicles/handling.py`` with the tuned values. Without it
 the tool only prints the table. ``--measure-only`` measures the current values.
@@ -86,13 +96,6 @@ def redline_speed(spec):
 def resistance(spec, v):
     """Rolling resistance plus air drag at v m/s, as a deceleration (m/s^2)."""
     return ROLLING_RESISTANCE * G + DRAG * v * v / spec["mass"]
-
-
-def top_gear_accel(spec):
-    """The 'acceleration in top gear' that puts top speed at the red line:
-    there the drive, accel * torque(6000 revs), equals the resistance.
-    (CalcEngineForce: acc_force = M * accel * gears * torque / gear.)"""
-    return resistance(spec, redline_speed(spec)) / TORQUE_AT_REDLINE
 
 
 def drive_accel(spec, accel, v):
@@ -270,7 +273,7 @@ def frame_gap(rows):
 def launch_metrics(rows):
     """launch_g: mean acceleration 3 -> 10 m/s (g); tc_end: highest speed at
     which the rear tyres were the limit (drive >= 97% of their grip);
-    spin: share of driving samples with the rear wheels slipping; t20: time
+    rear_grip: the rear tyres' static grip per tonne (m/s^2); spin: share of driving samples with the rear wheels slipping; t20: time
     to 20 m/s from the first input; brake_g: mean deceleration while
     braking; lock: share of braking samples with locked/slipping wheels."""
     acc = [r for r in rows if r["phase"] == PHASE_ACCEL]
@@ -293,6 +296,9 @@ def launch_metrics(rows):
     else:
         m["brake_g"] = m["lock"] = float("nan")
     m["heading_drift"] = max((abs(r["heading"]) for r in acc), default=0.0)
+    # Static rear grip per tonne (m/s^2) on the grid, before the first input.
+    still = [r for r in rows if r["phase"] < PHASE_ACCEL and int(r["wheels_on_ground"]) == 4 and r["mass"] > 0]
+    m["rear_grip"] = still[-1]["max_force_rear"] / still[-1]["mass"] if still else 0.0
     t20, t25 = time_to(acc, 20.0), time_to(acc, 25.0)
     m["a20_25"] = 5.0 / (t25 - t20) if t20 is not None and t25 is not None and t25 > t20 else float("nan")
     return m
@@ -347,8 +353,14 @@ def tuned_spec(spec, handling):
     return dict(spec, **handling)
 
 
-def initial_handling(spec):
-    return dict(accel=spec["accel"], grip=tuple(spec["grip"]), traction=spec["traction"])
+def initial_handling(spec, fresh=False):
+    """The stem's current mechanics, or (fresh) a model-based first guess:
+    the launch power and no extra traction."""
+    h = dict(accel=spec["accel"], grip=tuple(spec["grip"]), traction=spec["traction"])
+    if fresh:
+        target = specs.HANDLING_CLASSES[spec["handling"]]
+        h["accel"] = round(launch_accel_guess(spec, target["launch_g"]), 3)
+    return h
 
 
 def step(spec, handling, m):
@@ -363,12 +375,43 @@ def step(spec, handling, m):
     front = min(84.0, max(45.0, front))
     rear = min(85.0, front + target["rear_bias"])
     new["grip"] = (round(front, 2), round(rear, 2))
-    # The traction multiplier only matters while the launch is grip-limited;
-    # a launch the engine limits keeps it.
-    if m["launch_g"] == m["launch_g"] and m["tc_end"] >= 10.0:
-        new["traction"] = round(min(2.0, max(0.5, handling["traction"] * target["launch_g"] / m["launch_g"])), 3)
-    new["accel"] = round(top_gear_accel(spec), 3)
+    # Power: the launch is engine-limited (see below), so its acceleration is
+    # drive minus resistance; scale the drive part to the target.
+    if m["launch_g"] == m["launch_g"] and m["launch_g"] > 0.02:
+        roll = ROLLING_RESISTANCE
+        k = (target["launch_g"] + roll) / (m["launch_g"] + roll)
+        new["accel"] = round(handling["accel"] * k, 3)
+    # Traction: the drive must stay inside the rear tyres' grip. CalcForce's
+    # traction control never brings slipping wheels back under it, and the box
+    # does not change up while they slip, so a first gear stronger than the
+    # grip keeps the car spinning its wheels in first. Size the multiplier so
+    # first gear's peak drive is TRACTION_MARGIN of the static rear grip.
+    if m["rear_grip"] > 0.1:
+        # rear_grip is the tyres' own grip; the multiplier divides the drive
+        # before CalcForce compares it with that grip.
+        need = first_gear_demand(new["accel"]) / (TRACTION_MARGIN * m["rear_grip"])
+        new["traction"] = round(min(MAX_TRACTION, max(1.0, need)), 3)
     return new
+
+
+# First gear's peak drive as a share of the rear tyres' traction-scaled
+# grip, and the cap on the multiplier.
+TRACTION_MARGIN = 0.85
+MAX_TRACTION = 3.0
+
+
+def first_gear_demand(accel):
+    """Peak first-gear drive per tonne (m/s^2) at full keyboard throttle:
+    CalcEngineForce's accel * gears * torque, torque 1.2 - 0.2 at 0 revs."""
+    return accel * GEARS * 1.0
+
+
+def launch_accel_guess(spec, target_g):
+    """Starting power for a launch_g target: the model's mean first-gear
+    drive over 3 -> 10 m/s, less the resistance, set to the target."""
+    n = 20
+    torque = sum(drive_accel(spec, 1.0, 3.0 + 7.0 * (i + 0.5) / n) for i in range(n)) / n
+    return (target_g * G + ROLLING_RESISTANCE * G) / torque
 
 
 def measure(game, job, spec, attempts=3):
@@ -391,8 +434,8 @@ def measure(game, job, spec, attempts=3):
     return dict(launch, **circle)
 
 
-def tune_vehicle(game, job, spec, iterations, measure_only):
-    handling = initial_handling(spec)
+def tune_vehicle(game, job, spec, iterations, measure_only, fresh=False):
+    handling = initial_handling(spec, fresh and not measure_only)
     history = []
     for it in range(iterations + 1):
         m = measure(game, job, tuned_spec(spec, handling))
@@ -407,11 +450,11 @@ def tune_vehicle(game, job, spec, iterations, measure_only):
 def fmt_row(h, m, spec):
     t = specs.HANDLING_CLASSES[spec["handling"]]
     return ("accel %5.2f grip %5.2f/%5.2f trac %4.2f | lat %.2fg (%.2f) yaw %.2f slip f%.2f r%.2f%s | "
-            "launch %.2fg (%.2f) tc<%4.1f spin %.2f t20 %4.1fs a20-25 %.2f (model %.2f) | brake %.2fg lock %.2f | "
+            "launch %.2fg (%.2f) spin %.2f gear %d 1st/grip %.2f t20 %4.1fs a20-25 %.2f (model %.2f) | brake %.2fg lock %.2f | "
             "top %3.0f km/h (red %3.0f)" % (
                 h["accel"], h["grip"][0], h["grip"][1], h["traction"], m["lat_g"], t["lat_g"], m["yaw_ratio"],
                 m["front_slip"], m["rear_slip"], " SPUN" if m["spun"] else "", m["launch_g"], t["launch_g"],
-                m["tc_end"], m["spin"], m["t20"], m["a20_25"], model_a20_25(spec, h["accel"]), m["brake_g"], m["lock"],
+                m["spin"], m["gear_end"], first_gear_demand(h["accel"]) / max(1e-6, h["traction"] * m["rear_grip"]), m["t20"], m["a20_25"], model_a20_25(spec, h["accel"]), m["brake_g"], m["lock"],
                 top_speed(spec, h["accel"]) * 3.6, redline_speed(spec) * 3.6))
 
 
@@ -421,20 +464,24 @@ def write_handling(results):
         "",
         "Written by scripts/testdata/tools/autotune_handling.py --write: edit the",
         "targets (HANDLING_CLASSES in specs.py) and rerun it rather than editing these.",
-        "  accel     acceleration in top gear (m/s^2): top speed = red-line speed",
+        "  accel     acceleration in top gear (m/s^2), set by the launch target",
         "  grip      friction angles (degrees), front (steered) and rear (driven) wheels",
-        "  traction  rear traction multiplier (scales drive and brake grip only)",
-        "Measured on the game's physics: lat_g = skid-pad lateral g, launch_g = 3-10 m/s",
-        "acceleration (g), top = model top speed.",
+        "  traction  rear traction multiplier (scales drive and brake grip only), sized",
+        "            so first gear's drive stays under the rear tyres' grip",
+        "Measured on the game's physics: lat = skid-pad lateral g, launch = 3-10 m/s",
+        "acceleration (g), 1st/grip = first gear's peak drive over the traction-scaled",
+        "rear grip, top = model top speed.",
         '"""',
         "",
         "HANDLING = {",
     ]
     for spec in specs.VEHICLES:
         h, m = results[spec["name"]]
-        lines.append('    "%s": dict(accel=%s, grip=(%s, %s), traction=%s),  # lat %.2fg, launch %.2fg, top %.0f km/h' % (
-            spec["name"], h["accel"], h["grip"][0], h["grip"][1], h["traction"], m["lat_g"], m["launch_g"],
-            top_speed(spec, h["accel"]) * 3.6))
+        lines.append('    "%s": dict(accel=%s, grip=(%s, %s), traction=%s),' % (
+            spec["name"], h["accel"], h["grip"][0], h["grip"][1], h["traction"]))
+        lines.append("    # lat %.2fg, launch %.2fg, 1st/grip %.2f, top %.0f km/h (red line %.0f)" % (
+            m["lat_g"], m["launch_g"], first_gear_demand(h["accel"]) / max(1e-6, h["traction"] * m["rear_grip"]),
+            top_speed(spec, h["accel"]) * 3.6, redline_speed(spec) * 3.6))
     lines.append("}")
     with open(HANDLING_PATH, "w") as f:
         f.write("\n".join(lines) + "\n")
@@ -449,6 +496,8 @@ def main(argv=None):
     ap.add_argument("--iterations", type=int, default=3)
     ap.add_argument("--measure-only", action="store_true", help="measure the current values only")
     ap.add_argument("--write", action="store_true", help="rewrite vehicles/handling.py")
+    ap.add_argument("--fresh", action="store_true",
+                    help="start the power from the model's launch guess instead of the current value")
     args = ap.parse_args(argv)
 
     game = os.path.abspath(args.game)
@@ -477,7 +526,8 @@ def main(argv=None):
             while pending and free:
                 spec = pending.pop(0)
                 job = free.pop(0)
-                futures[pool.submit(tune_vehicle, game, job, spec, args.iterations, args.measure_only)] = (spec, job)
+                futures[pool.submit(tune_vehicle, game, job, spec, args.iterations, args.measure_only,
+                                    args.fresh)] = (spec, job)
             done, _ = concurrent.futures.wait(futures, return_when=concurrent.futures.FIRST_COMPLETED)
             for f in done:
                 spec, job = futures.pop(f)

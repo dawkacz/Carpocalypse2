@@ -316,42 +316,48 @@ Each stem's mechanics come from two places. `vehicles/specs.py` holds the design
 speed (`speed`, mph), the full-lock turning radius (`turn`) and a handling class whose targets are in
 `HANDLING_CLASSES` (peak skid-pad lateral g, launch acceleration from 3 to 10 m/s, rear grip bias).
 `vehicles/handling.py` holds the tuned outputs (`accel`, the front and rear friction angles `grip`, the rear
-`traction` multiplier), written by the autotuner. Edit the targets, not the tuned numbers.
+`traction` multiplier), written by the autotuner. Edit the targets, not the tuned numbers. Only the data is
+tuned; the engine is used as it is.
 
 How the engine reads them (`ReadMechanics`, `CalcEngineForce`, `CalcForce`):
 
 - **Grip.** A wheel's grip is `sqrt(load) * tan(friction angle) / 4 * sqrt(5 * mass * axle share)`, so it
-  scales with tan(angle). The steered wheels use the front angle, the driven wheels the rear pair. The rear
-  traction multiplier divides the driven wheels' longitudinal demand, so it adds drive and brake grip but
-  no cornering grip. Sliding wheels keep 75% (`friction reduction when slipping`).
+  scales with tan(angle). The steered wheels use the front angle, the driven (rear) wheels the rear pair.
+  The rear traction multiplier divides the driven wheels' longitudinal demand before it is compared with
+  their grip, so it adds drive and brake grip but no cornering grip. Sliding wheels keep 75%
+  (`friction reduction when slipping`).
 - **Power.** The drive is `mass * accel * gears / gear * torque`, with full-throttle torque
-  `1.2 - 0.2 - 1e-8 revs^2` (0.64 at 6000 revs). Rolling resistance is 0.05 g and `AddDrag` takes
-  `0.0005 v^2 / mass` (m/s, tonnes). The tuner solves `accel` so that top speed in top gear is the red-line
-  speed. The old values (4 to 8.5) were 2 to 4 times that: first gear asked for up to 3.2 g against about
-  0.6 g of rear grip, and top gear ran the engine far past the red line.
-- **Traction control** cuts the drive to 99% of the rear tyres' grip circle while they would slip. The box
-  only changes up while the rear wheels are not slipping (`wheel_slip & 2`).
+  `1.2 - 0.2 - 1e-8 revs^2` (1.0 at rest, 0.64 at 6000 revs), so first gear pulls four times as hard as
+  top. Rolling resistance is 0.05 g and `AddDrag` takes `0.0005 v^2 / mass` (m/s, tonnes).
+- **Why the old values were unbalanced.** First gear asked for up to 3.2 g against about 0.6 g of rear grip.
+  Once the rear wheels slip, `CalcForce`'s traction control does not bring them back under their grip (see
+  `docs/KnownBugs.md`), and the box only changes up while they are not slipping (`wheel_slip & 2`). So every
+  stem spun its wheels in first gear to about 100 km/h, and on paper top gear would have run far past the
+  red line (194 to 313 km/h). The tuned power follows the launch target instead, and the traction
+  multiplier keeps first gear's peak drive at 85% of the rear grip, so the box changes up and the power
+  shows. Top speed is now below or near the red line.
 - **Turning.** `turn` is a radius in model units: full lock is the path curvature `1 / (turn * 6.9 m)`.
   It used to be 6 (a 41 m radius, wider than the 27.6 m hairpin); it is now `2 * wheelbase`, a 30 degree
   lock (6.1 m for a car, 11.5 m for the lorry).
 
 The autotuner (`tools/autotune_handling.py`) measures each stem in the running game. It generates the
 DATA tree with no opponents, puts the stem's mechanics into the player's car file, and lets the port's
-test-drive autopilot (`C2_TESTDRIVE`, `src/carma2/common/testdrive.c`) drive while it logs telemetry
-(`C2_TELEMETRY`). `launch` is full throttle down the start straight holding the heading, then full brakes.
-`circle` is full left lock from the right-hand kerb with the speed ramped up until the car slides off its
-circle. Each round it scales tan(friction angle) by the lateral-g error and the traction multiplier by the
-launch error (only while the launch is grip-limited), and sets `accel` in closed form:
+test-drive autopilot (`C2_TESTDRIVE`, `src/carma2/common/testdrive.c`, off unless the variable is set) drive
+while it logs telemetry (`C2_TELEMETRY`). `launch` is full throttle down the start straight holding the
+heading, then full brakes. `circle` is full left lock from the right-hand kerb with the speed ramped up
+until the car slides off its circle. Each round it scales tan(friction angle) by the lateral-g error, scales
+the power by the launch error, and sizes the traction multiplier from the measured rear grip:
 
 ```sh
-python3 scripts/testdata/tools/autotune_handling.py --game build/carpocalypse2 --write
+python3 scripts/testdata/tools/autotune_handling.py --game build/carpocalypse2 --fresh --write
 ```
 
 It needs a built SDL3 binary, `xvfb-run` and Mesa (it uses the GL renderer at 320x240; llvmpipe is fine).
-A run takes about 30 s, mostly start-up, and the whole tuning about 15 minutes with the default three jobs (leave the machine otherwise idle: a stalled frame spoils a trace, which the tuner then runs again).
-`--measure-only` prints the current values' measurements, and `--vehicles` limits it to some stems. The
-printed `a20-25` column compares the measured 20 to 25 m/s acceleration with the power model, which is
-the check on the closed-form `accel` (the straight is too short to reach top speed).
+A run takes about 30 s, mostly start-up, and the whole tuning about 15 minutes with the default three jobs
+(leave the machine otherwise idle: a stalled frame spoils a trace, which the tuner then runs again).
+`--measure-only` prints the current values' measurements, `--vehicles` limits it to some stems and
+`--fresh` starts the power from the model's guess. The printed `a20-25` column compares the measured 20
+to 25 m/s acceleration with the power model, the check on the top speeds it prints.
 
 ## Test vehicles: menu art and crush
 

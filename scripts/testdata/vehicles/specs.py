@@ -106,29 +106,31 @@ VEHICLES = [
 
 # Handling targets per class, measured on the real physics by
 # scripts/testdata/tools/autotune_handling.py (C2_TESTDRIVE manoeuvres):
-#   lat_g      peak steady lateral acceleration (g) on the full-lock skid pad,
-#              with the throttle ramped up (circle manoeuvre). Sets the tyre
+#   lat_g      peak steady lateral acceleration (g) on the full-lock skid pad
+#              with the speed ramped up (circle manoeuvre). Sets the tyre
 #              friction angles (all four wheels; the rear gets rear_bias more).
 #   launch_g   mean acceleration (g) from 3 to 10 m/s at full throttle from the
-#              grid (launch manoeuvre). The rear-driven wheels are the limit
-#              there, so this sets the traction multiplier.
+#              grid (launch manoeuvre). Sets the engine power (accel).
 #   rear_bias  rear minus front friction angle (degrees): a little more grip at
 #              the back keeps the car understeering at the limit, which is
 #              forgiving on a keyboard.
-# Engine power (accel) is not a target: the tuner solves it so that top speed
-# in top gear is the red-line speed, where the engine's torque curve
-# (CalcEngineForce: 1.2 - 0.2 - 1e-8 revs^2 at full throttle, 0.64 at 6000 revs)
-# meets rolling resistance (0.05 g) plus air drag (AddDrag: 0.0005 v^2 / mass,
-# m/s and tonnes). More power than that only spins the rear tyres in the low
-# gears and runs the engine far past the red line in top gear.
+# The traction multiplier is not a target: the tuner sizes it so that first
+# gear's peak drive (accel * gears, CalcEngineForce) stays under the rear
+# tyres' grip. The engine's traction control never brings spinning wheels back
+# under their grip, and the gearbox does not change up while they spin, so a
+# stronger first gear keeps the car spinning its wheels in first (the old
+# values asked for up to 3.2 g against 0.6 g of rear grip and stalled the
+# cars at about 100 km/h). Top speed then follows from the power, rolling
+# resistance (0.05 g) and air drag (AddDrag: 0.0005 v^2 / mass); the tuner
+# prints it next to the red-line speed.
 HANDLING_CLASSES = {
     "sports": dict(lat_g=1.20, launch_g=0.80, rear_bias=1.0),
     "car": dict(lat_g=1.15, launch_g=0.75, rear_bias=1.0),
     "hatch": dict(lat_g=1.10, launch_g=0.70, rear_bias=1.0),
     "pickup": dict(lat_g=1.00, launch_g=0.60, rear_bias=1.0),
     "offroad": dict(lat_g=0.95, launch_g=0.65, rear_bias=1.0),
-    "lorry": dict(lat_g=0.80, launch_g=0.38, rear_bias=1.5),
-    "loader": dict(lat_g=0.75, launch_g=0.30, rear_bias=1.5),
+    "lorry": dict(lat_g=0.80, launch_g=0.35, rear_bias=1.5),
+    "loader": dict(lat_g=0.75, launch_g=0.25, rear_bias=1.5),
 }
 
 # Tuned mechanics: accel (m/s^2 in top gear), grip (front, rear friction angles

@@ -10,3 +10,9 @@
   opponents to avoid it).
 - `C2_RENDERER=software` can segfault in `OpHeapAddTriangleConvert` (softrend) while drawing the track
   during a race on the synthetic data, about 50 m down the start straight; the GL renderer does not.
+- `CalcForce`'s traction control (C port of retail 0x41a839..0x41a91d) cuts the drive to
+  `(drive - sqrt(grip^2 - lateral^2)) * 0.99` short of the demand, which always leaves the driven wheels
+  1% of the excess over their grip; the retail code reads as clamping the drive to
+  `sqrt((0.99 * grip)^2 - lateral^2)`. With the port, wheels that start slipping keep slipping, and the box
+  does not change up while they do (`wheel_slip & 2`). Car data must keep first gear's drive under the rear
+  grip (the synthetic vehicles do: `scripts/testdata/vehicles/handling.py`).
