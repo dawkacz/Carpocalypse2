@@ -274,6 +274,30 @@ class LoadScrnTests(unittest.TestCase):
                     self.assertGreater(os.path.getsize(path), 1000)
 
 
+class PowerupsLayoutTests(unittest.TestCase):
+    """LoadPowerups + disable-TIFF needs POWERUPS root .PIX for directory enum."""
+
+    def test_gen_powerups_writes_root_and_pix16(self):
+        """GENERAL.TXT sets disable TIFF conversion; LoadAllImagesInDirectory then
+        scans POWERUPS/ only. Root CIRCLES/SQUARES/DIAMONDS.PIX must exist so
+        stems are discovered; PIX16 twins remain for LoadBunchOfPixies."""
+        from datatree import DataTree
+        from generators.core import gen_powerups
+        from vehicles.specs import GRAF_DIRS
+
+        names = ("CIRCLES", "SQUARES", "DIAMONDS", "TESTICON", "CASHICON", "FIXICON")
+        with tempfile.TemporaryDirectory() as tmp:
+            t = DataTree(tmp)
+            gen_powerups(t)
+            for d in GRAF_DIRS:
+                for name in names:
+                    root = os.path.join(tmp, "DATA", d, "POWERUPS", name + ".PIX")
+                    pix16 = os.path.join(tmp, "DATA", d, "POWERUPS", "PIX16", name + ".PIX")
+                    self.assertTrue(os.path.isfile(root), root)
+                    self.assertTrue(os.path.isfile(pix16), pix16)
+                    self.assertGreater(os.path.getsize(root), 100)
+
+
 class CrushSettingsTests(unittest.TestCase):
     def values(self):
         block = make_boot_data.crush_settings_block()

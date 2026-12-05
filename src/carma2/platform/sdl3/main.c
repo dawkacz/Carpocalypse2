@@ -236,6 +236,15 @@ int main(int argc, char *argv[]) {
         return 1;
     }
     SDL_strlcpy(gPathNetworkIni, path, SDL_arraysize(gPathNetworkIni));
+#if defined(SDL_PLATFORM_ANDROID)
+    /* Strip a trailing slash so PathCat does not produce files//DATA/... */
+    {
+        size_t n = SDL_strlen(gPathNetworkIni);
+        while (n > 1 && (gPathNetworkIni[n - 1] == '/' || gPathNetworkIni[n - 1] == '\\')) {
+            gPathNetworkIni[--n] = '\0';
+        }
+    }
+#endif
     SDL_free(path);
 
     g_PerformanceFrequency = SDL_GetPerformanceFrequency();

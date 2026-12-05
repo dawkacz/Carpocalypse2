@@ -605,11 +605,24 @@ def gen_powerups(t):
     action 7), at indices that spin in place. Every index in between is a
     one-line "dummy". Race respawn brings all three back."""
     for d in GRAF_DIRS:
-        for name, colour in (("CIRCLES", "yellow"), ("SQUARES", "cyan"), ("DIAMONDS", "magenta")):
-            t.image(d + "/POWERUPS", name + ".PIX", 16, 64, fill=colour)
-        t.image(d + "/POWERUPS", "TESTICON.PIX", 16, 16, fill="green")
-        t.image(d + "/POWERUPS", "CASHICON.PIX", 16, 16, fill="yellow")
-        t.image(d + "/POWERUPS", "FIXICON.PIX", 16, 16, fill="red")
+        # GENERAL.TXT disables TIFF conversion, so LoadAllImagesInDirectory
+        # (world3.c) enumerates POWERUPS/ only — not POWERUPS/PIX16/. Mirror
+        # each .PIX at the directory root so stems are discovered; AddPixelmaps
+        # → LoadBunchOfPixies then loads PIX16/<stem>.PIX (or the root .P16).
+        powerup_pix = (
+            ("CIRCLES", "yellow", 16, 64),
+            ("SQUARES", "cyan", 16, 64),
+            ("DIAMONDS", "magenta", 16, 64),
+            ("TESTICON", "green", 16, 16),
+            ("CASHICON", "yellow", 16, 16),
+            ("FIXICON", "red", 16, 16),
+        )
+        for name, colour, w, h in powerup_pix:
+            rel = d + "/POWERUPS"
+            t.image(rel, name + ".PIX", w, h, fill=colour)
+            pix16 = t.path("%s/PIX16/%s.PIX" % (rel, name))
+            with open(pix16, "rb") as fh:
+                t.binary("%s/%s.PIX" % (rel, name), fh.read())
 
     def powerup(name, icon, action, ints):
         return [
