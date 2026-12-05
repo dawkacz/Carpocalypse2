@@ -1,0 +1,122 @@
+"""Vehicle stems, opponents, and shared colour tables."""
+
+# Data directories per graphics mode (gGraf_specs in grafdata.c).
+GRAF_DIRS = ("32X20X8", "64X48X8")
+
+
+# Synthetic opponents: (display name, abbreviation, car name, car file).
+# Entry 0 is the player's own car: the new-game state owns opponent 0's car
+# (cars_available[0] = 0) and ChooseOpponent never races the player's entry.
+# The rest are one per other vehicle kind in VEHICLES; RACE_OPPONENTS races
+# them all, so every race shows each kind.
+OPPONENTS = [
+    ("Test Player", "PLAYER", "Test Car", "TESTCAR.TXT"),  # PLAYER_VEHICLE
+    ("Test Driver One", "ONE", "Test Pickup", "PICKUP.TXT"),
+    ("Test Driver Two", "TWO", "Test Off-roader", "OFFROAD.TXT"),
+    ("Test Driver Three", "THREE", "Test Lorry", "LORRY.TXT"),
+    # Extra vehicles that use the detailed two-door carart menu pictures.
+    ("Test Driver Four", "FOUR", "Test Coupe", "COUPE.TXT"),
+    ("Test Driver Five", "FIVE", "Test Hatchback", "HATCHBACK.TXT"),
+    ("Test Driver Six", "SIX", "Test Flatbed", "FLATBED.TXT"),
+]
+# ChooseOpponent loops forever when a race asks for more opponents than
+# there are entries besides the player's.
+RACE_OPPONENTS = len(OPPONENTS) - 1
+
+
+# The synthetic vehicles, real-size in model units (WORLD_SCALE: 1 unit = 6.9 m),
+# so physics and the chase camera behave as with ordinary cars. Each faces -z.
+# Its collision box starts at y = 0: SetInitialPosition puts the actor origin
+# on the ground, so anything below it starts inside the ground and the car sticks.
+#   name      vehicle directory, model, actor and body material (<name>.MAT)
+#   colour    body colour; extra: other named colours the parts use
+#   min, max  collision box (a polyhedron in the car file)
+#   body_x    half width of the body; tyres stick out beyond it
+#   radius    wheel radius; axles: z of each visible axle
+#   wheels    the four physics wheels (x, z, steerable); front wheels are at -z
+#   mass (tonnes), speed (red line in top gear), accel (in top gear), turn (min turning circle)
+# SmoothificateCarMaterial lights cars at ka 0.6 + kd 0.2, so colours are picked extra bright.
+# Optional menu_style / menu_paint: when set, gen_car_images draws the menu picture with
+# carart.py instead of the flat box side view.
+VEHICLES = [
+    # Player default: still the flat box menu drawing (no menu_style).
+    dict(name="TESTCAR", kind="car", colour=0xFF4030, extra={},
+         min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
+         axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
+         mass=1.2, speed=150, accel=8.0, turn=6.0),
+    # Older race opponents: same box meshes as before, now with carart menu pictures.
+    # PICKUP shares the pickup style with FLATBED but uses blue paint so the menus differ.
+    dict(name="PICKUP", kind="pickup", colour=0x2F80ED, extra={},
+         menu_style="pickup", menu_paint="blue",
+         min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), body_x=0.125, radius=0.05,
+         axles=(-0.25, 0.25), wheels=[(-0.13, -0.25, 1), (0.13, -0.25, 1), (-0.13, 0.25, 0), (0.13, 0.25, 0)],
+         mass=1.8, speed=140, accel=7.0, turn=7.0),
+    dict(name="OFFROAD", kind="offroad", colour=0xFF8A1E, extra={},
+         menu_style="offroad", menu_paint="orange",
+         min=(-0.19, 0.0, -0.33), max=(0.19, 0.29, 0.33), body_x=0.13, radius=0.068,
+         axles=(-0.21, 0.21), wheels=[(-0.14, -0.21, 1), (0.14, -0.21, 1), (-0.14, 0.21, 0), (0.14, 0.21, 0)],
+         mass=2.0, speed=130, accel=7.0, turn=7.0),
+    dict(name="LORRY", kind="lorry", colour=0x8E5CD9, extra={"CARGO": 0xF4F4F4},
+         menu_style="lorry", menu_paint="purple",
+         min=(-0.225, 0.0, -0.58), max=(0.225, 0.5, 0.58), body_x=0.16, radius=0.07,
+         axles=(-0.45, 0.3, 0.45), wheels=[(-0.16, -0.45, 1), (0.16, -0.45, 1), (-0.16, 0.38, 0), (0.16, 0.38, 0)],
+         mass=5.0, speed=110, accel=5.0, turn=10.0),
+    # Extra stems: detailed two-door menu art. In-race meshes stay box geometry
+    # for now; only the menu picture uses menu_style / menu_paint. Kept as
+    # separate models from PICKUP / OFFROAD / LORRY above.
+    dict(name="COUPE", kind="car", colour=0xFF4030, extra={},
+         menu_style="coupe", menu_paint="red",
+         min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
+         axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
+         mass=1.2, speed=155, accel=8.5, turn=6.0),
+    dict(name="HATCHBACK", kind="car", colour=0x2F80ED, extra={},
+         menu_style="hatchback", menu_paint="blue",
+         min=(-0.16, 0.0, -0.3), max=(0.16, 0.18, 0.3), body_x=0.12, radius=0.045,
+         axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
+         mass=1.3, speed=145, accel=7.5, turn=6.5),
+    dict(name="FLATBED", kind="pickup", colour=0xF0C020, extra={},
+         menu_style="pickup", menu_paint="yellow",
+         min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), body_x=0.125, radius=0.05,
+         axles=(-0.25, 0.25), wheels=[(-0.13, -0.25, 1), (0.13, -0.25, 1), (-0.13, 0.25, 0), (0.13, 0.25, 0)],
+         mass=1.8, speed=140, accel=7.0, turn=7.0),
+]
+PLAYER_VEHICLE = VEHICLES[0]
+assert OPPONENTS[0][3] == PLAYER_VEHICLE["name"] + ".TXT", "opponent 0 must drive the player's car"
+# Colours every vehicle shares; each gets its own copy (<name><part>.MAT) so
+# per-car material changes (damage, wasting) stay on that car.
+VEHICLE_PART_COLOURS = {"GLASS": 0x9BD7F5, "WINDOW": 0xDDF4FF, "TYRE": 0x202020, "HUB": 0xD0D0D0, "LIGHTS": 0xFFE14D}
+
+
+def vehicle_colours(spec):
+    """Material name -> RGB for one vehicle: its body, the shared parts and
+    its extra colours, all named after the vehicle."""
+    colours = {spec["name"] + ".MAT": spec["colour"]}
+    for part, colour in list(VEHICLE_PART_COLOURS.items()) + list(spec["extra"].items()):
+        colours["%s%s.MAT" % (spec["name"], part)] = colour
+    return colours
+
+
+# Height of the headlights' bottom edge, by kind; the bumpers sit below it.
+LIGHT_Y = {"car": 0.05, "pickup": 0.075, "offroad": 0.1, "lorry": 0.11}
+# Detachable sub-parts of every vehicle: (identifier suffix, ease of
+# detachment, detach type). Each becomes its own model and model
+# actor (child of the car actor) and one "detach" entry in the .WAM file.
+VEHICLE_PARTS = [
+    ("fbmp", "easy", "fully_detach"),  # bumpers drop off
+    ("rbmp", "easy", "fully_detach"),
+    ("winf", "very easy", "fully_detach"),  # windows pop straight out
+    ("winb", "very easy", "fully_detach"),
+    ("winl", "very easy", "fully_detach"),
+    ("winr", "very easy", "fully_detach"),
+]
+
+DAMAGE_UNITS = 12  # tCar_spec.damage_units; unit 2 (driver) has no image line
+
+# HUD message slots (LoadHeadups, loading.c), external then internal view:
+# 15 slots each, stacked down the left side below the rev dial (hud.py,
+# 128 px tall at the top left), left-justified, no dimmed box.
+HEADUP_SLOTS = 15
+HEADUP_TOP = 136
+
+# Helmet colour per driver portrait (cycled).
+PORTRAIT_COLOURS = [(64, 200, 120), (250, 150, 40), (200, 90, 220), (240, 220, 60), (80, 150, 250)]

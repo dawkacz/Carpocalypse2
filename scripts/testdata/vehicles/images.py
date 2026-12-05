@@ -1,0 +1,116 @@
+"""Menu car pictures, portraits, and front-end placeholder art."""
+import carart
+import glyphs
+
+from track.write import rgb_tuple
+from vehicles.specs import OPPONENTS, PORTRAIT_COLOURS, VEHICLES
+
+class Canvas:
+    """A ``width`` x ``height`` RGB image built from simple shapes, for the
+    menu pictures. ``px`` is the row-major list of (r, g, b) tuples."""
+
+    def __init__(self, width, height, colour):
+        self.width, self.height = width, height
+        self.px = [colour] * (width * height)
+
+    def gradient(self, top, bottom):
+        """Fill with a vertical gradient from colour ``top`` to ``bottom``."""
+        for y in range(self.height):
+            f = y / max(1, self.height - 1)
+            c = tuple(int(a + (b - a) * f) for a, b in zip(top, bottom))
+            self.px[y * self.width:(y + 1) * self.width] = [c] * self.width
+
+    def rect(self, x0, y0, x1, y1, colour):
+        """Fill the box x0 <= x < x1, y0 <= y < y1 (clipped)."""
+        for y in range(max(0, y0), min(self.height, y1)):
+            for x in range(max(0, x0), min(self.width, x1)):
+                self.px[y * self.width + x] = colour
+
+    def ellipse(self, cx, cy, rx, ry, colour):
+        """Fill the ellipse centred on (cx, cy) with radii rx, ry."""
+        for y in range(max(0, int(cy - ry)), min(self.height, int(cy + ry) + 1)):
+            for x in range(max(0, int(cx - rx)), min(self.width, int(cx + rx) + 1)):
+                if ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1.0:
+                    self.px[y * self.width + x] = colour
+def car_picture_pixels(width, height, colour):
+    """RGB pixels for a car picture: a side view of a box car in body colour
+    ``colour`` (0xRRGGBB) with two-pane windows, lights and hubcaps, on a
+    slate card with a floor shadow. Drawn for 192 x 128 (the 3x2 grid of
+    64x64 tiles). Older vehicles without a menu_style still use this."""
+    c = Canvas(width, height, (0, 0, 0))
+    c.gradient((44, 54, 78), (22, 28, 42))
+    c.rect(0, 108, width, height, (16, 20, 30))                    # floor
+    c.ellipse(96, 110, 88, 7, (8, 10, 16))                          # shadow
+    body = rgb_tuple(colour)
+    dark = tuple(c * 7 // 10 for c in body)
+    light = tuple(min(255, c + 60) for c in body)
+    c.rect(54, 34, 138, 62, body)                                   # cabin
+    c.rect(54, 34, 138, 36, light)
+    c.rect(62, 40, 94, 60, (150, 204, 238))                         # windows
+    c.rect(100, 40, 130, 60, (150, 204, 238))
+    c.rect(62, 40, 94, 44, (206, 234, 250))
+    c.rect(100, 40, 130, 44, (206, 234, 250))
+    c.rect(14, 62, 178, 96, body)                                   # body
+    c.rect(14, 62, 178, 65, light)
+    c.rect(14, 88, 178, 96, dark)
+    c.rect(170, 68, 178, 76, (255, 232, 140))                       # headlight
+    c.rect(14, 68, 20, 76, (255, 70, 60))                           # tail light
+    for cx in (52, 140):
+        c.ellipse(cx, 96, 16, 16, (18, 18, 22))                     # tyre
+        c.ellipse(cx, 96, 7, 7, (156, 162, 176))                    # hubcap
+    return c.px
+
+
+def placeholder_pixels():
+    """RGB pixels for 64by64.tif, the stand-in for a missing car or driver
+    picture: an empty slate card with a lighter one-pixel border."""
+    c = Canvas(64, 64, (0, 0, 0))
+    c.rect(0, 0, 64, 64, (96, 110, 140))
+    c.rect(1, 1, 63, 63, (0, 0, 0))
+    inner = Canvas(62, 62, (0, 0, 0))
+    inner.gradient((44, 54, 78), (22, 28, 42))
+    for y in range(62):
+        c.px[(y + 1) * 64 + 1:(y + 1) * 64 + 63] = inner.px[y * 62:(y + 1) * 62]
+    return c.px
+
+
+# Helmet colour per driver portrait (cycled).
+PORTRAIT_COLOURS = [(64, 200, 120), (250, 150, 40), (200, 90, 220), (240, 220, 60), (80, 150, 250)]
+
+
+def portrait_pixels(colour):
+    """RGB pixels for a 64 x 64 driver portrait: a helmeted head and
+    shoulders in ``colour`` on a slate background."""
+    c = Canvas(64, 64, (0, 0, 0))
+    c.gradient((44, 54, 78), (22, 28, 42))
+    shade = tuple(v * 3 // 4 for v in colour)
+    c.ellipse(32, 64, 26, 18, shade)                                # shoulders
+    c.rect(26, 40, 38, 50, (196, 150, 116))                         # neck
+    c.ellipse(32, 26, 16, 18, colour)                               # helmet
+    c.rect(20, 22, 44, 32, (28, 36, 56))                            # visor
+    c.rect(20, 22, 44, 24, (120, 150, 190))
+    return c.px
+def gen_car_images(t):
+    """DATA/INTRFACE/CARIMAGE/<car stem>CI/: the pictures MenuSetCarImage and
+    MenuSetDriverImage (interface.c) show on the main and change-car menus.
+    The car's picture is six 64x64 tiles, <stem>A..F (a 3x2 grid of one
+    192x128 image, left to right then top to bottom). Vehicles with a
+    ``menu_style`` (a carart.STYLES key) use carart.py in that style and
+    paint; only TESTCAR (no menu_style) keeps the flat box drawing. Each
+    driver has a 64x64 portrait <abbreviation>64. A missing file falls back
+    to 64by64.tif."""
+    for spec in VEHICLES:
+        stem = spec["name"]
+        style = spec.get("menu_style")
+        if style:
+            pixels = carart.car_picture_pixels(192, 128, spec.get("menu_paint", "red"), style)
+        else:
+            pixels = car_picture_pixels(192, 128, spec["colour"])
+        for tile in range(6):
+            tx, ty = 64 * (tile % 3), 64 * (tile // 3)
+            tile_px = [pixels[(ty + y) * 192 + tx + x] for y in range(64) for x in range(64)]
+            t.image("INTRFACE/CARIMAGE/%sCI" % stem, "%s%c.TIF" % (stem, "ABCDEF"[tile]), 64, 64, rgb=tile_px, argb4444=True)
+    for n, (_, abbrev, _, car_file) in enumerate(OPPONENTS):
+        pack = "INTRFACE/CARIMAGE/%sCI" % car_file.rsplit(".", 1)[0]
+        t.image(pack, "%s64.TIF" % abbrev, 64, 64, argb4444=True,
+                rgb=portrait_pixels(PORTRAIT_COLOURS[n % len(PORTRAIT_COLOURS)]))

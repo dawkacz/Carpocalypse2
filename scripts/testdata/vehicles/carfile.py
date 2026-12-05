@@ -1,0 +1,201 @@
+"""Car mechanics/cockpit text files and DATA/CARS writer."""
+import brfile
+import hud
+import sounds
+
+from datatree import v
+from vehicles.crush import crush_text
+from vehicles.mesh import vehicle_mesh
+from vehicles.parts import vehicle_parts
+from vehicles.specs import (
+    DAMAGE_UNITS,
+    GRAF_DIRS,
+    HEADUP_SLOTS,
+    HEADUP_TOP,
+    VEHICLES,
+    vehicle_colours,
+)
+
+def car_text(spec):
+    """Lines of CARS/<car>/<car>.TXT, the resolution-independent car file, in
+    LoadCar's (loading.c) read order. VERSION 1 adds the crush (.WAM) file
+    line after the levels of detail (crush_text). Optional lists
+    (damage clauses, steerable-wheel and suspension groove refs, funk,
+    groove, bounding sub-parts) are empty or -1 (no ref). Sizes, wheels and
+    handling come from the VEHICLES entry ``spec``."""
+    name = spec["name"] + ".TXT"
+    (x0, y0, z0), (x1, y1, z1) = spec["min"], spec["max"]
+    lines = [
+        "VERSION 1",
+        name,
+        v(1.0, "softness factor"),
+        "START OF DRIVABLE STUFF",
+        v("0,%.3f,%.3f" % (y1 * 0.6, z0 * 0.2), "driver's head offset"),
+        v("60,60", "head turn angles left, right"),
+        v("0,%.3f,0,40" % (y1 * 0.65), "mirror camera offset, viewing angle"),
+        v("none,none,none,none", "pratcam border images"),
+        "END OF DRIVABLE STUFF",
+        v("%d,%d,%d" % (sounds.ENGINE_NORMAL, sounds.ENGINE_ENCLOSED, sounds.ENGINE_UNDERWATER),
+          "engine noise: normal, enclosed, underwater"),
+        v("stealworthy", "can be stolen"),
+    ]
+    for side in ("top", "bottom", "left", "right", "front", "rear"):
+        lines.append(v(0, "damage clauses for %s impacts" % side))
+    lines += [
+        v("none,none,none", "grid images: opponent, frank, annie"),
+        v(0, "extra levels of detail"),
+        v(spec["name"] + ".WAM", "crush data file"),
+        v("none", "reflective screen material"),
+        v(0, "number of steerable wheels"),
+        v("-1,-1,-1,-1", "left-front suspension refs"),
+        v("-1,-1,-1,-1", "right-front suspension refs"),
+        v("-1,-1", "left-rear suspension refs"),
+        v("-1,-1", "right-rear suspension refs"),
+        v("-1,-1,-1,-1", "driven wheel spin refs"),
+        v("-1,-1,-1,-1", "non-driven wheel spin refs"),
+        v(2 * spec["radius"], "driven wheel diameter"),
+        v(2 * spec["radius"], "non-driven wheel diameter"),
+        "START OF FUNK",
+        "END OF FUNK",
+        "START OF GROOVE",
+        "END OF GROOVE",
+        "START OF MECHANICS STUFF",
+        v(spec["turn"], "minimum turning circle"),
+        v(1.0, "brake multiplier"),
+        v(1.0, "braking strength multiplier"),
+        v(4, "number of gears"),
+        v(spec["speed"], "speed at red line in top gear"),
+        v(spec["accel"], "acceleration in top gear"),
+        v("part", "root part: type"),
+        v("root", "root part: identifier"),
+        v(spec["name"] + ".ACT", "root part: actor"),
+        v("none", "joint type"),
+        v("0,0,0", "centre of mass"),
+        v(spec["mass"], "mass"),
+        v("%s,%s,%s" % (x1 - x0, y1 - y0, z1 - z0), "angular momentum proportions"),
+        v(100, "downforce-to-weight balance speed"),
+        v(4, "number of wheels"),
+    ]
+    for i, (x, z, steer) in enumerate(spec["wheels"]):
+        lines += [
+            v(0, "wheel %d: type" % i),
+            v("wheel%d" % i, "identifier"),
+            v("none", "actor"),
+            v("%s,0,%s" % (x, z), "position"),
+            v(steer, "steerable"),
+            v(1 - steer, "driven"),
+            v(0.05, "suspension give"),
+            v(0.05, "damping"),
+            v(0.75, "friction reduction when slipping"),
+            v("80,80", "friction angles"),
+            v(1.0, "traction multiplier"),
+            v(0.05, "rolling resistance"),
+        ]
+    lines += [
+        v(1, "number of bounding shapes"),
+        # A polyhedron, not a "box": InitPhysModCrushData only accepts wheels
+        # that lie inside a polyhedron shape.
+        "polyhedron",
+        v(8, "number of points"),
+    ]
+    lines += [v("%s,%s,%s" % (x, y, z), "corner") for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+    lines += [
+        v(0, "number of sub-parts"),
+        "END OF MECHANICS STUFF",
+        v(1, "number of shrapnel materials"),
+        "160,160,160",
+    ]
+    lines += [v(0, "fire vertex %d" % i) for i in range(12)]
+    lines.append("END")
+    return lines
+
+
+def car_screen_text():
+    """Lines of CARS/<car>/<mode>/<car>.TXT, the resolution-dependent cockpit
+    file LoadCar reads for the player's car: three cockpit views (image,
+    render rectangle), digital speedo, analogue tacho, gear display (each with an
+    ignored internal-view line), no hands frames, mirror and pratcam
+    rectangles, the damage diagram (one line per damage unit except the
+    driver, flash periods in Hz and an image), its offsets and no dimmed
+    areas. Images are loaded by name from <mode>/PIXELMAP."""
+    lines = []
+    for view in ("forward", "left", "right"):
+        lines += [v("none", "cockpit %s image" % view), v("0,0,640,480", "render rectangle")]
+    # The hardware HUD paints the speedo digits and the gear into the rev
+    # dial texture (DoInstruments), so these positions are rev-dial pixels.
+    speedo = "d,%d,%d,SPEEDO.PIX,%d" % (hud.SPEEDO_X, hud.SPEEDO_Y, hud.SPEEDO_PITCH)
+    gears = "%d,%d,GEARS.PIX" % (hud.GEAR_X, hud.GEAR_Y)
+    lines += [
+        v(speedo, "speedo: digital, x, y, image, x-pitch"),
+        v(speedo, "speedo (internal, ignored)"),
+        # The tacho must be analogue: the digital branch of DoInstruments
+        # indexes gRevs with revs / 11 unclamped and runs off the array. The
+        # analogue branch just picks one of the rev dial frames.
+        v("a,560,400,TACHO.PIX,20,20,4,18,225,-45,1", "tacho: analogue, x, y, image, centre, radii, angles, needle colour"),
+        v("a,560,400,TACHO.PIX,20,20,4,18,225,-45,1", "tacho (internal, ignored)"),
+        v(gears, "gear display x, y, image"),
+        v(gears, "gear display (internal, ignored)"),
+        v(0, "number of hands frames"),
+        v("480,8,632,64", "mirror rectangle"),
+        v("8,380,104,472", "pratcam rectangle"),
+    ]
+    # Damage lights sit on the car outline in greytop5.tif (DoDamageScreen
+    # paints them into the damage texture).
+    for i in range(DAMAGE_UNITS):
+        if i == 2:
+            continue
+        lines.append(v("%d,%d,2,3,4,6,8,DAMAGE.PIX" % hud.DAMAGE_UNIT_POS[i],
+                       "damage unit %d: x, y, flash rates, image" % i))
+    lines += [
+        v("0,0,0,0,none", "damage diagram offset, background offset, background"),
+        v(0, "number of dimmed areas"),
+    ]
+    return lines
+
+
+def gen_car(t):
+    """DATA/CARS/<name>/ for every vehicle in VEHICLES (the player's car and
+    the cars the opponents in OPPONENTS drive), plus the cockpit images and
+    HEADUP.TXT that LoadCar (loading.c) reads for the player's car.
+
+    Each model <name> (vehicle_mesh) has its materials in <name>.MAT. Its
+    actor <name>.ACT is a model actor with the same identifier, which is how
+    LinkCrushModel attaches the model as detail level 0 ("main car model").
+    The model keeps its vertices (KEEP_ORIGINAL) because crush damage
+    deforms them at run time."""
+    for spec in VEHICLES:
+        n = spec["name"]
+        d = "CARS/" + n
+        meshes = {n: vehicle_mesh(spec), **vehicle_parts(spec)}
+        # The visible model must stay inside the collision box (1 cm slack for the
+        # headlight faces) and never below y = 0, where the car would spawn stuck.
+        for mesh in meshes.values():
+            for p in mesh.vertices:
+                assert all(spec["min"][k] - 0.01 <= p[k] <= spec["max"][k] + 0.01 for k in range(3)) and p[1] >= 0, (n, p)
+        t.binary("%s/%s.DAT" % (d, n), brfile.file_info(brfile.FILE_TYPE_MODEL)
+                 + b"".join(m.chunks(k, flags=brfile.BR_MODF_KEEP_ORIGINAL) for k, m in meshes.items()))
+        t.binary("%s/%s.MAT" % (d, n), brfile.material_file(
+            [dict(name=k, colour=c, flags=brfile.BR_MATF_LIGHT, ka=0.7, kd=0.5) for k, c in vehicle_colours(spec).items()]))
+        # Each part is a model actor named like its model: LinkCrushModel
+        # pairs them by identifier, LinkCarCrushData pairs them with the
+        # .WAM entry of the same name.
+        t.binary("%s/%s.ACT" % (d, n), brfile.actor_file(dict(
+            name=n, model=n, children=[dict(name=k, model=k) for k in meshes if k != n])))
+        t.text("%s/%s.WAM" % (d, n), crush_text(spec))
+        t.text("%s/%s.TXT" % (d, n), car_text(spec))
+        for g in GRAF_DIRS:
+            t.text("%s/%s/%s.TXT" % (d, g, n), car_screen_text())
+    for g in GRAF_DIRS:
+        headups = [v(HEADUP_SLOTS, "number of headups (external)")]
+        headups += [v("1,8,%d,1,l,-1" % (HEADUP_TOP + 14 * i), "slot %d" % i) for i in range(HEADUP_SLOTS)]
+        headups.append(v(HEADUP_SLOTS, "number of headups (internal)"))
+        headups += [v("1,8,%d,1,l,-1" % (HEADUP_TOP + 14 * i), "slot %d" % i) for i in range(HEADUP_SLOTS)]
+        t.text("%s/HEADUP.TXT" % g, headups)
+        pix = "%s/PIXELMAP" % g
+        # Painted into the RGBA_4444 rev dial and damage textures byte for
+        # byte, so they are RGBA_4444 too. TACHO is loaded but not drawn by
+        # the hardware HUD's analogue tacho.
+        for name, (w, h, px) in (("SPEEDO", hud.speedo_image()), ("GEARS", hud.gears_image()),
+                                 ("DAMAGE", hud.damage_lights())):
+            t.image(pix, name, w, h, rgb=px, argb4444=True)
+        t.image(pix, "TACHO", 40, 40, fill="dark_grey")
