@@ -1,15 +1,17 @@
-"""In-race vehicle body meshes.
+"""Vehicle body layout: cabin boxes, flap panels and their hinge posts.
 
-Car, pickup and off-road stems keep an open cabin (seats, dash, floor) and an
-engine bay in this mesh. The bonnet, trunk or tailgate and side doors are
-separate flap actors (``flap_panels``); the body only carries small posts next
-to each hinge vertex so the crush loader pins the flap to that edge. The lorry
-cab stays on this mesh; its freight is a separate actor in ``lorry_cargo.py``.
+The body actor itself is modelled in Blender (``vehicle_mesh`` reads it from
+``assets/vehicles/`` through ``vehicles/body_asset.py``). What stays here is
+the gameplay layout the Blender script and the part actors are built around:
+the glass cabin box per kind, the hinged bonnet, trunk or tailgate and side
+door panels (``flap_panels``), and the small posts next to each hinge vertex
+(``_add_hinge_posts``) that the Blender body copies so the crush loader pins
+each flap to its own edge. The lorry cab stays on the body; its freight is a
+separate actor in ``lorry_cargo.py``.
 """
-import brfile
 import meshkit
 
-from vehicles.specs import LIGHT_Y
+from vehicles.body_asset import body_asset_mesh
 
 # How far the lorry cab extends back from the nose (min z), in model units.
 # The cargo actors in lorry_cargo.py start just behind this so the freight
@@ -25,11 +27,17 @@ def vehicle_cabin(spec):
         "pickup": ((-0.11, 0.11, -0.17), (0.11, 0.21, 0.02)),
         "offroad": ((-0.12, 0.16, -0.1), (0.12, 0.255, z1 - 0.02)),
         "lorry": ((-bx + 0.01, 0.24, z0 + 0.01), (bx - 0.01, 0.34, z0 + 0.24)),
+        # Loader cab: a glass box over the articulation joint.
+        "loader": ((-0.085, 0.23, -0.09), (0.085, 0.385, 0.11)),
     }[spec["kind"]]
 
 
+# Kinds without hinged bonnet / door / rear flap panels.
+NO_FLAP_KINDS = ("lorry", "loader")
+
+
 def flap_panels(spec):
-    """Flap panels for car, pickup and off-road. Empty for a lorry.
+    """Flap panels for car, pickup and off-road. Empty for a lorry or loader.
 
     Each dict is one child actor. ``suffix`` is appended to the lower-case
     car name (``doorl`` / ``doorr`` contain ``door``, which is how
@@ -47,7 +55,7 @@ def flap_panels(spec):
     upright hatch or off-road tailgate hinges along its top; a pickup
     tailgate hinges along its bottom.
     """
-    if spec["kind"] == "lorry":
+    if spec["kind"] in NO_FLAP_KINDS:
         return []
     n = spec["name"]
     body, dark = n + ".MAT", n + "TYRE.MAT"
@@ -143,14 +151,6 @@ def _require_box(mn, mx, spec, label):
         raise ValueError("%s is below the ground: %s" % (label, mn))
 
 
-def _panel(spec, suffix):
-    """The flap panel dict with this suffix (car / pickup / off-road only)."""
-    for panel in flap_panels(spec):
-        if panel["suffix"] == suffix:
-            return panel
-    raise KeyError((spec["name"], suffix))
-
-
 def _step_inboard(x, y, z, dist=0.006):
     """A point ``dist`` model units from (x, y, z) toward the middle of the car."""
     dx, dy, dz = -x, 0.10 - y, -z
@@ -177,151 +177,17 @@ def _add_hinge_posts(mesh, spec, material):
             mesh.box((x - half, y - half, z - half), (x + half, y + half, z + half), material)
 
 
-def _add_cabin_interior(mesh, spec, body, dark):
-    """Seats, dash and a dark floor, inset so the door skins are not the cabin walls."""
-    hub = spec["name"] + "HUB.MAT"
-    (cx0, cy0, cz0), (cx1, cy1, cz1) = vehicle_cabin(spec)
-    inset = 0.022
-    # Just above the sill (the sill is built up to the door) so the floor does not z-fight it.
-    mesh.box((cx0 + inset, cy0 + 0.004, cz0 + 0.028), (cx1 - inset, cy0 + 0.016, cz1 - 0.028), dark)
-    seat_z0 = cz0 + (cz1 - cz0) * 0.38
-    seat_z1 = cz0 + (cz1 - cz0) * 0.70
-    back_top = min(cy0 + 0.055, cy1 - 0.02)
-    cushion_top = min(cy0 + 0.038, back_top - 0.008)
-    for side in (-1, 1):
-        sx0 = side * 0.018 - 0.038
-        sx1 = side * 0.018 + 0.022
-        mesh.box((sx0, cy0 + 0.012, seat_z0), (sx1, cushion_top, seat_z1), body)
-        mesh.box((sx0, cy0 + 0.012, seat_z1 - 0.016), (sx1, back_top, seat_z1), body)
-    dash_top = min(cy0 + 0.042, cy1 - 0.02)
-    mesh.box((cx0 + inset, cy0 + 0.016, cz0 + 0.016), (cx1 - inset, dash_top, cz0 + 0.05), hub)
-    bulk_top = min(cy1 - 0.018, cy0 + 0.08)
-    mesh.box((cx0 + inset, cy0, cz1 - 0.028), (cx1 - inset, bulk_top, cz1 - 0.014), dark)
-
-
-def _add_pillars(mesh, spec, material):
-    """A and C posts in the short gap the doors leave at each end of the cabin."""
-    (cx0, cy0, cz0), (cx1, cy1, cz1) = vehicle_cabin(spec)
-    t = 0.007
-    for x0, x1 in ((cx0, cx0 + t), (cx1 - t, cx1)):
-        mesh.box((x0, cy0, cz0), (x1, cy1, cz0 + t), material)
-        mesh.box((x0, cy0, cz1 - t), (x1, cy1, cz1), material)
-
-
-def _car_body(mesh, spec, body, dark):
-    """Chassis with an open nose (engine) and an open cabin. Lids are actors."""
-    (_, _, z0), (_, y1, z1) = spec["min"], spec["max"]
-    bx, r = spec["body_x"], spec["radius"]
-    (cx0, _cy0, cz0), (cx1, cy1, cz1) = vehicle_cabin(spec)
-    bonnet = _panel(spec, "bonnet")
-    rail_top = bonnet["mn"][1] - 0.004
-    mesh.box((-bx, r * 0.6, z0), (-0.065, rail_top, cz0 - 0.01), body)
-    mesh.box((0.065, r * 0.6, z0), (bx, rail_top, cz0 - 0.01), body)
-    mesh.box((-bx, r * 0.6, z0), (bx, rail_top - 0.012, z0 + 0.018), body)
-    mesh.box((-0.05, r * 0.85, z0 + 0.05), (0.05, rail_top - 0.008, bonnet["mx"][2] - 0.012), dark)
-    # Cowl in the gap between the bonnet's trailing edge and the cabin.
-    mesh.box((-bx, r * 0.6, bonnet["mx"][2]), (bx, bonnet["mx"][1] - 0.004, cz0), body)
-    # Sill up to the door skins so the side of the car is not an open slot.
-    sill = _panel(spec, "doorl")["mn"][1] - 0.002
-    mesh.box((-bx, r * 0.6, cz0), (bx, sill, cz1), body)
-    if spec.get("menu_style") == "hatchback":
-        hatch = _panel(spec, "trunk")
-        mesh.box((-bx, r * 0.6, cz1), (bx, hatch["mn"][1] - 0.002, z1), body)
-    else:
-        rear = _panel(spec, "trunk")
-        mesh.box((-bx, r * 0.6, cz1), (-bx + 0.02, rail_top, z1), body)
-        mesh.box((bx - 0.02, r * 0.6, cz1), (bx, rail_top, z1), body)
-        mesh.box((-bx, r * 0.6, rear["mx"][2]), (bx, rail_top - 0.012, z1), body)
-        mesh.box((-bx + 0.025, r * 0.9, cz1 + 0.016), (bx - 0.025, rail_top - 0.01, rear["mx"][2] - 0.008), dark)
-    _add_cabin_interior(mesh, spec, body, dark)
-    _add_pillars(mesh, spec, body)
-    mesh.box((cx0 - 0.006, cy1, cz0 - 0.004), (cx1 + 0.006, y1, cz1), body)
-
-
-def _pickup_body(mesh, spec, body, dark):
-    """Cab shell and an open bed. The tailgate and cab doors are actors."""
-    (_, _, z0), (_, y1, z1) = spec["min"], spec["max"]
-    bx = spec["body_x"]
-    (cx0, _cy0, cz0), (cx1, cy1, cz1) = vehicle_cabin(spec)
-    bonnet = _panel(spec, "bonnet")
-    rail_top = bonnet["mn"][1] - 0.004
-    mesh.box((-bx, 0.035, z0), (-0.065, rail_top, cz0 - 0.008), body)
-    mesh.box((0.065, 0.035, z0), (bx, rail_top, cz0 - 0.008), body)
-    mesh.box((-bx, 0.035, z0), (bx, rail_top - 0.012, z0 + 0.02), body)
-    mesh.box((-0.05, 0.045, z0 + 0.06), (0.05, rail_top - 0.008, bonnet["mx"][2] - 0.012), dark)
-    mesh.box((-bx, 0.035, bonnet["mx"][2]), (bx, bonnet["mx"][1] - 0.004, cz0), body)
-    sill = _panel(spec, "doorl")["mn"][1] - 0.002
-    mesh.box((-bx, 0.035, cz0), (bx, sill, cz1), body)
-    mesh.box((-bx, 0.035, cz1), (bx, 0.108, z1 - 0.018), body)
-    for side in (-1, 1):
-        mesh.box((side * bx - (0.015 if side > 0 else 0), 0.108, cz1 + 0.012),
-                 (side * bx + (0.015 if side < 0 else 0), 0.158, z1 - 0.018), body)
-    mesh.box((-bx, 0.108, cz1 + 0.008), (bx, 0.158, cz1 + 0.02), body)
-    _add_cabin_interior(mesh, spec, body, dark)
-    _add_pillars(mesh, spec, body)
-    mesh.box((cx0 - 0.006, cy1, cz0 - 0.006), (cx1 + 0.006, y1, cz1 + 0.004), body)
-
-
-def _offroad_body(mesh, spec, body, dark):
-    """High tub, bull bar and roof bars. The spare rides on the tailgate actor."""
-    (_, _, z0), (_, y1, _) = spec["min"], spec["max"]
-    bx = spec["body_x"]
-    (cx0, _cy0, cz0), (cx1, cy1, cz1) = vehicle_cabin(spec)
-    bonnet = _panel(spec, "bonnet")
-    rail_top = bonnet["mn"][1] - 0.004
-    mesh.box((-0.12, 0.03, z0), (0.12, 0.08, z0 + 0.012), dark)
-    mesh.box((-bx, 0.05, z0 + 0.012), (-0.065, rail_top, cz0 - 0.008), body)
-    mesh.box((0.065, 0.05, z0 + 0.012), (bx, rail_top, cz0 - 0.008), body)
-    mesh.box((-0.05, 0.06, z0 + 0.05), (0.05, rail_top - 0.008, bonnet["mx"][2] - 0.012), dark)
-    mesh.box((-bx, 0.05, bonnet["mx"][2]), (bx, bonnet["mx"][1] - 0.004, cz0), body)
-    sill = _panel(spec, "doorl")["mn"][1] - 0.002
-    tail = _panel(spec, "tailgate")
-    # Tub and roof meet the tailgate so the rear of the cabin is not an open slot.
-    mesh.box((-bx, 0.05, cz0), (bx, sill, tail["mn"][2]), body)
-    _add_cabin_interior(mesh, spec, body, dark)
-    _add_pillars(mesh, spec, body)
-    mesh.box((cx0 - 0.006, cy1, cz0 - 0.006), (cx1 + 0.006, 0.275, tail["mn"][2]), body)
-    for z in (-0.05, 0.2):
-        mesh.box((-0.11, 0.275, z - 0.01), (0.11, y1, z + 0.01), dark)
-
-
 def vehicle_mesh(spec):
-    """The visible vehicle as one brfile.Mesh, roughly inside its collision
-    box: a body shaped by its kind, two headlights at the front (-z) and an
-    octagonal tyre with a hub at both ends of each axle, touching the ground
-    (y = 0) and sticking out of the body sides. Lengths in model units.
+    """The body actor's mesh for ``spec``: its Blender-authored body.
 
-    Car, pickup and off-road bodies leave the bonnet, the rear panel and the
-    side doors to ``flap_panels`` and keep the cabin interior in this mesh.
-    The lorry body is the cab, glass and chassis; the cargo box is not in it."""
-    n = spec["name"]
-    body, glass, dark = n + ".MAT", n + "GLASS.MAT", n + "TYRE.MAT"
-    (_, _, z0), (_, y1, z1) = spec["min"], spec["max"]
-    bx, r = spec["body_x"], spec["radius"]
-    mesh = brfile.Mesh()
-    kind = spec["kind"]
-    if kind == "car":
-        _car_body(mesh, spec, body, dark)
-    elif kind == "pickup":
-        _pickup_body(mesh, spec, body, dark)
-    elif kind == "offroad":
-        _offroad_body(mesh, spec, body, dark)
-    else:  # lorry
-        # Dark chassis and a cab with a windscreen band. The white cargo
-        # volume is not part of this mesh: it is a child actor (lorry_cargo)
-        # so it can detach without removing the cab's boring crush entry.
-        cab_back = z0 + LORRY_CAB_LENGTH
-        mesh.box((-0.15, 0.05, z0), (0.15, 0.1, z1), dark)
-        mesh.box((-bx, 0.06, z0), (bx, 0.24, cab_back), body)
-        mesh.box(*vehicle_cabin(spec), glass)
-        mesh.box((-bx, 0.34, z0), (bx, 0.38, cab_back), body)
-    for side in (-1, 1):
-        mesh.box((side * 0.09 - 0.02, LIGHT_Y[kind], z0 - 0.005), (side * 0.09 + 0.02, LIGHT_Y[kind] + 0.02, z0), n + "LIGHTS.MAT")
-    half_w = r * 0.45  # tyre half width grows with the wheel
-    for z in spec["axles"]:
-        for side in (-1, 1):
-            mesh.cylinder_x((side * (bx + half_w), r, z), r, half_w, dark)
-            mesh.cylinder_x((side * (bx + 2 * half_w), r, z), r * 0.45, 0.006, n + "HUB.MAT")
-    if kind != "lorry":
-        _add_hinge_posts(mesh, spec, body)
-    return mesh
+    ``spec["body_asset"]`` names the design under ``assets/vehicles/``
+    (``vehicles.body_asset.body_asset_mesh``; modelled by
+    ``scripts/testdata/blender/build_vehicles.py``). The flaps, bumpers,
+    panes and lorry freight stay separate procedural actors
+    (``vehicles/parts.py``) because their boxes and hinges are crush data.
+    Raises ``ValueError`` for a stem without a design.
+    """
+    if not spec.get("body_asset"):
+        raise ValueError("%s has no body_asset; model its body in scripts/testdata/blender/build_vehicles.py"
+                         % spec["name"])
+    return body_asset_mesh(spec)

@@ -7,3 +7,6 @@ symbols.json
 *.gpr
 *.lock
 *.rep
+
+# Blender backup saves (assets/vehicles/*.blend are the sources; .blend1 are autosave copies)
+*.blend1

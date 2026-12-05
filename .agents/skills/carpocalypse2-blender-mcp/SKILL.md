@@ -111,6 +111,30 @@ Blender GLB / OBJ / FBX is **not** a Carmageddon II mesh. The engine still wants
 
 Do not delete or gut the procedural package until a Blender path is proven for at least one real asset. Until converters exist, treat Blender output as art source + intermediate, and keep loading smoke tests on the synthetic DATA tree.
 
+### Proven path: vehicle bodies
+
+Vehicle body actors go through Blender end to end, and Blender is now their only source: the old
+box-built bodies (`procedural_vehicle_mesh`) were removed, so a new stem needs a design in
+`build_vehicles.py` before it can be generated.
+
+- **Author:** `scripts/testdata/blender/build_vehicles.py` (bpy; runs under `blender -b -P … --` or the
+  PyPI `bpy` wheel when no Blender/MCP is attached, e.g. on a cloud VM). It imports the testdata specs, so
+  shells are cut round the procedural flaps, bumpers and panes.
+- **Assets:** `assets/vehicles/<design>/<design>.{blend,obj,png}` (see `assets/vehicles/README.md`).
+  With MCP, open the `.blend`, edit the `BODY (exported)` collection, then re-run the script (or export the
+  same way) so `.obj` and `.png` stay in step.
+- **Convert:** `scripts/testdata/vehicles/body_asset.py` reads the OBJ (game units, role materials) into
+  `brfile.Mesh`; `vehicle_mesh(spec)` uses it when the spec has `body_asset`.
+- **Limits:** a crushable model must stay at or under 1024 vertices (`crush.c` / `flap.c` abort above
+  0x400); bodies are budgeted to 1000. Every bevel/boolean segment costs vertices — check the script's
+  per-object report. `scripts/testdata/test_body_assets.py` (CTest `vehicle_asset_tests`) holds the
+  committed assets to the contract.
+- **Extra actors:** a detachable part that is shaped art rather than crush data (the loader's bucket)
+  can be modelled in Blender too: the design calls `b.actor("<suffix>")`, the script exports that
+  collection to `<design>_<suffix>.obj`, and a small module (`vehicles/loader.py`) wraps it as a part
+  with its own `.WAM` record. Each actor is its own model, so each gets its own vertex budget — that is
+  the legitimate way to spend more detail without touching the engine's limits.
+
 ## What not to do with procedural generators
 
 - **Do not** rewrite cars, rich props, or track detailing as huge pure-Python mesh programs when Blender can produce the shape faster and more controllably.
@@ -133,5 +157,6 @@ Do not delete or gut the procedural package until a Blender path is proven for a
 - [ ] Skill followed; Blender preferred for art-heavy work
 - [ ] No Blender binaries / `~/…` installs staged for commit
 - [ ] Interchange export path noted; converter work under `scripts/testdata/` if started
+- [ ] Crushable models under the 1024-vertex crush limit; `test_body_assets.py` passes
 - [ ] Procedural generators left intact unless the task explicitly replaces a proven piece
 - [ ] MCP config changes (if any) stay in `.cursor/mcp.json` only

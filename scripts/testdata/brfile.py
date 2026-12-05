@@ -118,7 +118,7 @@ def pixelmap_file(maps):
     return out
 
 
-def model_chunks(name, vertices, faces, uvs=None, materials=None, face_materials=None, flags=0):
+def model_chunks(name, vertices, faces, uvs=None, materials=None, face_materials=None, flags=0, smoothing=None):
     """Chunks for one model, in the order BrModelLoadMany (v1dbfile.c) needs:
     MODEL (pushes an empty br_model), VERTICES, VERTEX_UV, FACES,
     MATERIAL_INDEX, FACE_MATERIAL, END.
@@ -129,7 +129,10 @@ def model_chunks(name, vertices, faces, uvs=None, materials=None, face_materials
     ``face_materials`` per-face 1-based indices into ``materials`` (0 = none).
     Scalars are written as IEEE floats, which is what models loaded with
     BRT_FLOAT expect. ``flags`` are br_model flags; FopRead_MODEL keeps only
-    DONT_WELD, KEEP_ORIGINAL, GENERATE_TAGS and QUICK_UPDATE.
+    DONT_WELD, KEEP_ORIGINAL, GENERATE_TAGS and QUICK_UPDATE. ``smoothing``
+    is an optional per-face u16 smoothing-group mask (default 1 for every
+    face): BrModelUpdate only shares a vertex normal between faces whose
+    masks have a bit in common, so 0 is a flat face.
     """
     out = chunk(CHUNK_MODEL, struct.pack(">H", flags) + asciz(name))
     out += chunk(CHUNK_MODEL_VERTICES, struct.pack(">I", len(vertices))
@@ -138,8 +141,9 @@ def model_chunks(name, vertices, faces, uvs=None, materials=None, face_materials
         out += chunk(CHUNK_MODEL_VERTEX_UV, struct.pack(">I", len(uvs))
                      + b"".join(struct.pack(">ff", *uv) for uv in uvs))
     # br_face_FM: three u16 vertex indices, u16 smoothing group, u8 flags.
+    groups = smoothing if smoothing is not None else [1] * len(faces)
     out += chunk(CHUNK_MODEL_FACES, struct.pack(">I", len(faces))
-                 + b"".join(struct.pack(">HHHHB", a, b, c, 1, 0) for a, b, c in faces))
+                 + b"".join(struct.pack(">HHHHB", a, b, c, g, 0) for (a, b, c), g in zip(faces, groups)))
     if materials:
         # MATERIAL_INDEX pushes onto the datafile stack and FACE_MATERIAL pops
         # it, while FACES needs the model on top (DfTop), so the index must
@@ -198,6 +202,10 @@ class Mesh:
 
     def __init__(self):
         self.vertices, self.faces, self.face_materials, self.materials = [], [], [], []
+        # Smoothing-group mask by face index, only for faces that are not the
+        # default group 1 (``triangles``). Kept sparse because the track
+        # builders append to ``faces`` directly.
+        self.face_smoothing = {}
         # (kind, ...) in build order. ``box`` is (mn, mx, material); ``cylinder_x``
         # is (centre, radius, half_width, material). The menu side view reads this
         # instead of reconstructing panels from the triangle list. roof/diamond
@@ -227,6 +235,35 @@ class Mesh:
                     b, c = c, b
                 self.faces.append((base + a, base + b, base + c))
                 self.face_materials.append(mat)
+
+    def triangles(self, verts, tris, material, smoothing=None):
+        """Add an already-wound triangle soup (e.g. a Blender export).
+
+        Unlike ``convex`` nothing is flipped: ``tris`` index into ``verts``
+        and must already wind counter-clockwise seen from outside, which a
+        non-convex shape (a car body with wheel arches) needs. ``material``
+        is one name for every triangle or a list with one name per
+        triangle; ``smoothing`` is an optional per-triangle smoothing-group
+        mask (default 1). Records a ``("tris", verts, tris, materials)``
+        part (one material per triangle) for the menu side view.
+        """
+        if isinstance(material, str):
+            material = [material] * len(tris)
+        if smoothing is None:
+            smoothing = [1] * len(tris)
+        if len(material) != len(tris) or len(smoothing) != len(tris):
+            raise ValueError("one material and one smoothing mask per triangle")
+        base = len(self.vertices)
+        verts = [tuple(map(float, p)) for p in verts]
+        self.vertices += verts
+        for (a, b, c), mat_name, bits in zip(tris, material, smoothing):
+            if mat_name not in self.materials:
+                self.materials.append(mat_name)
+            self.faces.append((base + a, base + b, base + c))
+            self.face_materials.append(self.materials.index(mat_name) + 1)  # 1-based
+            if int(bits) != 1:
+                self.face_smoothing[len(self.faces) - 1] = int(bits)
+        self.parts.append(("tris", tuple(verts), tuple(tuple(t) for t in tris), tuple(material)))
 
     def box(self, mn, mx, material):
         """Axis-aligned box from corner ``mn`` to ``mx``."""
@@ -269,7 +306,8 @@ class Mesh:
     def chunks(self, name, flags=0):
         """Model chunks for everything added so far (see ``model_chunks``)."""
         return model_chunks(name, self.vertices, self.faces, uvs=[(0.0, 0.0)] * len(self.vertices),
-                            materials=self.materials, face_materials=self.face_materials, flags=flags)
+                            materials=self.materials, face_materials=self.face_materials, flags=flags,
+                            smoothing=[self.face_smoothing.get(i, 1) for i in range(len(self.faces))])
 
 
 def material_chunks(name, colour=0xFFFFFF, colour_map=None, index_shade=None,
