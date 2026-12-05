@@ -355,6 +355,38 @@ class MoodAndHudStringTests(unittest.TestCase):
             for msg in msgs:
                 self.assertIn(msg, text)
 
+    def test_status_txt_reads_back_like_read_mood_messages(self):
+        """ReadMoodMessages reads STATUS.TXT with GetAnInt / GetALineAndDontArgue,
+        which skip any line whose first non-blank character is not a letter, a
+        digit or one of ``*-+.!&}{~('"@``. A mood line starting with the "%"
+        pronoun was skipped, the counts fell out of step, GetAnInt parsed a
+        message into an uninitialised count and the loop wrote past
+        gOppo_status_messages over BRender's allocator. Invariant: read the way
+        the game reads it, the file gives back MOOD_MESSAGES exactly."""
+        from datatree import DataTree
+        from generators.core import MOOD_MESSAGES, gen_status_messages
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gen_status_messages(DataTree(tmp))
+            with open(os.path.join(tmp, "DATA", "STATUS.TXT"), encoding="ascii") as f:
+                raw = [ln.rstrip("\r\n") for ln in f]
+        lines = iter(raw)
+
+        def get_a_line():
+            # GetALineWithNoPossibleService's comment/blank skipping.
+            for ln in lines:
+                ln = ln.lstrip(" \t")
+                if ln and (ln[0].isalnum() or ln[0] in "*-+.!&}{~('\"@"):
+                    return ln
+            self.fail("STATUS.TXT ran out of lines")
+
+        for mood in range(9):
+            count_line = get_a_line()
+            self.assertRegex(count_line, r"^\d+[\t ,/]", "mood %d count" % mood)
+            count = int(count_line.split()[0])
+            self.assertEqual([get_a_line() for _ in range(count)], list(MOOD_MESSAGES[mood]),
+                             "mood %d" % mood)
+
     def test_misc_strings_have_pronouns_and_no_formats(self):
         from generators.core import MISC_STRINGS, gen_misc_strings
 

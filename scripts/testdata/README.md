@@ -258,7 +258,8 @@ Things worth knowing when extending it:
     strings a race shows (`MISC_STRINGS`); the rest stay `TEXT <n>`. Opponent mood lines live in
     `STATUS.TXT` (`MOOD_MESSAGES`, one block per `tOpponent_Status` 0..8) with clear racing labels
     such as `HUNTING YOU` / `FROZEN` / `WASTED`; `%` / `&` expand to the HE/SHE and HIM/HER misc
-    strings (indices 256..259).
+    strings (indices 256..259). No line may start with `%`: the game's line reader skips it as a
+    comment, and `ReadMoodMessages` then reads past its table and crashes at race start.
 - **Minimap.** `MapOverlay` copies a window around the player out of the track's map image, using
   the map matrix in the track file, and blanks it when the player is off the image. So the map
   image (`TESTMAP`, 640x480) covers the whole track at `MAP_SCALE` pixels per unit. Its screen

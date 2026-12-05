@@ -1,5 +1,5 @@
 /* Car subsystem tests (car.c, apo.c): damage-unit clamping, bounds and suspension, the APO power-slot upgrade,
- * skid noting, camera key flags and the tCar_spec fields that must hold full pointers on 64-bit targets.
+ * skid noting, the traction-control drive cut, camera key flags and the tCar_spec fields that must hold full pointers on 64-bit targets.
  * Runs without game data, a window or a renderer.
  */
 #include "apo.h"
@@ -214,6 +214,36 @@ static void test_skid(void) {
     free(car);
 }
 
+
+/* Traction control's drive cut (TractionControlDriveCut, CalcForce retail 0x41a839..0x41a91d).
+ * Invariant: the drive left after the cut, pDrive - cut, combines with the lateral force to exactly 99% of
+ * the grip, keeps the sign of pDrive, and so stays strictly inside the grip circle (the wheels stop
+ * slipping and the gearbox can change up). Regression: the port scaled (drive - limit) by 0.99, which left
+ * 1% of the excess on the wheels and kept them slipping in first gear forever. */
+static void test_traction_control_drive_cut(void) {
+    br_scalar cut;
+    br_scalar left;
+
+    /* Straight line, 4.5x more drive than grip (the test car's first-gear launch). */
+    cut = TractionControlDriveCut(36.f, 0.f, 8.f);
+    left = 36.f - cut;
+    ExpectNear("straight: drive left is 99% of the grip", left, 0.99f * 8.f, 1e-4);
+    ExpectTrue("straight: inside the grip", left < 8.f);
+
+    /* With a lateral load, the drive left completes the 99% circle. */
+    cut = TractionControlDriveCut(20.f, 6.f, 10.f);
+    left = 20.f - cut;
+    ExpectNear("cornering: combined force is 99% of the grip", sqrt(left * left + 6.f * 6.f), 9.9, 1e-4);
+
+    /* Reverse drive keeps its sign. */
+    cut = TractionControlDriveCut(-36.f, 0.f, 8.f);
+    ExpectNear("reverse: drive left keeps its sign", -36.f - cut, -0.99f * 8.f, 1e-4);
+
+    /* Lateral force between 99% and 100% of the grip: nothing is left for the drive. */
+    cut = TractionControlDriveCut(5.f, 7.95f, 8.f);
+    ExpectNear("lateral above 99%: whole drive cut", cut, 5.f, 1e-6);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(damage_unit_clamping),
     C2_TEST(car_bounds_and_suspension),
@@ -222,6 +252,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(car_hit_accepts_actor_pointer),
     C2_TEST(camera_key_flags_store_one),
     C2_TEST(skid),
+    C2_TEST(traction_control_drive_cut),
 };
 
 int main(int argc, char** argv) {
