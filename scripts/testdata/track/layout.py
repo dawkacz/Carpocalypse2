@@ -5,8 +5,10 @@ Pure geometry and placement, no file formats: ``track/write.py`` turns the
 quads and the opponent path graph, and ``test_track.py`` checks it.
 
 Coordinates are world units (1 unit = 6.9 m), x to the right and z towards the
-bottom of the map; the player's car starts facing -z (yaw 0). The track is a
-flat square of ground, ``TRACK_HALF`` units from the centre each way.
+bottom of the map; the player's car starts facing -z (yaw 0). The ground is a
+square, ``TRACK_HALF`` units from the centre each way. Its height is not stored
+here: ``track.elevation`` installs ``geom.height_at``, and the gates and path
+nodes below sample that so they stay on the surface.
 
 The roads are rounded polygons: straight edges joined by circular arcs that
 are tangent to both neighbours (``Road``), so the road has no kink. There are
@@ -31,6 +33,8 @@ Python versions), so the generated files are byte-identical from run to run.
 import bisect
 import math
 import random
+
+import geom
 
 TRACK_HALF = 30.0
 # Real-world sizes, like the vehicles: a 14 m road (two units) between 7 m
@@ -336,9 +340,15 @@ def checkpoint_quads():
         tx, tz = MAIN.tangent_at(s)
         rx, rz = -tz, tx  # to the right of the heading
         w = GATE_HALF_WIDTH
+        # Each upright sits on the ground under it, so a banked gate still
+        # meets the road and the normal stays horizontal (the sides are vertical).
+        left = (cx - rx * w, cz - rz * w)
+        right = (cx + rx * w, cz + rz * w)
+        y_l = geom.height_at(*left)
+        y_r = geom.height_at(*right)
         quads.append([
-            (cx - rx * w, 0.0, cz - rz * w), (cx - rx * w, GATE_HEIGHT, cz - rz * w),
-            (cx + rx * w, GATE_HEIGHT, cz + rz * w), (cx + rx * w, 0.0, cz + rz * w),
+            (left[0], y_l, left[1]), (left[0], y_l + GATE_HEIGHT, left[1]),
+            (right[0], y_r + GATE_HEIGHT, right[1]), (right[0], y_r, right[1]),
         ])
     return quads
 
@@ -390,8 +400,10 @@ def _node_distances(road, forced, max_straight_gap, max_bend_gap):
 
 
 def path_graph(max_straight_gap=7.0, max_bend_gap=3.0):
-    """The opponent path graph: (nodes, sections). Nodes are (x, 0, z); a
-    section is (node a, node b, speed limit, road index). Nodes sit along the
+    """The opponent path graph: (nodes, sections). Nodes are (x, y, z) with
+    ``y`` the terrain height, so a section follows the road instead of cutting
+    through a hill. A section is (node a, node b, speed limit, road index).
+    Nodes sit along the
     main loop (sparse on straights, dense in bends) and along the shortcut; the
     shortcut's two ends reuse the main loop's nodes at its junctions, so
     opponents can choose between the routes. Gaps are a little tighter than
@@ -401,7 +413,7 @@ def path_graph(max_straight_gap=7.0, max_bend_gap=3.0):
     sections = []
 
     def node(x, z):
-        nodes.append((x, 0.0, z))
+        nodes.append((x, geom.height_at(x, z), z))
         return len(nodes) - 1
 
     junction_a = MAIN.closest_s(*BYPASS.points[0])

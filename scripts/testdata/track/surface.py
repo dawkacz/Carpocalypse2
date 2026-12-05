@@ -5,9 +5,12 @@ and finish paint are ribbons sampled along each ``track.layout.Road``, so a
 bend is a circular arc instead of a stair-step of painted squares.
 
 Ribbons use ``geom.height_at`` plus ``SURFACE_LIFT``. The lift is a z-bias,
-not terrain: ``SetInitialPosition`` drops the car onto the highest ground
-face, and the bias keeps the arc above any grass tile that still tucks under
-its edge. Wave-2 elevation can move both by installing ``geom.set_height_fn``.
+not terrain: ``SetInitialPosition`` drops the car onto the ground face, and
+the bias keeps the arc above any grass tile that still tucks under its edge.
+``track.elevation`` installs the height function, so the ribbons and the grass
+grid rise and fall together. ``track.river`` cuts a bed into that field: the
+shortcut ribbon follows it under the water sheet, and the main-loop ribbon
+stays up where the river crosses, which is the bridge deck.
 """
 import math
 
