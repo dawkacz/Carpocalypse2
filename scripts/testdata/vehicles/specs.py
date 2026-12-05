@@ -36,11 +36,14 @@ RACE_OPPONENTS = len(OPPONENTS) - 1
 #   wheels    the four physics wheels (x, z, steerable); front wheels are at -z
 #   mass (tonnes), speed (red line in top gear), accel (in top gear), turn (min turning circle)
 # SmoothificateCarMaterial lights cars at ka 0.6 + kd 0.2, so colours are picked extra bright.
-# Optional menu_style / menu_paint: when set, gen_car_images draws the menu picture with
-# carart.py instead of the flat box side view.
+# menu_style / menu_paint: gen_car_images draws the menu picture with carart.py.
+# The style's outline is the side elevation of this stem's race mesh.
+# menu_livery is a mark drawn inside that outline (0 plain, 1 shoulder band).
+# TESTCAR and COUPE share a mesh and a red paint; the band tells them apart.
 VEHICLES = [
-    # Player default: still the flat box menu drawing (no menu_style).
+    # Player default. Same deck-lid mesh as COUPE, plain livery.
     dict(name="TESTCAR", kind="car", colour=0xFF4030, extra={},
+         menu_style="coupe", menu_paint="red", menu_livery=0,
          min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
          axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
          mass=1.2, speed=150, accel=8.0, turn=6.0),
@@ -61,11 +64,10 @@ VEHICLES = [
          min=(-0.225, 0.0, -0.58), max=(0.225, 0.5, 0.58), body_x=0.16, radius=0.07,
          axles=(-0.45, 0.3, 0.45), wheels=[(-0.16, -0.45, 1), (0.16, -0.45, 1), (-0.16, 0.38, 0), (0.16, 0.38, 0)],
          mass=5.0, speed=110, accel=5.0, turn=10.0),
-    # Extra stems: detailed two-door menu art. In-race meshes stay box geometry
-    # for now; only the menu picture uses menu_style / menu_paint. Kept as
-    # separate models from PICKUP / OFFROAD / LORRY above.
+    # Extra stems, kept as separate models from PICKUP / OFFROAD / LORRY.
+    # COUPE matches TESTCAR's mesh; the shoulder band is menu-only.
     dict(name="COUPE", kind="car", colour=0xFF4030, extra={},
-         menu_style="coupe", menu_paint="red",
+         menu_style="coupe", menu_paint="red", menu_livery=1,
          min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
          axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
          mass=1.2, speed=155, accel=8.5, turn=6.0),

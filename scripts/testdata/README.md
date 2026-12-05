@@ -6,8 +6,8 @@ smoke-testing the engine without the retail game files. It also writes one track
 sunny cartoon day, with a sky texture, grass, a winding road with esses, a hairpin, an infield shortcut and red and white kerbs,
 and a few box houses and trees), seven vehicles (`VEHICLES`: the player's red car
 `CARS/TESTCAR`, with an analogue tacho because the digital one overruns `gRevs`, plus a blue pickup,
-an orange off-roader and a purple lorry that now also use detailed `carart.py` menu pictures, and three
-extra cars — `COUPE`, `HATCHBACK`, `FLATBED` — with their own two-door `carart.py` menu pictures).
+an orange off-roader, a purple lorry, and three extra cars — `COUPE`, `HATCHBACK` and `FLATBED`).
+Every stem's menu picture is a `carart.py` side elevation of its race mesh.
 Cars, pickups and the off-roader have hinged bonnet, door and trunk/tailgate actors; the lorry cab
 stays on the body and the freight is a detachable cargo box with barn doors. The generator also writes
 the race effects they need, so a race starts: run with `C2_RACE=TESTTRK.TXT` to skip the front end. The track file is
@@ -135,7 +135,7 @@ strings, tables or images are copied from, converted from or derived from the or
 | Text files (`GENERAL.TXT`, `RACES.TXT`, menus…) | Placeholder values chosen only to be valid: zero counts where a list may be empty |
 | Palette (`palette.py`) | Own layout: named colours, a 6×6×6 cube and a grey ramp |
 | Menu colour scheme, backdrop, driver pictures | Own design, drawn from rectangles, ellipses and gradients |
-| Car pictures (`carart.py`) | Own design: polygons, gradients and a deterministic grain, in five vehicle styles and liveries |
+| Car pictures (`carart.py`) | Own design: the side elevation of each synthetic mesh, shaded with gradients and a deterministic grain. Five styles, no retail shapes |
 | Crush settings (`crush_settings.txt`) | Synthetic race force scale (wall hit ≈ 0.16–0.26): flaps open before they detach, and both happen before the car splits |
 | Fonts (`glyphs.py`) | A hand-drawn 5×7 bitmap font, used for the `.FNT` fonts and the polygon fonts |
 | Images, models, materials | Flat colours, gradients, quads and boxes |
@@ -297,15 +297,20 @@ What the generator produces for vehicles:
   has a post within about a centimetre of each hinge vertex so `FindNearestParentVertex` pins the flap
   there. The lorry's white cargo volume is a separate actor: an open-backed box that detaches as a unit,
   with two barn doors that flap open first (`vehicles/lorry_cargo.py`). The cab, chassis and windscreen
-  stay on the body mesh and its `boring` crush entry. Menu pictures are still 2D.
-- **Menu art.** `PICKUP`, `OFFROAD` and `LORRY` (and the extra stems `COUPE`, `HATCHBACK`,
-  `FLATBED`) set `menu_style` / `menu_paint` so `gen_car_images` draws them with `carart.py`:
-  two-door side views with a nose that differs from the tail (pickup bed + bull bar, off-roader
-  snorkel/roof rack/spare, lorry cab + cargo barn doors, coupe, hatchback). `PICKUP` and
-  `FLATBED` share the pickup style but use blue vs yellow paint. Only `TESTCAR` keeps the flat
-  box menu drawing. Door ajar/detached states with an exposed interior are drawn by the same
-  code as previews (`python3 scripts/testdata/carart.py sheet.png`); the front end only shows
-  the intact picture.
+  stay on the body mesh and its `boring` crush entry.
+- **Menu art.** Every stem sets `menu_style` / `menu_paint`. `gen_car_images` draws a
+  192x128 side elevation of that stem's race mesh (`carart.py`): the nose is to the
+  right, and the bonnet, door, trunk or tailgate, glass, bumpers and wheels sit on the
+  outline of the 3D parts. `TESTCAR` and `COUPE` share the deck-lid car mesh and the
+  red paint; `COUPE` adds a shoulder band inside the outline (`menu_livery`) so the
+  change-car menu can tell them apart. `PICKUP` and `FLATBED` share the pickup mesh
+  and use blue vs yellow paint. `HATCHBACK` is the taller car with an upright rear
+  panel; `OFFROAD` is the high cabin with roof bars and a spare on the tailgate;
+  `LORRY` is the cab plus the white cargo box. The lorry has no cab-door actor; the
+  ajar/detached previews cut a door into the cab side, sized to the side glass, and
+  that opening is not part of the intact outline. Those previews are
+  `python3 scripts/testdata/carart.py sheet.png`. The front end only shows the intact
+  picture. Nothing in the picture is taken from retail art.
 - **Crush tuning.** `crush_settings.txt` is spliced into `GENERAL.TXT` and read by the damage tests.
   It uses the synthetic race force scale (wall hit ≈ 0.16–0.26; min crush 0.05; normal force to detach
   0.30). Ease multiplies that force: bumpers and glass are `easy` (0.15, off on a wall hit), every flap
@@ -314,8 +319,6 @@ What the generator produces for vehicles:
   fields are whole percentages (25 and 35): they go through `PercentageChance((int)x)`, and the old
   `0.5` truncated to 0%. `GetALineAndInterpretCommand` splits ease words on spaces, so `very easy`
   would not match and would fall through to normal.
-
-Still open for a later pass: a detailed menu picture for `TESTCAR`.
 
 To find the next missing file after changing the engine, run with `CARPOCALYPSE2_FOPEN_DEBUG=1`, which logs
 failed opens. Read `DIAGNOST.TXT` in the working directory for the fatal error.

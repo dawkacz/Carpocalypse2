@@ -36,7 +36,7 @@ def car_picture_pixels(width, height, colour):
     """RGB pixels for a car picture: a side view of a box car in body colour
     ``colour`` (0xRRGGBB) with two-pane windows, lights and hubcaps, on a
     slate card with a floor shadow. Drawn for 192 x 128 (the 3x2 grid of
-    64x64 tiles). Older vehicles without a menu_style still use this."""
+    64x64 tiles). A vehicle without a menu_style still uses this flat drawing."""
     c = Canvas(width, height, (0, 0, 0))
     c.gradient((44, 54, 78), (22, 28, 42))
     c.rect(0, 108, width, height, (16, 20, 30))                    # floor
@@ -94,16 +94,19 @@ def gen_car_images(t):
     """DATA/INTRFACE/CARIMAGE/<car stem>CI/: the pictures MenuSetCarImage and
     MenuSetDriverImage (interface.c) show on the main and change-car menus.
     The car's picture is six 64x64 tiles, <stem>A..F (a 3x2 grid of one
-    192x128 image, left to right then top to bottom). Vehicles with a
-    ``menu_style`` (a carart.STYLES key) use carart.py in that style and
-    paint; only TESTCAR (no menu_style) keeps the flat box drawing. Each
-    driver has a 64x64 portrait <abbreviation>64. A missing file falls back
-    to 64by64.tif."""
+    192x128 image, left to right then top to bottom). A ``menu_style``
+    (a carart.STYLES key) draws the side elevation of that stem's race mesh
+    in ``menu_paint``. ``menu_livery`` is an optional mark inside the
+    outline (TESTCAR plain, COUPE a shoulder band). A stem with no style
+    keeps the flat box drawing. Each driver has a 64x64 portrait
+    <abbreviation>64. A missing file falls back to 64by64.tif."""
     for spec in VEHICLES:
         stem = spec["name"]
         style = spec.get("menu_style")
         if style:
-            pixels = carart.car_picture_pixels(192, 128, spec.get("menu_paint", "red"), style)
+            pixels = carart.car_picture_pixels(
+                192, 128, spec.get("menu_paint", "red"), style,
+                livery=spec.get("menu_livery", 0), spec=spec)
         else:
             pixels = car_picture_pixels(192, 128, spec["colour"])
         for tile in range(6):
