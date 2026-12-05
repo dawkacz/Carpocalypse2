@@ -4,23 +4,21 @@ Gradle-free APK assembly for Carpocalypse2. The native game is built as
 `libcarpocalypse2.so` (renamed to `libmain.so` for SDLActivity); this tree
 holds the manifest, icon, and docs that `packaging/bundle-android.sh` uses.
 
-## Boundary (Android sidecar vs C reimplementation)
+## Boundary (same C code; Android-specific code stays outside it)
 
-**In scope for Android packaging / platform glue**
+Android builds and runs **our C game** — the same `carpocalypse2` sources as
+the desktop SDL3 port, linked as a shared library. It is not a second
+codebase.
 
-- `packaging/` (this directory, `bundle-android.sh`, AppImage helpers)
-- `.github/workflows` Android jobs and `.github/actions/setup-sdl3-android`
-- `src/carma2/platform/sdl3/` input/UI glue (touch overlay, path wiring)
-- AndroidManifest, icons, asset-bundling scripts for testdata / BYO `DATA/`
+| Layer | Where | Rule |
+|-------|-------|------|
+| Shared C game | `src/carma2/common/`, matching / `CARPOCALYPSE2_MATCHING` ports, physics/collision/damage, reccmp | Portable logic only. **No** Android-only custom code here. |
+| Android-specific | `packaging/` (this tree, `bundle-android.sh`), Android CI/actions, Manifest/icons, optional `packaging/android/java/`, glue under `src/carma2/platform/sdl3/` | Touch overlays, APK/data path wiring, signing, sideload docs. |
 
-**Out of scope**
-
-- Ports under `CARPOCALYPSE2_MATCHING` / reccmp / asm parity work
-- Physics, collision, damage, or other gameplay C reimplementation
-- Play Store listing, Play App Signing, privacy forms, or shipping retail
-  assets inside the APK (legal BYO-retail model stays as on desktop)
-
-Prefer overlays and packaging scripts over changing core game modules.
+**Also out of this sideload path:** Play Store listing, Play App Signing,
+privacy forms, and shipping retail assets inside the APK (BYO-retail stays
+as on desktop). Prefer overlays and packaging scripts over editing
+`common/`.
 
 ## Per-ABI APKs (not a fat APK)
 

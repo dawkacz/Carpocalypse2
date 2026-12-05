@@ -1,19 +1,25 @@
 # Carpocalypse2 Agent Guidelines
 
-## Android sidecar boundary (Default Behavior)
+## Android vs C reimplementation boundary (Default Behavior)
 
-Android mobile work is a **packaging / SDL3 platform sidecar**, not a C
-reimplementation track:
+Android **runs the same C game code** as the desktop SDL3 port (the shared
+`carpocalypse2` library built from `src/carma2/`). It is not a separate game
+fork. What must stay out of the C reimplementation tree is
+**Android-specific custom code**:
 
-1. **Stay in** `packaging/` (especially `packaging/android/` and
-   `bundle-android.sh`), Android CI jobs/actions, `AndroidManifest.xml`, and
-   input/UI/path glue under `src/carma2/platform/sdl3/`.
-2. **Do not** change physics/collision/damage or other gameplay modules, open
-   `CARPOCALYPSE2_MATCHING` / reccmp / asm-parity work, or “fix” Android
-   issues by re-porting core C unless a compile break forces a one-line fix.
-3. Prefer overlays, bundler scripts, and docs over core-game edits. Store /
-   Play Console / retail-in-APK legality stay out of the sideload path; see
-   `packaging/android/README.md` and the AAB sketch in
+1. **Shared C** (`src/carma2/common/`, matching/`CARPOCALYPSE2_MATCHING`
+   ports, physics/collision/damage, reccmp): portable game logic only. Do
+   not park Android-only UI, packaging, touch overlays, or store/path hacks
+   there. Do not “fix” Android packaging by re-porting core C unless a
+   compile break forces a one-line fix.
+2. **Android-specific work belongs outside that directory**: `packaging/`
+   (especially `packaging/android/` and `bundle-android.sh`), Android CI
+   jobs/actions, `AndroidManifest.xml`, optional `packaging/android/java/`,
+   and platform glue under `src/carma2/platform/sdl3/` (input overlays, data
+   path wiring). Prefer overlays and bundler scripts over editing
+   `common/`.
+3. Store / Play Console / retail-in-APK legality stay out of the sideload
+   path; see `packaging/android/README.md` and
    `packaging/android/aab-sketch.md`.
 4. When changing APK packaging, keep **per-ABI** artifacts clear (or document
    any multi-ABI change), preserve the debug-signing path (`-debug` APK
