@@ -18,6 +18,7 @@
 #include "sdl3_hwrend.h"
 
 #include "sdl3.h"
+#include "sdl3_android_display.h"
 
 #include <SDL3/SDL.h>
 
@@ -164,13 +165,19 @@ static void C2_HOOK_CDECL renderer_get_viewport(int* x, int* y, float* width_mul
 }
 
 /* C2_WIDESCREEN=1 lets the main forward 3D view fill a window wider than 4:3 (Hor+: same vertical field
- * of view, more to the sides). Off by default so the game looks as it always has. */
+ * of view, more to the sides). Desktop defaults off so the game looks as it always has. Android defaults
+ * on so race/gameplay fills the native landscape aspect; frontend menus still use the 4:3 UI rect
+ * (C2GLUIRect / C2AndroidMenuOutputRect) and are never stretched. Explicit C2_WIDESCREEN=0/1 wins. */
 static int widescreen_enabled(void) {
     static int enabled = -1;
 
     if (enabled < 0) {
         const char* e = SDL_getenv("C2_WIDESCREEN");
+#if defined(SDL_PLATFORM_ANDROID)
+        enabled = C2AndroidWidescreenEnabled(e, 1);
+#else
         enabled = e != NULL && SDL_atoi(e) > 0;
+#endif
         SDL_Log("carpocalypse2: widescreen world view %s (C2_WIDESCREEN)", enabled ? "on" : "off");
     }
     return enabled;

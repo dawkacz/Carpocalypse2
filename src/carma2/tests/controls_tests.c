@@ -1,7 +1,8 @@
 /* Controls and input tests (controls.c, input.c, joystick.c): joystick index cycling, actor-list callbacks,
  * the nearest-pedestrian search used by the debug/edit keys, key polling and the headup text buffer,
- * plus Android SDL3 touch-pad / menu-pointer helpers and APK DATA manifest parsing
- * (platform/sdl3/sdl3_touch_layout.h, sdl3_android_data_layout.h).
+ * plus Android SDL3 touch-pad / menu-pointer helpers, native landscape fullscreen
+ * launch policy, menu-vs-race aspect rects, and APK DATA manifest parsing
+ * (platform/sdl3/sdl3_touch_layout.h, sdl3_android_display.h, sdl3_android_data_layout.h).
  * Runs without game data, a window, a renderer or an input device.
  *
  *   C2_CONTROLS_CASES=N   random cases per differential test (default 3000)
@@ -20,6 +21,7 @@
 #include "joystick.h"
 #include "pedestrn.h"
 #include "sdl3/sdl3_android_data_layout.h"
+#include "sdl3/sdl3_android_display.h"
 #include "sdl3/sdl3_touch_layout.h"
 
 #include "test_harness.h"
@@ -671,6 +673,72 @@ static void test_touch_codes_reject_invalid(void) {
     ExpectInt("null mapping clears count", n, 0);
 }
 
+/* Invariant: Android launch uses native landscape pixels + fullscreen; optional
+ * C2_RESOLUTION overrides size; portrait metrics are swapped to landscape. */
+static void test_android_launch_window_policy(void) {
+    int w = 0;
+    int h = 0;
+    int fs = 0;
+
+    ExpectTrue("manifest orientation constant",
+        strcmp(C2_ANDROID_SCREEN_ORIENTATION, "sensorLandscape") == 0);
+
+    C2AndroidLaunchWindow(1920, 1080, NULL, &w, &h, &fs);
+    ExpectInt("native 1080p width", w, 1920);
+    ExpectInt("native 1080p height", h, 1080);
+    ExpectInt("always fullscreen", fs, 1);
+
+    C2AndroidLaunchWindow(1080, 2400, NULL, &w, &h, &fs);
+    ExpectInt("portrait metrics swap to landscape width", w, 2400);
+    ExpectInt("portrait metrics swap to landscape height", h, 1080);
+    ExpectInt("portrait-swap still fullscreen", fs, 1);
+
+    C2AndroidLaunchWindow(1920, 1080, "1280x720", &w, &h, &fs);
+    ExpectInt("C2_RESOLUTION override width", w, 1280);
+    ExpectInt("C2_RESOLUTION override height", h, 720);
+
+    C2AndroidLaunchWindow(0, 0, NULL, &w, &h, &fs);
+    ExpectInt("unknown display falls back width", w, 640);
+    ExpectInt("unknown display falls back height", h, 480);
+
+    C2AndroidLaunchWindow(100, 100, "bad", &w, &h, &fs);
+    ExpectInt("tiny/invalid falls back width", w, 640);
+    ExpectInt("tiny/invalid falls back height", h, 480);
+
+    ExpectInt("widescreen default on", C2AndroidWidescreenEnabled(NULL, 1), 1);
+    ExpectInt("widescreen explicit off", C2AndroidWidescreenEnabled("0", 1), 0);
+    ExpectInt("widescreen explicit on", C2AndroidWidescreenEnabled("1", 0), 1);
+    ExpectInt("widescreen empty uses default off", C2AndroidWidescreenEnabled("", 0), 0);
+}
+
+/* Invariant: menus keep designed 4:3 (pillar/letterbox); race may fill wide aspect. */
+static void test_android_menu_vs_race_aspect(void) {
+    int mx, my, mw, mh;
+    int rx, ry, rw, rh;
+
+    C2AndroidMenuOutputRect(1920, 1080, &mx, &my, &mw, &mh);
+    ExpectInt("menu 16:9 pillarbox x", mx, (1920 - 1440) / 2);
+    ExpectInt("menu 16:9 pillarbox y", my, 0);
+    ExpectInt("menu 16:9 width", mw, 1440);
+    ExpectInt("menu 16:9 height", mh, 1080);
+    ExpectInt("menu stays 4:3", mw * 3 == mh * 4, 1);
+
+    C2AndroidRaceOutputRect(1920, 1080, &rx, &ry, &rw, &rh);
+    ExpectInt("race fills 16:9 x", rx, 0);
+    ExpectInt("race fills 16:9 y", ry, 0);
+    ExpectInt("race fills 16:9 width", rw, 1920);
+    ExpectInt("race fills 16:9 height", rh, 1080);
+
+    C2AndroidMenuOutputRect(1080, 1920, &mx, &my, &mw, &mh);
+    ExpectInt("menu tall letterbox keeps 4:3", mw * 3 == mh * 4, 1);
+    ExpectInt("menu tall width uses panel width", mw, 1080);
+
+    C2AndroidMenuOutputRect(640, 480, &mx, &my, &mw, &mh);
+    ExpectInt("menu exact 4:3 x", mx, 0);
+    ExpectInt("menu exact 4:3 w", mw, 640);
+    ExpectInt("menu exact 4:3 h", mh, 480);
+}
+
 /* Invariant: APK manifest parser skips comments/blanks, requires DATA/ paths, counts copyable rows. */
 static void test_apk_manifest_line_policy(void) {
     char buf[] = "# header\n\nDATA/a.txt\r\n  DATA/b.bin\nMUSIC/skip\nDATA/c.dat\n";
@@ -724,6 +792,8 @@ static const tC2_test g_tests[] = {
     C2_TEST(touch_pad_edges_and_priority),
     C2_TEST(touch_race_pads_exclusive),
     C2_TEST(touch_codes_reject_invalid),
+    C2_TEST(android_launch_window_policy),
+    C2_TEST(android_menu_vs_race_aspect),
     C2_TEST(apk_manifest_line_policy),
 };
 
