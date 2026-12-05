@@ -88,8 +88,11 @@ prepared assets tree.
    `platform/sdl3/`) map steer/accel/brake / optional camera/pause onto
    `KEYMAP_*.TXT` keyboard slots; centre taps still drive the pointer.
    Disable with `C2_TOUCH_CONTROLS=0`. A physical gamepad still works.
-7. Confirm landscape lock and that uninstalling is required before switching
-   between debug-signed and release-signed builds (saves are wiped).
+7. Confirm landscape lock at the device native resolution (immersive
+   fullscreen — no portrait letterbox of the whole app). Race/gameplay may
+   fill the wide aspect; frontend menus must stay 4:3 (pillar/letterboxed,
+   not stretched). Uninstalling is required before switching between
+   debug-signed and release-signed builds (saves are wiped).
 
 ### Automated checks (no retail data)
 

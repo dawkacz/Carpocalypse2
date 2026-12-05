@@ -11,6 +11,7 @@
 
 #include "sdl3.h"
 #include "sdl3_android_data.h"
+#include "sdl3_android_display.h"
 #include "sdl3_hwrend.h"
 #include "sdl3_platform.h"
 
@@ -252,12 +253,42 @@ int main(int argc, char *argv[]) {
     {
         /* C2_RESOLUTION=WxH sets the starting window size (e.g. 1920x1080); C2_FULLSCREEN=1 starts in
          * borderless desktop fullscreen. The game still works in 640x480 coordinates: hardware renderers
-         * draw the 3D at the window's pixel size and scale the 2D, so this only changes the output. */
+         * draw the 3D at the window's pixel size and scale the 2D, so this only changes the output.
+         *
+         * Android: always immersive fullscreen at the device native pixel size (landscape). Race /
+         * gameplay may Hor+ fill that aspect when widescreen is on; frontend menus stay in a 4:3
+         * pillar/letterbox (C2GLUIRect) and are never stretched. */
         int win_w = 640, win_h = 480;
         const char* res = SDL_getenv("C2_RESOLUTION");
         const char* fs = SDL_getenv("C2_FULLSCREEN");
         SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | carpocalypse2_RendererWindowFlags();
 
+#if defined(SDL_PLATFORM_ANDROID)
+        {
+            SDL_DisplayID display = SDL_GetPrimaryDisplay();
+            const SDL_DisplayMode* dm = NULL;
+            int display_w = 0;
+            int display_h = 0;
+            int want_fs = 1;
+
+            if (display != 0) {
+                dm = SDL_GetCurrentDisplayMode(display);
+                if (dm == NULL) {
+                    dm = SDL_GetDesktopDisplayMode(display);
+                }
+            }
+            if (dm != NULL) {
+                display_w = dm->w;
+                display_h = dm->h;
+            }
+            C2AndroidLaunchWindow(display_w, display_h, res, &win_w, &win_h, &want_fs);
+            if (want_fs) {
+                flags |= SDL_WINDOW_FULLSCREEN;
+            }
+            SDL_Log("carpocalypse2: Android launch %dx%d fullscreen (native display %dx%d)",
+                win_w, win_h, display_w, display_h);
+        }
+#else
         if (res != NULL && SDL_sscanf(res, "%dx%d", &win_w, &win_h) != 2) {
             win_w = 640;
             win_h = 480;
@@ -270,6 +301,7 @@ int main(int argc, char *argv[]) {
             /* shortcut: desktop resolution only, no exclusive mode switch; add SDL_SetWindowFullscreenMode if needed. */
             flags |= SDL_WINDOW_FULLSCREEN;
         }
+#endif
         g_SDL_Window = SDL_CreateWindow("carpocalypse2", win_w, win_h, flags);
     }
     if (g_SDL_Window == NULL) {
@@ -278,6 +310,13 @@ int main(int argc, char *argv[]) {
         SDL_Quit();
         return 1;
     }
+#if defined(SDL_PLATFORM_ANDROID)
+    /* Reinforce immersive fullscreen after create: some Android SDL builds open
+     * the window before the activity has applied sensorLandscape metrics. */
+    if (!SDL_SetWindowFullscreen(g_SDL_Window, true)) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "SDL_SetWindowFullscreen failed (%s)", SDL_GetError());
+    }
+#endif
     gHWnd = g_SDL_Window;
 
     const char* args[] = { "carpocalypse2", NULL };

@@ -44,23 +44,32 @@
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
 
+    <!-- Fullscreen theme hides the title/action bar so SDL can go immersive.
+         extractNativeLibs=false keeps the NDK .so zlib-aligned in the APK. -->
     <application android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"
         android:hasCode="true"
         android:isGame="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
-        android:extractNativeLibs="false">
+        android:extractNativeLibs="false"
+        android:resizeableActivity="false">
 
-        <!-- sensorLandscape, not portrait or unlocked: the game renders one
-             4:3 landscape screen (640x480 at startup) and has no portrait
-             layout. configChanges keeps SDLActivity alive across the
-             rotations it does handle itself. -->
+        <!-- sensorLandscape (not portrait / unlocked): launch and play in
+             landscape at the device native pixel size. SDL creates a
+             fullscreen window matching the display; race/gameplay may fill
+             that aspect (Hor+). Frontend menus keep their designed 4:3 via
+             pillar/letterboxing and must not be stretched. configChanges
+             keeps SDLActivity alive across the rotations it handles itself.
+             windowLayoutInDisplayCutoutMode=shortEdges uses the full panel
+             including notches when the OEM allows it. -->
         <activity android:name="org.libsdl.app.SDLActivity"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode"
             android:screenOrientation="sensorLandscape"
             android:launchMode="singleTask"
             android:alwaysRetainTaskState="true"
+            android:resizeableActivity="false"
+            android:windowLayoutInDisplayCutoutMode="shortEdges"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
