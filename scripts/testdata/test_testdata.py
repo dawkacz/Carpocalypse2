@@ -275,6 +275,110 @@ class LoadScrnTests(unittest.TestCase):
                     self.assertGreater(os.path.getsize(path), 1000)
 
 
+class HudArtTests(unittest.TestCase):
+    """Synthesised in-race HUD images (hud.py) stay sized for the hardware quads."""
+
+    def test_hud_image_sizes_and_transparency(self):
+        import hud
+
+        imgs = hud.hud_images()
+        self.assertEqual(imgs["rev1.tif"][:2], (hud.REV_SIZE, hud.REV_SIZE))
+        self.assertEqual(imgs["rev13.tif"][:2], (hud.REV_SIZE, hud.REV_SIZE))
+        self.assertEqual(imgs["greytop5.tif"][:2], (hud.DAMAGE_W, hud.DAMAGE_H))
+        self.assertEqual(imgs["powerbar.tif"][:2], (128, 16))
+        self.assertEqual(imgs["timerlhs.tif"][:2], (64, 64))
+        self.assertEqual(imgs["iconarmour.tif"][:2], (16, 16))
+        # Corners of the dial stay fully transparent (masked copy key = 0).
+        self.assertEqual(imgs["rev1.tif"][2][0], hud.TRANSPARENT)
+        self.assertEqual(hud.speedo_image()[:2], (hud.DIGIT_W, hud.DIGIT_H * 10))
+        self.assertEqual(hud.gears_image()[:2], (hud.DIGIT_W, hud.DIGIT_H * 8))
+
+    def test_rev_frames_brighten_and_are_deterministic(self):
+        import hud
+
+        a = hud.hud_images()
+        b = hud.hud_images()
+        self.assertEqual(a["rev7.tif"][2], b["rev7.tif"][2])
+
+        def mean_sat(px):
+            lit = [p for p in px if p[3]]
+            return sum(max(p[0], p[1], p[2]) for p in lit) / len(lit)
+
+        self.assertGreater(mean_sat(a["rev13.tif"][2]), mean_sat(a["rev1.tif"][2]))
+
+    def test_damage_lights_sit_on_diagram(self):
+        import hud
+
+        for x, y in hud.DAMAGE_UNIT_POS.values():
+            self.assertGreaterEqual(x, 0)
+            self.assertGreaterEqual(y, 0)
+            self.assertLessEqual(x, hud.DAMAGE_W - hud.DAMAGE_CELL)
+            self.assertLessEqual(y, hud.DAMAGE_H - hud.DAMAGE_CELL)
+
+    def test_contact_sheet_is_a_png(self):
+        import hud
+
+        png = hud.contact_sheet(scale=1)
+        self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+
+
+class MoodAndHudStringTests(unittest.TestCase):
+    """STATUS.TXT moods and race headup TEXT.TXT labels stay clear and safe."""
+
+    def test_mood_messages_cover_all_statuses(self):
+        from generators.core import MOOD_MESSAGES
+
+        self.assertEqual(sorted(MOOD_MESSAGES.keys()), list(range(9)))
+        for mood, msgs in MOOD_MESSAGES.items():
+            self.assertTrue(1 <= len(msgs) <= 10, mood)
+            for msg in msgs:
+                self.assertTrue(msg, mood)
+                # STATUS lines use %/& for pronouns, never sprintf formats.
+                self.assertNotRegex(msg, r"%[0-9sd]")
+                self.assertEqual(msg, msg.upper())
+
+    def test_gen_status_messages_writes_clear_labels(self):
+        from datatree import DataTree
+        from generators.core import MOOD_MESSAGES, gen_status_messages
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = DataTree(tmp)
+            gen_status_messages(t)
+            path = os.path.join(tmp, "DATA", "STATUS.TXT")
+            with open(path, encoding="ascii") as f:
+                text = f.read()
+        self.assertNotIn("MOOD 0", text)
+        self.assertIn("HUNTING YOU", text)
+        self.assertIn("FROZEN", text)
+        self.assertIn("WASTED", text)
+        for msgs in MOOD_MESSAGES.values():
+            for msg in msgs:
+                self.assertIn(msg, text)
+
+    def test_misc_strings_have_pronouns_and_no_formats(self):
+        from generators.core import MISC_STRINGS, gen_misc_strings
+
+        for i in (256, 257, 258, 259):
+            self.assertIn(i, MISC_STRINGS)
+        self.assertEqual(MISC_STRINGS[256], "HE")
+        self.assertEqual(MISC_STRINGS[18], "KILLS")
+        self.assertEqual(MISC_STRINGS[42], "FINAL LAP")
+        for text in MISC_STRINGS.values():
+            self.assertNotRegex(text, r"%[0-9sd]")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            from datatree import DataTree
+
+            tree = DataTree(tmp)
+            gen_misc_strings(tree)
+            with open(os.path.join(tmp, "DATA", "TEXT.TXT"), encoding="ascii") as f:
+                lines = [ln.rstrip("\n") for ln in f]
+        self.assertEqual(len(lines), 300)
+        self.assertEqual(lines[21], "CP")
+        self.assertEqual(lines[256], "HE")
+        self.assertEqual(lines[175], "ARMOUR UPGRADED")
+
+
 class PowerupsLayoutTests(unittest.TestCase):
     """LoadPowerups + disable-TIFF needs POWERUPS root .PIX for directory enum."""
 
