@@ -343,9 +343,9 @@ How the engine reads them (`ReadMechanics`, `CalcEngineForce`, `CalcForce`):
   `1.2 - 0.2 - 1e-8 revs^2` (1.0 at rest, 0.64 at 6000 revs), so first gear pulls four times as hard as
   top. Rolling resistance is 0.05 g and `AddDrag` takes `0.0005 v^2 / mass` (m/s, tonnes).
 - **Why the old values were unbalanced.** First gear asked for up to 3.2 g against about 0.6 g of rear grip.
-  Once the rear wheels slip, `CalcForce`'s traction control does not bring them back under their grip (see
-  `docs/KnownBugs.md`), and the box only changes up while they are not slipping (`wheel_slip & 2`). So every
-  stem spun its wheels in first gear to about 100 km/h, and on paper top gear would have run far past the
+  The port's `CalcForce` traction control then left the slipping rear wheels 1% over their grip (fixed since,
+  issue #63: it now cuts the drive to 99% of the grip circle, as retail does), and the box only changes up
+  while they are not slipping (`wheel_slip & 2`). So every stem spun its wheels in first gear to about 100 km/h, and on paper top gear would have run far past the
   red line (194 to 313 km/h). The tuned power follows the launch target instead, and the traction
   multiplier keeps first gear's peak drive at 85% of the rear grip, so the box changes up and the power
   shows. The model's top speed is now within 20% of the red line (the off-roader, lorry and loader, whose

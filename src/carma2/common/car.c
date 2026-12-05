@@ -23234,7 +23234,6 @@ void C2_NAKED C2_HOOK_FASTCALL ConditionallyNoteSkid(tCar_spec* pCar, tFace_ref*
 
 // NudgeObject
 
-/* MSVC5 has no __declspec(noinline); keep CalcForce's helper calls out-of-line. */
 /* Traction control's drive cut (retail 0x41a839..0x41a91d, inside CalcForce).
  *
  * pDrive is the longitudinal force CalcForce asks of the driven (rear) wheels, pLateral the magnitude of
@@ -23244,7 +23243,8 @@ void C2_NAKED C2_HOOK_FASTCALL ConditionallyNoteSkid(tCar_spec* pCar, tFace_ref*
  * drive that is left, sign(pDrive) * sqrt((0.99 * pMax_force)^2 - pLateral^2), keeps the combined force at
  * 99% of the grip circle, so the wheels stop slipping and the gearbox may change up again (it never changes
  * up while wheel_slip & 2). When the cut would not shrink the drive, the whole drive is removed (the
- * caller's initial ts2 = v99).
+ * caller's initial ts2 = v99). That includes a lateral force between 99% and 100% of the grip: retail takes
+ * the x87 square root of a negative there, and the NaN's unordered compare keeps ts2 = v99.
  *
  * Retail applies the 0.99 to the grip inside the square root. Scaling the difference
  * (pDrive - sign * sqrt(pMax_force^2 - pLateral^2)) by 0.99 instead leaves 1% of the excess on the wheels,
@@ -23264,6 +23264,7 @@ br_scalar C2_HOOK_FASTCALL TractionControlDriveCut(br_scalar pDrive, br_scalar p
     return pDrive;
 }
 
+/* MSVC5 has no __declspec(noinline); keep CalcForce's helper calls out-of-line. */
 #pragma inline_depth(0)
 
 #ifdef CARPOCALYPSE2_MATCHING

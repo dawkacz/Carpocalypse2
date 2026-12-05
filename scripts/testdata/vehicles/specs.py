@@ -116,9 +116,10 @@ VEHICLES = [
 #              forgiving on a keyboard.
 # The traction multiplier is not a target: the tuner sizes it so that first
 # gear's peak drive (accel * gears, CalcEngineForce) stays under the rear
-# tyres' grip. The engine's traction control never brings spinning wheels back
-# under their grip, and the gearbox does not change up while they spin, so a
-# stronger first gear keeps the car spinning its wheels in first (the old
+# tyres' grip. A stronger first gear launches on the traction-control limit
+# with the rear wheels flagged as slipping, and the gearbox does not change up
+# while they slip (before issue #63 was fixed, the port's traction control
+# left them over their grip, which kept the car spinning in first; the old
 # values asked for up to 3.2 g against 0.6 g of rear grip and stalled the
 # cars at about 100 km/h). Top speed then follows from the power, rolling
 # resistance (0.05 g) and air drag (AddDrag: 0.0005 v^2 / mass); the tuner

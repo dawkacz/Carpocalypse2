@@ -39,11 +39,11 @@ Only the vehicle data is tuned; the engine is used as it is. What it does:
      launch, it is engine-limited, so the drive part of the launch
      acceleration scales to the target;
    * traction multiplier: first gear's peak drive (accel * gears) must stay
-     under the rear tyres' grip. The engine's traction control does not bring
-     slipping wheels back under it, and the box does not change up while they
-     slip, so a stronger first gear leaves the car spinning its wheels in
-     first. The multiplier puts that drive at ``TRACTION_MARGIN`` of the
-     measured rear grip.
+     under the rear tyres' grip. A stronger first gear launches on the
+     traction-control limit with the rear wheels flagged as slipping, and the
+     box does not change up while they slip. The multiplier puts that drive
+     at ``TRACTION_MARGIN`` of the measured rear grip, so the launch is
+     engine-limited and the power shows.
 
    Repeats ``--iterations`` times, then measures the result once more, and
    keeps the measured round nearest the targets (``best_iteration``): the
@@ -393,11 +393,11 @@ def step(spec, handling, m):
         roll = ROLLING_RESISTANCE
         k = (target["launch_g"] + roll) / (m["launch_g"] + roll)
         new["accel"] = round(handling["accel"] * k, 3)
-    # Traction: the drive must stay inside the rear tyres' grip. CalcForce's
-    # traction control never brings slipping wheels back under it, and the box
-    # does not change up while they slip, so a first gear stronger than the
-    # grip keeps the car spinning its wheels in first. Size the multiplier so
-    # first gear's peak drive is TRACTION_MARGIN of the static rear grip.
+    # Traction: the drive must stay inside the rear tyres' grip. A first gear
+    # stronger than the grip launches on CalcForce's traction-control limit
+    # with the wheels flagged as slipping, and the box does not change up
+    # while they slip. Size the multiplier so first gear's peak drive is
+    # TRACTION_MARGIN of the static rear grip.
     if m["rear_grip"] > 0.1:
         # rear_grip is the tyres' own grip, measured at the old rear angle:
         # it scales with tan(angle) to the new one. The multiplier divides
