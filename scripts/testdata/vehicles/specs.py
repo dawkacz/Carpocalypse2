@@ -56,7 +56,7 @@ VEHICLES = [
          min=(-0.19, 0.0, -0.33), max=(0.19, 0.29, 0.33), body_x=0.13, radius=0.068,
          axles=(-0.21, 0.21), wheels=[(-0.14, -0.21, 1), (0.14, -0.21, 1), (-0.14, 0.21, 0), (0.14, 0.21, 0)],
          mass=2.0, speed=130, accel=7.0, turn=7.0),
-    dict(name="LORRY", kind="lorry", colour=0x8E5CD9, extra={"CARGO": 0xF4F4F4},
+    dict(name="LORRY", kind="lorry", colour=0x8E5CD9, extra={"CARGO": 0xF4F4F4, "BARN": 0xD8D8E0},
          menu_style="lorry", menu_paint="purple",
          min=(-0.225, 0.0, -0.58), max=(0.225, 0.5, 0.58), body_x=0.16, radius=0.07,
          axles=(-0.45, 0.3, 0.45), wheels=[(-0.16, -0.45, 1), (0.16, -0.45, 1), (-0.16, 0.38, 0), (0.16, 0.38, 0)],

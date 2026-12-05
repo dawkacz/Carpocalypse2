@@ -22,7 +22,9 @@ The track also has things to hit and collect:
 - **Collectibles:** spinning coins on the road and in the barns (cash, powerup 66), and toolboxes in
   the shops (repair, powerup 67).
 - **Detachable car parts:** every vehicle has chrome bumpers and four pale window panes. Each one is its
-  own model actor, named in the car's `.WAM` crush file, and comes off in a hard hit.
+  own model actor, named in the car's `.WAM` crush file, and comes off in a hard hit. The lorry also has
+  a cargo box (`lorrycargo`, fully detachable) and two rear barn doors (`lorryldor`, `lorryrdor`, flaps
+  hinged on the outer edge). The cab and chassis stay on the body actor.
 
 - **Pedestrians:** one boxy character (`PEDS/PEEPS/TESTPED`: purple shirt, dark trousers, pelvis,
   torso, head, two arms and two legs) spawns on the grass all over the track. Peds walk with a
@@ -37,7 +39,7 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 | Module | Role |
 | --- | --- |
 | `datatree.py` | `DataTree`, text-line helpers (`v`, `bunch`, crush settings splice) |
-| `vehicles/` | `specs`, `mesh`, `parts`, `crush`, `carfile`, `images` |
+| `vehicles/` | `specs`, `mesh`, `parts`, `crush`, `carfile`, `images`, `lorry_cargo` (box + barn doors) |
 | `track/` | `layout.py` (centreline geometry), `constants`, `props`, `perimeter`, `mesh`, `write` |
 | `generators/` | `core`, `races`, `world`, and the `GENERATORS` registry |
 | `geom.py` | Vectors, arc/fillet sampling, `sample_arc_road`, `height_at`, `seeded_rng` |
@@ -46,6 +48,7 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 Leaf modules (`brfile.py`, `carart.py`, `hud.py`, `menus.py`, `sounds.py`, …) are unchanged.
 
 `python3 scripts/testdata/test_geom_meshkit.py` exercises the geometry helpers only.
+`python3 scripts/testdata/test_lorry_cargo.py` checks the lorry cargo box and barn doors.
 
 ## The track layout
 
@@ -270,8 +273,10 @@ Things worth knowing when extending it:
 What the generator produces for vehicles:
 
 - **In-race models.** Every entry in `VEHICLES` gets a box body, wheels, materials, a car file and a
-  `.WAM` crush file with detachable bumpers and window panes (see above). Meshes are still boxes;
-  only the menu pictures use the detailed art.
+  `.WAM` crush file with detachable bumpers and window panes (see above). Car, pickup and off-road
+  meshes are still boxes. The lorry's white cargo volume is a separate actor: an open-backed box that
+  detaches as a unit, with two barn doors that flap open first (see `vehicles/lorry_cargo.py`). The
+  cab, chassis and windscreen stay on the body mesh and its `boring` crush entry.
 - **Menu art.** `PICKUP`, `OFFROAD` and `LORRY` (and the extra stems `COUPE`, `HATCHBACK`,
   `FLATBED`) set `menu_style` / `menu_paint` so `gen_car_images` draws them with `carart.py`:
   two-door side views with a nose that differs from the tail (pickup bed + bull bar, off-roader
@@ -285,8 +290,9 @@ What the generator produces for vehicles:
   detach 0.005) so the detachable parts still come off. The two *chance* fields are whole percentages
   (25 and 35): they go through `PercentageChance((int)x)`, and the old `0.5` truncated to 0%.
 
-Still open for a later pass: richer in-race meshes (all seven stems are still boxes), a detailed
-menu picture for `TESTCAR`, and real hinged door parts with cabin geometry behind them.
+Still open for a later pass: richer in-race meshes for the six non-lorry stems (they are still
+boxes), a detailed menu picture for `TESTCAR`, and real hinged door parts with cabin geometry
+behind them. The lorry cargo box and barn doors are in place.
 
 To find the next missing file after changing the engine, run with `CARPOCALYPSE2_FOPEN_DEBUG=1`, which logs
 failed opens. Read `DIAGNOST.TXT` in the working directory for the fatal error.

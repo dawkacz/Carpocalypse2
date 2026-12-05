@@ -5,6 +5,7 @@ import sounds
 
 from datatree import v
 from vehicles.crush import crush_text
+from vehicles.lorry_cargo import nest_lorry_cargo_actors
 from vehicles.mesh import vehicle_mesh
 from vehicles.parts import vehicle_parts
 from vehicles.specs import (
@@ -153,6 +154,21 @@ def car_screen_text():
     return lines
 
 
+def car_actor_children(spec, meshes):
+    """Child model actors of the car, in ``meshes`` key order.
+
+    Every part is a direct child of the body actor, except a lorry's barn
+    doors, which hang off the cargo actor so they leave when the box does.
+    The body key (``spec["name"]``) is the root and is not included.
+    ``meshes`` is the dict ``gen_car`` writes into the model file.
+    """
+    n = spec["name"]
+    children = [dict(name=k, model=k) for k in meshes if k != n]
+    if spec["kind"] == "lorry":
+        children = nest_lorry_cargo_actors(n, children)
+    return children
+
+
 def gen_car(t):
     """DATA/CARS/<name>/ for every vehicle in VEHICLES (the player's car and
     the cars the opponents in OPPONENTS drive), plus the cockpit images and
@@ -180,7 +196,7 @@ def gen_car(t):
         # pairs them by identifier, LinkCarCrushData pairs them with the
         # .WAM entry of the same name.
         t.binary("%s/%s.ACT" % (d, n), brfile.actor_file(dict(
-            name=n, model=n, children=[dict(name=k, model=k) for k in meshes if k != n])))
+            name=n, model=n, children=car_actor_children(spec, meshes))))
         t.text("%s/%s.WAM" % (d, n), crush_text(spec))
         t.text("%s/%s.TXT" % (d, n), car_text(spec))
         for g in GRAF_DIRS:
