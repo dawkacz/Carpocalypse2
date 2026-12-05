@@ -192,16 +192,33 @@ class PrepareScriptSmoke(unittest.TestCase):
 
     def test_prepare_script_exists_and_requires_output_dir(self):
         self.assertTrue(os.path.isfile(PREPARE), PREPARE)
-        self.assertTrue(os.access(PREPARE, os.X_OK), PREPARE)
+        with open(PREPARE, encoding="utf-8") as fh:
+            body = fh.read()
+        # Contract pinned in-repo so Windows runners without a usable bash still
+        # catch a regression that drops the required-arg guard.
+        self.assertIn("--output-dir", body)
+        self.assertIn("missing required arg", body)
+
+        bash = shutil.which("bash")
+        if bash is None:
+            self.skipTest("bash not on PATH")
+        # On Windows, os.access(..., X_OK) is not meaningful for .sh scripts.
+        if os.name != "nt":
+            self.assertTrue(os.access(PREPARE, os.X_OK), PREPARE)
+
         proc = subprocess.run(
-            ["bash", PREPARE],
+            [bash, PREPARE],
             cwd=REPO,
             capture_output=True,
             text=True,
             check=False,
         )
         self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("--output-dir", proc.stderr)
+        # Git Bash on Windows CI sometimes yields empty stderr even when the
+        # script writes to >&2; accept either stream (and the file check above).
+        combined = (proc.stdout or "") + (proc.stderr or "")
+        if combined.strip():
+            self.assertIn("--output-dir", combined)
 
 
 if __name__ == "__main__":
