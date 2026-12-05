@@ -187,6 +187,29 @@ class CrushSettingsTests(unittest.TestCase):
             self.assertEqual(vals[idx], int(vals[idx]))
             self.assertTrue(1 <= vals[idx] <= 99)
 
+    def test_wall_hit_opens_flaps_before_detach_and_split(self):
+        """One direct hit adds about the crush force (nearest-vertex weight is
+        at most 1) to the detach accumulator, and a flap starts swinging on
+        any hit past min crush. Ease scales the normal detach force: easy 0.5
+        (bumpers and glass), normal 1 (every flap), difficult 2 (lorry box).
+        A wall hit is 0.16..0.26. The lightest car splits at mass * split-XZ
+        (softness and snappability are both 1)."""
+        vals = self.values()
+        min_crush, split_xz, normal = vals[2], vals[6], vals[15]
+        wall_lo, wall_hi = 0.16, 0.26
+        easy, difficult = 0.5 * normal, 2.0 * normal
+        lightest = min(v["mass"] for v in make_boot_data.VEHICLES)
+        split_impulse = lightest * split_xz
+        for suffix, ease, _kind in make_boot_data.VEHICLE_PARTS:
+            self.assertEqual(ease, "easy", suffix)
+            self.assertNotIn(" ", ease)
+        self.assertLess(min_crush, easy)
+        self.assertLess(easy, wall_lo)
+        self.assertLess(wall_hi, normal)
+        self.assertLess(normal, difficult)
+        self.assertLess(difficult, split_impulse)
+        self.assertLess(wall_hi, split_impulse)
+
     def test_general_txt_contains_block(self):
         with tempfile.TemporaryDirectory() as tmp:
             make_boot_data.main([tmp])
@@ -255,6 +278,7 @@ class FlapPartTests(unittest.TestCase):
                 self.assertEqual([int(bare[at + 3]), int(bare[at + 4]), int(bare[at + 5])], list(hinges))
                 self.assertEqual(bare[at + 6], "0")
                 self.assertEqual(bare[at + 7], panel["ease"])
+                self.assertEqual(panel["ease"], "normal")
                 self.assertNotIn(" ", panel["ease"])
                 self.assertEqual(bare[at + 8], "box")
             # Side doors are the ones the loader treats as doors; lids are not.

@@ -129,7 +129,7 @@ strings, tables or images are copied from, converted from or derived from the or
 | Palette (`palette.py`) | Own layout: named colours, a 6×6×6 cube and a grey ramp |
 | Menu colour scheme, backdrop, driver pictures | Own design, drawn from rectangles, ellipses and gradients |
 | Car pictures (`carart.py`) | Own design: polygons, gradients and a deterministic grain, in five vehicle styles and liveries |
-| Crush settings (`crush_settings.txt`) | Synthetic race force scale (wall hit ≈ 0.26), with whole-number percentage chances |
+| Crush settings (`crush_settings.txt`) | Synthetic race force scale (wall hit ≈ 0.16–0.26): flaps open before they detach, and both happen before the car splits |
 | Fonts (`glyphs.py`) | A hand-drawn 5×7 bitmap font, used for the `.FNT` fonts and the polygon fonts |
 | Images, models, materials | Flat colours, gradients, quads and boxes |
 | Names | Generic (`Test Race One`, `Test Driver One`, `TESTCAR.TXT`, `COUPE.TXT`, `FLATBED.TXT`…) |
@@ -183,10 +183,14 @@ Things worth knowing when extending it:
   reads as scaled to zero and the prop is moved 2000 units away. The `NONCARS` shape must be a
   `polyhedron`: with a `box` the prop never moves. Snap (joint) angles are 0 because a jointed prop
   acts as an immovable wall in the port at any torque.
-- **Car crush scale.** In this world a full-speed crash into a wall makes a crush force of about 0.26,
-  so `crush_settings.txt` (spliced into `GENERAL.TXT`) is scaled down to match (min crush force 0.05,
-  normal force to detach 0.005). A `.WAM` "bendability factor" of 0 turns crushing off completely, because
-  `CrushBendFlapRend` multiplies every crush by it.
+- **Car crush scale.** In this world a crash into a wall makes a crush force of about 0.16 to 0.26
+  (a solid hit up to full speed). `crush_settings.txt` (spliced into `GENERAL.TXT`) is scaled to that.
+  Min crush is 0.05. `CrushCarActorCbfn` adds the hit times the nearest-vertex weight (at most 1) to a
+  part's detach accumulator, and a flap starts swinging as soon as that hit dents it. Normal detach is
+  0.30, so one wall hit swings a `normal` flap and leaves it on. Bumpers and glass are `easy` (0.15) and
+  come off; the lorry cargo box is `difficult` (0.60). The lightest car (1.2 t, softness and snappability
+  1) splits at impulse 1.2, above all of those. A `.WAM` "bendability factor" of 0 turns crushing off
+  completely, because `CrushBendFlapRend` multiplies every crush by it.
 - **Pedestrians.** `gen_ped_character` writes the form (`PEDS/FORMS/TESTFORM.TXT`: bones and moves),
   the personality and its models (`PEDS/PEEPS/TESTPED/`), the default moves
   (`PEDS/MOVES/TESTMOVE.TXT`), one binary animation per move (`PEDS/MOVES/M<id>.MOV`) and the sound
@@ -296,14 +300,15 @@ What the generator produces for vehicles:
   code as previews (`python3 scripts/testdata/carart.py sheet.png`); the front end only shows
   the intact picture.
 - **Crush tuning.** `crush_settings.txt` is spliced into `GENERAL.TXT` and read by the damage tests.
-  It uses the synthetic race force scale (full-speed wall hit ≈ 0.26; min crush 0.05; normal force to
-  detach 0.005) so the detachable parts still come off. The two *chance* fields are whole percentages
-  (25 and 35): they go through `PercentageChance((int)x)`, and the old `0.5` truncated to 0%.
+  It uses the synthetic race force scale (wall hit ≈ 0.16–0.26; min crush 0.05; normal force to detach
+  0.30). Ease multiplies that force: bumpers and glass are `easy` (0.15, off on a wall hit), every flap
+  (bonnet, doors, tail, lorry barn doors) is `normal` (0.30, a wall hit swings it and leaves it on), and
+  the lorry cargo box is `difficult` (0.60). The lightest car splits at impulse 1.2. The two *chance*
+  fields are whole percentages (25 and 35): they go through `PercentageChance((int)x)`, and the old
+  `0.5` truncated to 0%. `GetALineAndInterpretCommand` splits ease words on spaces, so `very easy`
+  would not match and would fall through to normal.
 
-Still open for a later pass: a detailed menu picture for `TESTCAR`, and a crush retune so flaps
-visibly swing before they detach (ease is `easy` on the bonnet and `normal` on doors and the rear
-panel; both sit under a full-speed wall hit of about 0.26). The lorry cargo box and barn doors are
-in place.
+Still open for a later pass: a detailed menu picture for `TESTCAR`.
 
 To find the next missing file after changing the engine, run with `CARPOCALYPSE2_FOPEN_DEBUG=1`, which logs
 failed opens. Read `DIAGNOST.TXT` in the working directory for the fatal error.

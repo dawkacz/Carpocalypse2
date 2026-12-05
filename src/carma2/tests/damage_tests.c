@@ -917,8 +917,13 @@ static void test_portable_test_data_crush_settings_are_sane(void) {
     ExpectTrue("splitting the car hurts more than bending it", gMin_split_damage > gMax_bend_damage);
     ExpectTrue("splitting needs at least as much force as bending a nose (per tonne)",
         gMin_force_to_split_XZ_per_tonne >= gMin_bend_force);
-    ExpectTrue("parts detach well below max crush (synthetic race scale)",
-        gNormal_force_to_detach > 0.f && gNormal_force_to_detach < gMin_crush_force);
+    /* A hit never reaches CrushCar unless it is past min crush, and that same hit
+     * is what starts a kev-o-flap 0 panel swinging. Detach has to sit above min
+     * crush or the opening hit also tears the panel off. */
+    ExpectTrue("detach force is positive and below max crush",
+        gNormal_force_to_detach > 0.f && gNormal_force_to_detach < gMax_crush_force);
+    ExpectTrue("a crushing hit can open a flap before the normal detach threshold",
+        gMin_crush_force < gNormal_force_to_detach);
     ExpectTrue("flap gravity pulls down", gBatty_gravity.v[1] < 0.f);
     ExpectTrue("hanging parts drop within a few seconds", gMax_detach_time_ms >= 500.f && gMax_detach_time_ms <= 10000.f);
     ExpectTrue("a hinged panel can snap off", gTorque_to_snap_per_tonne > 0.f && gNormal_force_to_detach > 0.f);
@@ -1042,22 +1047,47 @@ static void test_portable_test_data_dent_is_realistic(void) {
     P_RestoreCrushGlobals(&saved);
 }
 
-/* Invariant: at the synthetic race crush scale, detachable bits (bumpers, panes) give well before the
- * car can split. A full-speed wall hit is about force 0.26; normal_force_to_detach is far below that
- * and below min crush, while split force per tonne sits at the top of the scale. */
-static void test_portable_test_data_doors_come_off_before_the_car_splits(void) {
+/* Invariant: at the synthetic race scale a wall hit (about 0.16 for a solid hit, 0.26 at full
+ * speed) opens a flap and does not tear it off, and nothing on that ladder splits the car.
+ *
+ * FUN_0042d400 drops a hit at or below gMin_crush_force. CrushCarActorCbfn then adds
+ * (force * nearest-vertex weight) to the detach accumulator; the weight is at most 1, so one
+ * direct hit adds about the crush force. The same call starts a kev-o-flap 0 panel swinging
+ * whenever the dent depth is above zero. LoadCarCrushDataEntry scales the detach threshold by
+ * ease: easy 0.5 (bumpers and glass), normal 1 (every flap), difficult 2 (the lorry cargo box).
+ *
+ * The lightest synthetic car is 1.2 t (vehicles/specs.py) with softness 1 (vehicles/carfile.py)
+ * and snappability 1 (vehicles/crush.py). FUN_00430e30 splits when the impulse reaches
+ * mass * gMin_force_to_split_XZ_per_tonne / (snappability * softness). */
+static void test_portable_test_data_flaps_open_before_detach_and_split(void) {
     tCrush_globals saved;
+    const float wall_lo = 0.16f;
+    const float wall_hi = 0.26f;
+    const float lightest_mass = 1.2f;
+    float easy, difficult, split_impulse;
 
     P_SaveCrushGlobals(&saved);
     if (!P_LoadTestDataCrushSettings()) {
         P_RestoreCrushGlobals(&saved);
         return;
     }
-    ExpectTrue("parts detach below a light crush", gNormal_force_to_detach < gMin_crush_force);
-    ExpectTrue("a full-speed wall hit (~0.26) is above the detach threshold",
-        gNormal_force_to_detach < 0.26f);
-    ExpectTrue("splitting needs far more force than detaching a part",
-        gMin_force_to_split_XZ_per_tonne >= 100.f * gNormal_force_to_detach);
+    easy = 0.5f * gNormal_force_to_detach;
+    difficult = 2.f * gNormal_force_to_detach;
+    split_impulse = lightest_mass * gMin_force_to_split_XZ_per_tonne;
+    ExpectTrue("a bump above min crush dents before an easy part (bumper, glass) tears off",
+        gMin_crush_force < easy);
+    ExpectTrue("a light wall hit (~0.16) is above the easy detach threshold",
+        easy < wall_lo);
+    ExpectTrue("a full-speed wall hit (~0.26) swings a normal flap without detaching it",
+        wall_hi < gNormal_force_to_detach);
+    ExpectTrue("a normal flap tears off before the lorry cargo box",
+        gNormal_force_to_detach < difficult);
+    ExpectTrue("the cargo box tears off before the lightest car can split",
+        difficult < split_impulse);
+    ExpectTrue("a wall hit does not split the lightest car",
+        wall_hi < split_impulse);
+    ExpectTrue("an upward split is at least as hard",
+        gMin_force_to_split_Y_per_tonne >= gMin_force_to_split_XZ_per_tonne);
     ExpectTrue("hinged parts can still snap", gTorque_to_snap_per_tonne > 0.f);
     P_RestoreCrushGlobals(&saved);
 }
@@ -1082,7 +1112,7 @@ static const tC2_test gPortable_tests[] = {
     C2_TEST(crush_helpers),
     C2_TEST(portable_test_data_crush_settings_are_sane),
     C2_TEST(portable_test_data_dent_is_realistic),
-    C2_TEST(portable_test_data_doors_come_off_before_the_car_splits),
+    C2_TEST(portable_test_data_flaps_open_before_detach_and_split),
 };
 
 #if defined(_M_IX86)

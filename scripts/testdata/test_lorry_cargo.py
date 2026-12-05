@@ -9,9 +9,10 @@ No game, SDL or renderer. Hinge indices (Mesh.box order, z fastest):
 - ``lorryrdor`` flap hinge ``(4, 6, 5)`` — vertical outer (+x) edge
 
 Ease words are single tokens so ``GetALineAndInterpretCommand`` matches them
-(it splits on spaces). Doors are ``easy`` (half the normal detach force);
-the box is ``difficult`` (twice). With ``crush_settings.txt`` that is 0.0025
-and 0.01, both under a full-speed wall hit (~0.26) and under the car split.
+(it splits on spaces). Doors are ``normal`` (the normal detach force, 0.30);
+the box is ``difficult`` (twice, 0.60). A wall hit is about 0.16 to 0.26, so
+it swings the doors and leaves both the doors and the box on. Both thresholds
+sit under the lightest car's split impulse (1.2).
 """
 import os
 import sys
@@ -203,7 +204,7 @@ class LorryCargoTests(unittest.TestCase):
             self.assertEqual(entry["type"], "flap")
             self.assertEqual(entry["hinge"], hinge)
             self.assertEqual(entry["kev"], 0)
-            self.assertEqual(entry["ease"], "easy")
+            self.assertEqual(entry["ease"], "normal")
             self.assertEqual(entry["shape"], "box")
             self.assertIn("dor", ident)
             self.assertGreaterEqual(len(ident), 4)
