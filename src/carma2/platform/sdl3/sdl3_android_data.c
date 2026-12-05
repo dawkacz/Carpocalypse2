@@ -24,46 +24,57 @@
 
 #if defined(SDL_PLATFORM_ANDROID)
 
+#include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 /**
- * Return 1 if a DATA directory (any letter case) exists in cwd.
- * Matches the AppImage setup-data.hook case-insensitive check.
+ * Return 1 if a real filesystem DATA directory exists in cwd.
+ *
+ * Must NOT use SDL_GetPathInfo / SDL_GlobDirectory here: on Android those
+ * fall through to APK assets, so assets/DATA would look "present" and the
+ * extract would be skipped while fopen("DATA/GENERAL.TXT") still fails.
+ * POSIX stat/opendir see only the writable app files tree after chdir.
  */
 static int carpocalypse2_DataDirPresent(void) {
-    int count = 0;
-    char **entries;
-    int i;
+    struct stat st;
+    DIR *dir;
+    struct dirent *ent;
     int found = 0;
 
-    entries = SDL_GlobDirectory(".", "*", 0, &count);
-    if (entries == NULL) {
+    if (stat("DATA", &st) == 0 && S_ISDIR(st.st_mode)) {
+        return 1;
+    }
+    if (stat("data", &st) == 0 && S_ISDIR(st.st_mode)) {
+        return 1;
+    }
+
+    dir = opendir(".");
+    if (dir == NULL) {
         return 0;
     }
-    for (i = 0; i < count; i++) {
-        const char *name = entries[i];
-        const char *base = name;
-        const char *slash;
-        SDL_PathInfo info;
-
-        slash = SDL_strrchr(name, '/');
-        if (slash != NULL) {
-            base = slash + 1;
-        }
-        if (SDL_strcasecmp(base, "DATA") != 0) {
+    while ((ent = readdir(dir)) != NULL) {
+        if (SDL_strcasecmp(ent->d_name, "DATA") != 0) {
             continue;
         }
-        if (SDL_GetPathInfo(name, &info) && info.type == SDL_PATHTYPE_DIRECTORY) {
+        if (stat(ent->d_name, &st) == 0 && S_ISDIR(st.st_mode)) {
             found = 1;
             break;
         }
     }
-    SDL_free(entries);
+    closedir(dir);
     return found;
 }
 
-/** Create every parent directory of relpath (cwd-relative), ignoring exists. */
+/**
+ * Create every parent directory of an absolute or cwd-relative path.
+ * Uses POSIX mkdir: SDL_CreateDirectory on Android has been observed to leave
+ * nested relative trees incomplete under app external storage, which then
+ * makes the subsequent write fail with ENOENT.
+ */
 static int carpocalypse2_EnsureParentDirs(const char *relpath) {
     char buf[1024];
     char *p;
@@ -77,7 +88,9 @@ static int carpocalypse2_EnsureParentDirs(const char *relpath) {
     for (p = buf + 1; *p != '\0'; p++) {
         if (*p == '/') {
             *p = '\0';
-            SDL_CreateDirectory(buf);
+            if (mkdir(buf, 0755) != 0 && errno != EEXIST) {
+                /* Keep walking: a later component may still be creatable. */
+            }
             *p = '/';
         }
     }
@@ -86,14 +99,14 @@ static int carpocalypse2_EnsureParentDirs(const char *relpath) {
 
 /**
  * Copy one APK asset (relative path under assets/) to a cwd-relative dest.
- * Uses SDL_LoadFile so the read hits APK assets; fwrite goes to the
- * filesystem cwd (external or internal app files).
+ * Reads via SDL_LoadFile (assets fallback); writes via SDL_SaveFile so the
+ * same storage backend is used for create+write on Android.
  */
 static int carpocalypse2_CopyAssetToPath(const char *asset_path, const char *dest_path) {
     size_t size = 0;
     void *data;
-    FILE *out;
-    size_t wrote;
+    char abs_dest[1024];
+    char cwd[512];
 
     data = SDL_LoadFile(asset_path, &size);
     if (data == NULL) {
@@ -101,60 +114,65 @@ static int carpocalypse2_CopyAssetToPath(const char *asset_path, const char *des
             "bundled DATA: cannot read asset '%s' (%s)", asset_path, SDL_GetError());
         return 0;
     }
-    if (!carpocalypse2_EnsureParentDirs(dest_path)) {
+
+    /* Prefer an absolute dest: relative fopen/SaveFile after chdir has been
+     * flaky on Android 15 emulator external storage (FUSE). */
+    abs_dest[0] = '\0';
+    if (dest_path[0] == '/') {
+        SDL_strlcpy(abs_dest, dest_path, sizeof(abs_dest));
+    } else if (getcwd(cwd, sizeof(cwd)) != NULL) {
+        if (SDL_snprintf(abs_dest, sizeof(abs_dest), "%s/%s", cwd, dest_path)
+            >= (int)sizeof(abs_dest)) {
+            abs_dest[0] = '\0';
+        }
+    }
+    if (abs_dest[0] == '\0') {
+        SDL_strlcpy(abs_dest, dest_path, sizeof(abs_dest));
+    }
+
+    if (!carpocalypse2_EnsureParentDirs(abs_dest)) {
         SDL_free(data);
         return 0;
     }
-    out = fopen(dest_path, "wb");
-    if (out == NULL) {
+    if (!SDL_SaveFile(abs_dest, data, size)) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
-            "bundled DATA: cannot create '%s'", dest_path);
+            "bundled DATA: cannot create '%s' (errno=%d %s; SDL=%s)",
+            abs_dest, errno, strerror(errno), SDL_GetError());
         SDL_free(data);
         return 0;
     }
-    wrote = fwrite(data, 1, size, out);
-    fclose(out);
     SDL_free(data);
-    if (wrote != size) {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
-            "bundled DATA: short write to '%s' (%zu of %zu)", dest_path, wrote, size);
-        return 0;
-    }
     return 1;
 }
 
 /** Recursively delete a directory tree (best-effort; used to clear a failed extract). */
 static void carpocalypse2_RemoveTree(const char *path) {
-    int count = 0;
-    char **entries;
-    int i;
+    DIR *dir;
+    struct dirent *ent;
     char child[1024];
+    struct stat st;
 
-    entries = SDL_GlobDirectory(path, "*", 0, &count);
-    if (entries != NULL) {
-        for (i = 0; i < count; i++) {
-            SDL_PathInfo info;
-            const char *name = entries[i];
-            const char *base = name;
-            const char *slash = SDL_strrchr(name, '/');
-            if (slash != NULL) {
-                base = slash + 1;
-            }
-            if (base[0] == '\0' || SDL_strcmp(base, ".") == 0 || SDL_strcmp(base, "..") == 0) {
+    /* POSIX only: SDL_GlobDirectory on Android can mix in APK asset names. */
+    dir = opendir(path);
+    if (dir != NULL) {
+        while ((ent = readdir(dir)) != NULL) {
+            if (ent->d_name[0] == '.'
+                && (ent->d_name[1] == '\0'
+                    || (ent->d_name[1] == '.' && ent->d_name[2] == '\0'))) {
                 continue;
             }
-            if (SDL_snprintf(child, sizeof(child), "%s/%s", path, base) >= (int)sizeof(child)) {
+            if (SDL_snprintf(child, sizeof(child), "%s/%s", path, ent->d_name) >= (int)sizeof(child)) {
                 continue;
             }
-            if (SDL_GetPathInfo(child, &info) && info.type == SDL_PATHTYPE_DIRECTORY) {
+            if (stat(child, &st) == 0 && S_ISDIR(st.st_mode)) {
                 carpocalypse2_RemoveTree(child);
             } else {
-                SDL_RemovePath(child);
+                unlink(child);
             }
         }
-        SDL_free(entries);
+        closedir(dir);
     }
-    SDL_RemovePath(path);
+    rmdir(path);
 }
 
 /**
@@ -169,12 +187,13 @@ static int carpocalypse2_ExtractBundledData(void) {
     char *line;
     int copied = 0;
     char dest[1024];
-    SDL_PathInfo info;
 
     carpocalypse2_RemoveTree(C2_APK_EXTRACT_DIR);
-    if (!SDL_CreateDirectory(C2_APK_EXTRACT_DIR)) {
-        /* Directory may already exist after a partial RemoveTree; continue. */
-        SDL_ClearError();
+    if (mkdir(C2_APK_EXTRACT_DIR, 0755) != 0 && errno != EEXIST) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+            "bundled DATA: cannot mkdir %s (errno=%d %s)",
+            C2_APK_EXTRACT_DIR, errno, strerror(errno));
+        /* Continue: EnsureParentDirs on the first file may still succeed. */
     }
 
     manifest = (char *)SDL_LoadFile(C2_APK_MANIFEST_NAME, &manifest_size);
@@ -253,17 +272,25 @@ static int carpocalypse2_ExtractBundledData(void) {
         carpocalypse2_RemoveTree(C2_APK_EXTRACT_DIR);
         return 0;
     }
-    if (!SDL_RenamePath(dest, "DATA")) {
+    /* POSIX rename: SDL_RenamePath on Android 15 emulator FUSE returned
+     * "No such file or directory" for a staged directory that stat(2) sees. */
+    if (rename(dest, "DATA") != 0) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
-            "bundled DATA: rename to DATA/ failed (%s)", SDL_GetError());
+            "bundled DATA: rename %s -> DATA/ failed (errno=%d %s)",
+            dest, errno, strerror(errno));
         carpocalypse2_RemoveTree(C2_APK_EXTRACT_DIR);
         return 0;
     }
-    SDL_RemovePath(C2_APK_EXTRACT_DIR);
-
-    if (!SDL_GetPathInfo("DATA", &info) || info.type != SDL_PATHTYPE_DIRECTORY) {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "bundled DATA: DATA/ missing after rename");
-        return 0;
+    {
+        struct stat st;
+        if (rmdir(C2_APK_EXTRACT_DIR) != 0 && errno != ENOENT) {
+            /* Non-empty leftover is OK; next launch clears via RemoveTree. */
+            SDL_ClearError();
+        }
+        if (stat("DATA", &st) != 0 || !S_ISDIR(st.st_mode)) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "bundled DATA: DATA/ missing after rename");
+            return 0;
+        }
     }
 
     SDL_Log("bundled DATA: extracted %d synthesised files into DATA/", copied);
