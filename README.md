@@ -66,8 +66,11 @@ a libs-only APK.
    `Android/data`; retail import on those devices still needs a future
    in-app importer.
 
-4. Relaunch. Touch is pointer-like for menus; race controls expect a gamepad
-   until a touch overlay lands. The app runs in sensor-landscape.
+4. Relaunch. Menus still use touch-as-pointer. During a race, on-screen
+   virtual pads (steer stick, accel, brake, optional camera / pause) map to
+   the same keyboard slots as `KEYMAP_*.TXT` / a physical controller — SDL3
+   platform glue only, no game-logic changes. Disable with
+   `C2_TOUCH_CONTROLS=0`. The app runs in sensor-landscape.
 
 Debug-signed builds can only be replaced with `adb install -r` while the
 signature still matches — switching to a release-signed build (or another
@@ -136,7 +139,6 @@ Yes this was used AI (free, non-paid agent models), so vibecoded PRs are welcome
 
 Todo:
 
-- Touch overlay for android
 - ImGUI menu like [dethrace](https://github.com/Link4Electronics/dethrace)
 - 3DFX path for hardware rendering (sdl3gpu and opengl)
 - Relax opengl requirement to opengl/es2.0 for low-end android devices
