@@ -113,7 +113,9 @@ Do not delete or gut the procedural package until a Blender path is proven for a
 
 ### Proven path: vehicle bodies
 
-Vehicle body actors already go through Blender end to end:
+Vehicle body actors go through Blender end to end, and Blender is now their only source: the old
+box-built bodies (`procedural_vehicle_mesh`) were removed, so a new stem needs a design in
+`build_vehicles.py` before it can be generated.
 
 - **Author:** `scripts/testdata/blender/build_vehicles.py` (bpy; runs under `blender -b -P … --` or the
   PyPI `bpy` wheel when no Blender/MCP is attached, e.g. on a cloud VM). It imports the testdata specs, so

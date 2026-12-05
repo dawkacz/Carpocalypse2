@@ -334,8 +334,9 @@ What the generator produces for vehicles:
   `test_body_assets.py` refuse a body that pokes into one, leaves the collision box, loses a hinge post,
   is wound inside out, or goes over the crush code's 1024-vertex limit (bodies are kept under 1000).
   The OBJ header records the spec numbers it was built for: change a stem's size, wheels or axles and
-  `vehicle_mesh` raises until the script is re-run. A stem without `body_asset` falls back to the old
-  boxes (`procedural_vehicle_mesh`). To rebuild (Blender 4.2+ or the `bpy` wheel):
+  `vehicle_mesh` raises until the script is re-run. Every stem needs a `body_asset`: the old
+  box-built bodies are gone, and `vehicle_mesh` refuses a stem without one. To rebuild (Blender 4.2+ or
+  the `bpy` wheel):
   `blender -b -P scripts/testdata/blender/build_vehicles.py -- [design ...]` or
   `python scripts/testdata/blender/build_vehicles.py [design ...] [--no-render]`.
 - **Menu art.** Every stem sets `menu_style` / `menu_paint`. `gen_car_images` draws a

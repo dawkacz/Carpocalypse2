@@ -163,6 +163,13 @@ class BodyAssetTests(unittest.TestCase):
             self.assertEqual(len(wheels), 2 * len(spec["axles"]), spec["name"])
             self.assertEqual(sorted({round(w[1][2], 5) for w in wheels}), sorted(round(z, 5) for z in spec["axles"]))
 
+    def test_stem_without_a_design_is_refused(self):
+        """There is no box-built fallback body any more: a stem must name a Blender design."""
+        spec = dict(DESIGN_SPECS[0])
+        del spec["body_asset"]
+        with self.assertRaises(ValueError):
+            vehicle_mesh(spec)
+
     def test_stale_asset_is_refused(self):
         """A spec change without re-running Blender fails loudly instead of shipping a misfit body."""
         spec = dict(DESIGN_SPECS[0])

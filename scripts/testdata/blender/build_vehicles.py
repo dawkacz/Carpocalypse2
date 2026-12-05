@@ -1441,11 +1441,11 @@ def build(design, render=True):
 
 
 def _check_shared_specs():
-    """Stems that reuse a design must match the stem it was built for."""
+    """Every stem names a design, and stems that reuse one match the stem it was built for."""
     for spec in VEHICLES:
         design = spec.get("body_asset")
-        if design is None:
-            continue
+        if design not in DESIGNS:
+            raise ValueError("%s needs a body_asset from DESIGNS (got %r)" % (spec["name"], design))
         base = [s for s in VEHICLES if s["name"] == DESIGNS[design]][0]
         if spec_fingerprint(spec) != spec_fingerprint(base):
             raise ValueError("%s shares design %s with %s but has different dimensions" % (spec["name"], design, base["name"]))
