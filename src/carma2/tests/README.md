@@ -33,7 +33,7 @@ One suite per subsystem. Put a test in the suite of the source module it exercis
 | `world_fx` | world and actor helpers, oil spills, depth and sky, explosions, skid marks, lighting, graphics, frame timing (`world*.c`, `oil.c`, `depth.c`, `explosions.c`, `skidmark.c`, `lighting.c`, `graphics.c`, `mainloop.c`) |
 | `net` | wire-message layouts and sizes, guaranteed messages, scores, player bookkeeping (`network.c`, `netgame.c`, `win95net.c`) |
 | `replay` | action-replay pipe chunks, sessions, car-position replay, replay workers (`piping.c`, `replay*.c`) |
-| `controls` | joystick index cycling, actor-list callbacks, nearest-pedestrian search, key polling, headup text lists, Android touch-pad layout/hit-test helpers (`controls.c`, `input.c`, `joystick.c`, `platform/sdl3/sdl3_touch_layout.h`) |
+| `controls` | joystick index cycling, actor-list callbacks, nearest-pedestrian search, key polling, headup text lists, Android touch-pad layout/hit-test and menu-pointer helpers (`controls.c`, `input.c`, `joystick.c`, `platform/sdl3/sdl3_touch_layout.h`) |
 | `hud` | headups and opponent status, cockpit hands, DR font widths, graf data, 2D pixelmap copies and fades, shadow clip planes, frame timers (`displays.c`, `font.c`, `grafdata.c`, `graphics.c` / `graphics2.c` 2D leaves, `timer.c`) |
 | `frontend` | front-end menu specs (`tFrontend_spec` tables in `interface-*.c`) and menu handler helpers (`frontend_*.c`) |
 | `movie` | Action Replay movie export: QuickTime Animation codec, `.MOV` container written through SDL3's `SDL_IOStream` (`sdlmovie.c`), recorder state machine and frame pacing (`video.c`, `movie.c`) |

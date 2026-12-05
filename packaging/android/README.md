@@ -81,10 +81,11 @@ prepared assets tree.
 5. Optional — push BYO Carmageddon II data over the synthesised tree:
    `adb push /path/to/C2/DATA /sdcard/Android/data/com.carpocalypse2.game/files/DATA`
    (some Android 11+ devices block this path; retail importer is planned).
-6. Relaunch: menus should accept touch-as-pointer. During a race, on-screen
-   virtual pads (SDL3 glue under `platform/sdl3/`) map steer/accel/brake /
-   optional camera/pause onto `KEYMAP_*.TXT` keyboard slots. Disable with
-   `C2_TOUCH_CONTROLS=0`. A physical gamepad still works.
+6. Relaunch: menus map touch onto the mouse/click path (tap to activate,
+   drag for sliders). During a race, on-screen virtual pads (SDL3 glue under
+   `platform/sdl3/`) map steer/accel/brake / optional camera/pause onto
+   `KEYMAP_*.TXT` keyboard slots; centre taps still drive the pointer.
+   Disable with `C2_TOUCH_CONTROLS=0`. A physical gamepad still works.
 7. Confirm landscape lock and that uninstalling is required before switching
    between debug-signed and release-signed builds (saves are wiped).
 

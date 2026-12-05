@@ -1,6 +1,9 @@
 #include "sdl3_touch.h"
 
+#include "sdl3.h"
+
 #include "globvars.h"
+#include "graphics.h"
 #include "input.h"
 
 #include <string.h>
@@ -8,10 +11,16 @@
 /*
  * Virtual on-screen controls for touch devices.
  *
- * Fingers on the edge pads press the same gKey_array slots that KEYMAP_*.TXT
- * assigns to steer / accel / brake / camera / pause. PDSetKeyArray merges the
- * virtual presses after reading the real keyboard, so a Bluetooth keyboard or
- * gamepad still wins when present.
+ * Race: fingers on the edge pads press the same gKey_array slots that
+ * KEYMAP_*.TXT assigns to steer / accel / brake / camera / pause.
+ * PDSetKeyArray merges the virtual presses after reading the real keyboard.
+ *
+ * Menus / front-end: fingers that are not on race pads map onto the existing
+ * mouse position + left-button path (GetMousePosition / EitherMouseButtonDown
+ * / PDMouseButtons). gMouse_in_use is set immediately so the same frame can
+ * activate a menu item — SDL's delayed DoMouseCursor path is too late for a
+ * tap. SDL_HINT_TOUCH_MOUSE_EVENTS is turned off while this layer is enabled
+ * so we do not double-fire synthetic mouse events.
  */
 
 #define C2_TOUCH_MAX_FINGERS 8
@@ -21,6 +30,7 @@ typedef struct tC2_touch_finger {
     tC2_touch_pad pad;
     float x;
     float y;
+    float start_y;
     int active;
 } tC2_touch_finger;
 
@@ -33,6 +43,15 @@ static int gTouch_accel;
 static int gTouch_brake;
 static int gTouch_camera;
 static int gTouch_pause;
+static int gTouch_menu_pointer_count;
+
+/* Declared in sdl3.c — shared mouse state the engine already polls. */
+extern bool gMouseLButtonDown;
+extern float gPD_mouse_position_x;
+extern float gPD_mouse_position_y;
+extern float gCursorPos_LastClick_x;
+extern float gCursorPos_LastClick_y;
+extern bool gCursorPos_LastClick_Valid;
 
 int SDL3TouchControlsEnabled(void) {
     const char* env;
@@ -58,7 +77,12 @@ void SDL3TouchInit(void) {
     memset(gTouch_fingers, 0, sizeof(gTouch_fingers));
     gTouch_left = gTouch_right = gTouch_accel = gTouch_brake = 0;
     gTouch_camera = gTouch_pause = 0;
+    gTouch_menu_pointer_count = 0;
     (void)SDL3TouchControlsEnabled();
+    /* Own finger→pointer mapping so menus get a same-frame click. */
+    if (gTouch_enabled) {
+        SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+    }
 }
 
 static tC2_touch_finger* touch_find_finger(SDL_FingerID id, int create) {
@@ -81,12 +105,16 @@ static tC2_touch_finger* touch_find_finger(SDL_FingerID id, int create) {
     gTouch_fingers[free_slot].pad = kC2_touch_pad_none;
     gTouch_fingers[free_slot].x = 0.f;
     gTouch_fingers[free_slot].y = 0.f;
+    gTouch_fingers[free_slot].start_y = 0.f;
     return &gTouch_fingers[free_slot];
 }
 
 static void touch_release_finger(tC2_touch_finger* finger) {
     if (finger == NULL) {
         return;
+    }
+    if (finger->pad == kC2_touch_pad_pointer && gTouch_menu_pointer_count > 0) {
+        gTouch_menu_pointer_count -= 1;
     }
     finger->active = 0;
     finger->pad = kC2_touch_pad_none;
@@ -127,21 +155,67 @@ static void touch_recompute_state(void) {
     }
 }
 
+/* Map a normalised finger sample onto the engine mouse globals (window space). */
+static void touch_apply_menu_pointer(float nx, float ny, int button_down, int record_click) {
+    int win_w = 640;
+    int win_h = 480;
+    float wx;
+    float wy;
+
+    if (g_SDL_Window != NULL) {
+        SDL_GetWindowSize(g_SDL_Window, &win_w, &win_h);
+    }
+    C2TouchNormToWindow(nx, ny, win_w, win_h, &wx, &wy);
+    gPD_mouse_position_x = wx;
+    gPD_mouse_position_y = wy;
+    /* Same-frame menu handlers need mouse mode before DoMouseCursor runs. */
+    gMouse_in_use = 1;
+    if (button_down) {
+        gMouseLButtonDown = true;
+        if (record_click) {
+            gCursorPos_LastClick_x = wx;
+            gCursorPos_LastClick_y = wy;
+            gCursorPos_LastClick_Valid = true;
+        }
+    } else {
+        /* Only clear the button when no other menu finger is still down. */
+        if (gTouch_menu_pointer_count <= 0) {
+            gMouseLButtonDown = false;
+        }
+    }
+}
+
 int SDL3TouchHandleEvent(const SDL_Event* event) {
     tC2_touch_finger* finger;
     tC2_touch_pad pad;
     float x;
     float y;
+    int racing;
 
     if (event == NULL || !SDL3TouchControlsEnabled()) {
         return 0;
     }
+
+    racing = gProgram_state.racing != 0;
 
     switch (event->type) {
     case SDL_EVENT_FINGER_DOWN:
         x = event->tfinger.x;
         y = event->tfinger.y;
         pad = C2TouchHitTest(&gTouch_layout, x, y);
+        if (C2TouchShouldDriveMenuPointer(racing, pad)) {
+            finger = touch_find_finger(event->tfinger.fingerID, 1);
+            if (finger == NULL) {
+                return 0;
+            }
+            finger->pad = kC2_touch_pad_pointer;
+            finger->x = x;
+            finger->y = y;
+            finger->start_y = y;
+            gTouch_menu_pointer_count += 1;
+            touch_apply_menu_pointer(x, y, 1, 1);
+            return 1;
+        }
         if (pad == kC2_touch_pad_none) {
             return 0;
         }
@@ -152,6 +226,7 @@ int SDL3TouchHandleEvent(const SDL_Event* event) {
         finger->pad = pad;
         finger->x = x;
         finger->y = y;
+        finger->start_y = y;
         touch_recompute_state();
         return 1;
 
@@ -162,6 +237,11 @@ int SDL3TouchHandleEvent(const SDL_Event* event) {
         }
         finger->x = event->tfinger.x;
         finger->y = event->tfinger.y;
+        if (finger->pad == kC2_touch_pad_pointer) {
+            /* Drag updates cursor while held — sliders / scroll grips need this. */
+            touch_apply_menu_pointer(finger->x, finger->y, 1, 0);
+            return 1;
+        }
         /* Stick tracks the finger; buttons stay latched to their original pad. */
         if (finger->pad == kC2_touch_pad_steer) {
             touch_recompute_state();
@@ -174,7 +254,13 @@ int SDL3TouchHandleEvent(const SDL_Event* event) {
         if (finger == NULL) {
             return 0;
         }
-        touch_release_finger(finger);
+        if (finger->pad == kC2_touch_pad_pointer) {
+            /* Release first so button-up sees remaining pointer fingers. */
+            touch_release_finger(finger);
+            touch_apply_menu_pointer(event->tfinger.x, event->tfinger.y, 0, 0);
+        } else {
+            touch_release_finger(finger);
+        }
         touch_recompute_state();
         return 1;
 
@@ -198,7 +284,7 @@ void SDL3TouchApplyKeys(int* pKeys, int pMark) {
     if (pKeys == NULL || !SDL3TouchControlsEnabled()) {
         return;
     }
-    /* Only inject while a race is up so menus keep full-screen pointer taps. */
+    /* Only inject while a race is up so menus keep the pointer path. */
     if (!gProgram_state.racing) {
         return;
     }
