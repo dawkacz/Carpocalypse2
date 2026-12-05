@@ -156,7 +156,7 @@ strings, tables or images are copied from, converted from or derived from the or
 | Content | Source |
 | --- | --- |
 | Text files (`GENERAL.TXT`, `RACES.TXT`, menus…) | Placeholder values chosen only to be valid: zero counts where a list may be empty |
-| Palette (`palette.py`) | Own layout: named colours, a 6×6×6 cube and a grey ramp |
+| Palette (`palette.py`) | Own layout: named colours, a 6×6×6 cube and a grey ramp. Indices 4, 0x34, 0x84 and 0xff are the map arrows (player red, live opponent yellow, cop blue, white border) because the engine addresses them by number |
 | Menu colour scheme, backdrop, driver pictures | Own design, drawn from rectangles, ellipses and gradients |
 | Car pictures (`carart.py`) | Own design: the side elevation of each synthetic mesh, shaded with gradients and a deterministic grain. Five styles, no retail shapes |
 | Crush settings (`crush_settings.txt`) | Synthetic race force scale (wall hit ≈ 0.16–0.26): flaps open before they detach, and both happen before the car splits |
