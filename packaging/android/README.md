@@ -78,6 +78,8 @@ prepared assets tree.
 3. `adb install -r path/to.apk` (first install may omit `-r`).
 4. Launch once: Android creates the app files directory and extracts
    synthesised `DATA/` when none is present (no `adb push` required for smoke).
+   Confirm `DATA/64X48X8/PIXELMAP/PIX16/LOADSCRN.PIX` (and PIX8 twin) exist after
+   extract — `StartLoadingScreen` blits that splash when starting a race.
 5. Optional — push BYO Carmageddon II data over the synthesised tree:
    `adb push /path/to/C2/DATA /sdcard/Android/data/com.carpocalypse2.game/files/DATA`
    (some Android 11+ devices block this path; retail importer is planned).

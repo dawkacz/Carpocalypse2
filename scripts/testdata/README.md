@@ -234,6 +234,13 @@ Things worth knowing when extending it:
     translation and each bone's rotation are used.
   - The engine stands the root bone's origin on the ground, so the body is modelled upwards from the
     hips and the legs hang down from there.
+- **Race-load splash** (`loadscrn.py`). `StartLoadingScreen` (`cutscene.c`) calls
+  `SplashScreenWith("LOADSCRN.PIX")`, which loads from `<graf>/PIXELMAP` via `LoadPixelmap`.
+  Synthesised DATA writes a full-screen 640x480 splash (menu backdrop + dimmed `TESTMAP` wash +
+  carart side views + "LOADING" caption) into both PIX8 and PIX16 under every `GRAF_DIRS` mode.
+  `prepare-android-assets.sh` packs that tree into the APK, so sideload smoke builds show the
+  splash instead of freezing on the last frontend frame. Retail installs still need their own
+  `LOADSCRN.PIX`.
 - **In-race HUD** (`hud.py`). The hardware HUD is textured quads at fixed 640x480 positions
   (`globvrbm.c`), so each image is the size of its quad. They are RGBA_4444 with real alpha, because
   the engine paints images into each other byte for byte (`DRPixelmapRectangleMaskedCopy` skips 0,
