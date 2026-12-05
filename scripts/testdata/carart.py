@@ -245,6 +245,8 @@ def _role(material):
         return "glass"
     if name.endswith("LIGHTS.MAT"):
         return "light"
+    if name.endswith("TAIL.MAT"):
+        return "tail"
     if name.endswith("HUB.MAT"):
         return "bumper"
     if name.endswith("CARGO.MAT"):
@@ -257,11 +259,15 @@ def _role(material):
 
 
 def _side_primitives(spec):
-    """Right-side boxes and tyre centres of ``spec``.
+    """Right-side boxes, triangles and tyre centres of ``spec``.
 
     Each box is ``(mn, mx, role, suffix)`` in model units (y up, nose at -z).
     Hinge posts (shorter than 1.2 cm on their longest side) and the left side
     are left out: they would speckle the outline or draw the far door.
+    Each triangle is ``(p0, p1, p2, role, suffix)`` from a mesh part
+    recorded with ``brfile.Mesh.triangles`` (the Blender bodies); a mesh
+    part smaller than 1.2 cm (a hinge post) and triangles wholly on the left
+    (x <= 0) are left out the same way.
     Tyres are ``(z, radius)`` for the +x wheel on each axle. The hub is
     drawn with that wheel.
     """
@@ -269,7 +275,7 @@ def _side_primitives(spec):
     from vehicles.parts import vehicle_parts
 
     prefix = spec["name"].lower()
-    boxes, wheels = [], []
+    boxes, wheels, tris = [], [], []
     seen_z = set()
     meshes = [("body", vehicle_mesh(spec))]
     meshes.extend(vehicle_parts(spec).items())
@@ -285,6 +291,16 @@ def _side_primitives(spec):
                 if mx[0] <= 0.0:
                     continue
                 boxes.append((mn, mx, _role(material), suffix))
+            elif part[0] == "tris":
+                verts, faces, materials = part[1], part[2], part[3]
+                span = max(max(p[k] for p in verts) - min(p[k] for p in verts) for k in range(3))
+                if span < 0.012:
+                    continue
+                for (a, b, c), material in zip(faces, materials):
+                    pa, pb, pc = verts[a], verts[b], verts[c]
+                    if max(pa[0], pb[0], pc[0]) <= 0.0:
+                        continue
+                    tris.append((pa, pb, pc, _role(material), suffix))
             elif part[0] == "cylinder_x":
                 centre, radius, _half, material = part[1], part[2], part[3], part[4]
                 if centre[0] <= 0 or not material.upper().endswith("TYRE.MAT"):
@@ -294,22 +310,25 @@ def _side_primitives(spec):
                     continue
                 seen_z.add(key)
                 wheels.append((centre[2], radius))
-    if not boxes or not wheels:
+    if not (boxes or tris) or not wheels:
         raise ValueError("%s side view is missing boxes or wheels" % spec["name"])
-    return boxes, wheels
+    return boxes, wheels, tris
 
 
 def _frame(spec):
-    """``(boxes, wheels, scale, X, Y)`` fitting ``spec`` into the menu card.
+    """``(boxes, wheels, scale, X, Y, tris)`` fitting ``spec`` into the menu card.
 
     ``scale`` is pixels per model unit. ``X(z)`` and ``Y(y)`` map model
     coordinates onto the picture.
     """
-    boxes, wheels = _side_primitives(spec)
+    boxes, wheels, tris = _side_primitives(spec)
     zs, ys = [], []
     for mn, mx, _role_name, _suffix in boxes:
         zs += [mn[2], mx[2]]
         ys += [mn[1], mx[1]]
+    for tri in tris:
+        zs += [p[2] for p in tri[:3]]
+        ys += [p[1] for p in tri[:3]]
     for z, radius in wheels:
         zs += [z - radius, z + radius]
         ys.append(2.0 * radius)
@@ -323,7 +342,7 @@ def _frame(spec):
     def Y(y):
         return GROUND_Y - y * scale
 
-    return boxes, wheels, scale, X, Y
+    return boxes, wheels, scale, X, Y, tris
 
 
 def _irect(x_a, y_a, x_b, y_b):
@@ -344,6 +363,13 @@ def _irect(x_a, y_a, x_b, y_b):
 def _model_rect(mn, mx, X, Y):
     """Picture rect of one model box. The nose (-z) is to the right."""
     return _irect(X(mn[2]), Y(mn[1]), X(mx[2]), Y(mx[1]))
+
+
+def _tri_rect(tri, X, Y):
+    """Picture bounding rect of one side-view triangle (see ``_irect``)."""
+    xs = [X(p[2]) for p in tri[:3]]
+    ys = [Y(p[1]) for p in tri[:3]]
+    return _irect(min(xs), min(ys), max(xs), max(ys))
 
 
 def _first_box(boxes, suffix):
@@ -372,8 +398,9 @@ def side_landmarks(spec):
     the right-hand door panel, or, on a lorry, the cab panel under the side
     glass. ``window`` is the right side glass.
     """
-    boxes, wheels, scale, X, Y = _frame(spec)
+    boxes, wheels, scale, X, Y, tris = _frame(spec)
     rects = [_model_rect(mn, mx, X, Y) for mn, mx, _role_name, _suffix in boxes]
+    rects += [_tri_rect(tri, X, Y) for tri in tris]
     wheel_px = [(X(z), Y(radius), radius * scale) for z, radius in wheels]
 
     def rect_for(suffix):
@@ -393,6 +420,11 @@ def side_landmarks(spec):
     cargo = _union_rect([_model_rect(mn, mx, X, Y) for mn, mx, _r, suf in boxes if suf == "cargo"])
     roof_y = min(r[1] for r in rects)
     peak = rects[[r[1] for r in rects].index(roof_y)]
+    peak_x = (peak[0] + peak[2]) // 2
+    if tris:
+        # A triangle's bounding rect can start a row above the first pixel
+        # centre it covers, so take the peak from the rasterised outline.
+        roof_y, peak_x = _raster_peak(spec)
     return {
         "door": door,
         "window": window,
@@ -401,7 +433,7 @@ def side_landmarks(spec):
         "rear": rect_for("trunk") or rect_for("tailgate"),
         "cargo": cargo,
         "roof_y": roof_y,
-        "peak_x": (peak[0] + peak[2]) // 2,
+        "peak_x": peak_x,
         "nose_x": max(r[2] for r in rects),
         "tail_x": min(r[0] for r in rects),
     }
@@ -465,8 +497,6 @@ def _build_styles():
     return {key: _style_dict(_spec_for_style(key), paint) for key, _stem, paint in _STYLE_SOURCE}
 
 
-STYLES = _build_styles()
-
 
 def _shaders(colours, top, bottom):
     """Role name -> shader, in the picture's vertical span."""
@@ -485,6 +515,10 @@ def _shaders(colours, top, bottom):
         wobble = _noise(x, y, 6) * 4
         return (28 + wobble, 30 + wobble, 36 + wobble)
 
+    def tail(x, y):
+        wobble = _noise(x, y, 7) * 8
+        return (220 + wobble, 40 + wobble, 36 + wobble)
+
     return {
         "body": _paint_shader(colours, top, bottom, 1),
         "glass": _glass_shader(top, min(bottom, top + 36)),
@@ -493,6 +527,7 @@ def _shaders(colours, top, bottom):
         "cargo": _paint_shader(cargo, top, bottom, 2),
         "barn": _paint_shader(barn, top, bottom, 3),
         "dark": dark,
+        "tail": tail,
     }
 
 
@@ -508,15 +543,71 @@ def _fill_rect(a, rect, paint, depth, zbuf):
                 a._put(x, y, paint(x, y) if callable(paint) else paint)
 
 
+def _fill_tri(a, pts, depths, paint, zbuf):
+    """Paint one projected triangle, depth-tested per pixel.
+
+    ``pts`` are three picture points and ``depths`` their model x (the
+    right side is nearest, as in ``_fill_rect``). Pixel centres inside the
+    triangle (edges included) are covered; depth is interpolated
+    barycentrically, so a sloped panel occludes correctly.
+    """
+    (x0, y0), (x1, y1), (x2, y2) = pts
+    area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)
+    if abs(area) < 1e-9:
+        return  # edge-on to the viewer: nothing to fill
+    inv = 1.0 / area
+    px0 = max(0, int(math.floor(min(x0, x1, x2))))
+    px1 = min(a.width - 1, int(math.ceil(max(x0, x1, x2))))
+    py0 = max(0, int(math.floor(min(y0, y1, y2))))
+    py1 = min(a.height - 1, int(math.ceil(max(y0, y1, y2))))
+    d0, d1, d2 = depths
+    eps = -1e-7
+    for py in range(py0, py1 + 1):
+        cy = py + 0.5
+        row = py * a.width
+        for px in range(px0, px1 + 1):
+            cx = px + 0.5
+            w0 = ((x1 - cx) * (y2 - cy) - (x2 - cx) * (y1 - cy)) * inv
+            w1 = ((x2 - cx) * (y0 - cy) - (x0 - cx) * (y2 - cy)) * inv
+            w2 = 1.0 - w0 - w1
+            if w0 < eps or w1 < eps or w2 < eps:
+                continue
+            depth = w0 * d0 + w1 * d1 + w2 * d2
+            i = row + px
+            if depth >= zbuf[i]:
+                zbuf[i] = depth
+                a._put(px, py, paint(px, py) if callable(paint) else paint)
+
+
+def _raster_peak(spec):
+    """``(roof_y, peak_x)``: top row of the rasterised side view and the middle of its run.
+
+    Uses the same ``_raster`` the picture does, so the landmark matches the
+    drawn mask pixel for pixel.
+    """
+    probe = Art(192, 128)
+    flat = {role: (255, 255, 255) for role in ("body", "glass", "light", "bumper", "cargo", "barn", "dark", "tail")}
+    _raster(probe, spec, flat, set())
+    for y in range(probe.height):
+        row = [x for x in range(probe.width) if probe.mask[y * probe.width + x]]
+        if row:
+            return y, row[len(row) // 2]
+    raise ValueError("%s side view is empty" % spec["name"])
+
+
 def _raster(a, spec, shaders, skip):
-    """Draw ``spec``'s boxes. ``skip`` is a set of part suffixes to leave out
-    (the open door and its glass)."""
-    boxes, _wheels, _scale, X, Y = _frame(spec)
+    """Draw ``spec``'s boxes and mesh triangles. ``skip`` is a set of part
+    suffixes to leave out (the open door and its glass)."""
+    boxes, _wheels, _scale, X, Y, tris = _frame(spec)
     zbuf = [-1e9] * (a.width * a.height)
     for mn, mx, role, suffix in boxes:
         if suffix in skip:
             continue
         _fill_rect(a, _model_rect(mn, mx, X, Y), shaders[role], mx[0], zbuf)
+    for pa, pb, pc, role, suffix in tris:
+        if suffix in skip:
+            continue
+        _fill_tri(a, [(X(p[2]), Y(p[1])) for p in (pa, pb, pc)], (pa[0], pb[0], pc[0]), shaders[role], zbuf)
 
 
 def _seam(a, rect):
@@ -786,6 +877,10 @@ def contact_sheet(scale=2):
                 o = (r * h + y) * w * cols + c * w
                 sheet[o:o + w] = px[y * w:(y + 1) * w]
     return _png(w * cols, h * len(STYLES), sheet, scale)
+
+
+# Built last: the side views need every rasteriser above.
+STYLES = _build_styles()
 
 
 if __name__ == "__main__":

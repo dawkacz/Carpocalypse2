@@ -130,9 +130,9 @@ class LorryCargoTests(unittest.TestCase):
 
         The old cargo box reached y = 0.5 and used LORRYCARGO.MAT. That
         material must not be on the body, or the freight would crush with
-        the cab. The chassis still runs the whole collision length so the
-        frame is there after the box leaves. The glass cabin corners are the
-        same formula as before.
+        the cab. The chassis still runs (almost) the whole collision length
+        so the frame is there after the box leaves; it stops short of the
+        bumpers. The glass cabin corners are the same formula as before.
         """
         spec = self.spec()
         mesh = vehicle_mesh(spec)
@@ -147,13 +147,20 @@ class LorryCargoTests(unittest.TestCase):
         self.assertIn(spec["name"] + ".MAT", mesh.materials)
         self.assertNotIn(spec["name"] + "CARGO.MAT", mesh.materials)
         self.assertNotIn(spec["name"] + "BARN.MAT", mesh.materials)
-        self.assertAlmostEqual(max(p[1] for p in mesh.vertices), 0.38)
+        # The cab roof is at 0.38; the wind deflector and exhaust stack
+        # (Blender body, assets/vehicles/lorry) rise toward the box top but
+        # stay under the collision box.
+        cab = [p for p in mesh.vertices if p[2] <= cargo_layout(spec)["cab_back"] + 1e-6]
+        self.assertTrue(any(abs(p[1] - 0.38) < 1e-4 for p in cab))
+        self.assertLessEqual(max(p[1] for p in mesh.vertices), spec["max"][1])
         low = [p for p in mesh.vertices if p[1] <= 0.1]
-        self.assertLess(min(p[2] for p in low), z0 + 0.01)
-        self.assertGreater(max(p[2] for p in low), z1 - 0.01)
+        self.assertLess(min(p[2] for p in low), z0 + 0.04)
+        self.assertGreater(max(p[2] for p in low), z1 - 0.03)
         layout = cargo_layout(spec)
+        # Nothing above the cargo floor reaches into the freight volume, so
+        # the box can leave without taking part of the cab or stack.
         cab_z = max(p[2] for p in mesh.vertices if p[1] > 0.3)
-        self.assertAlmostEqual(cab_z, layout["cab_back"])
+        self.assertGreaterEqual(cab_z, layout["cab_back"])
         self.assertGreater(layout["z_front"], cab_z)
 
     def test_cargo_box_and_barn_doors_are_separate_actors(self):

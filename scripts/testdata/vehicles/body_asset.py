@@ -1,0 +1,184 @@
+"""Blender-authored vehicle bodies: the asset contract and the OBJ reader.
+
+The body actor of every synthetic vehicle (the mesh named after the car,
+not its bonnet, doors, lids, bumpers, windows or lorry freight) is modelled
+in Blender by ``scripts/testdata/blender/build_vehicles.py``. That script
+saves one design per folder under ``assets/vehicles/<design>/``:
+
+- ``<design>.blend``: the editable Blender scene (body objects with live
+  bevel / boolean modifiers, plus the procedural gameplay parts as a
+  reference collection that is not exported);
+- ``<design>.obj``: the evaluated body, triangulated, in game model units;
+- ``<design>.png``: a preview render of the whole car.
+
+The OBJ is the hand-off: this module reads it with plain Python, so
+``make_boot_data.py`` and the tests never need Blender. Ownership is one
+source per actor: Blender owns the body actor, ``vehicles/mesh.py``
+``flap_panels`` / ``vehicles/parts.py`` / ``vehicles/lorry_cargo.py`` still
+own the hinged and detachable actors, whose sizes are gameplay data.
+
+OBJ conventions (written by the Blender script, checked here):
+
+- coordinates are game model units (1 unit = ``WORLD_SCALE`` metres), y up,
+  nose at -z, the car's right at +x, the actor origin on the ground;
+- triangles wind counter-clockwise seen from outside (right-hand normal
+  points out), which is the BRender winding ``brfile.Mesh.convex`` writes;
+- ``usemtl`` names a role from ``ROLES``; the role maps to the vehicle's own
+  material (``BODY`` -> ``<name>.MAT``, ``TYRE`` -> ``<name>TYRE.MAT``, ...);
+- ``s`` is a BRender smoothing-group bit mask (creases sharper than 40
+  degrees split groups), written to each face of the model;
+- a ``# spec`` header records the spec fields the shape was built around
+  (``spec_fingerprint``). A spec edit without re-running Blender fails here
+  instead of shipping a body that no longer fits its collision box or flaps.
+"""
+import os
+
+import brfile
+
+# Metres per game model unit (see vehicles/specs.py: 1 unit = 6.9 m).
+WORLD_SCALE = 6.9
+
+REPO_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+ASSET_ROOT = os.path.join(REPO_ROOT, "assets", "vehicles")
+
+# Material roles an OBJ may use, and the vehicle material suffix of each.
+# BODY is the paint (<name>.MAT); the rest are <name><role>.MAT.
+ROLES = ("BODY", "GLASS", "WINDOW", "TYRE", "HUB", "LIGHTS", "TAIL")
+
+# Crushable models abort the game above 0x400 vertices ("there's a lot of
+# vertices on that model" in crush.c / crush1.c / flap.c). The Blender
+# script keeps every body a little under that so a later tweak has room.
+MAX_CRUSH_VERTICES = 0x400
+VERTEX_BUDGET = 1000
+
+# Spec keys a body design depends on. Stems that share a design (TESTCAR and
+# COUPE, PICKUP and FLATBED) must agree on all of them.
+FINGERPRINT_KEYS = ("kind", "min", "max", "body_x", "radius", "axles")
+
+
+def spec_fingerprint(spec):
+    """One-line description of the spec fields a body design is built around.
+
+    Numbers are rounded to 1e-4 model units (0.7 mm) so float formatting
+    differences between Blender's Python and the system Python do not matter.
+    """
+    def fmt(value):
+        if isinstance(value, (tuple, list)):
+            return "(" + ",".join(fmt(x) for x in value) + ")"
+        if isinstance(value, float):
+            return "%.4f" % value
+        return str(value)
+    return " ".join("%s=%s" % (key, fmt(spec[key])) for key in FINGERPRINT_KEYS)
+
+
+def asset_paths(design):
+    """``{"blend", "obj", "png"}`` absolute paths of one design's files."""
+    folder = os.path.join(ASSET_ROOT, design)
+    return {ext: os.path.join(folder, "%s.%s" % (design, ext)) for ext in ("blend", "obj", "png")}
+
+
+def read_body_obj(path):
+    """Parse a body OBJ written by ``build_vehicles.py``.
+
+    Returns ``(header, groups)``: ``header`` maps ``# key: value`` comment
+    lines to their values; ``groups`` is one
+    ``(object_name, vertices, triangles, roles, smoothing)`` per ``o``
+    block, with ``vertices`` (x, y, z) floats, ``triangles`` 0-based index
+    triples into them, ``roles`` the ``usemtl`` role of each triangle and
+    ``smoothing`` its smoothing-group bit mask (``s``; ``off`` or absent is
+    0, a flat face). Only the subset of OBJ the script writes is supported
+    (``o``, ``usemtl``, ``s``, ``v`` and triangular ``f`` with plain or
+    ``v/vt/vn`` indices); vertices are renumbered per object, so an
+    object's faces may only use its own.
+    """
+    header = {}
+    positions = []
+    groups = []
+    current = None
+    role = None
+    smooth = 0
+    with open(path, "r", encoding="ascii") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith("#"):
+                key, sep, value = line[1:].partition(":")
+                if sep:
+                    header[key.strip()] = value.strip()
+                continue
+            word, _, rest = line.partition(" ")
+            if word == "v":
+                positions.append(tuple(float(x) for x in rest.split()[:3]))
+            elif word == "o":
+                current = (rest.strip(), {}, [], [], [], [])
+                groups.append(current)
+                role, smooth = None, 0
+            elif word == "usemtl":
+                role = rest.strip()
+                if role not in ROLES:
+                    raise ValueError("%s: unknown material role %r" % (path, role))
+            elif word == "s":
+                value = rest.strip()
+                smooth = 0 if value in ("off", "0") else int(value)
+                if not 0 <= smooth <= 0xFFFF:
+                    raise ValueError("%s: smoothing group %r does not fit 16 bits" % (path, value))
+            elif word == "f":
+                if current is None or role is None:
+                    raise ValueError("%s: face before o / usemtl" % path)
+                corners = [int(tok.split("/")[0]) for tok in rest.split()]
+                if len(corners) != 3:
+                    raise ValueError("%s: face is not a triangle: %r" % (path, line))
+                _name, remap, verts, tris, roles, smooths = current
+                tri = []
+                for index in corners:
+                    # OBJ indices are 1-based and global; negative ones are relative.
+                    absolute = index - 1 if index > 0 else len(positions) + index
+                    if absolute not in remap:
+                        remap[absolute] = len(verts)
+                        verts.append(positions[absolute])
+                    tri.append(remap[absolute])
+                tris.append(tuple(tri))
+                roles.append(role)
+                smooths.append(smooth)
+    return header, [(name, verts, tris, roles, smooths)
+                    for name, _remap, verts, tris, roles, smooths in groups if tris]
+
+
+def role_material(spec, role):
+    """The vehicle material a role maps to (``BODY`` -> ``<name>.MAT``)."""
+    if role == "BODY":
+        return spec["name"] + ".MAT"
+    return "%s%s.MAT" % (spec["name"], role)
+
+
+def body_asset_mesh(spec):
+    """The Blender body of ``spec`` as a ``brfile.Mesh``.
+
+    ``spec["body_asset"]`` names the design folder. Raises ``ValueError``
+    when the OBJ was built for different spec numbers (re-run the Blender
+    script after changing a vehicle's size, wheels or axles).
+
+    Besides the triangles, the mesh records one ``("tris", ...)`` part per
+    OBJ group for the menu side view (``carart``) and one ``cylinder_x``
+    part per tyre, from the spec's axles, so ``carart`` still knows where
+    to draw the wheels.
+    """
+    design = spec["body_asset"]
+    path = asset_paths(design)["obj"]
+    header, groups = read_body_obj(path)
+    expected = spec_fingerprint(spec)
+    if header.get("spec") != expected:
+        raise ValueError("%s was built for %r, but %s is %r; re-run scripts/testdata/blender/build_vehicles.py %s"
+                         % (path, header.get("spec"), spec["name"], expected, design))
+    mesh = brfile.Mesh()
+    for _name, verts, tris, roles, smoothing in groups:
+        mesh.triangles(verts, tris, [role_material(spec, role) for role in roles], smoothing)
+    # Wheel records for the menu picture; the geometry is already in the OBJ.
+    r, bx = spec["radius"], spec["body_x"]
+    half_w = r * 0.45
+    for z in spec["axles"]:
+        for side in (-1, 1):
+            mesh.parts.append(("cylinder_x", (float(side * (bx + half_w)), float(r), float(z)),
+                               float(r), float(half_w), role_material(spec, "TYRE")))
+    return mesh

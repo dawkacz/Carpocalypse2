@@ -39,44 +39,46 @@ RACE_OPPONENTS = len(OPPONENTS) - 1
 # menu_style / menu_paint: gen_car_images draws the menu picture with carart.py.
 # The style's outline is the side elevation of this stem's race mesh.
 # menu_livery is a mark drawn inside that outline (0 plain, 1 shoulder band).
+#   body_asset  Blender design under assets/vehicles/ that is this stem's body
+#               actor (vehicles/body_asset.py); stems sharing one have equal sizes.
 # TESTCAR and COUPE share a mesh and a red paint; the band tells them apart.
 VEHICLES = [
     # Player default. Same deck-lid mesh as COUPE, plain livery.
-    dict(name="TESTCAR", kind="car", colour=0xFF4030, extra={},
+    dict(name="TESTCAR", body_asset="coupe", kind="car", colour=0xFF4030, extra={},
          menu_style="coupe", menu_paint="red", menu_livery=0,
          min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
          axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
          mass=1.2, speed=150, accel=8.0, turn=6.0),
     # Older race opponents: same box meshes as before, now with carart menu pictures.
     # PICKUP shares the pickup style with FLATBED but uses blue paint so the menus differ.
-    dict(name="PICKUP", kind="pickup", colour=0x2F80ED, extra={},
+    dict(name="PICKUP", body_asset="pickup", kind="pickup", colour=0x2F80ED, extra={},
          menu_style="pickup", menu_paint="blue",
          min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), body_x=0.125, radius=0.05,
          axles=(-0.25, 0.25), wheels=[(-0.13, -0.25, 1), (0.13, -0.25, 1), (-0.13, 0.25, 0), (0.13, 0.25, 0)],
          mass=1.8, speed=140, accel=7.0, turn=7.0),
-    dict(name="OFFROAD", kind="offroad", colour=0xFF8A1E, extra={},
+    dict(name="OFFROAD", body_asset="offroad", kind="offroad", colour=0xFF8A1E, extra={},
          menu_style="offroad", menu_paint="orange",
          min=(-0.19, 0.0, -0.33), max=(0.19, 0.29, 0.33), body_x=0.13, radius=0.068,
          axles=(-0.21, 0.21), wheels=[(-0.14, -0.21, 1), (0.14, -0.21, 1), (-0.14, 0.21, 0), (0.14, 0.21, 0)],
          mass=2.0, speed=130, accel=7.0, turn=7.0),
-    dict(name="LORRY", kind="lorry", colour=0x8E5CD9, extra={"CARGO": 0xF4F4F4, "BARN": 0xD8D8E0},
+    dict(name="LORRY", body_asset="lorry", kind="lorry", colour=0x8E5CD9, extra={"CARGO": 0xF4F4F4, "BARN": 0xD8D8E0},
          menu_style="lorry", menu_paint="purple",
          min=(-0.225, 0.0, -0.58), max=(0.225, 0.5, 0.58), body_x=0.16, radius=0.07,
          axles=(-0.45, 0.3, 0.45), wheels=[(-0.16, -0.45, 1), (0.16, -0.45, 1), (-0.16, 0.38, 0), (0.16, 0.38, 0)],
          mass=5.0, speed=110, accel=5.0, turn=10.0),
     # Extra stems, kept as separate models from PICKUP / OFFROAD / LORRY.
     # COUPE matches TESTCAR's mesh; the shoulder band is menu-only.
-    dict(name="COUPE", kind="car", colour=0xFF4030, extra={},
+    dict(name="COUPE", body_asset="coupe", kind="car", colour=0xFF4030, extra={},
          menu_style="coupe", menu_paint="red", menu_livery=1,
          min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
          axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
          mass=1.2, speed=155, accel=8.5, turn=6.0),
-    dict(name="HATCHBACK", kind="car", colour=0x2F80ED, extra={},
+    dict(name="HATCHBACK", body_asset="hatchback", kind="car", colour=0x2F80ED, extra={},
          menu_style="hatchback", menu_paint="blue",
          min=(-0.16, 0.0, -0.3), max=(0.16, 0.18, 0.3), body_x=0.12, radius=0.045,
          axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
          mass=1.3, speed=145, accel=7.5, turn=6.5),
-    dict(name="FLATBED", kind="pickup", colour=0xF0C020, extra={},
+    dict(name="FLATBED", body_asset="pickup", kind="pickup", colour=0xF0C020, extra={},
          menu_style="pickup", menu_paint="yellow",
          min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), body_x=0.125, radius=0.05,
          axles=(-0.25, 0.25), wheels=[(-0.13, -0.25, 1), (0.13, -0.25, 1), (-0.13, 0.25, 0), (0.13, 0.25, 0)],
@@ -86,7 +88,9 @@ PLAYER_VEHICLE = VEHICLES[0]
 assert OPPONENTS[0][3] == PLAYER_VEHICLE["name"] + ".TXT", "opponent 0 must drive the player's car"
 # Colours every vehicle shares; each gets its own copy (<name><part>.MAT) so
 # per-car material changes (damage, wasting) stay on that car.
-VEHICLE_PART_COLOURS = {"GLASS": 0x9BD7F5, "WINDOW": 0xDDF4FF, "TYRE": 0x202020, "HUB": 0xD0D0D0, "LIGHTS": 0xFFE14D}
+VEHICLE_PART_COLOURS = {"GLASS": 0x9BD7F5, "WINDOW": 0xDDF4FF, "TYRE": 0x202020, "HUB": 0xD0D0D0, "LIGHTS": 0xFFE14D,
+                       # Rear lamps on the Blender bodies (vehicles/body_asset.py).
+                       "TAIL": 0xE82A2A}
 
 
 def vehicle_colours(spec):

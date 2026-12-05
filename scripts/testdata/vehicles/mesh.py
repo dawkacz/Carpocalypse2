@@ -286,6 +286,21 @@ def _offroad_body(mesh, spec, body, dark):
 
 
 def vehicle_mesh(spec):
+    """The body actor's mesh for ``spec``.
+
+    A stem with ``body_asset`` gets its Blender-authored body
+    (``vehicles.body_asset.body_asset_mesh``, from ``assets/vehicles/``);
+    any other stem gets the procedural boxes of ``procedural_vehicle_mesh``.
+    Either way the flaps, bumpers, panes and lorry freight stay separate
+    procedural actors (``vehicles/parts.py``).
+    """
+    if spec.get("body_asset"):
+        from vehicles.body_asset import body_asset_mesh
+        return body_asset_mesh(spec)
+    return procedural_vehicle_mesh(spec)
+
+
+def procedural_vehicle_mesh(spec):
     """The visible vehicle as one brfile.Mesh, roughly inside its collision
     box: a body shaped by its kind, two headlights at the front (-z) and an
     octagonal tyre with a hub at both ends of each axle, touching the ground

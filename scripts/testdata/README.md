@@ -47,6 +47,7 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 | `vehicles/` | `specs`, `mesh`, `parts`, `crush`, `carfile`, `images`, `lorry_cargo` (box + barn doors) |
 | `track/` | `layout.py` (centreline geometry), `surface.py` (arched road and pavement ribbons), `elevation.py` (hills, camber, verge ripple), `river.py` (river bed, water sheet, bridges), `constants`, `props`, `perimeter`, `mesh`, `write` |
 | `generators/` | `core`, `races`, `world`, and the `GENERATORS` registry |
+| `blender/` | `build_vehicles.py`: models the vehicle bodies in Blender (bpy) and exports `assets/vehicles/` |
 | `geom.py` | Vectors, arc/fillet sampling, `sample_arc_road`, `height_at`, `seeded_rng` |
 | `meshkit.py` | `loft_strip`, `panel_box` (flap hinge indices), `loft_road_edges`, `extrude_quad_ring` |
 
@@ -54,6 +55,7 @@ Leaf modules (`brfile.py`, `carart.py`, `hud.py`, `menus.py`, `sounds.py`, …) 
 
 `python3 scripts/testdata/test_geom_meshkit.py` exercises the geometry helpers only.
 `python3 scripts/testdata/test_lorry_cargo.py` checks the lorry cargo box and barn doors.
+`python3 scripts/testdata/test_body_assets.py` checks the Blender vehicle bodies (also CTest `vehicle_asset_tests`).
 
 ## The track layout
 
@@ -154,6 +156,7 @@ strings, tables or images are copied from, converted from or derived from the or
 | Crush settings (`crush_settings.txt`) | Synthetic race force scale (wall hit ≈ 0.16–0.26): flaps open before they detach, and both happen before the car splits |
 | Fonts (`glyphs.py`) | A hand-drawn 5×7 bitmap font, used for the `.FNT` fonts and the polygon fonts |
 | Images, models, materials | Flat colours, gradients, quads and boxes |
+| Vehicle bodies (`assets/vehicles/`) | Own design, modelled in Blender by `blender/build_vehicles.py` around the synthetic specs |
 | Names | Generic (`Test Race One`, `Test Driver One`, `TESTCAR.TXT`, `COUPE.TXT`, `FLATBED.TXT`…) |
 | Menu text and layouts (`menus.py`) | Labels named after what each item does; positions chosen for this data |
 | Key names (`KEYNAMES.TXT`) | The SDL3 port's own key-code table (`sdl3_input.c`) |
@@ -314,6 +317,20 @@ What the generator produces for vehicles:
   there. The lorry's white cargo volume is a separate actor: an open-backed box that detaches as a unit,
   with two barn doors that flap open first (`vehicles/lorry_cargo.py`). The cab, chassis and windscreen
   stay on the body mesh and its `boring` crush entry.
+- **Blender bodies.** Each stem's body actor (the shell, pillars, roof, interior, engine bay, lights,
+  grille, mirrors, flares, bars and the tyres with five-spoke rims) is modelled in Blender, not built from
+  boxes: `blender/build_vehicles.py` writes `assets/vehicles/<design>/` (`.blend` source, `.obj` export
+  in game units, `.png` preview) for five designs, `coupe` (`TESTCAR`, `COUPE`), `hatchback`, `pickup`
+  (`PICKUP`, `FLATBED`), `offroad` and `lorry`. `vehicles/body_asset.py` reads the OBJ with plain Python,
+  so generating DATA needs no Blender. The flaps, bumpers, panes and lorry freight above stay procedural
+  (they are crush data); the shell is cut round them, and both the Blender script and
+  `test_body_assets.py` refuse a body that pokes into one, leaves the collision box, loses a hinge post,
+  is wound inside out, or goes over the crush code's 1024-vertex limit (bodies are kept under 1000).
+  The OBJ header records the spec numbers it was built for: change a stem's size, wheels or axles and
+  `vehicle_mesh` raises until the script is re-run. A stem without `body_asset` falls back to the old
+  boxes (`procedural_vehicle_mesh`). To rebuild (Blender 4.2+ or the `bpy` wheel):
+  `blender -b -P scripts/testdata/blender/build_vehicles.py -- [design ...]` or
+  `python scripts/testdata/blender/build_vehicles.py [design ...] [--no-render]`.
 - **Menu art.** Every stem sets `menu_style` / `menu_paint`. `gen_car_images` draws a
   192x128 side elevation of that stem's race mesh (`carart.py`): the nose is to the
   right, and the bonnet, door, trunk or tailgate, glass, bumpers and wheels sit on the
