@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+"""Checks on the synthetic test track (track.py) and its generated files.
+
+Run with ``python3 -m unittest discover -s scripts/testdata -p 'test_*.py'``
+(or just ``python3 scripts/testdata/test_track.py``). It needs no game data and
+no build: the roads, checkpoints, path graph and scenery are checked as
+geometry, and one test generates the DATA tree and reads TESTTRK.TXT back.
+"""
+
+import math
+import os
+import re
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import make_boot_data  # noqa: E402
+import track  # noqa: E402
+
+LAY = track.LAYOUT
+
+
+def dist(a, b):
+    return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+def seg_distance(p, a, b):
+    """Distance from point p to segment ab."""
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz)))
+    return dist(p, (a[0] + dx * t, a[1] + dz * t))
+
+
+class RoadShapeTests(unittest.TestCase):
+    """The roads are smooth, closed where they should be and keep clear of each other."""
+
+    def test_samples_are_evenly_spaced(self):
+        for road in (track.MAIN, track.BYPASS):
+            pts = road.points + ([road.points[0]] if road.closed else [])
+            for a, b in zip(pts, pts[1:]):
+                self.assertLessEqual(dist(a, b), track.SAMPLE_SPACING * 1.001)
+
+    def test_no_kinks_and_no_tight_bends(self):
+        # Heading change per sample is bounded by spacing / MIN_RADIUS, with a
+        # little room for the straight-to-arc joins (which are tangent).
+        limit = track.SAMPLE_SPACING / track.MIN_RADIUS * 1.05
+        for road in (track.MAIN, track.BYPASS):
+            pts = road.points + ([road.points[0], road.points[1]] if road.closed else [])
+            for a, b, c in zip(pts, pts[1:], pts[2:]):
+                h1 = math.atan2(b[1] - a[1], b[0] - a[0])
+                h2 = math.atan2(c[1] - b[1], c[0] - b[0])
+                turn = abs((h2 - h1 + math.pi) % (2 * math.pi) - math.pi)
+                self.assertLessEqual(turn, limit, "kink near %s" % (b,))
+
+    def test_main_loop_is_closed(self):
+        first, last = track.MAIN.points[0], track.MAIN.points[-1]
+        self.assertLessEqual(dist(first, last), track.SAMPLE_SPACING * 1.001)
+
+    def test_main_loop_has_varied_bends(self):
+        bends = track.MAIN.bends
+        self.assertGreaterEqual(len(bends), 6)
+        self.assertGreaterEqual(len({r for _, _, r, _ in bends}), 4, "bends should differ in radius")
+        self.assertEqual({turn for *_, turn in bends}, {-1, 1}, "needs left and right bends")
+        # No 90 degree corners: every bend is at least rounded by MIN_RADIUS (checked in Road).
+        self.assertGreaterEqual(min(r for _, _, r, _ in bends), track.MIN_RADIUS)
+
+    def test_distant_road_stays_clear(self):
+        """Parts of the main loop more than 25 units apart along the road never come within kerb distance."""
+        pts = track.MAIN.points
+        step = 5
+        need = 2 * track.REACH + 1.0
+        for i in range(0, len(pts), step):
+            for j in range(i, len(pts), step):
+                along = abs(track.MAIN.s[j] - track.MAIN.s[i])
+                along = min(along, track.MAIN.length - along)
+                if along > 25.0:
+                    self.assertGreaterEqual(dist(pts[i], pts[j]), need, (pts[i], pts[j]))
+
+    def test_bypass_clear_of_main_except_junctions(self):
+        for s in range(0, int(track.BYPASS.length)):
+            if 8.0 < s < track.BYPASS.length - 8.0:
+                p = track.BYPASS.point_at(s)
+                self.assertGreaterEqual(min(dist(p, q) for q in track.MAIN.points), 2 * track.REACH + 1.0, p)
+
+    def test_bypass_ends_on_main_centre_line(self):
+        for end in (track.BYPASS.points[0], track.BYPASS.points[-1]):
+            self.assertLessEqual(min(dist(end, q) for q in track.MAIN.points), track.SAMPLE_SPACING)
+
+    def test_bypass_is_a_comparable_alternative(self):
+        """Neither route should dominate: the bypass is within 25% of the loop section it replaces."""
+        a = track.MAIN.closest_s(*track.BYPASS.points[0])
+        b = track.MAIN.closest_s(*track.BYPASS.points[-1])
+        skipped = (b - a) % track.MAIN.length
+        self.assertLess(abs(track.BYPASS.length - skipped) / skipped, 0.25)
+
+    def test_everything_inside_the_ground(self):
+        for road in (track.MAIN, track.BYPASS):
+            for x, z in road.points:
+                self.assertLessEqual(max(abs(x), abs(z)) + track.REACH + 2.0, track.TRACK_HALF)
+
+
+class CheckpointTests(unittest.TestCase):
+    """Gates are valid for the engine and are crossed in order by every route."""
+
+    def setUp(self):
+        self.quads = track.checkpoint_quads()
+        self.s_start = track.MAIN.closest_s(track.TRACK_START[0], track.TRACK_START[2])
+
+    def test_count_within_engine_limit(self):
+        self.assertGreaterEqual(len(self.quads), 5)
+        self.assertLessEqual(len(self.quads), track.MAX_CHECKPOINTS)
+
+    def test_normals_point_along_the_road(self):
+        for (cx, cz), quad in zip(track.CHECKPOINT_POINTS, self.quads):
+            s = track.MAIN.closest_s(cx, cz)
+            tx, tz = track.MAIN.tangent_at(s)
+            n = track.quad_normal(quad)
+            self.assertAlmostEqual(n[1], 0.0, places=6)
+            cos = (n[0] * tx + n[2] * tz) / math.hypot(n[0], n[2])
+            self.assertGreater(cos, 0.999)
+
+    def test_gates_span_road_and_kerbs(self):
+        for quad in self.quads:
+            self.assertGreaterEqual(dist((quad[0][0], quad[0][2]), (quad[3][0], quad[3][2])) / 2, track.REACH)
+            self.assertGreaterEqual(quad[1][1], 1.0)
+
+    def test_gates_are_in_lap_order(self):
+        rel = [(track.MAIN.closest_s(x, z) - self.s_start) % track.MAIN.length for x, z in track.CHECKPOINT_POINTS]
+        self.assertEqual(rel, sorted(rel), "checkpoints must follow the lap")
+        self.assertEqual(len(set(rel)), len(rel))
+
+    def test_finish_is_behind_the_start_grid(self):
+        # Four cars: two rows, the second 2 units back (+z) and 0.4 more for odd slots.
+        rear = track.TRACK_START[2] + 2.0 + 0.4 + 0.6
+        self.assertGreater(track.CHECKPOINT_POINTS[-1][1], rear)
+        # And no other gate lies between the grid and the finish along the road.
+        finish = (track.MAIN.closest_s(*track.CHECKPOINT_POINTS[-1]) - self.s_start) % track.MAIN.length
+        self.assertEqual(finish, max((track.MAIN.closest_s(x, z) - self.s_start) % track.MAIN.length
+                                     for x, z in track.CHECKPOINT_POINTS))
+
+    def test_bypass_does_not_skip_a_gate(self):
+        for quad in self.quads:
+            a, b = (quad[0][0], quad[0][2]), (quad[3][0], quad[3][2])
+            nearest = min(seg_distance(p, a, b) for p in track.BYPASS.points)
+            # The bypass's own junctions are outside every gate.
+            self.assertGreater(nearest, 1.0)
+        # Equivalently the bypass lies strictly between two consecutive gates.
+        gates = sorted((track.MAIN.closest_s(x, z) for x, z in track.CHECKPOINT_POINTS))
+        a = track.MAIN.closest_s(*track.BYPASS.points[0])
+        b = track.MAIN.closest_s(*track.BYPASS.points[-1])
+        between = [g for g in gates if a < g < b]
+        self.assertEqual(between, [], "a gate sits on the section the bypass skips")
+
+    def test_main_loop_hits_every_gate(self):
+        for quad in self.quads:
+            a, b = (quad[0][0], quad[0][2]), (quad[3][0], quad[3][2])
+            self.assertLess(min(seg_distance(p, a, b) for p in track.MAIN.points), 0.01)
+
+
+class PathGraphTests(unittest.TestCase):
+    """The opponent path graph follows the roads and fits the loader's limits."""
+
+    def setUp(self):
+        self.nodes, self.sections = track.path_graph()
+
+    def test_nodes_lie_on_roads(self):
+        for x, y, z in self.nodes:
+            self.assertEqual(y, 0.0)
+            self.assertLess(track.NET.road_distance(x, z), 0.15)
+
+    def test_section_lengths_are_sensible(self):
+        for a, b, speed, _ in self.sections:
+            d = dist((self.nodes[a][0], self.nodes[a][2]), (self.nodes[b][0], self.nodes[b][2]))
+            self.assertGreater(d, 0.5)
+            self.assertLess(d, 12.0)
+            self.assertTrue(0 <= speed <= 255)
+
+    def test_section_stays_on_road(self):
+        """A section is a straight line between nodes: its middle must still be on the road."""
+        for a, b, _, _ in self.sections:
+            mid = ((self.nodes[a][0] + self.nodes[b][0]) / 2, (self.nodes[a][2] + self.nodes[b][2]) / 2)
+            self.assertLess(track.NET.road_distance(*mid), track.ROAD_HALF_WIDTH * 0.5)
+
+    def test_node_degrees(self):
+        degree = [0] * len(self.nodes)
+        for a, b, _, _ in self.sections:
+            degree[a] += 1
+            degree[b] += 1
+        self.assertLessEqual(max(degree), 8, "the loader keeps at most 8 sections per node")
+        self.assertEqual(sorted(degree).count(3), 2, "exactly the two bypass junctions have three roads")
+        self.assertEqual(min(degree), 2)
+
+    def test_graph_is_connected_and_the_loop_closes(self):
+        adj = {i: set() for i in range(len(self.nodes))}
+        for a, b, _, _ in self.sections:
+            adj[a].add(b)
+            adj[b].add(a)
+        seen, todo = {0}, [0]
+        while todo:
+            for n in adj[todo.pop()]:
+                if n not in seen:
+                    seen.add(n)
+                    todo.append(n)
+        self.assertEqual(len(seen), len(self.nodes))
+        # One loop plus one shortcut: sections = nodes + 1.
+        self.assertEqual(len(self.sections), len(self.nodes) + 1)
+
+    def test_bends_are_slower(self):
+        speeds = {s for _, _, s, _ in self.sections}
+        self.assertEqual(speeds, {track.STRAIGHT_SPEED, track.BEND_SPEED})
+
+
+class SceneryTests(unittest.TestCase):
+    """Scenery and props keep off the road and off each other."""
+
+    def test_deterministic(self):
+        again = track.build_layout()
+        for name in ("houses", "trees", "lamps", "signs", "poles", "bins", "gate_poles", "coins", "toolboxes"):
+            self.assertEqual(getattr(LAY, name), getattr(again, name), name)
+
+    def test_counts(self):
+        self.assertEqual(len(LAY.houses), track.HOUSE_COUNT)
+        self.assertEqual(len(LAY.trees), track.TREE_COUNT)
+        self.assertGreaterEqual(len(LAY.lamps), 10)
+        self.assertGreaterEqual(len(LAY.signs), 4)
+        self.assertGreaterEqual(len(LAY.poles), 6)
+        self.assertEqual(len(LAY.gate_poles), 2 * len(track.CHECKPOINT_POINTS))
+        self.assertGreaterEqual(len(LAY.coins), 12)
+        self.assertGreaterEqual(len(LAY.toolboxes), 1)
+        # Non-car objects share the track root's count; keep it modest.
+        self.assertLess(len(make_boot_data.TRACK_NON_CARS), 80)
+
+    def test_houses_and_trees_clear_of_roads(self):
+        for x, z, _ in LAY.houses:
+            self.assertGreaterEqual(track.NET.road_distance(x, z), track.HOUSE_ROAD_CLEARANCE)
+        for x, z in LAY.trees:
+            self.assertGreaterEqual(track.NET.road_distance(x, z), track.TREE_ROAD_CLEARANCE)
+
+    def test_props_are_off_the_road_and_kerbs(self):
+        for name in ("lamps", "signs", "poles", "bins", "gate_poles"):
+            for x, z in getattr(LAY, name):
+                self.assertGreaterEqual(track.NET.road_distance(x, z), track.REACH + 0.3, (name, x, z))
+
+    def test_collectibles_are_on_the_road(self):
+        for x, z in LAY.coins + LAY.toolboxes:
+            self.assertLessEqual(track.NET.road_distance(x, z), track.ROAD_HALF_WIDTH)
+
+    def test_everything_inside_the_ground(self):
+        pts = ([(x, z) for x, z, _ in LAY.houses] + LAY.trees + LAY.lamps + LAY.signs + LAY.poles
+               + LAY.bins + LAY.gate_poles + LAY.coins + LAY.toolboxes)
+        for x, z in pts:
+            self.assertLess(max(abs(x), abs(z)), track.TRACK_HALF - 0.5)
+
+    def test_nothing_overlaps(self):
+        pts = ([(x, z, 1.4) for x, z, _ in LAY.houses] + [(x, z, 0.35) for x, z in LAY.trees]
+               + [(x, z, 0.1) for x, z in LAY.lamps + LAY.signs + LAY.poles + LAY.bins + LAY.gate_poles])
+        for i, a in enumerate(pts):
+            for b in pts[i + 1:]:
+                self.assertGreater(dist(a, b), a[2] + b[2], (a, b))
+
+    def test_nothing_in_the_start_grid(self):
+        sx, _, sz = track.TRACK_START
+        for x, z in LAY.coins + LAY.lamps + LAY.signs + LAY.poles + LAY.bins:
+            self.assertFalse(abs(x - sx) < 2.5 and sz - 2 < z < sz + 5, (x, z))
+
+    def test_shops_and_barns_face_a_straight(self):
+        # A shop is open towards -x: the road beside it runs straight along z.
+        for x, z in track.TRACK_SHOPS:
+            near = [p for p in track.MAIN.points if abs(p[1] - z) <= track.SHED_HALF + 0.5 and p[0] > 10.0]
+            self.assertTrue(near)
+            for px, _ in near:
+                self.assertAlmostEqual(px, near[0][0], delta=1e-6)
+            gap = x - track.SHED_HALF - near[0][0]
+            self.assertGreaterEqual(gap, track.REACH + 0.5)
+            self.assertLessEqual(gap, track.REACH + 4.0, "the shop window should be near the road")
+        # A barn is open towards +z: the road runs straight along x.
+        for x, z in track.TRACK_BARNS:
+            near = [p for p in track.MAIN.points if abs(p[0] - x) <= track.SHED_HALF + 0.5 and p[1] < -10.0]
+            self.assertTrue(near)
+            for _, pz in near:
+                self.assertAlmostEqual(pz, near[0][1], delta=1e-6)
+            gap = near[0][1] - (z + track.SHED_HALF)
+            self.assertGreaterEqual(gap, track.REACH + 0.5)
+            self.assertLessEqual(gap, track.REACH + 4.0)
+
+    def test_fences_follow_the_bottom_straight(self):
+        for x in track.FENCE_XS:
+            near = [p for p in track.MAIN.points if x - 1 <= p[0] <= x + 2 and p[1] > 10.0]
+            for _, pz in near:
+                self.assertAlmostEqual(pz, near[0][1], delta=1e-6)
+            self.assertAlmostEqual(track.FENCE_Z - near[0][1], track.REACH + 1.4, places=6)
+        self.assertTrue(any(x < 0 for x in track.FENCE_XS) and any(x > 0 for x in track.FENCE_XS))
+
+    def test_scenery_not_inside_a_shop_or_barn(self):
+        sheds = track.TRACK_SHOPS + track.TRACK_BARNS
+        pts = [(x, z) for x, z, _ in LAY.houses] + LAY.trees + LAY.lamps + LAY.bins + LAY.signs + LAY.poles
+        for p in pts:
+            for s in sheds:
+                self.assertGreater(dist(p, s), 1.3)
+
+
+class GroundMaterialTests(unittest.TestCase):
+    def tile(self, x, z):
+        h = track.TRACK_HALF
+        return track.ground_material(x, z, int((x + h) * 2), int((z + h) * 2))
+
+    def test_road_kerb_grass(self):
+        self.assertEqual(self.tile(-20.0, -10.0), "ROAD.MAT")
+        self.assertIn(self.tile(-18.5, -10.0), ("KERBRED.MAT", "KERBWHT.MAT"))
+        self.assertIn(self.tile(0.0, 0.0), ("GRASS.MAT", "GRASS2.MAT"))
+        self.assertEqual(self.tile(10.0, -3.0), "ROAD.MAT", "the bypass's straight run into the right-hand straight")
+
+    def test_finish_line_only_at_the_last_gate(self):
+        h = track.TRACK_HALF
+        n = int(2 * h * 2)
+        finish = [(i, j) for j in range(n) for i in range(n)
+                  if self.tile(-h + (i + 0.5) / 2, -h + (j + 0.5) / 2) == "FINISH.MAT"]
+        self.assertGreaterEqual(len(finish), 4)
+        gz = track.CHECKPOINT_POINTS[-1][1]
+        for i, j in finish:
+            self.assertLess(abs(-h + (j + 0.5) / 2 - gz), 1.0)
+            self.assertLess(abs(-h + (i + 0.5) / 2 + 20.0), track.ROAD_HALF_WIDTH + 0.1)
+
+    def test_kerbs_are_striped_along_the_road(self):
+        seen = {self.tile(-18.5, z) for z in [x * 0.5 for x in range(-8, 10)]}
+        self.assertEqual(seen, {"KERBRED.MAT", "KERBWHT.MAT"})
+
+    def test_junction_mouths_are_open(self):
+        """Where the bypass meets the right-hand straight the straight's kerb must not cross the bypass."""
+        self.assertEqual(self.tile(21.0, -3.0), "ROAD.MAT")
+        self.assertEqual(self.tile(20.0, -3.0), "ROAD.MAT")
+
+
+class GeneratedFilesTests(unittest.TestCase):
+    """The generated TESTTRK.TXT agrees with the layout."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        tree = make_boot_data.DataTree(cls.tmp.name)
+        make_boot_data.gen_track(tree)
+        make_boot_data.gen_races(tree)
+        path = os.path.join(cls.tmp.name, "DATA", "RACES", "TESTTRK", "TESTTRK.TXT")
+        with open(path) as f:
+            cls.lines = [re.split(r"\s*//", ln.rstrip("\n"))[0] for ln in f]
+        with open(os.path.join(cls.tmp.name, "DATA", "RACES.TXT")) as f:
+            cls.races = f.read()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_checkpoints(self):
+        i = self.lines.index("0")  # grid direction
+        self.assertEqual(self.lines[i - 1], "%s,%s,%s" % track.TRACK_START)
+        count = int(self.lines[i + 1])
+        self.assertEqual(count, len(track.CHECKPOINT_POINTS))
+        pos = i + 2
+        for _ in range(count):
+            self.assertRegex(self.lines[pos], r"^\d+,\d+,\d+$")
+            self.assertEqual(self.lines[pos + 1], "1")
+            for k in range(4):
+                self.assertEqual(len(self.lines[pos + 2 + k].split(",")), 3)
+            pos += 6
+        self.assertEqual(int(self.lines[pos]), len(make_boot_data.SMASHABLES))
+
+    def test_path_graph(self):
+        a = self.lines.index("START OF OPPONENT PATHS")
+        b = self.lines.index("END OF OPPONENT PATHS")
+        body = self.lines[a + 1:b]
+        nodes, sections = track.path_graph()
+        self.assertEqual(int(body[0]), len(nodes))
+        self.assertEqual(int(body[1 + len(nodes)]), len(sections))
+        first = body[2 + len(nodes)].split(",")
+        self.assertEqual(len(first), 8)
+        self.assertEqual(int(body[-1]), 0, "no cop start points")
+        for line in body[2 + len(nodes):-1]:
+            f = line.split(",")
+            self.assertLess(int(f[0]), len(nodes))
+            self.assertLess(int(f[1]), len(nodes))
+
+    def test_laps(self):
+        self.assertIn("\n%d\t// number of laps" % make_boot_data.TRACK_LAPS, self.races)
+
+
+if __name__ == "__main__":
+    unittest.main()
