@@ -1,7 +1,7 @@
 """Mesh-building helpers on top of ``brfile.Mesh`` and ``geom``.
 
-Used by future track-surface and vehicle flap generators; does not change
-existing boot data until those streams wire it in.
+Vehicle flap panels use ``panel_box``. Track surface generators can use the
+loft helpers; those do not change boot data until that stream wires them in.
 """
 
 from typing import List, Optional, Sequence, Tuple, Union
@@ -14,12 +14,18 @@ from geom import Vec2, HeightFn
 HingeIndices = Tuple[int, int, int]
 
 # Vertex order matches ``brfile.Mesh.box``: for x, for y, for z (z varies fastest).
+# hinge0 and hinge1 are the hinge axis; hinge2 is off that line on the same face.
 _BOX_HINGES = {
-    # Face at minimum x (x0): hinge axis along +y at z0; third corner on the same face.
+    # Vertical axis (doors) on the outer face, at the minimum-z edge.
     "-x": (0, 2, 1),
     "+x": (4, 6, 5),
     "-z": (0, 2, 4),
     "+z": (1, 3, 5),
+    # Horizontal axis along +X (bonnet, deck lid, tailgate).
+    "x-z": (2, 6, 3),  # top edge at z0
+    "x+z": (3, 7, 2),  # top edge at z1
+    "x-y": (0, 4, 2),  # bottom edge at z0 (folds down)
+    "x+y": (2, 6, 0),  # top edge at z0 (swings up)
 }
 
 
@@ -31,7 +37,9 @@ def panel_box(
 ) -> Tuple[brfile.Mesh, HingeIndices]:
     """Axis-aligned box plus flap hinge vertex indices for ``.WAM`` ``flap`` lines.
 
-    ``hinge_edge`` names the attached face: one of ``-x``, ``+x``, ``-z``, ``+z``.
+    ``hinge_edge`` is ``-x``, ``+x``, ``-z``, ``+z`` (vertical axis on that face, at the
+    minimum-z edge for the x faces) or ``x-z``, ``x+z``, ``x-y``, ``x+y`` (axis along +X:
+    top edge at min/max z, bottom edge at min z, top edge at min z).
     Returned indices refer to ``mesh.vertices`` in the same order ``Mesh.box`` uses.
     """
     if hinge_edge not in _BOX_HINGES:

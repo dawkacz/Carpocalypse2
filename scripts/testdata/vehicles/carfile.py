@@ -178,7 +178,10 @@ def gen_car(t):
     actor <name>.ACT is a model actor with the same identifier, which is how
     LinkCrushModel attaches the model as detail level 0 ("main car model").
     The model keeps its vertices (KEEP_ORIGINAL) because crush damage
-    deforms them at run time."""
+    deforms them at run time. Car, pickup and off-road actors also parent
+    the flap panels (bonnet, doors, trunk or tailgate). A lorry's barn doors
+    hang off the cargo actor (``nest_lorry_cargo_actors``); the cab stays
+    the body mesh."""
     for spec in VEHICLES:
         n = spec["name"]
         d = "CARS/" + n

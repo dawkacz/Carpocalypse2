@@ -4,12 +4,13 @@
 through `InitialiseApplication` to the interactive front end, with data for every menu. It is for
 smoke-testing the engine without the retail game files. It also writes one track (`RACES/TESTTRK`: a
 sunny cartoon day, with a sky texture, grass, a winding road with esses, a hairpin, an infield shortcut and red and white kerbs,
-and a few box houses and trees), seven vehicles built from boxes and wheels (`VEHICLES`: the player's red car
+and a few box houses and trees), seven vehicles (`VEHICLES`: the player's red car
 `CARS/TESTCAR`, with an analogue tacho because the digital one overruns `gRevs`, plus a blue pickup,
 an orange off-roader and a purple lorry that now also use detailed `carart.py` menu pictures, and three
-extra cars — `COUPE`, `HATCHBACK`, `FLATBED` — kept as separate stems with the same box meshes for now
-and their own two-door `carart.py` menu pictures) and the race effects they
-need, so a race starts: run with `C2_RACE=TESTTRK.TXT` to skip the front end. The track file is
+extra cars — `COUPE`, `HATCHBACK`, `FLATBED` — with their own two-door `carart.py` menu pictures).
+Cars, pickups and the off-roader have hinged bonnet, door and trunk/tailgate actors; the lorry cab
+stays on the body and the freight is a detachable cargo box with barn doors. The generator also writes
+the race effects they need, so a race starts: run with `C2_RACE=TESTTRK.TXT` to skip the front end. The track file is
 `VERSION 1` because the lighting block it adds is what lights 16-bit track materials; without it the
 world renders almost black.
 
@@ -21,10 +22,14 @@ The track also has things to hit and collect:
   fence along the bottom straight. All break into shards.
 - **Collectibles:** spinning coins on the road and in the barns (cash, powerup 66), and toolboxes in
   the shops (repair, powerup 67).
-- **Detachable car parts:** every vehicle has chrome bumpers and four pale window panes. Each one is its
-  own model actor, named in the car's `.WAM` crush file, and comes off in a hard hit. The lorry also has
-  a cargo box (`lorrycargo`, fully detachable) and two rear barn doors (`lorryldor`, `lorryrdor`, flaps
-  hinged on the outer edge). The cab and chassis stay on the body actor.
+- **Detachable car parts:** every vehicle has chrome bumpers and four pale window panes, each its own
+  model actor named in the car's `.WAM`. Cars, pickups and the off-roader also have a bonnet, a trunk or
+  tailgate, and two side doors (`doorl`, `doorr`). Bumpers and windows are `detach` entries; the new panels
+  are `flap` entries (hinge vertex indices into that part's mesh, kev-o-flap 0 so a hard hit can still tear
+  them off). Door names contain `door`, which is how the loader marks `is_door`. The body keeps a cabin
+  (seats, dash, dark floor) behind the doors and an engine bay under the bonnet. The lorry also has a cargo
+  box (`lorrycargo`, fully detachable) and two rear barn doors (`lorryldor`, `lorryrdor`, flaps hinged on
+  the outer edge). The cab and chassis stay on the body actor.
 
 - **Pedestrians:** one boxy character (`PEDS/PEEPS/TESTPED`: purple shirt, dark trousers, pelvis,
   torso, head, two arms and two legs) spawns on the grass all over the track. Peds walk with a
@@ -272,11 +277,16 @@ Things worth knowing when extending it:
 
 What the generator produces for vehicles:
 
-- **In-race models.** Every entry in `VEHICLES` gets a box body, wheels, materials, a car file and a
-  `.WAM` crush file with detachable bumpers and window panes (see above). Car, pickup and off-road
-  meshes are still boxes. The lorry's white cargo volume is a separate actor: an open-backed box that
-  detaches as a unit, with two barn doors that flap open first (see `vehicles/lorry_cargo.py`). The
-  cab, chassis and windscreen stay on the body mesh and its `boring` crush entry.
+- **In-race models.** Every entry in `VEHICLES` gets a body, wheels, materials, a car file and a `.WAM`.
+  Bumpers and window panes detach on every stem. `TESTCAR`, `COUPE`, `HATCHBACK`, `PICKUP`, `FLATBED` and
+  `OFFROAD` also hinge a bonnet, a rear panel and two side doors (`vehicles/mesh.py` `flap_panels`,
+  `vehicles/crush.py`). `HATCHBACK` and `OFFROAD` use an upright rear panel (hinge `x+y`, swings up);
+  `TESTCAR` and `COUPE` use a deck lid (`x-z`); pickups use a tailgate hinged at the bottom (`x-y`);
+  bonnets hinge on the scuttle (`x+z`); doors hinge on the front outer edge (`-x` / `+x`). The body mesh
+  has a post within about a centimetre of each hinge vertex so `FindNearestParentVertex` pins the flap
+  there. The lorry's white cargo volume is a separate actor: an open-backed box that detaches as a unit,
+  with two barn doors that flap open first (`vehicles/lorry_cargo.py`). The cab, chassis and windscreen
+  stay on the body mesh and its `boring` crush entry. Menu pictures are still 2D.
 - **Menu art.** `PICKUP`, `OFFROAD` and `LORRY` (and the extra stems `COUPE`, `HATCHBACK`,
   `FLATBED`) set `menu_style` / `menu_paint` so `gen_car_images` draws them with `carart.py`:
   two-door side views with a nose that differs from the tail (pickup bed + bull bar, off-roader
@@ -290,9 +300,10 @@ What the generator produces for vehicles:
   detach 0.005) so the detachable parts still come off. The two *chance* fields are whole percentages
   (25 and 35): they go through `PercentageChance((int)x)`, and the old `0.5` truncated to 0%.
 
-Still open for a later pass: richer in-race meshes for the six non-lorry stems (they are still
-boxes), a detailed menu picture for `TESTCAR`, and real hinged door parts with cabin geometry
-behind them. The lorry cargo box and barn doors are in place.
+Still open for a later pass: a detailed menu picture for `TESTCAR`, and a crush retune so flaps
+visibly swing before they detach (ease is `easy` on the bonnet and `normal` on doors and the rear
+panel; both sit under a full-speed wall hit of about 0.26). The lorry cargo box and barn doors are
+in place.
 
 To find the next missing file after changing the engine, run with `CARPOCALYPSE2_FOPEN_DEBUG=1`, which logs
 failed opens. Read `DIAGNOST.TXT` in the working directory for the fatal error.

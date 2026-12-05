@@ -196,5 +196,153 @@ class CrushSettingsTests(unittest.TestCase):
             self.assertIn(line, text)
 
 
+class FlapPartTests(unittest.TestCase):
+    """Bonnet, trunk/tailgate and side doors on car, pickup and off-road stems.
+
+    The lorry's freight is lorry_cargo (cargo box and barn doors), not these
+    flap panels.
+    Hinge indices are into the part mesh, and the body has a vertex next to
+    each hinge so the loader can pin the flap.
+    """
+
+    def _bare(self, spec):
+        from vehicles.crush import crush_text
+        return [line.split("//")[0].strip() for line in crush_text(spec) if line.split("//")[0].strip()]
+
+    def test_flap_actors_and_wam_match(self):
+        from vehicles.mesh import flap_mesh_and_hinges, flap_panels
+        from vehicles.parts import vehicle_parts
+        from vehicles.specs import VEHICLE_PARTS, VEHICLES
+
+        for spec in VEHICLES:
+            panels = flap_panels(spec)
+            parts = vehicle_parts(spec)
+            bare = self._bare(spec)
+            suffixes = [p["suffix"] for p in panels]
+            self.assertLessEqual(len(spec["name"].lower()), 15)
+            for key in parts:
+                # actor_name[16] includes the NUL; GetAString strcpy's into it.
+                self.assertLessEqual(len(key), 15, key)
+            if spec["kind"] == "lorry":
+                n = spec["name"].lower()
+                self.assertEqual(panels, [])
+                self.assertIn(n + "cargo", parts)
+                self.assertNotIn(n + "bonnet", parts)
+                self.assertNotIn(n + "doorl", parts)
+                self.assertNotIn(n + "doorr", parts)
+                continue
+            self.assertEqual(suffixes, ["bonnet", "doorl", "doorr", suffixes[-1]])
+            self.assertIn(suffixes[-1], ("trunk", "tailgate"))
+            self.assertEqual(bare.count("flap"), 4)
+            self.assertEqual(bare.count("detach"), len(VEHICLE_PARTS))
+            body = spec["name"].lower()
+            self.assertEqual(int(bare[bare.index(body) - 1]), 1 + len(VEHICLE_PARTS) + 4)
+            for panel in panels:
+                actor = body + panel["suffix"]
+                self.assertIn(actor, parts)
+                self.assertGreaterEqual(len(actor), 4)
+                mesh, hinges = flap_mesh_and_hinges(panel)
+                self.assertEqual(len(mesh.vertices), len(parts[actor].vertices))
+                for index in hinges:
+                    self.assertGreaterEqual(index, 0)
+                    self.assertLess(index, 8)
+                    self.assertEqual(mesh.vertices[index], parts[actor].vertices[index])
+                self.assertEqual(len(set(hinges)), 3)
+                # The three following lines after "flap" for this actor are the indices.
+                at = bare.index(actor)
+                self.assertEqual(bare[at + 1], "soft")
+                self.assertEqual(bare[at + 2], "flap")
+                self.assertEqual([int(bare[at + 3]), int(bare[at + 4]), int(bare[at + 5])], list(hinges))
+                self.assertEqual(bare[at + 6], "0")
+                self.assertEqual(bare[at + 7], panel["ease"])
+                self.assertNotIn(" ", panel["ease"])
+                self.assertEqual(bare[at + 8], "box")
+            # Side doors are the ones the loader treats as doors; lids are not.
+            self.assertIn("door", body + "doorl")
+            self.assertNotIn("door", body + "bonnet")
+            self.assertNotIn("dor", body + suffixes[-1])
+
+    def test_hinge_axes_and_body_pins(self):
+        """Doors hinge vertically, lids along X, and each hinge vertex has its own nearby body vertex."""
+        from vehicles.mesh import flap_mesh_and_hinges, flap_panels, vehicle_mesh
+        from vehicles.specs import VEHICLES
+
+        for spec in VEHICLES:
+            panels = flap_panels(spec)
+            if not panels:
+                continue
+            body = vehicle_mesh(spec)
+            for panel in panels:
+                mesh, hinges = flap_mesh_and_hinges(panel)
+                a = mesh.vertices[hinges[0]]
+                b = mesh.vertices[hinges[1]]
+                axis = [b[k] - a[k] for k in range(3)]
+                if panel["suffix"] in ("doorl", "doorr"):
+                    self.assertGreater(abs(axis[1]), abs(axis[0]) + abs(axis[2]))
+                else:
+                    self.assertGreater(abs(axis[0]), abs(axis[1]) + abs(axis[2]))
+                nearest = []
+                for index in (hinges[0], hinges[2]):
+                    point = mesh.vertices[index]
+                    best_i, best_d = None, 1e9
+                    for i, vert in enumerate(body.vertices):
+                        d = sum((point[k] - vert[k]) ** 2 for k in range(3)) ** 0.5
+                        if d < best_d:
+                            best_i, best_d = i, d
+                    self.assertLess(best_d, 0.012, "%s %s hinge %d is %.4f from the body" % (
+                        spec["name"], panel["suffix"], index, best_d))
+                    nearest.append(best_i)
+                self.assertNotEqual(nearest[0], nearest[1], "%s %s shares one body pin" % (spec["name"], panel["suffix"]))
+
+    def test_cabin_is_inside_the_body_and_parts_stay_in_the_box(self):
+        from vehicles.mesh import vehicle_cabin, vehicle_mesh
+        from vehicles.parts import vehicle_parts
+        from vehicles.specs import VEHICLE_PARTS, VEHICLES, vehicle_colours
+
+        for spec in VEHICLES:
+            colours = set(vehicle_colours(spec))
+            meshes = {spec["name"]: vehicle_mesh(spec)}
+            meshes.update(vehicle_parts(spec))
+            for name, mesh in meshes.items():
+                for mat in mesh.materials:
+                    self.assertIn(mat, colours, name)
+                for p in mesh.vertices:
+                    self.assertGreaterEqual(p[1], -1e-6, (spec["name"], name, p))
+                    for k in range(3):
+                        self.assertGreaterEqual(p[k], spec["min"][k] - 0.01, (spec["name"], name, p))
+                        self.assertLessEqual(p[k], spec["max"][k] + 0.01, (spec["name"], name, p))
+            if spec["kind"] == "lorry":
+                self.assertIn(spec["name"] + "GLASS.MAT", meshes[spec["name"]].materials)
+                continue
+            (cx0, cy0, cz0), (cx1, cy1, cz1) = vehicle_cabin(spec)
+            inside = [p for p in meshes[spec["name"]].vertices
+                      if cx0 + 0.02 < p[0] < cx1 - 0.02 and cy0 + 0.005 < p[1] < cy1 - 0.01
+                      and cz0 + 0.02 < p[2] < cz1 - 0.02]
+            self.assertGreater(len(inside), 0, spec["name"])
+            for suffix, _, _ in VEHICLE_PARTS:
+                self.assertIn(spec["name"].lower() + suffix, meshes)
+
+    def test_rear_hinge_matches_body_style(self):
+        from vehicles.mesh import flap_panels
+        from vehicles.specs import VEHICLES
+
+        by_name = {spec["name"]: spec for spec in VEHICLES}
+        self.assertEqual(_rear(by_name["TESTCAR"])["hinge_edge"], "x-z")
+        self.assertEqual(_rear(by_name["COUPE"])["hinge_edge"], "x-z")
+        self.assertEqual(_rear(by_name["HATCHBACK"])["hinge_edge"], "x+y")
+        self.assertEqual(_rear(by_name["HATCHBACK"])["suffix"], "trunk")
+        self.assertEqual(_rear(by_name["PICKUP"])["suffix"], "tailgate")
+        self.assertEqual(_rear(by_name["PICKUP"])["hinge_edge"], "x-y")
+        self.assertEqual(_rear(by_name["FLATBED"])["hinge_edge"], "x-y")
+        off = _rear(by_name["OFFROAD"])
+        self.assertEqual(off["hinge_edge"], "x+y")
+        self.assertGreater(len(off["extras"]), 0)
+
+
+def _rear(spec):
+    from vehicles.mesh import flap_panels
+    return flap_panels(spec)[-1]
+
+
 if __name__ == "__main__":
     unittest.main()
