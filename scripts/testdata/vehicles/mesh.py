@@ -3,6 +3,11 @@ import brfile
 
 from vehicles.specs import LIGHT_Y
 
+# How far the lorry cab extends back from the nose (min z), in model units.
+# The cargo actors in lorry_cargo.py start just behind this so the freight
+# mesh does not intersect the cab that stays on the body crush entry.
+LORRY_CAB_LENGTH = 0.25
+
 def vehicle_cabin(spec):
     """(min, max) corners of the vehicle's glass cabin box, by kind."""
     (_, _, z0), (_, y1, z1) = spec["min"], spec["max"]
@@ -50,13 +55,14 @@ def vehicle_mesh(spec):
         mesh.box((-0.12, 0.03, z0), (0.12, 0.08, z0 + 0.01), dark)
         mesh.box((-0.055, 0.08, z1 - 0.01), (0.055, 0.19, z1), dark)
     else:  # lorry
-        # Dark chassis, a cab with a windscreen band, a tall white cargo box.
-        cab_back = z0 + 0.25
+        # Dark chassis and a cab with a windscreen band. The white cargo
+        # volume is not part of this mesh: it is a child actor (lorry_cargo)
+        # so it can detach without removing the cab's boring crush entry.
+        cab_back = z0 + LORRY_CAB_LENGTH
         mesh.box((-0.15, 0.05, z0), (0.15, 0.1, z1), dark)
         mesh.box((-bx, 0.06, z0), (bx, 0.24, cab_back), body)
         mesh.box(*vehicle_cabin(spec), glass)
         mesh.box((-bx, 0.34, z0), (bx, 0.38, cab_back), body)
-        mesh.box((-0.17, 0.1, cab_back + 0.03), (0.17, y1, z1), n + "CARGO.MAT")
     for side in (-1, 1):
         mesh.box((side * 0.09 - 0.02, LIGHT_Y[kind], z0 - 0.005), (side * 0.09 + 0.02, LIGHT_Y[kind] + 0.02, z0), n + "LIGHTS.MAT")
     half_w = r * 0.45  # tyre half width grows with the wheel

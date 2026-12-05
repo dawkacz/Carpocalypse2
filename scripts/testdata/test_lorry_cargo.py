@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Lorry cargo box and barn doors, and the promise that other stems are unchanged.
+
+    python3 scripts/testdata/test_lorry_cargo.py
+
+No game, SDL or renderer. Hinge indices (Mesh.box order, z fastest):
+
+- ``lorryldor`` flap hinge ``(0, 2, 1)`` — vertical outer (-x) edge
+- ``lorryrdor`` flap hinge ``(4, 6, 5)`` — vertical outer (+x) edge
+
+Ease words are single tokens so ``GetALineAndInterpretCommand`` matches them
+(it splits on spaces). Doors are ``easy`` (half the normal detach force);
+the box is ``difficult`` (twice). With ``crush_settings.txt`` that is 0.0025
+and 0.01, both under a full-speed wall hit (~0.26) and under the car split.
+"""
+import hashlib
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from datatree import DataTree  # noqa: E402
+from vehicles.carfile import car_actor_children, gen_car  # noqa: E402
+from vehicles.crush import crush_text  # noqa: E402
+from vehicles.lorry_cargo import (  # noqa: E402
+    LEFT_DOOR_HINGE,
+    RIGHT_DOOR_HINGE,
+    cargo_layout,
+)
+from vehicles.mesh import vehicle_cabin, vehicle_mesh  # noqa: E402
+from vehicles.parts import vehicle_parts  # noqa: E402
+from vehicles.specs import VEHICLE_PARTS, VEHICLES, vehicle_colours  # noqa: E402
+
+# sha256 of repr(vertices, faces, face_materials, materials) / sorted part
+# tuples / WAM text, taken on origin/main 8051415 before this change.
+# Pins every stem that is not the lorry.
+_BASELINE = {
+    "TESTCAR": ("51d5a90f6d72719b", "7972f8e7c6a54479", "5d9c18b4abb4637b", 168),
+    "PICKUP": ("0b7a57d278f9fc23", "994cd9cca34e83cc", "d56dbdfa37ebb9e6", 200),
+    "OFFROAD": ("9a3b0d9f1c0022c6", "5dd5aab7bb411fd8", "08bc4b150b4f2714", 200),
+    "COUPE": ("8c8ebf2dcfac4220", "5e292bc3f9702760", "64a45063cd0662aa", 168),
+    "HATCHBACK": ("1a478e796dfd459d", "663171b2fb4c8397", "8423deb71ac444a9", 168),
+    "FLATBED": ("8b0037a3e3ca40e2", "dc6184dde2e2d768", "f00e0276bc12fce5", 200),
+}
+
+
+def _digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _mesh_digest(mesh):
+    blob = repr((mesh.vertices, mesh.faces, mesh.face_materials, mesh.materials))
+    return _digest(blob)
+
+
+def _parts_digest(parts):
+    blob = repr(sorted((k, v.vertices, v.faces) for k, v in parts.items()))
+    return _digest(blob)
+
+
+def _token(line):
+    """First token the way GetAnInt / GetALineAndInterpretCommand split a line."""
+    head = line.split("//", 1)[0]
+    for sep in "\t,/":
+        head = head.replace(sep, " ")
+    parts = head.split()
+    return parts[0] if parts else ""
+
+
+def _parse_wam(lines):
+    """Crush entries in LoadCarCrush order. ``boring`` has no ease line."""
+    if lines[0] != "VERSION 4":
+        raise AssertionError(lines[0])
+    count = int(_token(lines[13]))
+    idx = 14
+    entries = []
+    for _ in range(count):
+        name = _token(lines[idx])
+        soft = _token(lines[idx + 1])
+        kind = _token(lines[idx + 2])
+        idx += 3
+        entry = {"name": name, "softness": soft, "type": kind}
+        if kind == "boring":
+            entry["smash"] = int(_token(lines[idx]))
+            idx += 1
+        elif kind == "detach":
+            entry["ease"] = _token(lines[idx])
+            entry["detach"] = _token(lines[idx + 1])
+            entry["shape"] = _token(lines[idx + 2])
+            entry["smash"] = int(_token(lines[idx + 3]))
+            idx += 4
+        elif kind == "flap":
+            entry["hinge"] = tuple(int(_token(lines[idx + i])) for i in range(3))
+            entry["kev"] = int(_token(lines[idx + 3]))
+            entry["ease"] = _token(lines[idx + 4])
+            entry["shape"] = _token(lines[idx + 5])
+            entry["smash"] = int(_token(lines[idx + 6]))
+            idx += 7
+        else:
+            raise AssertionError(kind)
+        entries.append(entry)
+    if idx != len(lines):
+        raise AssertionError((idx, len(lines), lines[idx:]))
+    return entries
+
+
+def _span(vertices, axis):
+    vals = [p[axis] for p in vertices]
+    return min(vals), max(vals)
+
+
+class OtherVehiclesUnchangedTests(unittest.TestCase):
+    def test_non_lorry_mesh_parts_and_wam_match_baseline(self):
+        """Car, pickup and off-road stems keep the pre-cargo geometry and .WAM."""
+        for spec in VEHICLES:
+            if spec["kind"] == "lorry":
+                continue
+            mesh_h, parts_h, wam_h, nverts = _BASELINE[spec["name"]]
+            mesh = vehicle_mesh(spec)
+            parts = vehicle_parts(spec)
+            self.assertEqual(_mesh_digest(mesh), mesh_h, spec["name"])
+            self.assertEqual(len(mesh.vertices), nverts, spec["name"])
+            self.assertEqual(_parts_digest(parts), parts_h, spec["name"])
+            self.assertEqual(_digest("\n".join(crush_text(spec))), wam_h, spec["name"])
+            self.assertEqual(
+                set(parts),
+                {spec["name"].lower() + suffix for suffix, *_ in VEHICLE_PARTS},
+                spec["name"],
+            )
+            types = [e["type"] for e in _parse_wam(crush_text(spec))]
+            self.assertEqual(types, ["boring"] + ["detach"] * len(VEHICLE_PARTS), spec["name"])
+            children = car_actor_children(spec, {spec["name"]: mesh, **parts})
+            self.assertTrue(all("children" not in c for c in children), spec["name"])
+
+
+class LorryCargoTests(unittest.TestCase):
+    def spec(self):
+        return next(s for s in VEHICLES if s["name"] == "LORRY")
+
+    def test_cab_and_chassis_stay_on_the_body(self):
+        """The body mesh is still the cab, glass and full-length chassis.
+
+        The old cargo box reached y = 0.5 and used LORRYCARGO.MAT. That
+        material must not be on the body, or the freight would crush with
+        the cab. The chassis still runs the whole collision length so the
+        frame is there after the box leaves. The glass cabin corners are the
+        same formula as before.
+        """
+        spec = self.spec()
+        mesh = vehicle_mesh(spec)
+        z0 = spec["min"][2]
+        z1 = spec["max"][2]
+        bx = spec["body_x"]
+        self.assertEqual(
+            vehicle_cabin(spec),
+            ((-bx + 0.01, 0.24, z0 + 0.01), (bx - 0.01, 0.34, z0 + 0.24)),
+        )
+        self.assertIn(spec["name"] + "GLASS.MAT", mesh.materials)
+        self.assertIn(spec["name"] + ".MAT", mesh.materials)
+        self.assertNotIn(spec["name"] + "CARGO.MAT", mesh.materials)
+        self.assertNotIn(spec["name"] + "BARN.MAT", mesh.materials)
+        self.assertAlmostEqual(max(p[1] for p in mesh.vertices), 0.38)
+        low = [p for p in mesh.vertices if p[1] <= 0.1]
+        self.assertLess(min(p[2] for p in low), z0 + 0.01)
+        self.assertGreater(max(p[2] for p in low), z1 - 0.01)
+        layout = cargo_layout(spec)
+        cab_z = max(p[2] for p in mesh.vertices if p[1] > 0.3)
+        self.assertAlmostEqual(cab_z, layout["cab_back"])
+        self.assertGreater(layout["z_front"], cab_z)
+
+    def test_cargo_box_and_barn_doors_are_separate_actors(self):
+        """Three extra actors: a detachable open box and two hinged doors.
+
+        Doors sit on the rear face, split by a seam, and their flap indices
+        are the outer vertical edge of the panel (the first eight vertices).
+        They are children of the cargo actor; bumpers stay on the car.
+        """
+        spec = self.spec()
+        parts = vehicle_parts(spec)
+        layout = cargo_layout(spec)
+        n = spec["name"].lower()
+        shared = {n + suffix for suffix, *_ in VEHICLE_PARTS}
+        self.assertEqual(set(parts) - shared, {n + "cargo", n + "ldor", n + "rdor"})
+        colours = set(vehicle_colours(spec))
+        for mesh in list(parts.values()) + [vehicle_mesh(spec)]:
+            for mat in mesh.materials:
+                self.assertIn(mat, colours, mat)
+
+        shell = parts[n + "cargo"]
+        self.assertIn(spec["name"] + "CARGO.MAT", shell.materials)
+        self.assertIn(spec["name"] + "TYRE.MAT", shell.materials)
+        self.assertNotIn(spec["name"] + "BARN.MAT", shell.materials)
+        self.assertAlmostEqual(_span(shell.vertices, 2)[0], layout["z_front"])
+        self.assertAlmostEqual(_span(shell.vertices, 2)[1], layout["z_door"])
+        self.assertAlmostEqual(_span(shell.vertices, 0)[0], layout["x0"])
+        self.assertAlmostEqual(_span(shell.vertices, 0)[1], layout["x1"])
+        self.assertAlmostEqual(min(p[1] for p in shell.vertices), layout["y0"])
+        self.assertAlmostEqual(max(p[1] for p in shell.vertices), layout["y1"])
+
+        entries = {e["name"]: e for e in _parse_wam(crush_text(spec))}
+        self.assertEqual(entries[n]["type"], "boring")
+        self.assertEqual(entries[n]["softness"], "normal")
+        self.assertEqual(entries[n + "cargo"]["type"], "detach")
+        self.assertEqual(entries[n + "cargo"]["detach"], "fully_detach")
+        self.assertEqual(entries[n + "cargo"]["ease"], "difficult")
+        self.assertEqual(entries[n + "cargo"]["shape"], "box")
+        self.assertEqual(len(entries), 1 + len(VEHICLE_PARTS) + 3)
+
+        for suffix, hinge, outer_x in (
+            ("ldor", LEFT_DOOR_HINGE, layout["x0"]),
+            ("rdor", RIGHT_DOOR_HINGE, layout["x1"]),
+        ):
+            ident = n + suffix
+            door = parts[ident]
+            entry = entries[ident]
+            self.assertEqual(entry["type"], "flap")
+            self.assertEqual(entry["hinge"], hinge)
+            self.assertEqual(entry["kev"], 0)
+            self.assertEqual(entry["ease"], "easy")
+            self.assertEqual(entry["shape"], "box")
+            self.assertIn("dor", ident)
+            self.assertGreaterEqual(len(ident), 4)
+            self.assertLess(len(ident), 16)
+            self.assertGreater(len(door.vertices), 8)
+            panel = door.vertices[:8]
+            h0, h1, h2 = (door.vertices[i] for i in hinge)
+            self.assertAlmostEqual(h0[0], outer_x)
+            self.assertAlmostEqual(h1[0], outer_x)
+            self.assertAlmostEqual(h0[2], h1[2])
+            self.assertGreater(abs(h0[1] - h1[1]), 0.2)
+            self.assertNotAlmostEqual(h2[2], h0[2])
+            self.assertAlmostEqual(_span(panel, 2)[0], layout["z_door"])
+            self.assertAlmostEqual(_span(panel, 2)[1], layout["z1"])
+            # Hardware may stand a few mm proud of the collision box; gen_car allows 1 cm.
+            self.assertLessEqual(max(p[2] for p in door.vertices), spec["max"][2] + 0.01)
+            self.assertGreaterEqual(min(p[1] for p in door.vertices), 0.0)
+
+        left_panel = parts[n + "ldor"].vertices[:8]
+        right_panel = parts[n + "rdor"].vertices[:8]
+        self.assertLess(max(p[0] for p in left_panel), 0.0)
+        self.assertGreater(min(p[0] for p in right_panel), 0.0)
+        self.assertAlmostEqual(max(p[0] for p in left_panel), -min(p[0] for p in right_panel))
+
+        children = car_actor_children(spec, {spec["name"]: vehicle_mesh(spec), **parts})
+        by_name = {c["name"]: c for c in children}
+        self.assertNotIn(n + "ldor", by_name)
+        self.assertNotIn(n + "rdor", by_name)
+        self.assertIn(n + "fbmp", by_name)
+        hung = [c["name"] for c in by_name[n + "cargo"]["children"]]
+        self.assertEqual(hung, [n + "ldor", n + "rdor"])
+
+    def test_gen_car_writes_a_lorry_inside_the_collision_box(self):
+        """gen_car's bounds assert is the check that hardware stays inside the hull.
+
+        The written ``LORRY.WAM`` matches ``crush_text``. TESTCAR's crush text
+        has no cargo actor (the baseline hash covers the rest of that file).
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            gen_car(DataTree(tmp))
+            wam = os.path.join(tmp, "DATA", "CARS", "LORRY", "LORRY.WAM")
+            with open(wam, encoding="ascii") as f:
+                text = f.read().replace("\r\n", "\n").rstrip("\n")
+        self.assertEqual(text.split("\n"), crush_text(self.spec()))
+        self.assertNotIn("lorrycargo", "\n".join(crush_text(VEHICLES[0])))
+
+
+if __name__ == "__main__":
+    unittest.main()

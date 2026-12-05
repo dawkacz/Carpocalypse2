@@ -1,6 +1,7 @@
-"""Detachable bumper and window part meshes."""
+"""Detachable bumper and window part meshes, plus lorry freight actors."""
 import brfile
 
+from vehicles.lorry_cargo import lorry_cargo_parts
 from vehicles.mesh import vehicle_cabin
 from vehicles.specs import LIGHT_Y, VEHICLE_PARTS
 
@@ -11,7 +12,8 @@ def vehicle_parts(spec):
     window, both sides), standing 5 mm proud of it. Identifiers are the
     lower-case car name plus the suffix, so cars sharing the opponents'
     model storage never clash, and LoadCarCrushDataEntry's 4-character
-    minimum is always met."""
+    minimum is always met. A lorry also gets the cargo box and barn doors
+    from lorry_cargo_parts; every other kind is exactly the six shared parts."""
     n = spec["name"]
     (_, _, z0), (_, _, z1) = spec["min"], spec["max"]
     bx, ly = spec["body_x"], LIGHT_Y[spec["kind"]]
@@ -30,4 +32,6 @@ def vehicle_parts(spec):
         mesh = brfile.Mesh()
         mesh.box(*boxes[suffix])
         meshes[n.lower() + suffix] = mesh
+    for ident, mesh, _lines in lorry_cargo_parts(spec):
+        meshes[ident] = mesh
     return meshes
