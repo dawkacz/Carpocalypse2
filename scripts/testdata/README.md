@@ -28,10 +28,25 @@ The track also has things to hit and collect:
   torso, head, two arms and two legs) spawns on the grass all over the track. Peds walk with a
   swinging-limb animation, dodge or panic when a car comes, and splatter when hit.
 
+## Package layout (generators)
+
+Gate 0 split the former monolithic `make_boot_data.py` into modules so parallel work can own disjoint
+files without merge conflicts. The CLI entry is still `make_boot_data.py`; it registers writers from
+`generators/registry.py`.
+
+| Module | Role |
+| --- | --- |
+| `datatree.py` | `DataTree`, text-line helpers (`v`, `bunch`, crush settings splice) |
+| `vehicles/` | `specs`, `mesh`, `parts`, `crush`, `carfile`, `images` |
+| `track/` | `layout.py` (centreline geometry), `constants`, `props`, `perimeter`, `mesh`, `write` |
+| `generators/` | `core`, `races`, `world`, and the `GENERATORS` registry |
+
+Leaf modules (`brfile.py`, `carart.py`, `hud.py`, `menus.py`, `sounds.py`, …) are unchanged.
+
 ## The track layout
 
-`track.py` holds the whole layout, so the road, the ground, the gates and the opponents' routes cannot
-drift apart. Run `python3 scripts/testdata/track_preview.py out.png [px-per-unit]` to draw it (road,
+`track/layout.py` holds the whole layout (import as `track` for tests), so the road, the ground, the
+gates and the opponents' routes cannot drift apart. Run `python3 scripts/testdata/track_preview.py out.png [px-per-unit]` to draw it (road,
 kerbs, finish line, gates, opponent path graph and scenery) without starting the game.
 
 - **Road.** A clockwise loop of straights joined by tangent arcs (~167 units): a long start straight
@@ -56,7 +71,7 @@ kerbs, finish line, gates, opponent path graph and scenery) without starting the
   are in the engine's 0 to 255 speed-limit units and have not been tuned against lap times.
 - **Scenery** is placed deterministically (seed in `track.SEED`) relative to the road. Shops sit
   beside the right-hand straight; barns beside the top straight; fences along the bottom outer verge.
-- **Perimeter** (woods, cliff, mountains) is unchanged: `add_perimeter` in `make_boot_data.py` still
+- **Perimeter** (woods, cliff, mountains) is unchanged: `track/perimeter.py` (`add_perimeter`) still
   closes the square so cars cannot leave the map.
 
 Checks without the game: `python3 scripts/testdata/test_track.py` (road shape and smoothness, hairpin,
@@ -118,7 +133,7 @@ would accept them. No legal review has been done on any of this.
   materials, and `.FNT` bitmap fonts.
 - `menus.py` has one layout function per `tFrontend_spec`, the interface strings they show, and the
   `INTRFACE/<name>.TXT` writer.
-- `make_boot_data.py` has one `gen_*` function per loader. Each one's docstring names the engine function
+- `generators/` has one `gen_*` function per loader (via `make_boot_data.py`). Each one's docstring names the engine function
   that reads its files, so when a loader changes, the generator to update is easy to find. `GENERATORS`
   lists them in the order the engine reads the files.
 
@@ -189,7 +204,7 @@ Things worth knowing when extending it:
   image (`TESTMAP`, 640x480) covers the whole track at `MAP_SCALE` pixels per unit. Its screen
   position comes from `OPTIONS.TXT` (`HeadupMapX/Y/W/H`). Without that file the engine puts it at
   (228, 150), in the middle of the view.
-- **Perimeter blockers** (`add_perimeter` in `make_boot_data.py`). The test map's ground is a flat
+- **Perimeter blockers** (`add_perimeter` in `track/perimeter.py`). The test map's ground is a flat
   square with an edge a car would fall off, so a square ring of scenery closes it, in rings measured
   as `max(|x|, |z|)` from the centre (all part of `GROUND.DAT`, so cars collide with it):
   - **Woods** (`WOODS_INNER`..`WALL_INNER`, 27..28): two staggered rows of 4-sided pine pyramids on

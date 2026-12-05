@@ -1,0 +1,1 @@
+"""Registered DATA/ generator functions."""

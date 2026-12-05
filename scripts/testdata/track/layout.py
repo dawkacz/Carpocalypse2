@@ -1,6 +1,6 @@
 """Layout of the synthetic test track (``DATA/RACES/TESTTRK``).
 
-Pure geometry and placement, no file formats: ``make_boot_data.py`` turns the
+Pure geometry and placement, no file formats: ``track/write.py`` turns the
 ``LAYOUT`` built here into the ground model, the track actors, the checkpoint
 quads and the opponent path graph, and ``test_track.py`` checks it.
 
