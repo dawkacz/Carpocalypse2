@@ -4,6 +4,10 @@
   packaging/bundle-android.sh assembles (no Gradle: the bundler drives
   aapt/d8/zipalign/apksigner directly, see that script's header).
 
+  This manifest is for the developer sideload / GitHub-release APK path.
+  It is not a Play Console / AAB shipping checklist — see
+  packaging/android/README.md and packaging/android/aab-sketch.md.
+
   package="com.carpocalypse2.game" is permanent: Android treats a changed
   package name plus an unchanged signing certificate as a different app, so
   changing it after a release would strand every install.
@@ -12,12 +16,13 @@
   resolved from res/values/strings.xml (versionName), which it generates; the
   literals here keep the manifest valid to read and to build by hand.
 
-  The activity is SDL's stock org.libsdl.app.SDLActivity. It dlopens
-  libmain.so (the bundler renames libcarpocalypse2.so to that) and calls
-  the SDL_main that src/carma2/platform/sdl3/main.c exports. No subclass is
-  needed because nothing has to be overridden (SDLActivity.getArguments()
-  already returns no arguments, which is what main()'s argument parser
-  expects: it rejects anything it does not know).
+  Each CI APK carries exactly one ABI under lib/<abi>/ (per-ABI artifacts,
+  not a fat APK). The activity is SDL's stock org.libsdl.app.SDLActivity. It
+  dlopens libmain.so (the bundler renames libcarpocalypse2.so to that) and
+  calls the SDL_main that src/carma2/platform/sdl3/main.c exports. No
+  subclass is needed because nothing has to be overridden
+  (SDLActivity.getArguments() already returns no arguments, which is what
+  main()'s argument parser expects: it rejects anything it does not know).
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.carpocalypse2.game"
@@ -25,11 +30,16 @@
     android:versionName="@string/version_name"
     android:installLocation="auto">
 
+    <!-- minSdk 24 matches the NDK ANDROID_PLATFORM used by CI; targetSdk 34
+         is enough for sideload / GitHub Releases. Bumping for Play Store
+         policy is a separate store-compliance task, not this packaging path. -->
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
-    <!-- No storage permission: the game data lives in the app's own external
-         files directory (see the Android block in
-         src/carma2/platform/sdl3/main.c), which needs none. -->
+    <!-- No storage / INTERNET permissions: the game data lives in the app's
+         own external files directory (see the Android block in
+         src/carma2/platform/sdl3/main.c), which needs none. Sideload still
+         means adb-push (or a future in-APK / importer path) of BYO retail
+         DATA — this repository ships none. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
@@ -38,6 +48,7 @@
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"
         android:hasCode="true"
+        android:isGame="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
         android:extractNativeLibs="false">
 

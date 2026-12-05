@@ -1,5 +1,25 @@
 # Carpocalypse2 Agent Guidelines
 
+## Android sidecar boundary (Default Behavior)
+
+Android mobile work is a **packaging / SDL3 platform sidecar**, not a C
+reimplementation track:
+
+1. **Stay in** `packaging/` (especially `packaging/android/` and
+   `bundle-android.sh`), Android CI jobs/actions, `AndroidManifest.xml`, and
+   input/UI/path glue under `src/carma2/platform/sdl3/`.
+2. **Do not** change physics/collision/damage or other gameplay modules, open
+   `CARPOCALYPSE2_MATCHING` / reccmp / asm-parity work, or “fix” Android
+   issues by re-porting core C unless a compile break forces a one-line fix.
+3. Prefer overlays, bundler scripts, and docs over core-game edits. Store /
+   Play Console / retail-in-APK legality stay out of the sideload path; see
+   `packaging/android/README.md` and the AAB sketch in
+   `packaging/android/aab-sketch.md`.
+4. When changing APK packaging, keep **per-ABI** artifacts clear (or document
+   any multi-ABI change), preserve the debug-signing path (`-debug` APK
+   suffix + cert sidecars), and update the sideload smoke checklist in
+   `packaging/android/README.md` / `README.md`.
+
 ## Regression Testing Policy (Default Behavior)
 
 Whenever you fix a bug, port a function, or modify game logic, you MUST add or update unit tests to serve as regression tests:
