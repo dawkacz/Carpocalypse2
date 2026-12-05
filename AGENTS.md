@@ -1,5 +1,31 @@
 # Carpocalypse2 Agent Guidelines
 
+## Android vs C reimplementation boundary (Default Behavior)
+
+Android **runs the same C game code** as the desktop SDL3 port (the shared
+`carpocalypse2` library built from `src/carma2/`). It is not a separate game
+fork. What must stay out of the C reimplementation tree is
+**Android-specific custom code**:
+
+1. **Shared C** (`src/carma2/common/`, matching/`CARPOCALYPSE2_MATCHING`
+   ports, physics/collision/damage, reccmp): portable game logic only. Do
+   not park Android-only UI, packaging, touch overlays, or store/path hacks
+   there. Do not “fix” Android packaging by re-porting core C unless a
+   compile break forces a one-line fix.
+2. **Android-specific work belongs outside that directory**: `packaging/`
+   (especially `packaging/android/` and `bundle-android.sh`), Android CI
+   jobs/actions, `AndroidManifest.xml`, optional `packaging/android/java/`,
+   and platform glue under `src/carma2/platform/sdl3/` (input overlays, data
+   path wiring). Prefer overlays and bundler scripts over editing
+   `common/`.
+3. Store / Play Console / retail-in-APK legality stay out of the sideload
+   path; see `packaging/android/README.md` and
+   `packaging/android/aab-sketch.md`.
+4. When changing APK packaging, keep **per-ABI** artifacts clear (or document
+   any multi-ABI change), preserve the debug-signing path (`-debug` APK
+   suffix + cert sidecars), and update the sideload smoke checklist in
+   `packaging/android/README.md` / `README.md`.
+
 ## Regression Testing Policy (Default Behavior)
 
 Whenever you fix a bug, port a function, or modify game logic, you MUST add or update unit tests to serve as regression tests:

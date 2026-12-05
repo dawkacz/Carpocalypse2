@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 # Bundle a built Android native library into a signed APK.
 #
-#
 # Bundle the SDL3 sources (they carry org.libsdl.app.*, the Java side of the
 # port) with the native libraries, rename the game library to libmain.so --
 # SDLActivity.getLibraries() loads {"SDL3", "main"} by default -- and sign.
+#
+# ABI model. One invocation packs one ABI (lib/<arch>/…). CI ships separate
+# APKs (Android-arm64-v8a, Android-armeabi-v7a) rather than a fat/universal
+# APK: install the artifact that matches the device. See
+# packaging/android/README.md. Multi-ABI / Play App Bundle is out of the
+# sideload path; packaging/android/aab-sketch.md is a cheap sketch only.
 #
 # Signing. Android identifies an app by package name AND signing certificate,
 # so two APKs signed with different keys are two different apps: installing
@@ -15,16 +20,19 @@
 # Pass a keystore (flags below, or CARPOCALYPSE2_ANDROID_KEYSTORE /
 # _KEYSTORE_PASS / _KEY_ALIAS / _KEY_PASS in the environment) and every
 # release signed with it updates in place. With none, this falls back to the
-# local debug keystore, generating one if the machine has none -- fine for a
-# build you install yourself, wrong for anything a player is handed, because
-# a fresh CI runner generates a fresh key on every run.
+# local debug keystore (or CARPOCALYPSE2_ANDROID_DEBUG_KEYSTORE if set),
+# generating one if the machine has none -- fine for a build you install
+# yourself, wrong for anything a player is handed, because a fresh CI runner
+# generates a fresh key on every run. Debug-signed artifacts get a `-debug`
+# suffix in the filename and a .signing.txt sidecar so they are not mistaken
+# for publishable builds.
 #
 # --expect-cert is the SHA-256 the finished APK's certificate must have
 # (CARPOCALYPSE2_ANDROID_EXPECT_CERT in the environment). Signing succeeds
 # with whatever key it is handed, so without this a wrong keystore, a wrong
 # alias or a truncated secret all produce a perfectly valid APK that no
 # existing install will accept -- a failure only visible to the player on the
-# day they try to update.
+# day they try to update. --expect-cert is refused on the debug-signing path.
 #
 # Requires the Android SDK (platforms/android-35, build-tools) at SDK_ROOT and
 # a JDK (javac, keytool) on PATH.
@@ -33,7 +41,7 @@
 #   bundle-android.sh --lib <path/to/libcarpocalypse2.so> \
 #                     --version <version-string> \
 #                     --version-code <integer> \
-#                     --arch <arm64-v8a> \
+#                     --arch <arm64-v8a|armeabi-v7a|x86_64|x86> \
 #                     --build-dir <cmake-build-dir> \
 #                     --sdk-root <android-sdk> \
 #                     --sdl3-java-src <path-to-sdl3-source-checkout> \
@@ -46,7 +54,12 @@
 #
 #   bundle-android.sh --help
 #
-# Produces: <output-dir>/carpocalypse2-<version>-android-<arch>.apk
+# Produces (release key):
+#   <output-dir>/carpocalypse2-<version>-android-<arch>.apk
+#   <same>.cert-sha256  <same>.signing.txt
+# Produces (debug key):
+#   <output-dir>/carpocalypse2-<version>-android-<arch>-debug.apk
+#   (+ the same sidecars)
 set -euo pipefail
 
 LIB_PATH=""
@@ -113,29 +126,52 @@ if [[ ! "$VERSION_CODE" =~ ^[0-9]+$ ]] || [[ "$VERSION_CODE" -le 0 ]]; then
     exit 2
 fi
 
+case "$ARCH" in
+    arm64-v8a|armeabi-v7a|x86_64|x86) ;;
+    *)
+        echo "bundle-android: unsupported --arch '$ARCH'" >&2
+        echo "  expected one of: arm64-v8a, armeabi-v7a, x86_64, x86" >&2
+        echo "  CI publishes per-ABI APKs; pick the artifact matching the device" >&2
+        echo "  (see packaging/android/README.md)." >&2
+        exit 2
+        ;;
+esac
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PACKAGE="com.carpocalypse2.game"
 LIB_NAME="libmain.so"
-ARTIFACT_NAME="carpocalypse2-${VERSION}-android-${ARCH}"
-ARTIFACT_APK="${OUTPUT_DIR}/${ARTIFACT_NAME}.apk"
+# Artifact basename is finalized after the signing path is chosen: debug-signed
+# builds get a -debug suffix so they cannot be mistaken for release APKs.
+ARTIFACT_STEM="carpocalypse2-${VERSION}-android-${ARCH}"
+ARTIFACT_NAME=""
+ARTIFACT_APK=""
+ARTIFACT_CERT=""
+ARTIFACT_SIGNING=""
+SIGNING_MODE=""
 
-# Nothing may leave an APK behind from a run that failed anywhere along the
-# way: a stale file in the output directory would upload as if the current
-# build had produced it. The EXIT trap covers every exit path, explicit ones
-# included.
+# Nothing may leave an APK (or its sidecars) behind from a run that failed
+# anywhere along the way: a stale file in the output directory would upload
+# as if the current build had produced it. The EXIT trap covers every exit
+# path, explicit ones included.
 cleanup_on_failure() {
     rc=$?
-    if [ "$rc" -ne 0 ] && [ -f "$ARTIFACT_APK" ]; then
-        echo "[bundle-android] removing $ARTIFACT_APK (this run failed)" >&2
-        rm -f "$ARTIFACT_APK" || true
+    if [ "$rc" -ne 0 ]; then
+        for f in "${ARTIFACT_APK:-}" "${ARTIFACT_CERT:-}" "${ARTIFACT_SIGNING:-}"; do
+            if [ -n "$f" ] && [ -f "$f" ]; then
+                echo "[bundle-android] removing $f (this run failed)" >&2
+                rm -f "$f" || true
+            fi
+        done
     fi
 }
 trap cleanup_on_failure EXIT
 
+mkdir -p "$OUTPUT_DIR"
+
 echo "[bundle-android] lib:        $LIB_PATH"
 echo "[bundle-android] version:    $VERSION (versionCode $VERSION_CODE)"
-echo "[bundle-android] arch:       $ARCH"
-echo "[bundle-android] artifact:   $ARTIFACT_APK"
+echo "[bundle-android] arch:       $ARCH (single-ABI APK; not a fat/universal build)"
+echo "[bundle-android] output-dir: $OUTPUT_DIR"
 
 # Locate Android SDK tools
 BUILD_TOOLS=$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -1 || true)
@@ -379,24 +415,45 @@ if [[ -n "$KEYSTORE" ]]; then
     # A key with no separate password uses the store's, which is how a keystore
     # holding one key is usually made.
     KEY_PASS="${KEY_PASS:-$KEYSTORE_PASS}"
+    SIGNING_MODE="release"
+    ARTIFACT_NAME="${ARTIFACT_STEM}"
     echo "[bundle-android] signing with the release key ($KEY_ALIAS)"
 else
-    KEYSTORE="${HOME}/.android/debug.keystore"
-    KEYSTORE_PASS="android"
-    KEY_ALIAS="androiddebugkey"
-    KEY_PASS="android"
+    # Optional stable debug key for local/CI sideload rehearsals. Without it,
+    # each machine (and each fresh CI runner) has its own identity.
+    KEYSTORE="${CARPOCALYPSE2_ANDROID_DEBUG_KEYSTORE:-${HOME}/.android/debug.keystore}"
+    KEYSTORE_PASS="${CARPOCALYPSE2_ANDROID_DEBUG_KEYSTORE_PASS:-android}"
+    KEY_ALIAS="${CARPOCALYPSE2_ANDROID_DEBUG_KEY_ALIAS:-androiddebugkey}"
+    KEY_PASS="${CARPOCALYPSE2_ANDROID_DEBUG_KEY_PASS:-android}"
     if [[ ! -f "$KEYSTORE" ]]; then
-        echo "[bundle-android] generating debug keystore..."
-        mkdir -p "${HOME}/.android"
+        echo "[bundle-android] generating debug keystore at $KEYSTORE ..."
+        mkdir -p "$(dirname "$KEYSTORE")"
         keytool -genkey -v -keystore "$KEYSTORE" \
             -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASS" -keypass "$KEY_PASS" \
             -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US" 2>&1
     fi
-    echo "[bundle-android] signing with the local debug key."
+    if [[ -n "$EXPECT_CERT" ]]; then
+        echo "bundle-android: --expect-cert / CARPOCALYPSE2_ANDROID_EXPECT_CERT" >&2
+        echo "  was set, but no release keystore was provided. Refusing to" >&2
+        echo "  debug-sign under an expected release certificate." >&2
+        exit 2
+    fi
+    SIGNING_MODE="debug"
+    ARTIFACT_NAME="${ARTIFACT_STEM}-debug"
+    echo "[bundle-android] signing with the debug key ($KEYSTORE)."
     echo "[bundle-android] NOTE: this APK can only update another one signed by"
-    echo "[bundle-android]       the same machine's debug key. Do not publish it."
+    echo "[bundle-android]       the same debug key. Do not publish it."
 fi
+
+ARTIFACT_APK="${OUTPUT_DIR}/${ARTIFACT_NAME}.apk"
+ARTIFACT_CERT="${OUTPUT_DIR}/${ARTIFACT_NAME}.cert-sha256"
+ARTIFACT_SIGNING="${OUTPUT_DIR}/${ARTIFACT_NAME}.signing.txt"
+echo "[bundle-android] artifact:   $ARTIFACT_APK"
+
+# Drop any stale sidecars from a previous successful run with the same name
+# before writing the new APK (the failure trap only cleans the current run).
+rm -f "$ARTIFACT_CERT" "$ARTIFACT_SIGNING"
 
 # pass: puts the password in the argument list, and on Linux that is world
 # readable through /proc/<pid>/cmdline for as long as the process runs. env: is
@@ -444,8 +501,34 @@ if [[ -n "$EXPECT_CERT" ]]; then
     echo "[bundle-android] certificate is the expected release key."
 fi
 
+# Sidecars travel with CI artifacts so a sideload tester can confirm ABI +
+# signing without re-running apksigner.
+printf '%s\n' "$CERT_SHA" > "$ARTIFACT_CERT"
+{
+    echo "package=${PACKAGE}"
+    echo "abi=${ARCH}"
+    echo "versionName=${VERSION}"
+    echo "versionCode=${VERSION_CODE}"
+    echo "signingMode=${SIGNING_MODE}"
+    echo "keyAlias=${KEY_ALIAS}"
+    echo "certificateSha256=${CERT_SHA}"
+    if [[ "$SIGNING_MODE" = "debug" ]]; then
+        echo "publishable=no"
+        echo "note=Debug-signed; adb install -r only works against the same debug key."
+        echo "note=CI runners without ANDROID_KEYSTORE_* secrets produce a new debug key each run."
+    else
+        echo "publishable=sideload-ok"
+        echo "note=Release-signed for the developer sideload/dev-store path (not a Play Store pipeline)."
+    fi
+    echo "abiPolicy=per-abi-apk"
+    echo "see=packaging/android/README.md"
+} > "$ARTIFACT_SIGNING"
+
 # 9. Cleanup
 rm -rf "$STAGING"
 
 APK_SIZE=$(du -h "$ARTIFACT_APK" | cut -f1)
+echo "[bundle-android] signing:    $SIGNING_MODE"
+echo "[bundle-android] cert file:  $ARTIFACT_CERT"
+echo "[bundle-android] meta file:  $ARTIFACT_SIGNING"
 echo "[bundle-android] done: $ARTIFACT_APK ($APK_SIZE)"

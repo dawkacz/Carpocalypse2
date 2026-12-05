@@ -421,11 +421,12 @@ jobs:
   #
   # The native build gates every PR -- it is the part that can break on a
   # change to the game or BRender sources. On version tags and manual
-  # dispatch the job goes on to package an APK (packaging/
+  # dispatch the job goes on to package a per-ABI APK (packaging/
   # bundle-android.sh; no Gradle: aapt, javac/d8, zipalign and apksigner
   # straight from the SDK) and upload it as the Android-<abi> artifact, which
-  # the release job attaches to the GitHub Release. The game links as a
-  # shared library on Android (see src/carma2/platform/CMakeLists.txt); SDL3
+  # the release job attaches to the GitHub Release. There is no fat/universal
+  # APK and no AAB in CI (see packaging/android/README.md). The game links as
+  # a shared library on Android (see src/carma2/platform/CMakeLists.txt); SDL3
   # is built per ABI with the same 16 KB page-size flags the APK's libraries
   # must carry.
   android:
@@ -531,11 +532,12 @@ jobs:
         env:
           # The certificate every published APK has to carry. Absent is a
           # normal outcome (nobody has generated a key for this project yet),
-          # and the bundler then debug-signs and says so loudly -- that APK
-          # can update nothing and nothing can update it. Add the four
-          # ANDROID_KEYSTORE* secrets and, once the first release key exists,
-          # the ANDROID_EXPECT_CERT variable, to make releases update in
-          # place.
+          # and the bundler then debug-signs, names the APK with a -debug
+          # suffix, and writes .signing.txt -- that APK can update nothing
+          # across CI runners and nothing release-signed can update it. Add
+          # the four ANDROID_KEYSTORE* secrets and, once the first release
+          # key exists, the ANDROID_EXPECT_CERT variable, to make releases
+          # update in place.
           CARPOCALYPSE2_ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           CARPOCALYPSE2_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           CARPOCALYPSE2_ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
@@ -546,6 +548,7 @@ jobs:
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           SRC="${{ steps.sdl.outputs.src }}"
           SDL3_VERSION="$(tr -d '[:space:]' < .github/sdl3-version.txt)"
+          ABI="${{ matrix.abi }}"
 
           # The cache covers SDL3's install prefix, not its source tree, and
           # the Java side of SDL (android-project/) exists only in the source.
@@ -592,19 +595,43 @@ jobs:
             --lib build/libcarpocalypse2.so \
             --version "${VERSION}" \
             --version-code "${VERSION_CODE}" \
-            --arch "${{ matrix.abi }}" \
+            --arch "${ABI}" \
             --build-dir build \
             --sdk-root "${SDK}" \
             --sdl3-java-src "${SRC}" \
             --sdl3-lib "${{ steps.sdl.outputs.prefix }}/lib/libSDL3.so" \
             --output-dir dist
 
+          # Human-readable note inside the artifact so downloaders know this
+          # is one ABI, not a universal APK, and where the smoke docs live.
+          {
+            echo "Carpocalypse2 Android sideload APK"
+            echo "abi=${ABI}"
+            echo "artifact=Android-${ABI}"
+            echo "policy=per-abi-apk (no fat APK / no AAB in CI)"
+            echo "package=com.carpocalypse2.game"
+            echo "versionName=${VERSION}"
+            echo "versionCode=${VERSION_CODE}"
+            echo "docs=packaging/android/README.md"
+            echo "smoke=see Sideload smoke checklist in packaging/android/README.md"
+            echo "deviceAbiHint=adb shell getprop ro.product.cpu.abi"
+            if compgen -G "dist/*-debug.apk" > /dev/null; then
+              echo "signing=debug (filename contains -debug; not for publish)"
+            else
+              echo "signing=release keystore from repository secrets"
+            fi
+          } > "dist/Android-${ABI}-README.txt"
+
       - name: Upload APK artifact
         if: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}
         uses: actions/upload-artifact@v4
         with:
           name: Android-${{ matrix.abi }}
-          path: dist/*.apk
+          path: |
+            dist/*.apk
+            dist/*.cert-sha256
+            dist/*.signing.txt
+            dist/Android-*-README.txt
           if-no-files-found: error
 
   # The Linux release, as an AppImage only: an
@@ -726,9 +753,9 @@ jobs:
           path: artifacts/macos
           merge-multiple: true
 
-      # Only the packages: the AppImage artifacts also carry VERSION.txt,
-      # which has no business on a release page (the release is named after
-      # the tag, not after the hash inside).
+      # Packages plus Android signing/ABI sidecars for sideload checks. The
+      # AppImage artifacts also carry VERSION.txt, which stays off the release
+      # page (the release is named after the tag, not the hash inside).
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
@@ -736,6 +763,9 @@ jobs:
             artifacts/appimage/**/*.AppImage
             artifacts/appimage/**/*.zsync
             artifacts/android/**/*.apk
+            artifacts/android/**/*.cert-sha256
+            artifacts/android/**/*.signing.txt
+            artifacts/android/**/Android-*-README.txt
             artifacts/windows/**/*.zip
             artifacts/macos/**/*.zip
           tag_name: ${{ github.ref_name }}

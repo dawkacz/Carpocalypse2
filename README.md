@@ -30,7 +30,22 @@ Copy the data from a legally obtained Carmageddon II install in:
 
 ### Android (APK)
 
-Push the original game data onto the device:
+Android **uses the same C game code** as desktop SDL3 (`libcarpocalypse2.so`).
+Android-specific custom code (APK assembly/signing, manifest, touch/data
+glue) stays **outside** the C reimplementation tree (`src/carma2/common/` /
+matching ports) and lives under `packaging/` and
+`src/carma2/platform/sdl3/` instead. Full boundary + smoke notes:
+[`packaging/android/README.md`](packaging/android/README.md).
+
+CI publishes **per-ABI APKs** (not a fat APK): prefer `Android-arm64-v8a` on
+modern devices; use `Android-armeabi-v7a` only for older 32-bit ARM.
+Confirm with `adb shell getprop ro.product.cpu.abi`. Artifacts include
+`.signing.txt` / `.cert-sha256` sidecars; filenames containing `-debug` are
+debug-signed and are not publishable.
+
+1. Install: `adb install -r path/to.apk`
+2. Launch once (creates the app files directory).
+3. Push BYO Carmageddon II data (this repo ships none — see Legal):
 
    ```
    adb push /path/to/C2/DATA \
@@ -38,18 +53,17 @@ Push the original game data onto the device:
    ```
 
    The app requests no storage permission and can only read its own
-   app-specific directory, which is the path above. The data must be pushed
-   after the app has been launched at least once (that creates the
-   directory). Note that some Android 11+ devices refuse `adb` access to
-   `Android/data` entirely; an in-app importer for those devices is planned,
-   and is the only blocker for a permissionless data setup.
-Start the app. Touch input is passed to the game as the pointer, so menus
-   and the original controls are usable without a mouse; the app runs in
-   sensor-landscape.
+   app-specific directory. Some Android 11+ devices refuse `adb` access to
+   `Android/data`; an in-app importer for those devices is planned.
+
+4. Relaunch. Touch is pointer-like for menus; race controls expect a gamepad
+   until a touch overlay lands. The app runs in sensor-landscape.
 
 Debug-signed builds can only be replaced with `adb install -r` while the
-signature still matches — reinstalling over a future release-signed build
-requires uninstalling first.
+signature still matches — switching to a release-signed build (or another
+machine's debug key) requires uninstalling first and wipes app storage.
+Stable sideload rehearsals: set release `ANDROID_KEYSTORE_*` secrets, or point
+`CARPOCALYPSE2_ANDROID_DEBUG_KEYSTORE` at a durable debug keystore.
 
 ### Action Replay movies
 
