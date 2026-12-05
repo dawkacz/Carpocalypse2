@@ -373,8 +373,11 @@ def step(spec, handling, m):
     new = dict(handling)
     front, rear = handling["grip"]
     # Grip scales with tan(friction angle) (ReadMechanics: mu = tan(angle) / 4 * ...).
+    # Lateral g grows faster than tan(angle) near 80 degrees and the skid
+    # pad reads +-6% from run to run, so only GRIP_GAIN of the step is taken
+    # (as a power of the ratio) to keep the angle from swinging.
     if m["lat_g"] > 0.05:
-        k = target["lat_g"] / m["lat_g"]
+        k = (target["lat_g"] / m["lat_g"]) ** GRIP_GAIN
         front = math.degrees(math.atan(math.tan(math.radians(front)) * k))
     front = min(84.0, max(45.0, front))
     rear = min(85.0, front + target["rear_bias"])
@@ -393,9 +396,11 @@ def step(spec, handling, m):
     # grip keeps the car spinning its wheels in first. Size the multiplier so
     # first gear's peak drive is TRACTION_MARGIN of the static rear grip.
     if m["rear_grip"] > 0.1:
-        # rear_grip is the tyres' own grip; the multiplier divides the drive
-        # before CalcForce compares it with that grip.
-        need = first_gear_demand(new["accel"]) / (TRACTION_MARGIN * m["rear_grip"])
+        # rear_grip is the tyres' own grip, measured at the old rear angle:
+        # it scales with tan(angle) to the new one. The multiplier divides
+        # the drive before CalcForce compares it with that grip.
+        grip = m["rear_grip"] * math.tan(math.radians(rear)) / math.tan(math.radians(handling["grip"][1]))
+        need = first_gear_demand(new["accel"]) / (TRACTION_MARGIN * grip)
         new["traction"] = round(min(MAX_TRACTION, max(1.0, need)), 3)
     return new
 
@@ -405,6 +410,10 @@ def step(spec, handling, m):
 # the grip spins through the whole window (1.0); one inside it still slips
 # for a sample or two at 3 m/s (about 0.05), which barely moves launch_g.
 MAX_LAUNCH_SPIN = 0.25
+
+# Share (as an exponent) of the lateral-g error the friction angle step
+# corrects per iteration.
+GRIP_GAIN = 0.6
 
 # First gear's peak drive as a share of the rear tyres' traction-scaled
 # grip, and the cap on the multiplier.
@@ -457,6 +466,32 @@ def tune_vehicle(game, job, spec, iterations, measure_only, fresh=False):
             break
         handling = step(spec, handling, m)
     return history
+
+
+def target_error(spec, h, m):
+    """How far one measured iteration is from the class targets: the sum of
+    the log errors of lateral g and of the launch's drive part (launch plus
+    rolling resistance), plus a heavy penalty when first gear leaves the
+    rear grip (ratio over 0.95), the launch spins or a number is missing."""
+    t = specs.HANDLING_CLASSES[spec["handling"]]
+    try:
+        err = abs(math.log(m["lat_g"] / t["lat_g"]))
+        err += abs(math.log((m["launch_g"] + ROLLING_RESISTANCE) / (t["launch_g"] + ROLLING_RESISTANCE)))
+    except (ValueError, ZeroDivisionError):
+        return float("inf")
+    if err != err:
+        return float("inf")
+    ratio = first_gear_demand(h["accel"]) / max(1e-6, h["traction"] * m["rear_grip"])
+    if ratio > 0.95 or m["spin"] > MAX_LAUNCH_SPIN:
+        err += 10.0
+    return err
+
+
+def best_iteration(spec, history):
+    """The measured (handling, metrics) pair of ``history`` closest to the
+    targets (target_error). The skid pad reads a few percent differently
+    from run to run, so the last iteration is not always the best one."""
+    return min(history, key=lambda hm: target_error(spec, hm[0], hm[1]))
 
 
 def fmt_row(h, m, spec):
@@ -544,7 +579,7 @@ def main(argv=None):
             for f in done:
                 spec, job = futures.pop(f)
                 free.append(job)
-                results[spec["name"]] = f.result()[-1]
+                results[spec["name"]] = f.result()[-1] if args.measure_only else best_iteration(spec, f.result())
 
     print("\nresult (target in brackets):")
     for spec in todo:

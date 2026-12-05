@@ -165,26 +165,46 @@ class MetricTests(unittest.TestCase):
 
     def test_step_moves_toward_the_targets(self):
         """Too little grip raises the friction angle (tan scales with the
-        lateral-g error); a slow launch scales the drive part of the launch
+        lateral-g error to the power GRIP_GAIN); a slow launch scales the drive part of the launch
         (launch + rolling resistance) up; the traction multiplier puts first
-        gear's peak drive at 85% of the measured rear grip, never below 1."""
+        gear's peak drive at 85% of the measured rear grip (scaled to the new
+        rear angle), never below 1."""
         spec = dict(specs.VEHICLES[0])
         target = specs.HANDLING_CLASSES[spec["handling"]]
         h = dict(accel=2.0, grip=(70.0, 71.0), traction=1.0)
         m = dict(lat_g=target["lat_g"] / 2, launch_g=0.45, rear_grip=6.0, spin=0.0)
         new = at.step(spec, h, m)
-        self.assertAlmostEqual(math.tan(math.radians(new["grip"][0])), 2 * math.tan(math.radians(70.0)), delta=0.05)
+        self.assertAlmostEqual(math.tan(math.radians(new["grip"][0])),
+                               2 ** at.GRIP_GAIN * math.tan(math.radians(70.0)), delta=0.05)
         self.assertEqual(new["grip"][1] - new["grip"][0], target["rear_bias"])
         self.assertAlmostEqual(new["accel"], round(2.0 * (target["launch_g"] + 0.05) / 0.5, 3))
-        self.assertAlmostEqual(new["traction"], round(new["accel"] * 4 / (0.85 * 6.0), 3))
+        # The rear grip measured at 71 degrees, scaled to the new rear angle.
+        grip = 6.0 * math.tan(math.radians(new["grip"][1])) / math.tan(math.radians(71.0))
+        self.assertAlmostEqual(new["traction"], round(new["accel"] * 4 / (0.85 * grip), 3))
         # Plenty of grip: no traction multiplier below 1.
         m["rear_grip"] = 100.0
         self.assertEqual(at.step(spec, h, m)["traction"], 1.0)
         # A spinning launch is grip-limited: the power waits, traction moves.
-        m.update(rear_grip=6.0, spin=0.9)
+        m.update(rear_grip=6.0, spin=0.9, lat_g=target["lat_g"])
         spun = at.step(spec, h, m)
         self.assertEqual(spun["accel"], 2.0)
-        self.assertAlmostEqual(spun["traction"], round(2.0 * 4 / (0.85 * 6.0), 3))
+        grip = 6.0 * math.tan(math.radians(spun["grip"][1])) / math.tan(math.radians(71.0))
+        self.assertAlmostEqual(spun["traction"], round(2.0 * 4 / (0.85 * grip), 3))
+
+    def test_best_iteration(self):
+        """The written iteration is the one nearest the targets whose first
+        gear stays inside the rear grip; an on-target one that spins its
+        wheels loses to a slightly worse one that does not."""
+        spec = dict(specs.VEHICLES[0])
+        t = specs.HANDLING_CLASSES[spec["handling"]]
+        h = dict(accel=2.0, grip=(80.0, 81.0), traction=2.0)
+        m = dict(lat_g=t["lat_g"], launch_g=t["launch_g"], rear_grip=6.0, spin=0.0)
+        exact = (h, m)
+        off = (h, dict(m, lat_g=t["lat_g"] * 0.9))
+        spinning = (dict(h, traction=1.0), m)  # 2.0 * 4 / 6.0 > 0.95
+        missing = (h, dict(m, launch_g=float("nan")))
+        self.assertIs(at.best_iteration(spec, [off, exact, missing]), exact)
+        self.assertIs(at.best_iteration(spec, [spinning, off]), off)
 
     def test_launch_guess(self):
         """The model's first guess for the power gives the launch target:
