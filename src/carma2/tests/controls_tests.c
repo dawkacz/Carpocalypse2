@@ -1,5 +1,7 @@
 /* Controls and input tests (controls.c, input.c, joystick.c): joystick index cycling, actor-list callbacks,
- * the nearest-pedestrian search used by the debug/edit keys, key polling and the headup text buffer.
+ * the nearest-pedestrian search used by the debug/edit keys, key polling and the headup text buffer,
+ * plus Android SDL3 touch-pad / menu-pointer helpers and APK DATA manifest parsing
+ * (platform/sdl3/sdl3_touch_layout.h, sdl3_android_data_layout.h).
  * Runs without game data, a window, a renderer or an input device.
  *
  *   C2_CONTROLS_CASES=N   random cases per differential test (default 3000)
@@ -17,6 +19,7 @@
 #include "input.h"
 #include "joystick.h"
 #include "pedestrn.h"
+#include "sdl3/sdl3_android_data_layout.h"
 #include "sdl3/sdl3_touch_layout.h"
 
 #include "test_harness.h"
@@ -582,6 +585,126 @@ static void test_touch_codes_for_pad(void) {
     ExpectInt("pause also Escape", codes[1], C2_TOUCH_ENGINE_ESCAPE);
 }
 
+/* Invariant: pad edges still hit; just outside the radius is free; NULL layout is none;
+ * steer is tested before accel so overlapping regions prefer steer (gameplay: left stick
+ * cannot be stolen by a right-side pad that somehow overlaps). */
+static void test_touch_pad_edges_and_priority(void) {
+    tC2_touch_layout layout;
+    float edge_x;
+    float out_x;
+    int left = 0;
+    int right = 0;
+
+    ExpectInt("null layout is none", (int)C2TouchHitTest(NULL, 0.5f, 0.5f), (int)kC2_touch_pad_none);
+    C2TouchDefaultLayout(&layout);
+
+    /* Stay slightly inside the radius: float add/mul of cx+r can land outside r^2. */
+    edge_x = layout.accel_cx + layout.accel_r * 0.999f;
+    ExpectInt("accel near radius edge", (int)C2TouchHitTest(&layout, edge_x, layout.accel_cy),
+        (int)kC2_touch_pad_accel);
+    out_x = layout.accel_cx + layout.accel_r + 0.002f;
+    ExpectInt("just outside accel", (int)C2TouchHitTest(&layout, out_x, layout.accel_cy),
+        (int)kC2_touch_pad_none);
+
+    /* Deadzone threshold: ax == -deadzone is left; just inside is idle. */
+    C2TouchSteerFromOffset(-layout.steer_deadzone * layout.steer_r, 0.f, layout.steer_r,
+        layout.steer_deadzone, &left, &right);
+    ExpectInt("steer at -deadzone is left", left, 1);
+    C2TouchSteerFromOffset(-(layout.steer_deadzone * layout.steer_r) + 0.001f * layout.steer_r, 0.f,
+        layout.steer_r, layout.steer_deadzone, &left, &right);
+    ExpectInt("steer inside deadzone idle", left | right, 0);
+
+    /* Force an overlap: move accel onto the steer centre; hit-test must still report steer. */
+    layout.accel_cx = layout.steer_cx;
+    layout.accel_cy = layout.steer_cy;
+    ExpectInt("steer wins overlap", (int)C2TouchHitTest(&layout, layout.steer_cx, layout.steer_cy),
+        (int)kC2_touch_pad_steer);
+}
+
+/* Invariant: during a race every pad stays keys-only; only kC2_touch_pad_none drives the menu pointer. */
+static void test_touch_race_pads_exclusive(void) {
+    static const tC2_touch_pad pads[] = {
+        kC2_touch_pad_steer,
+        kC2_touch_pad_accel,
+        kC2_touch_pad_brake,
+        kC2_touch_pad_camera,
+        kC2_touch_pad_pause,
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(pads) / sizeof(pads[0]); i++) {
+        ExpectInt("race pad not pointer", C2TouchShouldDriveMenuPointer(1, pads[i]), 0);
+        ExpectInt("menu pad still pointer", C2TouchShouldDriveMenuPointer(0, pads[i]), 1);
+    }
+    ExpectInt("pointer enum is not a race pad hit", (int)kC2_touch_pad_pointer > (int)kC2_touch_pad_pause, 1);
+}
+
+/* Invariant: out-of-range KEYMAP codes and steer pads emit nothing; truncated buffers still fill. */
+static void test_touch_codes_reject_invalid(void) {
+    int mapping[77];
+    int codes[8];
+    int n;
+    int i;
+
+    for (i = 0; i < 77; i++) {
+        mapping[i] = -1;
+    }
+    mapping[C2_TOUCH_SLOT_ACCEL] = 200; /* >= 151 → reject */
+    mapping[C2_TOUCH_SLOT_DEC] = 73;
+    mapping[C2_TOUCH_SLOT_HANDBRAKE] = 106;
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_accel, mapping, 77, codes, &n);
+    ExpectInt("out-of-range accel yields no codes", n, 0);
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_steer, mapping, 77, codes, &n);
+    ExpectInt("steer pad emits no codes", n, 0);
+
+    n = 1; /* only room for DEC */
+    C2TouchCodesForPad(kC2_touch_pad_brake, mapping, 77, codes, &n);
+    ExpectInt("brake truncated to one", n, 1);
+    ExpectInt("brake first is dec", codes[0], 73);
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_brake, NULL, 77, codes, &n);
+    ExpectInt("null mapping clears count", n, 0);
+}
+
+/* Invariant: APK manifest parser skips comments/blanks, requires DATA/ paths, counts copyable rows. */
+static void test_apk_manifest_line_policy(void) {
+    char buf[] = "# header\n\nDATA/a.txt\r\n  DATA/b.bin\nMUSIC/skip\nDATA/c.dat\n";
+    char* cursor = buf;
+    char* line;
+    int n = 0;
+    int invalid = 0;
+    char count_buf[] = "# hdr\nDATA/one\nnot-data\nDATA/two\n";
+
+    ExpectTrue("manifest name constant", strcmp(C2_APK_MANIFEST_NAME, "C2_APK_DATA_MANIFEST.txt") == 0);
+    ExpectTrue("stamp asset constant", strcmp(C2_APK_STAMP_ASSET, "C2_APK_DATA_STAMP.txt") == 0);
+    ExpectTrue("stamp file under DATA", strcmp(C2_APK_STAMP_FILE, "DATA/.c2_apk_testdata") == 0);
+
+    while ((line = C2ApkNextManifestLine(&cursor)) != NULL) {
+        line = C2ApkTrimManifestLine(line);
+        if (C2ApkManifestLineIsSkippable(line)) {
+            continue;
+        }
+        if (C2ApkManifestLineIsDataPath(line)) {
+            n++;
+        }
+    }
+    ExpectInt("three DATA paths from mixed manifest", n, 3);
+
+    ExpectInt("count with invalid line", C2ApkCountManifestDataPaths(count_buf, &invalid), 2);
+    ExpectInt("invalid non-DATA flagged", invalid, 1);
+
+    ExpectInt("null path reject", C2ApkManifestLineIsDataPath(NULL), 0);
+    ExpectInt("empty skippable", C2ApkManifestLineIsSkippable(""), 1);
+    ExpectInt("comment skippable", C2ApkManifestLineIsSkippable("# x"), 1);
+    ExpectInt("DATA root is path", C2ApkManifestLineIsDataPath("DATA/x"), 1);
+    ExpectInt("data lower case reject", C2ApkManifestLineIsDataPath("data/x"), 0);
+}
+
 static const tC2_test g_tests[] = {
 
     C2_TEST(actor_list_callback),
@@ -598,6 +721,10 @@ static const tC2_test g_tests[] = {
     C2_TEST(touch_layout_hit_regions),
     C2_TEST(touch_menu_pointer_policy),
     C2_TEST(touch_codes_for_pad),
+    C2_TEST(touch_pad_edges_and_priority),
+    C2_TEST(touch_race_pads_exclusive),
+    C2_TEST(touch_codes_reject_invalid),
+    C2_TEST(apk_manifest_line_policy),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

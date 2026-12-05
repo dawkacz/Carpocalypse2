@@ -79,6 +79,13 @@ machine's debug key) requires uninstalling first and wipes app storage.
 Stable sideload rehearsals: set release `ANDROID_KEYSTORE_*` secrets, or point
 `CARPOCALYPSE2_ANDROID_DEBUG_KEYSTORE` at a durable debug keystore.
 
+Gameplay-oriented Android checks (no retail data): `c2_controls_tests` and
+`android_apk_assets_tests` under ctest; host packaging smoke
+`packaging/android/host-assets-smoke.sh`; device/emulator
+`packaging/android/sideload-smoke.sh --apk …`. Visual pad/menu/LOADSCRN
+confirmation stays manual — see the automated table in
+[`packaging/android/README.md`](packaging/android/README.md).
+
 ### Action Replay movies
 
 The record button in Action Replay saves the replay as a QuickTime movie,

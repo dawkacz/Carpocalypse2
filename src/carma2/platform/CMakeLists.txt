@@ -185,6 +185,11 @@ if(NOT CARPOCALYPSE2_MATCHING)
         # OBJ exports; Blender itself is not needed.
         add_test(NAME vehicle_asset_tests
                  COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_body_assets.py")
+        # Android APK gameplay asset contract (LOADSCRN, manifest DATA/-only paths, host extract
+        # simulation). No device/emulator/retail data; packaging/android/host-assets-smoke.sh covers
+        # the slower full prepare-android-assets path.
+        add_test(NAME android_apk_assets_tests
+                 COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/../tests/android_apk_assets_tests.py")
     endif()
     # Shared assertion helpers and runner for every c2_*_tests executable (tests/test_harness.h).
     add_library(c2_test_harness STATIC ../tests/test_harness.c)

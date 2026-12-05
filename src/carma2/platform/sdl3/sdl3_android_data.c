@@ -18,6 +18,7 @@
  */
 
 #include "sdl3_android_data.h"
+#include "sdl3_android_data_layout.h"
 
 #include <SDL3/SDL.h>
 
@@ -25,12 +26,6 @@
 
 #include <stdio.h>
 #include <string.h>
-
-/* Asset paths written by packaging/prepare-android-assets.sh */
-#define C2_APK_MANIFEST_NAME "C2_APK_DATA_MANIFEST.txt"
-#define C2_APK_STAMP_ASSET "C2_APK_DATA_STAMP.txt"
-#define C2_APK_STAMP_FILE "DATA/.c2_apk_testdata"
-#define C2_APK_EXTRACT_DIR "_c2_apk_extracting"
 
 /**
  * Return 1 if a DATA directory (any letter case) exists in cwd.
@@ -167,31 +162,6 @@ static void carpocalypse2_RemoveTree(const char *path) {
  * Stages under _c2_apk_extracting/ then renames to DATA/ so a crashed mid-copy
  * cannot leave a half tree that would block the next launch.
  */
-/** Advance through NUL-terminated manifest text one line at a time. */
-static char *carpocalypse2_NextManifestLine(char **cursor) {
-    char *start;
-    char *p;
-
-    if (cursor == NULL || *cursor == NULL || **cursor == '\0') {
-        return NULL;
-    }
-    start = *cursor;
-    p = start;
-    while (*p != '\0' && *p != '\n' && *p != '\r') {
-        p++;
-    }
-    if (*p == '\r') {
-        *p++ = '\0';
-    }
-    if (*p == '\n') {
-        *p++ = '\0';
-    } else if (*p != '\0') {
-        *p = '\0';
-    }
-    *cursor = p;
-    return start;
-}
-
 static int carpocalypse2_ExtractBundledData(void) {
     size_t manifest_size = 0;
     char *manifest;
@@ -228,14 +198,12 @@ static int carpocalypse2_ExtractBundledData(void) {
     }
 
     cursor = manifest;
-    while ((line = carpocalypse2_NextManifestLine(&cursor)) != NULL) {
-        while (*line == ' ' || *line == '\t') {
-            line++;
-        }
-        if (*line == '\0' || *line == '#') {
+    while ((line = C2ApkNextManifestLine(&cursor)) != NULL) {
+        line = C2ApkTrimManifestLine(line);
+        if (C2ApkManifestLineIsSkippable(line)) {
             continue;
         }
-        if (SDL_strncmp(line, "DATA/", 5) != 0) {
+        if (!C2ApkManifestLineIsDataPath(line)) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
                 "bundled DATA: manifest path must start with DATA/: '%s'", line);
             SDL_free(manifest);
