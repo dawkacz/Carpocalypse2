@@ -335,7 +335,9 @@ How the engine reads them (`ReadMechanics`, `CalcEngineForce`, `CalcForce`):
   stem spun its wheels in first gear to about 100 km/h, and on paper top gear would have run far past the
   red line (194 to 313 km/h). The tuned power follows the launch target instead, and the traction
   multiplier keeps first gear's peak drive at 85% of the rear grip, so the box changes up and the power
-  shows. Top speed is now below or near the red line.
+  shows. The model's top speed is now within 20% of the red line (the off-roader, lorry and loader, whose
+  launch targets are high for their red lines, run past it; the rev limit caps them in the game). The
+  multiplier also adds brake grip: the cars now stop at 1.4 to 1.9 g (the brakes were not tuned).
 - **Turning.** `turn` is a radius in model units: full lock is the path curvature `1 / (turn * 6.9 m)`.
   It used to be 6 (a 41 m radius, wider than the 27.6 m hairpin); it is now `2 * wheelbase`, a 30 degree
   lock (6.1 m for a car, 11.5 m for the lorry).
@@ -345,15 +347,18 @@ DATA tree with no opponents, puts the stem's mechanics into the player's car fil
 test-drive autopilot (`C2_TESTDRIVE`, `src/carma2/common/testdrive.c`, off unless the variable is set) drive
 while it logs telemetry (`C2_TELEMETRY`). `launch` is full throttle down the start straight holding the
 heading, then full brakes. `circle` is full left lock from the right-hand kerb with the speed ramped up
-until the car slides off its circle. Each round it scales tan(friction angle) by the lateral-g error, scales
-the power by the launch error, and sizes the traction multiplier from the measured rear grip:
+until the car slides off its circle. Each round it scales tan(friction angle) by the lateral-g error (damped:
+`GRIP_GAIN`), scales the power by the launch error once the wheels no longer spin through the launch, and
+sizes the traction multiplier from the measured rear grip. The skid pad reads 5 to 15% differently from run
+to run (the front lets go at a slightly different speed), so it writes the measured round nearest the
+targets with first gear inside the grip, not the last one:
 
 ```sh
 python3 scripts/testdata/tools/autotune_handling.py --game build/carpocalypse2 --fresh --write
 ```
 
 It needs a built SDL3 binary, `xvfb-run` and Mesa (it uses the GL renderer at 320x240; llvmpipe is fine).
-A run takes about 30 s, mostly start-up, and the whole tuning about 15 minutes with the default three jobs
+A run takes about 30 s, mostly start-up, and the whole tuning (six rounds) about 50 minutes with the default three jobs
 (leave the machine otherwise idle: a stalled frame spoils a trace, which the tuner then runs again).
 `--measure-only` prints the current values' measurements, `--vehicles` limits it to some stems and
 `--fresh` starts the power from the model's guess. The printed `a20-25` column compares the measured 20

@@ -4,7 +4,7 @@
 Usage::
 
     python3 scripts/testdata/tools/autotune_handling.py --game build/carpocalypse2 \\
-        [--work DIR] [--jobs 3] [--vehicles TESTCAR,LORRY] [--iterations 3] \\
+        [--work DIR] [--jobs 3] [--vehicles TESTCAR,LORRY] [--iterations 5] \\
         [--fresh] [--measure-only] [--write]
 
 Only the vehicle data is tuned; the engine is used as it is. What it does:
@@ -33,10 +33,11 @@ Only the vehicle data is tuned; the engine is used as it is. What it does:
 4. Updates each vehicle toward its class targets (``HANDLING_CLASSES`` in
    ``specs.py``):
 
-   * friction angles: tan(angle) scales with the lateral-g error (grip is
-     proportional to tan(angle) in ReadMechanics);
-   * power (``accel``): the launch is engine-limited, so the drive part of
-     the launch acceleration scales to the target;
+   * friction angles: tan(angle) scales with the lateral-g error, damped by
+     ``GRIP_GAIN`` (grip is proportional to tan(angle) in ReadMechanics);
+   * power (``accel``): once the rear wheels no longer spin through the
+     launch, it is engine-limited, so the drive part of the launch
+     acceleration scales to the target;
    * traction multiplier: first gear's peak drive (accel * gears) must stay
      under the rear tyres' grip. The engine's traction control does not bring
      slipping wheels back under it, and the box does not change up while they
@@ -44,7 +45,9 @@ Only the vehicle data is tuned; the engine is used as it is. What it does:
      first. The multiplier puts that drive at ``TRACTION_MARGIN`` of the
      measured rear grip.
 
-   Repeats ``--iterations`` times, then measures the result once more.
+   Repeats ``--iterations`` times, then measures the result once more, and
+   keeps the measured round nearest the targets (``best_iteration``): the
+   skid pad reads 5 to 15% differently from run to run.
    ``--fresh`` starts the power from the model's guess for the launch target
    instead of the stem's current value.
 
@@ -540,7 +543,7 @@ def main(argv=None):
     ap.add_argument("--work", help="work directory (default: a temporary one, deleted afterwards)")
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--vehicles", help="comma-separated stems (default: all)")
-    ap.add_argument("--iterations", type=int, default=3)
+    ap.add_argument("--iterations", type=int, default=5)
     ap.add_argument("--measure-only", action="store_true", help="measure the current values only")
     ap.add_argument("--write", action="store_true", help="rewrite vehicles/handling.py")
     ap.add_argument("--fresh", action="store_true",
