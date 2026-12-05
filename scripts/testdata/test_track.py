@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import make_boot_data  # noqa: E402
 import track  # noqa: E402
+import track.surface as surface  # noqa: E402
 
 LAY = track.LAYOUT
 
@@ -347,6 +348,174 @@ class GroundMaterialTests(unittest.TestCase):
         rejoin = track.BYPASS.points[-1]
         self.assertEqual(self.tile(rejoin[0] - 1.0, rejoin[1]), "ROAD.MAT")
         self.assertEqual(self.tile(rejoin[0] - 2.0, rejoin[1]), "ROAD.MAT")
+
+
+def _point_in_tri(px, pz, a, b, c):
+    """True when (px, pz) is inside triangle a,b,c in the x/z plane (edges count)."""
+    den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+    if abs(den) < 1e-14:
+        return False
+    u = ((b[1] - c[1]) * (px - c[0]) + (c[0] - b[0]) * (pz - c[1])) / den
+    v = ((c[1] - a[1]) * (px - c[0]) + (a[0] - c[0]) * (pz - c[1])) / den
+    return u >= -1e-5 and v >= -1e-5 and (u + v) <= 1.0 + 1e-5
+
+
+def _face_normal_y(mesh, face):
+    """Y component of (b - a) cross (c - a). Positive means the face points up."""
+    a, b, c = (mesh.vertices[i] for i in face)
+    return (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2])
+
+
+class SurfaceMeshTests(unittest.TestCase):
+    """Road and pavement are arched ribbons, not painted half-unit squares.
+
+    The logical material query (``ground_material``) is unchanged so the
+    minimap and the older tile tests stay put. These checks look at the
+    mesh the race actually draws.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.mesh = make_boot_data.track_mesh()
+        cls.buckets = {}
+        cell = 2.0
+        for fi, face in enumerate(cls.mesh.faces):
+            vs = [cls.mesh.vertices[i] for i in face]
+            cx = sum(v[0] for v in vs) / 3.0
+            cz = sum(v[2] for v in vs) / 3.0
+            cls.buckets.setdefault((int(math.floor(cx / cell)), int(math.floor(cz / cell))), []).append(fi)
+        cls.cell = cell
+
+    def _material(self, fi):
+        return self.mesh.materials[self.mesh.face_materials[fi] - 1]
+
+    def _faces_at(self, x, z):
+        """Face indices whose triangle contains (x, z), searched around that cell."""
+        cx, cz = int(math.floor(x / self.cell)), int(math.floor(z / self.cell))
+        found = []
+        for gx in range(cx - 2, cx + 3):
+            for gz in range(cz - 2, cz + 3):
+                for fi in self.buckets.get((gx, gz), ()):
+                    a, b, c = (self.mesh.vertices[i] for i in self.mesh.faces[fi])
+                    if _point_in_tri(x, z, (a[0], a[2]), (b[0], b[2]), (c[0], c[2])):
+                        found.append(fi)
+        return found
+
+    def _top_material(self, x, z):
+        """Material of the highest face covering (x, z), or None."""
+        best, best_y = None, -1e9
+        for fi in self._faces_at(x, z):
+            vs = [self.mesh.vertices[i] for i in self.mesh.faces[fi]]
+            y = sum(v[1] for v in vs) / 3.0
+            if y > best_y:
+                best, best_y = self._material(fi), y
+        return best
+
+    def test_ribbon_faces_point_up(self):
+        ribbon = [fi for fi in range(len(self.mesh.faces)) if self._material(fi) in surface.RIBBON_MATERIALS]
+        self.assertGreater(len(ribbon), 100)
+        for fi in ribbon:
+            self.assertGreater(_face_normal_y(self.mesh, self.mesh.faces[fi]), 0.0)
+            for i in self.mesh.faces[fi]:
+                self.assertAlmostEqual(self.mesh.vertices[i][1], surface.SURFACE_LIFT, places=4)
+
+    def test_centreline_is_road_or_finish_with_no_holes(self):
+        for road in (track.MAIN, track.BYPASS):
+            step = 2.0
+            n = int(road.length / step)
+            for k in range(n + 1):
+                s = min(road.length, step * k)
+                x, z = road.point_at(s)
+                mat = self._top_material(x, z)
+                self.assertIn(mat, ("ROAD.MAT", "FINISH.MAT", "KERBWHT.MAT"), (road is track.BYPASS, s, x, z))
+
+    def test_start_straight_kerbs_are_striped_arcs(self):
+        # Heading -z on x = -22: right is +x. Pavement centre is 1.5 off the line.
+        seen = set()
+        for z in [i * 0.5 for i in range(-16, 4)]:
+            mat = self._top_material(-22.0 + 1.5, z)
+            self.assertIn(mat, ("KERBRED.MAT", "KERBWHT.MAT"), z)
+            seen.add(mat)
+        self.assertEqual(seen, {"KERBRED.MAT", "KERBWHT.MAT"})
+
+    def test_hairpin_outer_edge_follows_the_arc(self):
+        """Outer pavement vertices on the tightest bend sit on the arc, not the half-unit grid.
+
+        Checked at the ribbon's own sample distances, so the match is the vertex
+        the mesher emitted rather than a point halfway along a chord.
+        """
+        bend = max(track.MAIN.bends, key=lambda b: (b[1] - b[0]) if abs(b[2] - 4.0) < 1e-6 else -1.0)
+        s0, s1, radius, turn = bend
+        # Outside the turn is the side away from the centre of curvature.
+        outer = -turn * track.REACH
+        kerb_vs = []
+        for fi, face in enumerate(self.mesh.faces):
+            if self._material(fi) not in ("KERBRED.MAT", "KERBWHT.MAT"):
+                continue
+            kerb_vs.extend(self.mesh.vertices[i] for i in face)
+        n = max(2, int(math.ceil(track.MAIN.length / surface.SAMPLE_SPACING)))
+        inside = [track.MAIN.length * k / n for k in range(n + 1)
+                  if s0 + 0.2 * (s1 - s0) <= track.MAIN.length * k / n <= s1 - 0.2 * (s1 - s0)]
+        self.assertGreaterEqual(len(inside), 5)
+        picked = [inside[int(i * (len(inside) - 1) / 4)] for i in range(5)]
+        off_grid = 0
+        for s in picked:
+            x, z = track.MAIN.offset_at(s, outer)
+            tx, tz = track.MAIN.tangent_at(s)
+            # Centre of curvature sits ``radius`` to the right of a right turn
+            # (turn +1). Right of heading (tx, tz) is (-tz, tx).
+            px, pz = track.MAIN.point_at(s)
+            cx = px + turn * (-tz) * radius
+            cz = pz + turn * tx * radius
+            nearest = min(kerb_vs, key=lambda v: (v[0] - x) ** 2 + (v[2] - z) ** 2)
+            self.assertLess(math.hypot(nearest[0] - x, nearest[2] - z), 0.02)
+            self.assertAlmostEqual(math.hypot(nearest[0] - cx, nearest[2] - cz), radius + track.REACH, delta=0.05)
+            # A painted tile only has vertices on the 0.5 lattice.
+            if abs(nearest[0] * 2 - round(nearest[0] * 2)) > 1e-3 or abs(nearest[2] * 2 - round(nearest[2] * 2)) > 1e-3:
+                off_grid += 1
+        self.assertGreaterEqual(off_grid, 4)
+
+    def test_shortcut_mouth_stays_road(self):
+        rejoin = track.BYPASS.points[-1]
+        for dx in (1.0, 2.0):
+            mat = self._top_material(rejoin[0] - dx, rejoin[1])
+            self.assertEqual(mat, "ROAD.MAT", dx)
+
+    def test_finish_band_is_checkered_on_the_mesh(self):
+        s = track.FINISH_S - 0.25
+        finish = self._top_material(*track.MAIN.offset_at(s, -0.75))
+        white = self._top_material(*track.MAIN.offset_at(s, -0.25))
+        self.assertEqual(finish, "FINISH.MAT")
+        self.assertEqual(white, "KERBWHT.MAT")
+
+    def test_pavement_has_no_holes(self):
+        """Carriageway and kerb samples have a ribbon face, never open ground."""
+        for road in (track.MAIN, track.BYPASS):
+            step = 1.0
+            n = int(road.length / step)
+            for k in range(n + 1):
+                s = min(road.length, step * k)
+                for lat in (-1.5, -0.5, 0.0, 0.5, 1.5):
+                    x, z = road.offset_at(s, lat)
+                    mat = self._top_material(x, z)
+                    self.assertIn(
+                        mat, surface.RIBBON_MATERIALS,
+                        "gap at s=%.1f lat=%.1f (%.2f, %.2f): %s" % (s, lat, x, z, mat),
+                    )
+
+    def test_verge_past_the_arc_is_grass(self):
+        # Just outside the pavement on the start straight, and the infield.
+        self.assertIn(self._top_material(-22.0 - track.REACH - 0.45, -10.0), ("GRASS.MAT", "GRASS2.MAT"))
+        self.assertIn(self._top_material(-10.0, 8.0), ("GRASS.MAT", "GRASS2.MAT"))
+
+    def test_perimeter_and_scenery_still_in_the_mesh(self):
+        mats = set()
+        for fi in range(len(self.mesh.faces)):
+            mats.add(self._material(fi))
+        self.assertIn("CLIFF.MAT", mats)
+        self.assertIn("ROOF.MAT", mats)
+        self.assertIn("PINE.MAT", mats)
+        self.assertIn("SHOPWALL.MAT", mats)
 
 
 class GeneratedFilesTests(unittest.TestCase):
