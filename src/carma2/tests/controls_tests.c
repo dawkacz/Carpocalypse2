@@ -529,8 +529,14 @@ static void test_touch_layout_hit_regions(void) {
     ExpectInt("steer pad", (int)C2TouchHitTest(&layout, layout.steer_cx, layout.steer_cy), (int)kC2_touch_pad_steer);
     ExpectInt("accel pad", (int)C2TouchHitTest(&layout, layout.accel_cx, layout.accel_cy), (int)kC2_touch_pad_accel);
     ExpectInt("brake pad", (int)C2TouchHitTest(&layout, layout.brake_cx, layout.brake_cy), (int)kC2_touch_pad_brake);
+    ExpectInt("reverse pad", (int)C2TouchHitTest(&layout, layout.reverse_cx, layout.reverse_cy),
+        (int)kC2_touch_pad_reverse);
     ExpectInt("camera pad", (int)C2TouchHitTest(&layout, layout.camera_cx, layout.camera_cy), (int)kC2_touch_pad_camera);
     ExpectInt("pause pad", (int)C2TouchHitTest(&layout, layout.pause_cx, layout.pause_cy), (int)kC2_touch_pad_pause);
+    ExpectInt("repair pad", (int)C2TouchHitTest(&layout, layout.repair_cx, layout.repair_cy),
+        (int)kC2_touch_pad_repair);
+    ExpectInt("reset pad", (int)C2TouchHitTest(&layout, layout.reset_cx, layout.reset_cy),
+        (int)kC2_touch_pad_reset);
 
     C2TouchSteerFromOffset(-layout.steer_r, 0.f, layout.steer_r, layout.steer_deadzone, &left, &right);
     ExpectInt("full left stick", left, 1);
@@ -587,6 +593,8 @@ static void test_touch_codes_for_pad(void) {
     mapping[C2_TOUCH_SLOT_ACCEL] = 72;
     mapping[C2_TOUCH_SLOT_DEC] = 73;
     mapping[C2_TOUCH_SLOT_HANDBRAKE] = 106;
+    mapping[C2_TOUCH_SLOT_REPAIR] = 45;
+    mapping[C2_TOUCH_SLOT_RECOVER] = 60;
     mapping[C2_TOUCH_SLOT_CAMERA] = 23;
 
     n = 8;
@@ -599,6 +607,30 @@ static void test_touch_codes_for_pad(void) {
     ExpectInt("brake two codes", n, 2);
     ExpectInt("brake -> dec", codes[0], 73);
     ExpectInt("brake -> handbrake", codes[1], 106);
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_reverse, mapping, 77, codes, &n);
+    ExpectInt("reverse one code", n, 1);
+    ExpectInt("reverse -> DEC only (no handbrake)", codes[0], 73);
+
+    n = 8;
+    C2TouchReverseDriveCodes(-1, mapping, 77, codes, &n);
+    ExpectInt("reverse in R uses accel", n, 1);
+    ExpectInt("reverse in R -> KEYMAP accel", codes[0], 72);
+    n = 8;
+    C2TouchReverseDriveCodes(1, mapping, 77, codes, &n);
+    ExpectInt("reverse in F uses DEC", n, 1);
+    ExpectInt("reverse in F -> DEC", codes[0], 73);
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_repair, mapping, 77, codes, &n);
+    ExpectInt("repair one code", n, 1);
+    ExpectInt("repair -> KEYMAP repair", codes[0], 45);
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_reset, mapping, 77, codes, &n);
+    ExpectInt("reset one code", n, 1);
+    ExpectInt("reset -> KEYMAP recover", codes[0], 60);
 
     n = 8;
     C2TouchCodesForPad(kC2_touch_pad_camera, mapping, 77, codes, &n);
@@ -654,8 +686,11 @@ static void test_touch_race_pads_exclusive(void) {
         kC2_touch_pad_steer,
         kC2_touch_pad_accel,
         kC2_touch_pad_brake,
+        kC2_touch_pad_reverse,
         kC2_touch_pad_camera,
         kC2_touch_pad_pause,
+        kC2_touch_pad_repair,
+        kC2_touch_pad_reset,
     };
     size_t i;
 
@@ -663,7 +698,51 @@ static void test_touch_race_pads_exclusive(void) {
         ExpectInt("race pad not pointer", C2TouchShouldDriveMenuPointer(1, pads[i]), 0);
         ExpectInt("menu pad still pointer", C2TouchShouldDriveMenuPointer(0, pads[i]), 1);
     }
-    ExpectInt("pointer enum is not a race pad hit", (int)kC2_touch_pad_pointer > (int)kC2_touch_pad_pause, 1);
+    ExpectInt("pointer enum is not a race pad hit", (int)kC2_touch_pad_pointer > (int)kC2_touch_pad_reset, 1);
+}
+
+/*
+ * Invariant: on a wide window, a finger on the drawn pad (UI-rect space) hits,
+ * while treating layout X as raw window-normalised (pre-fix bug) misses after
+ * pillarbox mapping — matching C2_WIDESCREEN overlay vs finger coordinate space.
+ */
+static void test_touch_widescreen_hitbox_mapping(void) {
+    tC2_touch_layout layout;
+    float ux = 0.f;
+    float uy = 0.f;
+    int ui_w = 0;
+    int ui_h = 0;
+    float win_nx;
+    float reach_x;
+    tC2_touch_pad pad;
+
+    C2TouchDefaultLayout(&layout);
+
+    /* 1920x1080 → UI rect is 1440x1080 centred (pillarbox x=240). */
+    C2TouchWindowNormToUiNorm(0.5f, 0.5f, 1920, 1080, &ux, &uy, &ui_w, &ui_h);
+    ExpectInt("wide UI width", ui_w, 1440);
+    ExpectInt("wide UI height", ui_h, 1080);
+    ExpectTrue("centre maps near UI mid-x", ux > 0.49f && ux < 0.51f);
+    ExpectTrue("centre maps near UI mid-y", uy > 0.49f && uy < 0.51f);
+
+    /* Finger on the accel pad centre in UI space, converted back to window norm. */
+    win_nx = (240.f + layout.accel_cx * 1440.f) / 1920.f;
+    C2TouchWindowNormToUiNorm(win_nx, layout.accel_cy, 1920, 1080, &ux, &uy, &ui_w, &ui_h);
+    pad = C2TouchHitTestDrawn(&layout, ux, uy, ui_w, ui_h);
+    ExpectInt("wide mapped accel hits", (int)pad, (int)kC2_touch_pad_accel);
+
+    /* Old bug: treat layout cx as window-normalised X. After UI mapping that
+     * sample sits past the drawn circle (right of the 4:3 pillarbox content). */
+    C2TouchWindowNormToUiNorm(layout.accel_cx, layout.accel_cy, 1920, 1080, &ux, &uy, &ui_w, &ui_h);
+    pad = C2TouchHitTestDrawn(&layout, ux, uy, ui_w, ui_h);
+    ExpectInt("unmapped window-norm accel misses after UI map", (int)pad, (int)kC2_touch_pad_none);
+
+    /* Drawn-space radius on 4:3: horizontal norm reach is r * min/w = r * 0.75. */
+    reach_x = layout.accel_r * (480.f / 640.f);
+    pad = C2TouchHitTestDrawn(&layout, layout.accel_cx + reach_x * 0.99f, layout.accel_cy, 640, 480);
+    ExpectInt("4:3 drawn edge still hits", (int)pad, (int)kC2_touch_pad_accel);
+    pad = C2TouchHitTestDrawn(&layout, layout.accel_cx + reach_x + 0.002f, layout.accel_cy, 640, 480);
+    ExpectInt("4:3 beyond drawn radius misses", (int)pad, (int)kC2_touch_pad_none);
 }
 
 /* Invariant: out-of-range KEYMAP codes and steer pads emit nothing; truncated buffers still fill. */
@@ -830,6 +909,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(touch_codes_for_pad),
     C2_TEST(touch_pad_edges_and_priority),
     C2_TEST(touch_race_pads_exclusive),
+    C2_TEST(touch_widescreen_hitbox_mapping),
     C2_TEST(touch_codes_reject_invalid),
     C2_TEST(android_launch_window_policy),
     C2_TEST(android_menu_vs_race_aspect),

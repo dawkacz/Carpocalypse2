@@ -97,20 +97,28 @@ unreliable on real ES 3.0 contexts).
    (some Android 11+ devices block this path; retail importer is planned).
 6. Relaunch: menus map touch onto the mouse/click path (tap to activate,
    drag for sliders). During a race, on-screen virtual pads (SDL3 glue under
-   `platform/sdl3/`) map steer/accel/brake / optional camera/pause onto
-   `KEYMAP_*.TXT` keyboard slots; centre taps still drive the pointer.
-   Disable with `C2_TOUCH_CONTROLS=0`. A physical gamepad still works.
+   `platform/sdl3/`) map steer/accel/brake/reverse/repair/reset (recover)
+   plus camera/pause onto `KEYMAP_*.TXT` slots; hitboxes match the drawn
+   4:3 overlay circles (not raw window coords under `C2_WIDESCREEN`).
+   Centre taps still drive the pointer. Disable with `C2_TOUCH_CONTROLS=0`.
+   A physical gamepad still works.
 7. Confirm landscape lock at the device native resolution (immersive
    fullscreen — no portrait letterbox of the whole app). Race/gameplay may
    fill the wide aspect; frontend menus must stay 4:3 (pillar/letterboxed,
    not stretched). Uninstalling is required before switching between
    debug-signed and release-signed builds (saves are wiped).
+8. Perf smoke (Android 15/16): after first-run DATA extract finishes, race
+   should stay playable without multi-second freezes. Cheap stalls fixed in
+   platform glue — no FUSE casefix walk on missing probes (opt-in with
+   `CARPOCALYPSE2_CASEFIX=1`), default present cap 60fps (`C2_TEST_FPS`),
+   MAILBOX swapchain when supported. First-run extract I/O is still heavy
+   once; mid-race freezes that recover are the regression to watch.
 
 ### Automated checks (no retail data)
 
 | Layer | Command | What it covers |
 |-------|---------|----------------|
-| C unit (ctest) | `c2_controls_tests` | Race pad hit regions / KEYMAP codes, menu pointer policy, APK manifest line parsing (`sdl3_touch_layout.h`, `sdl3_android_data_layout.h`) |
+| C unit (ctest) | `c2_controls_tests` | Race pad hit regions / KEYMAP codes (incl. reverse/repair/reset + widescreen UI hit mapping), menu pointer policy, APK manifest line parsing (`sdl3_touch_layout.h`, `sdl3_android_data_layout.h`) |
 | Python (ctest) | `android_apk_assets_tests` | LOADSCRN under every graf tree, manifest DATA/-only paths, host extract simulation (stage → `DATA/`, no overwrite) |
 | Host packaging | `packaging/android/host-assets-smoke.sh` | Full `prepare-android-assets.sh` (~tens of seconds) + LOADSCRN in manifest + extract simulation |
 | Device / emulator | `packaging/android/sideload-smoke.sh --apk path/to.apk` | `adb install`, launch, best-effort `DATA/` + LOADSCRN + logcat probe |

@@ -4,7 +4,15 @@
 /*
  * Pure layout / hit-test helpers for Android virtual controls.
  * No SDL or game globals: safe to include from unit tests.
+ *
+ * Pad centres/radii are fractions of the 4:3 UI presentation rect (the same
+ * space the race overlay is drawn into). On wide / C2_WIDESCREEN windows the
+ * world may fill the native aspect, but the CPU overlay stays pillarboxed —
+ * finger samples must be mapped through that UI rect before hit-testing, and
+ * radius checks use the same min(w,h) pixel rule as the overlay draw.
  */
+
+#include "sdl3_android_display.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -13,11 +21,17 @@ extern "C" {
 /* Control-mapping slots PollCarControls / CheckToggles already read. */
 enum {
     C2_TOUCH_SLOT_PAUSE = 0,
+    C2_TOUCH_SLOT_REPAIR = 45,
+    C2_TOUCH_SLOT_COCKPIT = 46,
     C2_TOUCH_SLOT_LEFT = 47,
     C2_TOUCH_SLOT_RIGHT = 48,
     C2_TOUCH_SLOT_ACCEL = 49,
     C2_TOUCH_SLOT_DEC = 50,
     C2_TOUCH_SLOT_HANDBRAKE = 54,
+    /* "Wheel Spin" / change_down in KEYMAP / joystick action tables. */
+    C2_TOUCH_SLOT_GEAR_DOWN = 56,
+    /* Recover / reset car — SetRecovery toggle (gToggle_array key 0x3c). */
+    C2_TOUCH_SLOT_RECOVER = 60,
     C2_TOUCH_SLOT_CAMERA = 0x48,
     C2_TOUCH_ENGINE_ESCAPE = 63
 };
@@ -29,6 +43,9 @@ typedef enum tC2_touch_pad {
     kC2_touch_pad_brake,
     kC2_touch_pad_camera,
     kC2_touch_pad_pause,
+    kC2_touch_pad_reverse,
+    kC2_touch_pad_repair,
+    kC2_touch_pad_reset,
     /* Finger driving the front-end mouse path (not a race pad). */
     kC2_touch_pad_pointer
 } tC2_touch_pad;
@@ -37,8 +54,11 @@ typedef struct tC2_touch_layout {
     float steer_cx, steer_cy, steer_r;
     float accel_cx, accel_cy, accel_r;
     float brake_cx, brake_cy, brake_r;
+    float reverse_cx, reverse_cy, reverse_r;
     float camera_cx, camera_cy, camera_r;
     float pause_cx, pause_cy, pause_r;
+    float repair_cx, repair_cy, repair_r;
+    float reset_cx, reset_cy, reset_r;
     float steer_deadzone;
 } tC2_touch_layout;
 
@@ -55,12 +75,22 @@ static inline void C2TouchDefaultLayout(tC2_touch_layout* out) {
     out->brake_cx = 0.86f;
     out->brake_cy = 0.80f;
     out->brake_r = 0.09f;
+    /* Left of the brake stack: DEC without handbrake (see C2TouchCodesForPad). */
+    out->reverse_cx = 0.72f;
+    out->reverse_cy = 0.80f;
+    out->reverse_r = 0.07f;
     out->camera_cx = 0.92f;
     out->camera_cy = 0.10f;
     out->camera_r = 0.055f;
     out->pause_cx = 0.08f;
     out->pause_cy = 0.10f;
     out->pause_r = 0.055f;
+    out->repair_cx = 0.20f;
+    out->repair_cy = 0.10f;
+    out->repair_r = 0.055f;
+    out->reset_cx = 0.32f;
+    out->reset_cy = 0.10f;
+    out->reset_r = 0.055f;
     out->steer_deadzone = 0.28f;
 }
 
@@ -70,33 +100,62 @@ static inline float C2TouchDist2(float ax, float ay, float bx, float by) {
     return dx * dx + dy * dy;
 }
 
-static inline tC2_touch_pad C2TouchHitTest(const tC2_touch_layout* layout, float x, float y) {
-    float r2;
+/*
+ * Hit-test in the same pixel space the overlay draws circles into:
+ *   centre = (cx * buf_w, cy * buf_h), radius = r * min(buf_w, buf_h).
+ * lx/ly are normalised coords inside that buffer / UI rect ([0,1] across it).
+ * Prefer this over C2TouchHitTest whenever the presentation aspect is known.
+ */
+static inline tC2_touch_pad C2TouchHitTestDrawn(const tC2_touch_layout* layout, float lx, float ly,
+    int buf_w, int buf_h) {
+    float min_s;
+    float px;
+    float py;
+    float r_px;
+    float dx;
+    float dy;
 
     if (layout == 0) {
         return kC2_touch_pad_none;
     }
-    r2 = layout->steer_r * layout->steer_r;
-    if (C2TouchDist2(x, y, layout->steer_cx, layout->steer_cy) <= r2) {
-        return kC2_touch_pad_steer;
+    if (buf_w < 1) {
+        buf_w = 1;
     }
-    r2 = layout->accel_r * layout->accel_r;
-    if (C2TouchDist2(x, y, layout->accel_cx, layout->accel_cy) <= r2) {
-        return kC2_touch_pad_accel;
+    if (buf_h < 1) {
+        buf_h = 1;
     }
-    r2 = layout->brake_r * layout->brake_r;
-    if (C2TouchDist2(x, y, layout->brake_cx, layout->brake_cy) <= r2) {
-        return kC2_touch_pad_brake;
-    }
-    r2 = layout->camera_r * layout->camera_r;
-    if (C2TouchDist2(x, y, layout->camera_cx, layout->camera_cy) <= r2) {
-        return kC2_touch_pad_camera;
-    }
-    r2 = layout->pause_r * layout->pause_r;
-    if (C2TouchDist2(x, y, layout->pause_cx, layout->pause_cy) <= r2) {
-        return kC2_touch_pad_pause;
-    }
+    min_s = (float)((buf_w < buf_h) ? buf_w : buf_h);
+    px = lx * (float)buf_w;
+    py = ly * (float)buf_h;
+
+#define C2_TOUCH_HIT_PAD(pad, cx, cy, r) \
+    do { \
+        r_px = (r) * min_s; \
+        dx = px - (cx) * (float)buf_w; \
+        dy = py - (cy) * (float)buf_h; \
+        if (dx * dx + dy * dy <= r_px * r_px) { \
+            return (pad); \
+        } \
+    } while (0)
+
+    C2_TOUCH_HIT_PAD(kC2_touch_pad_steer, layout->steer_cx, layout->steer_cy, layout->steer_r);
+    C2_TOUCH_HIT_PAD(kC2_touch_pad_accel, layout->accel_cx, layout->accel_cy, layout->accel_r);
+    C2_TOUCH_HIT_PAD(kC2_touch_pad_brake, layout->brake_cx, layout->brake_cy, layout->brake_r);
+    C2_TOUCH_HIT_PAD(kC2_touch_pad_reverse, layout->reverse_cx, layout->reverse_cy, layout->reverse_r);
+    C2_TOUCH_HIT_PAD(kC2_touch_pad_camera, layout->camera_cx, layout->camera_cy, layout->camera_r);
+    C2_TOUCH_HIT_PAD(kC2_touch_pad_pause, layout->pause_cx, layout->pause_cy, layout->pause_r);
+    C2_TOUCH_HIT_PAD(kC2_touch_pad_repair, layout->repair_cx, layout->repair_cy, layout->repair_r);
+    C2_TOUCH_HIT_PAD(kC2_touch_pad_reset, layout->reset_cx, layout->reset_cy, layout->reset_r);
+#undef C2_TOUCH_HIT_PAD
     return kC2_touch_pad_none;
+}
+
+/*
+ * Legacy norm-space circle test (assumes square aspect). Prefer
+ * C2TouchHitTestDrawn with the UI / back-buffer size on real devices.
+ */
+static inline tC2_touch_pad C2TouchHitTest(const tC2_touch_layout* layout, float x, float y) {
+    return C2TouchHitTestDrawn(layout, x, y, 1000, 1000);
 }
 
 static inline void C2TouchSteerFromOffset(float dx, float dy, float radius, float deadzone,
@@ -136,8 +195,14 @@ static inline void C2TouchSteerFromOffset(float dx, float dy, float radius, floa
 /*
  * Resolve which engine key codes a pad press should set, given a KEYMAP-style
  * gKey_mapping table. Writes up to *inout_count codes into out_codes.
- * Invariant: brake presses both DEC and HANDBRAKE; pause presses the pause
- * slot plus Escape (63) for PDKeyDown(63) menu cancel.
+ *
+ * Invariants:
+ * - brake presses both DEC and HANDBRAKE (hard stop);
+ * - reverse presses DEC only (no handbrake) so N→backwards→R and the low-speed
+ *   gear-sign flip can engage R; callers already in R should prefer ACCEL
+ *   (see C2TouchReverseDriveCodes);
+ * - repair / reset map to KEYMAP repair (45) and recover (60);
+ * - pause presses the pause slot plus Escape (63) for PDKeyDown(63) menu cancel.
  */
 static inline void C2TouchCodesForPad(tC2_touch_pad pad, const int* key_mapping, int mapping_count,
     int* out_codes, int* inout_count) {
@@ -178,6 +243,10 @@ static inline void C2TouchCodesForPad(tC2_touch_pad pad, const int* key_mapping,
         C2_TOUCH_PUSH_SLOT(C2_TOUCH_SLOT_DEC);
         C2_TOUCH_PUSH_SLOT(C2_TOUCH_SLOT_HANDBRAKE);
         break;
+    case kC2_touch_pad_reverse:
+        /* DEC without handbrake: CalcEngineForce can flip 1↔R or set backwards in N. */
+        C2_TOUCH_PUSH_SLOT(C2_TOUCH_SLOT_DEC);
+        break;
     case kC2_touch_pad_camera:
         C2_TOUCH_PUSH_SLOT(C2_TOUCH_SLOT_CAMERA);
         break;
@@ -187,11 +256,31 @@ static inline void C2TouchCodesForPad(tC2_touch_pad pad, const int* key_mapping,
             out_codes[n++] = C2_TOUCH_ENGINE_ESCAPE;
         }
         break;
+    case kC2_touch_pad_repair:
+        C2_TOUCH_PUSH_SLOT(C2_TOUCH_SLOT_REPAIR);
+        break;
+    case kC2_touch_pad_reset:
+        C2_TOUCH_PUSH_SLOT(C2_TOUCH_SLOT_RECOVER);
+        break;
     default:
         break;
     }
 #undef C2_TOUCH_PUSH_SLOT
     *inout_count = n;
+}
+
+/*
+ * Once the car is already in reverse gear (gear < 0), holding the reverse pad
+ * should throttle in R (ACCEL), not keep pressing DEC (which would flip back
+ * to forward via the gear-sign path). gear >= 0 keeps the DEC engage codes.
+ */
+static inline void C2TouchReverseDriveCodes(int gear, const int* key_mapping, int mapping_count,
+    int* out_codes, int* inout_count) {
+    if (gear < 0) {
+        C2TouchCodesForPad(kC2_touch_pad_accel, key_mapping, mapping_count, out_codes, inout_count);
+    } else {
+        C2TouchCodesForPad(kC2_touch_pad_reverse, key_mapping, mapping_count, out_codes, inout_count);
+    }
 }
 
 /*
@@ -217,6 +306,44 @@ static inline void C2TouchNormToWindow(float nx, float ny, int win_w, int win_h,
     }
     if (out_y != 0) {
         *out_y = ny * (float)h;
+    }
+}
+
+/*
+ * Map SDL finger samples (normalised to the full window) into the 4:3 UI rect
+ * the race overlay is drawn into. Matches C2AndroidMenuOutputRect / C2GLUIRect
+ * pillarboxing on wide (C2_WIDESCREEN) and letterboxing on tall windows.
+ * Writes UI-normalised coords (0..1 across the UI rect; may fall outside when
+ * the finger is in the bars) and the UI pixel size for C2TouchHitTestDrawn.
+ */
+static inline void C2TouchWindowNormToUiNorm(float nx, float ny, int win_w, int win_h,
+    float* out_ux, float* out_uy, int* out_ui_w, int* out_ui_h) {
+    int ux = 0;
+    int uy = 0;
+    int uw = win_w > 0 ? win_w : 1;
+    int uh = win_h > 0 ? win_h : 1;
+    float wx;
+    float wy;
+
+    C2AndroidMenuOutputRect(win_w, win_h, &ux, &uy, &uw, &uh);
+    if (uw < 1) {
+        uw = 1;
+    }
+    if (uh < 1) {
+        uh = 1;
+    }
+    C2TouchNormToWindow(nx, ny, win_w, win_h, &wx, &wy);
+    if (out_ux != 0) {
+        *out_ux = (wx - (float)ux) / (float)uw;
+    }
+    if (out_uy != 0) {
+        *out_uy = (wy - (float)uy) / (float)uh;
+    }
+    if (out_ui_w != 0) {
+        *out_ui_w = uw;
+    }
+    if (out_ui_h != 0) {
+        *out_ui_h = uh;
     }
 }
 

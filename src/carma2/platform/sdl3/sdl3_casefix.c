@@ -84,11 +84,28 @@ const char* carpocalypse2_fix_path_case(const char* pPath) {
 #ifdef CARPOCALYPSE2_CASEFIX_WRAP
 extern FILE* __real_fopen(const char* pPath, const char* pMode);
 
+/*
+ * On Android the writable app-files tree (scoped storage / FUSE) already uses
+ * the retail upper-case spellings from the APK extract. Walking every path
+ * component with opendir/readdir on a miss freezes the UI for tens–hundreds of
+ * ms whenever the game probes an optional file that is not present — that
+ * matches "sometimes freezes then recovers" on Android 15/16. Skip the walk
+ * unless CARPOCALYPSE2_CASEFIX=1 forces it (BYO lower-case trees).
+ */
+static int case_fix_walk_enabled(void) {
+#if defined(__ANDROID__)
+    const char* e = getenv("CARPOCALYPSE2_CASEFIX");
+    return e != NULL && e[0] != '\0' && atoi(e) != 0;
+#else
+    return 1;
+#endif
+}
+
 FILE* __wrap_fopen(const char* pPath, const char* pMode) {
     FILE* f;
 
     f = __real_fopen(pPath, pMode);
-    if (f == NULL) {
+    if (f == NULL && case_fix_walk_enabled()) {
         const char* fixed = carpocalypse2_fix_path_case(pPath);
         f = __real_fopen(fixed, pMode);
         if (getenv("CARPOCALYPSE2_FOPEN_DEBUG") != NULL) {
@@ -110,7 +127,7 @@ static int case_fix_open(const char* pPath, int pFlags, mode_t pMode) {
     int fd;
 
     fd = (int)__real_open(pPath, pFlags, pMode);
-    if (fd < 0) {
+    if (fd < 0 && case_fix_walk_enabled()) {
         const char* fixed = carpocalypse2_fix_path_case(pPath);
         fd = (int)__real_open(fixed, pFlags, pMode);
         if (getenv("CARPOCALYPSE2_FOPEN_DEBUG") != NULL) {
