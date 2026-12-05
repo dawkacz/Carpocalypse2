@@ -36,7 +36,10 @@ int SDL3TouchHandleEvent(const SDL_Event* event);
  */
 void SDL3TouchApplyKeys(int* pKeys, int pMark);
 
-/* Draw translucent pad outlines into the 16-bit game back buffer (no-op if unavailable). */
+/*
+ * Draw race pads into the 16-bit game back buffer (no-op if unavailable):
+ * dithered fills, coloured rims, 7x7 role icons, and a moving steer knob.
+ */
 void SDL3TouchDrawOverlay(br_pixelmap* back_screen);
 
 #endif /* CARPOCALYPSE2_SDL3_TOUCH_H */
