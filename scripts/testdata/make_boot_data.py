@@ -1528,24 +1528,31 @@ def gen_track(t):
 # Optional menu_style / menu_paint: when set, gen_car_images draws the menu picture with
 # carart.py instead of the flat box side view.
 VEHICLES = [
+    # Player default: still the flat box menu drawing (no menu_style).
     dict(name="TESTCAR", kind="car", colour=0xFF4030, extra={},
          min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
          axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
          mass=1.2, speed=150, accel=8.0, turn=6.0),
+    # Older race opponents: same box meshes as before, now with carart menu pictures.
+    # PICKUP shares the pickup style with FLATBED but uses blue paint so the menus differ.
     dict(name="PICKUP", kind="pickup", colour=0x2F80ED, extra={},
+         menu_style="pickup", menu_paint="blue",
          min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), body_x=0.125, radius=0.05,
          axles=(-0.25, 0.25), wheels=[(-0.13, -0.25, 1), (0.13, -0.25, 1), (-0.13, 0.25, 0), (0.13, 0.25, 0)],
          mass=1.8, speed=140, accel=7.0, turn=7.0),
     dict(name="OFFROAD", kind="offroad", colour=0xFF8A1E, extra={},
+         menu_style="offroad", menu_paint="orange",
          min=(-0.19, 0.0, -0.33), max=(0.19, 0.29, 0.33), body_x=0.13, radius=0.068,
          axles=(-0.21, 0.21), wheels=[(-0.14, -0.21, 1), (0.14, -0.21, 1), (-0.14, 0.21, 0), (0.14, 0.21, 0)],
          mass=2.0, speed=130, accel=7.0, turn=7.0),
     dict(name="LORRY", kind="lorry", colour=0x8E5CD9, extra={"CARGO": 0xF4F4F4},
+         menu_style="lorry", menu_paint="purple",
          min=(-0.225, 0.0, -0.58), max=(0.225, 0.5, 0.58), body_x=0.16, radius=0.07,
          axles=(-0.45, 0.3, 0.45), wheels=[(-0.16, -0.45, 1), (0.16, -0.45, 1), (-0.16, 0.38, 0), (0.16, 0.38, 0)],
          mass=5.0, speed=110, accel=5.0, turn=10.0),
-    # Detailed two-door menu art (carart.py). In-race meshes stay the same box
-    # geometry for now; only the menu picture uses menu_style / menu_paint.
+    # Extra stems: detailed two-door menu art. In-race meshes stay box geometry
+    # for now; only the menu picture uses menu_style / menu_paint. Kept as
+    # separate models from PICKUP / OFFROAD / LORRY above.
     dict(name="COUPE", kind="car", colour=0xFF4030, extra={},
          menu_style="coupe", menu_paint="red",
          min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
@@ -2433,8 +2440,9 @@ def gen_car_images(t):
     The car's picture is six 64x64 tiles, <stem>A..F (a 3x2 grid of one
     192x128 image, left to right then top to bottom). Vehicles with a
     ``menu_style`` (a carart.STYLES key) use carart.py in that style and
-    paint; the older ones keep the flat box drawing. Each driver has a
-    64x64 portrait <abbreviation>64. A missing file falls back to 64by64.tif."""
+    paint; only TESTCAR (no menu_style) keeps the flat box drawing. Each
+    driver has a 64x64 portrait <abbreviation>64. A missing file falls back
+    to 64by64.tif."""
     for spec in VEHICLES:
         stem = spec["name"]
         style = spec.get("menu_style")
