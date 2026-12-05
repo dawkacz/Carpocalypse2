@@ -39,3 +39,12 @@ Whenever you add, port, or modify code, you MUST document it clearly:
 3. **Headers & Tests**: Keep public declarations in `.h` files documented with their contract, and briefly state the expected invariant in each unit test.
 4. **Preserve existing docs**: Do not remove or alter unrelated existing comments, original function address annotations (`// FUNCTION: CARMA2_HW ...`), or docstrings.
 
+## Art Assets and Blender MCP (Default Behavior)
+
+Prefer **Blender (MCP / bpy)** over pure procedural Python for art-heavy assets (cars, track detailing, props). Keep procedural generators under `scripts/testdata/` only where they still beat hand/Blender work for simple layout data or deterministic smoke DATA.
+
+1. **Read the skill** whenever you touch Blender, the `blender` / `willitblender` MCP servers, modelling for vehicles/tracks/props, or choosing Blender vs procedural generators: [`.agents/skills/carpocalypse2-blender-mcp/SKILL.md`](.agents/skills/carpocalypse2-blender-mcp/SKILL.md).
+2. **Drive Blender via Cursor MCP** when those tools are loaded (see [`.cursor/mcp.json`](.cursor/mcp.json)); on headless cloud VMs, use the addon socket / Xvfb path described in that skill when MCP tools are unavailable.
+3. **Handoff**: Blender GLB/OBJ/FBX still needs conversion into Carmageddon II meshes (`.DAT` / `.ACT` / `.TXT` / `.WAM`). Put exporters under `scripts/testdata/` once chosen; do not replace the procedural package until a Blender path is proven for one vehicle or track prop.
+4. **Never commit** Blender binaries, home-dir installs, or smoke caches from `~/blender` / `~/.config/blender`.
+

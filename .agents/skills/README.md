@@ -10,11 +10,13 @@ Pick by what you are looking at:
 | A function with no `__asm` block: disassemble `CARMA2_HW.EXE` with Capstone and lift it to C | [carpocalypse2-capstone-lift](carpocalypse2-capstone-lift/SKILL.md) |
 | The 64-bit build crashes or disagrees with the 32-bit one | [x64-remaining.md](carpocalypse2-port-verification/references/x64-remaining.md) |
 | The game's own cheat codes, edit mode, launch flags, environment variables | [carpocalypse2-cheats-and-switches](carpocalypse2-cheats-and-switches/SKILL.md) |
+| Art-heavy assets (cars, track detailing, props): Blender MCP / bpy vs procedural generators | [carpocalypse2-blender-mcp](carpocalypse2-blender-mcp/SKILL.md) |
 
 They hand off to each other. A gameplay symptom is narrowed down with gameplay-diagnostics, the
 function that differs from the original is pinned with port-verification, and a crash on the way
 goes through runtime-debugging. A stub that has no `__asm` block is disassembled with capstone-lift,
-then checked the same way as any other port.
+then checked the same way as any other port. Art-heavy mesh work goes through blender-mcp rather
+than growing the pure-Python `scripts/testdata/` generators.
 
 ## Shared tools
 
