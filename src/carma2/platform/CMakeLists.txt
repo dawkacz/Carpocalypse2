@@ -90,6 +90,13 @@ elseif(CARPOCALYPSE2_PLATFORM_SDL3)
         # though Apple's linker cannot interpose fopen()/open().
         target_sources(c2_platform PRIVATE sdl3/sdl3_casefix.c)
     endif()
+    # APK first-run DATA extract (Android body; stub elsewhere). Lives in
+    # platform/sdl3 glue only — not under matching/reimpl game C trees.
+    # See packaging/prepare-android-assets.sh and packaging/bundle-android.sh.
+    target_sources(c2_platform PRIVATE
+        sdl3/sdl3_android_data.c
+        sdl3/sdl3_android_data.h
+    )
 else()
     message(FATAL_ERROR "Unsupported platform")
 endif()

@@ -48,11 +48,19 @@
 #                     --output-dir <where-to-drop-the-apk> \
 #                     [--sdl3-lib <path/to/libSDL3.so>] \
 #                     [--cxx-shared-lib <path/to/libc++_shared.so>] \
+#                     [--assets-dir <prepared-android-assets>] \
+#                     [--no-bundled-data] \
 #                     [--keystore <file> --keystore-pass <pass> \
 #                      --key-alias <alias> [--key-pass <pass>]] \
 #                     [--expect-cert <sha256>]
 #
 #   bundle-android.sh --help
+#
+# By default the APK embeds synthesised DATA/ from scripts/testdata (via
+# packaging/prepare-android-assets.sh) so the first launch can extract a
+# playable tree without adb push. Pass --assets-dir to reuse a prepared
+# tree, or --no-bundled-data for a libs-only APK (retail DATA must then be
+# pushed by hand as before). Extract glue is platform/sdl3 only.
 #
 # Produces (release key):
 #   <output-dir>/carpocalypse2-<version>-android-<arch>.apk
@@ -72,6 +80,8 @@ SDL3_JAVA_SRC=""
 SDL3_LIB=""
 CXX_SHARED_LIB=""
 OUTPUT_DIR=""
+ASSETS_DIR=""
+NO_BUNDLED_DATA=0
 KEYSTORE="${CARPOCALYPSE2_ANDROID_KEYSTORE:-}"
 KEYSTORE_PASS="${CARPOCALYPSE2_ANDROID_KEYSTORE_PASS:-}"
 KEY_ALIAS="${CARPOCALYPSE2_ANDROID_KEY_ALIAS:-}"
@@ -90,6 +100,8 @@ while [[ $# -gt 0 ]]; do
         --sdl3-lib) SDL3_LIB="$2"; shift 2 ;;
         --cxx-shared-lib) CXX_SHARED_LIB="$2"; shift 2 ;;
         --output-dir) OUTPUT_DIR="$2"; shift 2 ;;
+        --assets-dir) ASSETS_DIR="$2"; shift 2 ;;
+        --no-bundled-data) NO_BUNDLED_DATA=1; shift ;;
         --keystore) KEYSTORE="$2"; shift 2 ;;
         --keystore-pass) KEYSTORE_PASS="$2"; shift 2 ;;
         --key-alias) KEY_ALIAS="$2"; shift 2 ;;
@@ -307,6 +319,30 @@ EOF
 
 cp "$REPO_ROOT/packaging/android/AndroidManifest.xml" "$STAGING/AndroidManifest.xml"
 
+# 2b. APK assets: synthesised DATA for first-run extract (sdl3_android_data.c).
+# aapt -A packs the directory's contents as the APK assets/ root. Skip when
+# the caller asked for a libs-only APK (retail DATA via adb remains possible).
+ASSETS_FOR_AAPT=""
+if [[ "$NO_BUNDLED_DATA" -eq 0 ]]; then
+    if [[ -z "$ASSETS_DIR" ]]; then
+        ASSETS_DIR="$STAGING/generated-assets"
+        bash "$REPO_ROOT/packaging/prepare-android-assets.sh" --output-dir "$ASSETS_DIR"
+    fi
+    if [[ ! -f "$ASSETS_DIR/C2_APK_DATA_MANIFEST.txt" || ! -d "$ASSETS_DIR/DATA" ]]; then
+        echo "bundle-android: --assets-dir must contain C2_APK_DATA_MANIFEST.txt and DATA/" >&2
+        echo "  (run packaging/prepare-android-assets.sh, or omit --assets-dir to generate)" >&2
+        exit 1
+    fi
+    if [[ ! -f "$ASSETS_DIR/C2_APK_DATA_STAMP.txt" ]]; then
+        echo "bundle-android: --assets-dir is missing C2_APK_DATA_STAMP.txt" >&2
+        exit 1
+    fi
+    ASSETS_FOR_AAPT="$ASSETS_DIR"
+    echo "[bundle-android] bundling synthesised DATA assets from $ASSETS_FOR_AAPT"
+else
+    echo "[bundle-android] --no-bundled-data: APK will not embed DATA (adb push required)"
+fi
+
 # The manifest keeps a literal versionCode so it stays a valid manifest to read
 # and to build by hand; the real value is substituted here. Checked rather than
 # assumed: a manifest edit that renamed or reformatted the attribute would
@@ -379,10 +415,17 @@ rm -rf "$STAGING/obj"
 
 # 4. Build APK with aapt
 echo "[bundle-android] packaging APK..."
-"$AAPT" package -f -M "$STAGING/AndroidManifest.xml" \
-    -S "$STAGING/res" \
-    -I "$ANDROID_JAR" \
-    -F "$STAGING/unsigned.apk" 2>&1
+AAPT_PACKAGE_ARGS=(
+    package -f
+    -M "$STAGING/AndroidManifest.xml"
+    -S "$STAGING/res"
+    -I "$ANDROID_JAR"
+    -F "$STAGING/unsigned.apk"
+)
+if [[ -n "$ASSETS_FOR_AAPT" ]]; then
+    AAPT_PACKAGE_ARGS+=(-A "$ASSETS_FOR_AAPT")
+fi
+"$AAPT" "${AAPT_PACKAGE_ARGS[@]}" 2>&1
 
 # 5. Add classes.dex and the native libs to the APK (store .so uncompressed:
 # android:extractNativeLibs="false" in the manifest requires it, and it is
