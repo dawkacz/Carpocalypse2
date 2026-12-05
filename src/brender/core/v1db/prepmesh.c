@@ -1542,7 +1542,9 @@ void C2_NAKED C2_HOOK_CDECL BrModelUpdate(br_model* model, br_uint_16 flags) {
 
             for (v = 0; v < 3; v++) {
                 if (fp->vertices[v] >= model->nvertices) {
-                    BrFailure("face references invalid vertex f=%d v=%d", f, v);
+                    BrFailure("face references invalid vertex f=%d v=%d index=%u nfaces=%u nvertices=%u model=%s",
+                        f, v, (unsigned)fp->vertices[v], (unsigned)model->nfaces, (unsigned)model->nvertices,
+                        model->identifier != NULL ? model->identifier : "<NULL>");
                 }
             }
         }

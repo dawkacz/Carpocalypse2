@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import carart  # noqa: E402
 import make_boot_data  # noqa: E402
+import palette  # noqa: E402
 
 
 def mean_colour(px):
@@ -508,6 +509,35 @@ class FlapPartTests(unittest.TestCase):
 def _rear(spec):
     from vehicles.mesh import flap_panels
     return flap_panels(spec)[-1]
+
+
+def _rgb(index):
+    colour = palette.colours()[index]
+    return (colour >> 16) & 255, (colour >> 8) & 255, colour & 255
+
+
+class MapPaletteTests(unittest.TestCase):
+    """Map arrows index the render palette (gCar_map_colours, OppositeColour).
+
+    Slot 4 is the player, 0x34 an alive opponent, 0 a dead car and 0xff the
+    white border OppositeColour picks for that dark index.
+    """
+
+    def test_player_red_opponents_yellow_dead_black_white_border(self):
+        red, green, blue = _rgb(4)
+        self.assertGreater(red, 180)
+        self.assertLess(green, 80)
+        self.assertLess(blue, 80)
+        red, green, blue = _rgb(0x34)
+        self.assertGreater(red, 180)
+        self.assertGreater(green, 180)
+        self.assertLess(blue, 80)
+        self.assertEqual(_rgb(0), (0, 0, 0))
+        self.assertEqual(_rgb(0xFF), (255, 255, 255))
+        self.assertNotEqual(palette.index("blue"), 4)
+        red, green, blue = _rgb(palette.index("blue"))
+        self.assertGreater(blue, red)
+        self.assertGreater(blue, green)
 
 
 if __name__ == "__main__":

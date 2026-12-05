@@ -7,6 +7,13 @@ Layout (chosen for the test data, not taken from the game):
 * 16..231  a 6x6x6 RGB cube, ``16 + 36*r + 6*g + b`` with r, g, b in 0..5
 * 232..255 a 24-step grey ramp
 
+Map arrows index this palette by number (``gCar_map_colours`` and
+``OppositeColour`` in displays.c / graphics.c), not by the names below:
+index 4 is the player's car, 0x34 an alive opponent, 0x84 a cop, 0 a dead
+car and 0xff the border chosen for a dark index. Those slots are painted
+in ``colours`` so the player is red, a live opponent is yellow and a dead
+car is black with a white edge. The RGB values are this palette's own.
+
 Entries are 0x00RRGGBB integers, the order BR_PMT_RGBX_888 palettes use.
 """
 
@@ -15,7 +22,8 @@ NAMED = {
     "white": 1,
     "red": 2,
     "green": 3,
-    "blue": 4,
+    # Cop-arrow index. Slot 4 is the player map arrow (red), not UI blue.
+    "blue": 0x84,
     "yellow": 5,
     "cyan": 6,
     "magenta": 7,
@@ -30,7 +38,7 @@ NAMED = {
 }
 
 _NAMED_RGB = [
-    0x000000, 0xFFFFFF, 0xE03030, 0x30C040, 0x3050E0, 0xF0E040, 0x40E0E0, 0xD040D0,
+    0x000000, 0xFFFFFF, 0xE03030, 0x30C040, 0xE03030, 0xF0E040, 0x40E0E0, 0xD040D0,
     0xF08020, 0x404040, 0x808080, 0xC0C0C0, 0x182050, 0x601010, 0x105020, 0x705030,
 ]
 
@@ -48,6 +56,11 @@ def colours():
         level = 8 + i * 10
         pal.append((level << 16) | (level << 8) | level)
     assert len(pal) == 256
+    # Map arrows. See the module docstring. Blue at 0x84 matches NAMED["blue"].
+    pal[4] = 0xE03030
+    pal[0x34] = 0xF0E040
+    pal[0x84] = 0x3050E0
+    pal[0xFF] = 0xFFFFFF
     return pal
 
 
