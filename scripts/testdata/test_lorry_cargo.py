@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lorry cargo box and barn doors, and the promise that other stems are unchanged.
+"""Lorry cargo box and barn doors, and the promise that other stems have no freight.
 
     python3 scripts/testdata/test_lorry_cargo.py
 
@@ -13,7 +13,6 @@ Ease words are single tokens so ``GetALineAndInterpretCommand`` matches them
 the box is ``difficult`` (twice). With ``crush_settings.txt`` that is 0.0025
 and 0.01, both under a full-speed wall hit (~0.26) and under the car split.
 """
-import hashlib
 import os
 import sys
 import tempfile
@@ -29,36 +28,9 @@ from vehicles.lorry_cargo import (  # noqa: E402
     RIGHT_DOOR_HINGE,
     cargo_layout,
 )
-from vehicles.mesh import vehicle_cabin, vehicle_mesh  # noqa: E402
+from vehicles.mesh import flap_panels, vehicle_cabin, vehicle_mesh  # noqa: E402
 from vehicles.parts import vehicle_parts  # noqa: E402
 from vehicles.specs import VEHICLE_PARTS, VEHICLES, vehicle_colours  # noqa: E402
-
-# sha256 of repr(vertices, faces, face_materials, materials) / sorted part
-# tuples / WAM text, taken on origin/main 8051415 before this change.
-# Pins every stem that is not the lorry.
-_BASELINE = {
-    "TESTCAR": ("51d5a90f6d72719b", "7972f8e7c6a54479", "5d9c18b4abb4637b", 168),
-    "PICKUP": ("0b7a57d278f9fc23", "994cd9cca34e83cc", "d56dbdfa37ebb9e6", 200),
-    "OFFROAD": ("9a3b0d9f1c0022c6", "5dd5aab7bb411fd8", "08bc4b150b4f2714", 200),
-    "COUPE": ("8c8ebf2dcfac4220", "5e292bc3f9702760", "64a45063cd0662aa", 168),
-    "HATCHBACK": ("1a478e796dfd459d", "663171b2fb4c8397", "8423deb71ac444a9", 168),
-    "FLATBED": ("8b0037a3e3ca40e2", "dc6184dde2e2d768", "f00e0276bc12fce5", 200),
-}
-
-
-def _digest(text):
-    return hashlib.sha256(text.encode()).hexdigest()[:16]
-
-
-def _mesh_digest(mesh):
-    blob = repr((mesh.vertices, mesh.faces, mesh.face_materials, mesh.materials))
-    return _digest(blob)
-
-
-def _parts_digest(parts):
-    blob = repr(sorted((k, v.vertices, v.faces) for k, v in parts.items()))
-    return _digest(blob)
-
 
 def _token(line):
     """First token the way GetAnInt / GetALineAndInterpretCommand split a line."""
@@ -112,25 +84,38 @@ def _span(vertices, axis):
 
 
 class OtherVehiclesUnchangedTests(unittest.TestCase):
-    def test_non_lorry_mesh_parts_and_wam_match_baseline(self):
-        """Car, pickup and off-road stems keep the pre-cargo geometry and .WAM."""
+    def test_non_lorry_stems_have_no_freight_actors(self):
+        """Car, pickup and off-road stems get flap panels, never the lorry box.
+
+        The old hash freeze recorded geometry from before those flaps. Those
+        stems may change their own panels; they must not pick up a cargo box,
+        barn doors, or nested children.
+        """
         for spec in VEHICLES:
             if spec["kind"] == "lorry":
                 continue
-            mesh_h, parts_h, wam_h, nverts = _BASELINE[spec["name"]]
+            n = spec["name"].lower()
             mesh = vehicle_mesh(spec)
             parts = vehicle_parts(spec)
-            self.assertEqual(_mesh_digest(mesh), mesh_h, spec["name"])
-            self.assertEqual(len(mesh.vertices), nverts, spec["name"])
-            self.assertEqual(_parts_digest(parts), parts_h, spec["name"])
-            self.assertEqual(_digest("\n".join(crush_text(spec))), wam_h, spec["name"])
+            panels = flap_panels(spec)
             self.assertEqual(
-                set(parts),
-                {spec["name"].lower() + suffix for suffix, *_ in VEHICLE_PARTS},
+                [p["suffix"] for p in panels],
+                ["bonnet", "doorl", "doorr", panels[-1]["suffix"]],
                 spec["name"],
             )
-            types = [e["type"] for e in _parse_wam(crush_text(spec))]
-            self.assertEqual(types, ["boring"] + ["detach"] * len(VEHICLE_PARTS), spec["name"])
+            for suffix in ("cargo", "ldor", "rdor"):
+                self.assertNotIn(n + suffix, parts, spec["name"])
+            for panel in panels:
+                self.assertIn(n + panel["suffix"], parts, spec["name"])
+            parsed = _parse_wam(crush_text(spec))
+            names = {e["name"] for e in parsed}
+            for suffix in ("cargo", "ldor", "rdor"):
+                self.assertNotIn(n + suffix, names, spec["name"])
+            self.assertEqual(
+                [e["type"] for e in parsed],
+                ["boring"] + ["detach"] * len(VEHICLE_PARTS) + ["flap"] * len(panels),
+                spec["name"],
+            )
             children = car_actor_children(spec, {spec["name"]: mesh, **parts})
             self.assertTrue(all("children" not in c for c in children), spec["name"])
 

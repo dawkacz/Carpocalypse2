@@ -69,6 +69,17 @@ class PanelBoxTests(unittest.TestCase):
         mesh, hinges = meshkit.panel_box((0.0, 0.0, 0.0), (1.0, 1.0, 1.0), "P.MAT", "-z")
         self.assertEqual(hinges, meshkit._BOX_HINGES["-z"])
 
+    def test_horizontal_hinges_run_along_x(self):
+        """Bonnet and tailgate edges are an X axis with a third point off that line."""
+        for edge in ("x-z", "x+z", "x-y", "x+y"):
+            mesh, (h0, h1, h2) = meshkit.panel_box((0.0, 0.0, 0.0), (2.0, 1.0, 3.0), "P.MAT", edge)
+            a, b, c = (mesh.vertices[i] for i in (h0, h1, h2))
+            self.assertAlmostEqual(b[0] - a[0], 2.0)
+            self.assertAlmostEqual(b[1], a[1])
+            self.assertAlmostEqual(b[2], a[2])
+            self.assertGreater(abs(c[1] - a[1]) + abs(c[2] - a[2]), 0.5)
+            self.assertEqual(len({h0, h1, h2}), 3)
+
 
 class LoftRoadTests(unittest.TestCase):
     def test_loft_road_edges_builds_mesh(self):

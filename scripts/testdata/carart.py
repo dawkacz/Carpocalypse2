@@ -16,9 +16,12 @@ open and ``damage="detached"`` removes it, drops it on the ground and exposes
 the interior (seat, steering wheel, dash) through the empty doorway. The game
 only ever shows the intact picture; the crashed states are previews of what a
 real car model with door flaps should look like (``python3 carart.py out.png``
-writes a contact sheet). The pictures are flat 2D menu stand-ins. In-race the matching ``VEHICLES``
-entries still use box meshes for now; see ``README.md`` ("Test vehicles: menu
-art and crush").
+writes a contact sheet). The pictures are flat 2D menu stand-ins. In-race, car, pickup and off-road
+stems also have bonnet, trunk or tailgate and side-door actors
+(``vehicles/parts.py``). The lorry's cargo box and barn doors are separate
+actors (``vehicles/lorry_cargo.py``).
+``TESTCAR``'s menu picture is still the flat box drawing. See ``README.md``
+("Test vehicles: menu art and crush").
 """
 
 import math

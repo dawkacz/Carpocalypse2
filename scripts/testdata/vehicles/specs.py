@@ -101,6 +101,9 @@ LIGHT_Y = {"car": 0.05, "pickup": 0.075, "offroad": 0.1, "lorry": 0.11}
 # Detachable sub-parts of every vehicle: (identifier suffix, ease of
 # detachment, detach type). Each becomes its own model and model
 # actor (child of the car actor) and one "detach" entry in the .WAM file.
+# Bonnet, trunk/tailgate and side doors are not in this list: vehicles/mesh.py
+# flap_panels adds them for kind car/pickup/offroad. Lorry freight actors
+# live in vehicles/lorry_cargo.py.
 VEHICLE_PARTS = [
     ("fbmp", "easy", "fully_detach"),  # bumpers drop off
     ("rbmp", "easy", "fully_detach"),
