@@ -790,6 +790,278 @@ static void test_crush_helpers(void) {
     ExpectInt("contact retyped", contacts[0].type, 9);
 }
 
+/* ---- the synthetic test data's crush tuning (scripts/testdata/crush_settings.txt) ----
+ *
+ * The same file is spliced into the generated DATA/GENERAL.TXT, so these tests pin down what that data
+ * does to a car: ReadCrushSettings must accept it, every field must be in a range the engine's own
+ * formulas make sensible, and a dent made with it must have a realistic size and shape. */
+
+extern br_scalar gDistortion_factor;
+extern br_scalar gMin_crush_force;
+extern br_scalar gMax_crush_force;
+extern br_scalar gForce_to_movement_factor;
+extern br_scalar gMax_crush_dist_sq;
+extern br_scalar gMin_force_to_split_XZ_per_tonne;
+extern br_scalar gMin_force_to_split_Y_per_tonne;
+extern int gMin_split_damage;
+extern int gMax_split_damage;
+extern br_scalar gChance_of_inverse_buckle;
+extern br_scalar gFlap_inertia_fudge_biscuit;
+extern br_vector3 gBatty_gravity;
+extern br_scalar gTorque_to_snap_per_tonne;
+extern br_scalar gMax_detach_time_ms;
+extern br_scalar gNormal_force_to_detach;
+extern br_scalar gMin_bend_force;
+extern br_scalar gChance_of_bending;
+extern br_scalar gMin_bend_angle;
+extern int gMin_bend_damage;
+extern int gMax_bend_damage;
+extern void C2_HOOK_FASTCALL FUN_00432b80(br_model* pModel, int pCrush_count, float* pCrush_points, const br_vector3* pDirection, float pForce, const float* pLimits, int pAxis, int pLimit, float* pMax_bend, float* pMax_distance, tU16* pMax_vertex);
+
+/* The crush globals ReadCrushSettings writes, saved so a test can load the data file and put the
+ * C-vs-asm benches' own tuning back afterwards. */
+typedef struct {
+    br_scalar distortion, min_crush, max_crush, force_to_movement, max_dist_sq, split_xz, split_y;
+    int min_split_damage, max_split_damage;
+    br_scalar inverse_buckle, flap_fudge;
+    br_vector3 batty_gravity;
+    br_scalar torque_to_snap, max_detach_ms, normal_detach, min_bend_force, chance_of_bending, min_bend_angle;
+    int min_bend_damage, max_bend_damage;
+} tCrush_globals;
+
+static void P_SaveCrushGlobals(tCrush_globals* pG) {
+    pG->distortion = gDistortion_factor;
+    pG->min_crush = gMin_crush_force;
+    pG->max_crush = gMax_crush_force;
+    pG->force_to_movement = gForce_to_movement_factor;
+    pG->max_dist_sq = gMax_crush_dist_sq;
+    pG->split_xz = gMin_force_to_split_XZ_per_tonne;
+    pG->split_y = gMin_force_to_split_Y_per_tonne;
+    pG->min_split_damage = gMin_split_damage;
+    pG->max_split_damage = gMax_split_damage;
+    pG->inverse_buckle = gChance_of_inverse_buckle;
+    pG->flap_fudge = gFlap_inertia_fudge_biscuit;
+    pG->batty_gravity = gBatty_gravity;
+    pG->torque_to_snap = gTorque_to_snap_per_tonne;
+    pG->max_detach_ms = gMax_detach_time_ms;
+    pG->normal_detach = gNormal_force_to_detach;
+    pG->min_bend_force = gMin_bend_force;
+    pG->chance_of_bending = gChance_of_bending;
+    pG->min_bend_angle = gMin_bend_angle;
+    pG->min_bend_damage = gMin_bend_damage;
+    pG->max_bend_damage = gMax_bend_damage;
+}
+
+static void P_RestoreCrushGlobals(const tCrush_globals* pG) {
+    gDistortion_factor = pG->distortion;
+    gMin_crush_force = pG->min_crush;
+    gMax_crush_force = pG->max_crush;
+    gForce_to_movement_factor = pG->force_to_movement;
+    gMax_crush_dist_sq = pG->max_dist_sq;
+    gMin_force_to_split_XZ_per_tonne = pG->split_xz;
+    gMin_force_to_split_Y_per_tonne = pG->split_y;
+    gMin_split_damage = pG->min_split_damage;
+    gMax_split_damage = pG->max_split_damage;
+    gChance_of_inverse_buckle = pG->inverse_buckle;
+    gFlap_inertia_fudge_biscuit = pG->flap_fudge;
+    gBatty_gravity = pG->batty_gravity;
+    gTorque_to_snap_per_tonne = pG->torque_to_snap;
+    gMax_detach_time_ms = pG->max_detach_ms;
+    gNormal_force_to_detach = pG->normal_detach;
+    gMin_bend_force = pG->min_bend_force;
+    gChance_of_bending = pG->chance_of_bending;
+    gMin_bend_angle = pG->min_bend_angle;
+    gMin_bend_damage = pG->min_bend_damage;
+    gMax_bend_damage = pG->max_bend_damage;
+}
+
+/* Loads the crush block of the test data into the crush globals. Returns 0 when the file is missing. */
+static int P_LoadTestDataCrushSettings(void) {
+    FILE* f = fopen(C2_TEST_CRUSH_SETTINGS_FILE, "r");
+
+    if (f == NULL) {
+        C2TestFail("cannot open %s", C2_TEST_CRUSH_SETTINGS_FILE);
+        return 0;
+    }
+    ReadCrushSettings(f);
+    fclose(f);
+    return 1;
+}
+
+/* Invariant: the test data's crush block parses as the engine expects (ReadCrushSettings would raise a
+ * fatal error on a wrong version or a missing marker), and each field is inside the range its use in
+ * crush.c / flap.c needs: the two chances are whole percentages (PercentageChance((int)x): a fraction
+ * truncates to 0 and silently disables the effect), thresholds are ordered (a car must crush before it
+ * can bend, and bend before the force clamp), damage ranges are ordered and splitting hurts more than
+ * bending, and gravity pulls down. */
+static void test_portable_test_data_crush_settings_are_sane(void) {
+    tCrush_globals saved;
+
+    P_SaveCrushGlobals(&saved);
+    if (!P_LoadTestDataCrushSettings()) {
+        P_RestoreCrushGlobals(&saved);
+        return;
+    }
+    ExpectTrue("inverse buckle chance is a whole percentage in 1..99",
+        gChance_of_inverse_buckle == (float)(int)gChance_of_inverse_buckle && (int)gChance_of_inverse_buckle >= 1 && (int)gChance_of_inverse_buckle <= 99);
+    ExpectTrue("bending chance is a whole percentage in 1..99",
+        gChance_of_bending == (float)(int)gChance_of_bending && (int)gChance_of_bending >= 1 && (int)gChance_of_bending <= 99);
+    ExpectTrue("min crush force > 0", gMin_crush_force > 0.f);
+    ExpectTrue("min crush force < min bend force", gMin_crush_force < gMin_bend_force);
+    ExpectTrue("min bend force <= max crush force (a bend must be reachable)", gMin_bend_force <= gMax_crush_force);
+    /* FUN_0042d400 replaces any force over 10 by 10, so a higher max would never be reached */
+    ExpectAtMost("max crush force within the engine's clamp of 10", gMax_crush_force, 10.0);
+    ExpectTrue("force to movement > 0", gForce_to_movement_factor > 0.f);
+    ExpectTrue("split damage range is ordered", gMin_split_damage > 0 && gMin_split_damage <= gMax_split_damage);
+    ExpectTrue("bend damage range is ordered", gMin_bend_damage > 0 && gMin_bend_damage <= gMax_bend_damage);
+    ExpectTrue("splitting the car hurts more than bending it", gMin_split_damage > gMax_bend_damage);
+    ExpectTrue("splitting needs at least as much force as bending a nose (per tonne)",
+        gMin_force_to_split_XZ_per_tonne >= gMin_bend_force);
+    ExpectTrue("parts detach well below max crush (synthetic race scale)",
+        gNormal_force_to_detach > 0.f && gNormal_force_to_detach < gMin_crush_force);
+    ExpectTrue("flap gravity pulls down", gBatty_gravity.v[1] < 0.f);
+    ExpectTrue("hanging parts drop within a few seconds", gMax_detach_time_ms >= 500.f && gMax_detach_time_ms <= 10000.f);
+    ExpectTrue("a hinged panel can snap off", gTorque_to_snap_per_tonne > 0.f && gNormal_force_to_detach > 0.f);
+    P_RestoreCrushGlobals(&saved);
+}
+
+#define DENT_NX 31
+#define DENT_NY 16
+#define DENT_STEP 0.1f
+
+/* Dents a flat 3 m x 1.5 m panel (31 x 16 vertices, 0.1 m apart, in the XY plane) with one crush point at
+ * its centre pushed along -z by pForce, using the crush globals as loaded. Returns the dent depth per
+ * vertex in pDepth (z moved, metres, >= 0) and the engine's own report of the deepest vertex. */
+static float P_DentPanel(float pForce, float pDepth[DENT_NX * DENT_NY]) {
+    static br_vertex vertices[DENT_NX * DENT_NY];
+    static tModel_detail_vertex_data vertex_data[DENT_NX * DENT_NY];
+    static tUser_detail_level_model detail;
+    static float limits[24];
+    br_model model;
+    br_vector3 direction;
+    float crush_point[3] = { 0.f, 0.f, 0.f };
+    float max_bend, max_distance;
+    tU16 max_vertex;
+    int i, x, y;
+
+    memset(&model, 0, sizeof(model));
+    memset(vertices, 0, sizeof(vertices));
+    memset(vertex_data, 0, sizeof(vertex_data));
+    memset(&detail, 0, sizeof(detail));
+    for (y = 0; y < DENT_NY; y++) {
+        for (x = 0; x < DENT_NX; x++) {
+            BrVector3Set(&vertices[y * DENT_NX + x].p, (x - DENT_NX / 2) * DENT_STEP, (y - DENT_NY / 2 + .5f) * DENT_STEP, 0.f);
+        }
+    }
+    detail.field_0x4 = vertex_data;
+    model.nvertices = DENT_NX * DENT_NY;
+    model.vertices = vertices;
+    model.user = &detail;
+    /* nothing limits the dent: the far limit of -z is 10 m away on every limit index */
+    for (i = 0; i < 24; i++) {
+        limits[i] = i / 4 == 4 ? -10.f : 10.f;
+    }
+    BrVector3Set(&direction, 0.f, 0.f, -1.f);
+    FUN_00432b80(&model, 1, crush_point, &direction, pForce, limits, 2, 3, &max_bend, &max_distance, &max_vertex);
+    for (i = 0; i < DENT_NX * DENT_NY; i++) {
+        pDepth[i] = -vertices[i].p.v[2];
+    }
+    (void)max_vertex;
+    (void)max_bend;
+    return max_distance;
+}
+
+/* Invariant: with the synthetic race's crush scale a dent has a consistent size and shape. A full-speed
+ * wall hit is about force 0.26; the impact point moves force * force_to_movement model units; the dent
+ * spreads over the crush radius and falls off smoothly; nothing beyond the radius moves; and a harder
+ * hit never makes a shallower dent. */
+static void test_portable_test_data_dent_is_realistic(void) {
+    static float depth_min[DENT_NX * DENT_NY], depth_mid[DENT_NX * DENT_NY], depth_max[DENT_NX * DENT_NY];
+    tCrush_globals saved;
+    float radius, centre_max, expect_max;
+    int x, y, row = DENT_NY / 2; /* the row of vertices 0.05 units above the impact point's row */
+    int i, last_row_dent = -1;
+
+    P_SaveCrushGlobals(&saved);
+    if (!P_LoadTestDataCrushSettings()) {
+        P_RestoreCrushGlobals(&saved);
+        return;
+    }
+    radius = sqrtf(gMax_crush_dist_sq);
+    ExpectTrue("crush radius is at least a tenth of a unit", radius >= .1f);
+    ExpectAtMost("crush radius stays local on a box car", radius, .5f);
+
+    P_DentPanel(gMin_crush_force, depth_min);
+    P_DentPanel(0.26f, depth_mid); /* full-speed wall hit at the synthetic scale */
+    centre_max = P_DentPanel(gMax_crush_force, depth_max);
+
+    /* the deepest vertex is the one nearest the point, 0.05 units off it in y, so its weight is 1 - 0.05 / radius */
+    expect_max = gMax_crush_force * gForce_to_movement_factor * (1.f - .05f / radius);
+    ExpectNear("max dent at the force cap = max force * movement factor", centre_max, expect_max, 1e-3);
+    ExpectAtMost("worst dent stays within the car's body depth", centre_max, .5f + 1e-3);
+    ExpectTrue("worst dent is clearly visible", centre_max >= .1f);
+    ExpectAtMost("smallest dent is a light ding", depth_min[row * DENT_NX + DENT_NX / 2], .05f);
+    ExpectTrue("a full-speed wall hit dents more than a tap",
+        depth_mid[row * DENT_NX + DENT_NX / 2] > depth_min[row * DENT_NX + DENT_NX / 2]);
+    ExpectAtMost("a full-speed wall hit dents less than the force cap",
+        depth_mid[row * DENT_NX + DENT_NX / 2], centre_max + 1e-6f);
+
+    for (y = 0; y < DENT_NY; y++) {
+        for (x = 0; x < DENT_NX; x++) {
+            float vx = (x - DENT_NX / 2) * DENT_STEP, vy = (y - DENT_NY / 2 + .5f) * DENT_STEP;
+            float dist = sqrtf(vx * vx + vy * vy);
+            int v = y * DENT_NX + x;
+
+            if (dist > radius) {
+                if (depth_max[v] != 0.f) {
+                    C2TestFail("vertex %d at %.2f m (radius %.2f) moved %g", v, dist, radius, depth_max[v]);
+                    P_RestoreCrushGlobals(&saved);
+                    return;
+                }
+            }
+            if (depth_max[v] + 1e-6f < depth_mid[v] || depth_mid[v] + 1e-6f < depth_min[v]) {
+                C2TestFail("a harder hit made vertex %d shallower (%g, %g, %g)", v, depth_min[v], depth_mid[v], depth_max[v]);
+                P_RestoreCrushGlobals(&saved);
+                return;
+            }
+        }
+    }
+    /* along the middle row the depth falls off monotonically from the impact outwards */
+    for (i = DENT_NX / 2; i < DENT_NX - 1; i++) {
+        float here = depth_max[row * DENT_NX + i], next = depth_max[row * DENT_NX + i + 1];
+
+        if (next > here + 1e-6f) {
+            C2TestFail("dent deepens away from the impact at column %d (%g -> %g)", i, here, next);
+            break;
+        }
+        if (next > 0.f) {
+            last_row_dent = i + 1;
+        }
+    }
+    ExpectTrue("the dent reaches out past the first vertex", last_row_dent > DENT_NX / 2);
+    P_RestoreCrushGlobals(&saved);
+}
+
+/* Invariant: at the synthetic race crush scale, detachable bits (bumpers, panes) give well before the
+ * car can split. A full-speed wall hit is about force 0.26; normal_force_to_detach is far below that
+ * and below min crush, while split force per tonne sits at the top of the scale. */
+static void test_portable_test_data_doors_come_off_before_the_car_splits(void) {
+    tCrush_globals saved;
+
+    P_SaveCrushGlobals(&saved);
+    if (!P_LoadTestDataCrushSettings()) {
+        P_RestoreCrushGlobals(&saved);
+        return;
+    }
+    ExpectTrue("parts detach below a light crush", gNormal_force_to_detach < gMin_crush_force);
+    ExpectTrue("a full-speed wall hit (~0.26) is above the detach threshold",
+        gNormal_force_to_detach < 0.26f);
+    ExpectTrue("splitting needs far more force than detaching a part",
+        gMin_force_to_split_XZ_per_tonne >= 100.f * gNormal_force_to_detach);
+    ExpectTrue("hinged parts can still snap", gTorque_to_snap_per_tonne > 0.f);
+    P_RestoreCrushGlobals(&saved);
+}
+
 static const tC2_test gPortable_tests[] = {
     C2_TEST(portable_net_bit_list_layouts),
     C2_TEST(portable_enum_callbacks_return_intptr),
@@ -808,6 +1080,9 @@ static const tC2_test gPortable_tests[] = {
     C2_TEST(portable_delayed_smash_impulse_is_float),
     LEAF_PORTABLE_TESTS,
     C2_TEST(crush_helpers),
+    C2_TEST(portable_test_data_crush_settings_are_sane),
+    C2_TEST(portable_test_data_dent_is_realistic),
+    C2_TEST(portable_test_data_doors_come_off_before_the_car_splits),
 };
 
 #if defined(_M_IX86)

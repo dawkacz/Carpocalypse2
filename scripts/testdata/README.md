@@ -4,9 +4,10 @@
 through `InitialiseApplication` to the interactive front end, with data for every menu. It is for
 smoke-testing the engine without the retail game files. It also writes one track (`RACES/TESTTRK`: a
 sunny cartoon day, with a sky texture, grass, a winding road loop with a chicane, bends of different radii, a bypass and red and white kerbs,
-and a few box houses and trees), four vehicles built from boxes and wheels (`VEHICLES`: the player's red car
+and a few box houses and trees), seven vehicles built from boxes and wheels (`VEHICLES`: the player's red car
 `CARS/TESTCAR`, with an analogue tacho because the digital one overruns `gRevs`, plus a blue pickup,
-an orange off-roader and a purple lorry that the three opponents drive) and the race effects they
+an orange off-roader and a purple lorry, and three extra cars — `COUPE`, `HATCHBACK`, `FLATBED` —
+that keep the same box meshes for now but use the detailed two-door `carart.py` menu pictures) and the race effects they
 need, so a race starts: run with `C2_RACE=TESTTRK.TXT` to skip the front end. The track file is
 `VERSION 1` because the lighting block it adds is what lights 16-bit track materials; without it the
 world renders almost black.
@@ -93,10 +94,12 @@ strings, tables or images are copied from, converted from or derived from the or
 | --- | --- |
 | Text files (`GENERAL.TXT`, `RACES.TXT`, menus…) | Placeholder values chosen only to be valid: zero counts where a list may be empty |
 | Palette (`palette.py`) | Own layout: named colours, a 6×6×6 cube and a grey ramp |
-| Menu colour scheme, backdrop, car and driver pictures | Own design, drawn from rectangles, ellipses and gradients |
+| Menu colour scheme, backdrop, driver pictures | Own design, drawn from rectangles, ellipses and gradients |
+| Car pictures (`carart.py`) | Own design: polygons, gradients and a deterministic grain, in three vehicle styles and liveries |
+| Crush settings (`crush_settings.txt`) | Synthetic race force scale (wall hit ≈ 0.26), with whole-number percentage chances |
 | Fonts (`glyphs.py`) | A hand-drawn 5×7 bitmap font, used for the `.FNT` fonts and the polygon fonts |
 | Images, models, materials | Flat colours, gradients, quads and boxes |
-| Names | Generic (`Test Race One`, `Test Driver One`, `TESTCAR.TXT`…) |
+| Names | Generic (`Test Race One`, `Test Driver One`, `TESTCAR.TXT`, `COUPE.TXT`, `FLATBED.TXT`…) |
 | Menu text and layouts (`menus.py`) | Labels named after what each item does; positions chosen for this data |
 | Key names (`KEYNAMES.TXT`) | The SDL3 port's own key-code table (`sdl3_input.c`) |
 
@@ -148,8 +151,8 @@ Things worth knowing when extending it:
   `polyhedron`: with a `box` the prop never moves. Snap (joint) angles are 0 because a jointed prop
   acts as an immovable wall in the port at any torque.
 - **Car crush scale.** In this world a full-speed crash into a wall makes a crush force of about 0.26,
-  so `GENERAL.TXT`'s crush settings are scaled down to match (min crush force 0.05, normal force to
-  detach 0.005). A `.WAM` "bendability factor" of 0 turns crushing off completely, because
+  so `crush_settings.txt` (spliced into `GENERAL.TXT`) is scaled down to match (min crush force 0.05,
+  normal force to detach 0.005). A `.WAM` "bendability factor" of 0 turns crushing off completely, because
   `CrushBendFlapRend` multiplies every crush by it.
 - **Pedestrians.** `gen_ped_character` writes the form (`PEDS/FORMS/TESTFORM.TXT`: bones and moves),
   the personality and its models (`PEDS/PEEPS/TESTPED/`), the default moves
@@ -189,14 +192,26 @@ Things worth knowing when extending it:
   measures lines without the inter-character spacing, so wrapped boxes are narrowed
   (`menus.wrap_width`).
 
-The look: off-white menu items, amber highlights, orange headings and blue-grey labels on a dark slate
-backdrop (a dithered RGB565 gradient with a faint grid).
+## Test vehicles: menu art and crush
 
-What has been checked in the game (clicking through under Xvfb): Main, Options, Graphics, Controls, Load
-Game (no saves), Change Car, New Game, Quit, Network and Network Options, and Credits (through a temporary
-patch, because it only appears after the last race group). NetSync, Network Summary and Wrecks need a
-network game or a finished race, so their layouts are plain grids that have not been seen in the game.
-Network play itself does not start in a sandbox without sockets; the menus still open.
+What the generator produces for vehicles:
+
+- **In-race models.** Every entry in `VEHICLES` gets a box body, wheels, materials, a car file and a
+  `.WAM` crush file with detachable bumpers and window panes (see above). The older four
+  (`TESTCAR`, `PICKUP`, `OFFROAD`, `LORRY`) are unchanged.
+- **Extra menu-art vehicles.** `COUPE`, `HATCHBACK` and `FLATBED` are additional cars. Their in-race
+  meshes are still boxes for now; only the menu picture uses `carart.py` (`menu_style` /
+  `menu_paint` on the `VEHICLES` entry): a two-door coupe, hatchback and flatbed/pickup, each with a
+  nose that differs from its tail. Door ajar/detached states with an exposed interior are drawn by
+  the same code as previews (`python3 scripts/testdata/carart.py sheet.png`); the front end only
+  shows the intact picture.
+- **Crush tuning.** `crush_settings.txt` is spliced into `GENERAL.TXT` and read by the damage tests.
+  It uses the synthetic race force scale (full-speed wall hit ≈ 0.26; min crush 0.05; normal force to
+  detach 0.005) so the detachable parts still come off. The two *chance* fields are whole percentages
+  (25 and 35): they go through `PercentageChance((int)x)`, and the old `0.5` truncated to 0%.
+
+Still open for a later pass: richer in-race meshes for the new cars (and a visual upgrade for the
+older four), and real hinged door parts with cabin geometry behind them.
 
 To find the next missing file after changing the engine, run with `CARPOCALYPSE2_FOPEN_DEBUG=1`, which logs
 failed opens. Read `DIAGNOST.TXT` in the working directory for the fatal error.

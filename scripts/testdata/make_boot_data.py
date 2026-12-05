@@ -29,6 +29,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import brfile  # noqa: E402
+import carart  # noqa: E402
 import glyphs  # noqa: E402
 import hud  # noqa: E402
 import menus  # noqa: E402
@@ -150,6 +151,18 @@ def empty_smashable_connotations(label):
     ]
 
 
+CRUSH_SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "crush_settings.txt")
+
+
+def crush_settings_block():
+    """The lines from START OF CRUSH SETTINGS to END OF CRUSH SETTINGS of
+    crush_settings.txt: the car damage tuning (ReadCrushSettings, crush1.c).
+    The same file is read by the damage regression tests."""
+    with open(CRUSH_SETTINGS_FILE, encoding="ascii") as f:
+        lines = [ln.rstrip("\r\n") for ln in f]
+    return lines[lines.index("START OF CRUSH SETTINGS"):lines.index("END OF CRUSH SETTINGS") + 1]
+
+
 def gen_general(t):
     """DATA/GENERAL.TXT: LoadGeneralParameters (loading2.c) reads everything
     up to the mine mass; the file stays open until FinishLoadGeneralParameters
@@ -165,29 +178,8 @@ def gen_general(t):
         v(99, "initial rank"),
         v("100,200,300", "credits per rank, each skill level"),
         "",
-        "START OF CRUSH SETTINGS",
-        v(4, "crush settings version"),
-        v(1.0, "distortion factor"),
-        v(0.05, "min crush force"),
-        v(1.0, "max crush force"),
-        v(0.2, "force to movement factor"),
-        v(0.04, "max crush distance squared"),
-        v(1.0, "min split force XZ per tonne"),
-        v(1.0, "min split force Y per tonne"),
-        v(10, "min split damage"),
-        v(20, "max split damage"),
-        v(0.5, "chance of inverse buckle"),
-        v(1.0, "flap inertia fudge"),
-        v(-1.0, "flap gravity"),
-        v(1.0, "torque to snap per tonne"),
-        v(1000, "max detach time ms"),
-        v(0.005, "normal force to detach"),
-        v(1.0, "min bend force"),
-        v(0.5, "chance of bending"),
-        v(10.0, "min bend angle"),
-        v(5, "min bend damage"),
-        v(10, "max bend damage"),
-        "END OF CRUSH SETTINGS",
+        # START .. END of crush_settings.txt are spliced in below.
+        "@@CRUSH_SETTINGS@@",
         "",
         v("1,1,1", "time per ped kill"),
         v("1,1,1", "seconds per unit car damage"),
@@ -261,6 +253,8 @@ def gen_general(t):
     ]
     lines += empty_smashable_connotations("powerup pickup smashable")
     lines += empty_smashable_connotations("powerup respawn smashable")
+    i = lines.index("@@CRUSH_SETTINGS@@")
+    lines[i:i + 1] = crush_settings_block()
     t.text("GENERAL.TXT", lines)
     t.mkdir("COMMON/EXPLODE")
 
@@ -715,10 +709,15 @@ OPPONENTS = [
     ("Test Driver One", "ONE", "Test Pickup", "PICKUP.TXT"),
     ("Test Driver Two", "TWO", "Test Off-roader", "OFFROAD.TXT"),
     ("Test Driver Three", "THREE", "Test Lorry", "LORRY.TXT"),
+    # Extra vehicles that use the detailed two-door carart menu pictures.
+    ("Test Driver Four", "FOUR", "Test Coupe", "COUPE.TXT"),
+    ("Test Driver Five", "FIVE", "Test Hatchback", "HATCHBACK.TXT"),
+    ("Test Driver Six", "SIX", "Test Flatbed", "FLATBED.TXT"),
 ]
 # ChooseOpponent loops forever when a race asks for more opponents than
 # there are entries besides the player's.
 RACE_OPPONENTS = len(OPPONENTS) - 1
+
 
 
 def gen_opponents(t):
@@ -1287,6 +1286,8 @@ def gen_track(t):
 #   wheels    the four physics wheels (x, z, steerable); front wheels are at -z
 #   mass (tonnes), speed (red line in top gear), accel (in top gear), turn (min turning circle)
 # SmoothificateCarMaterial lights cars at ka 0.6 + kd 0.2, so colours are picked extra bright.
+# Optional menu_style / menu_paint: when set, gen_car_images draws the menu picture with
+# carart.py instead of the flat box side view.
 VEHICLES = [
     dict(name="TESTCAR", kind="car", colour=0xFF4030, extra={},
          min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
@@ -1304,6 +1305,23 @@ VEHICLES = [
          min=(-0.225, 0.0, -0.58), max=(0.225, 0.5, 0.58), body_x=0.16, radius=0.07,
          axles=(-0.45, 0.3, 0.45), wheels=[(-0.16, -0.45, 1), (0.16, -0.45, 1), (-0.16, 0.38, 0), (0.16, 0.38, 0)],
          mass=5.0, speed=110, accel=5.0, turn=10.0),
+    # Detailed two-door menu art (carart.py). In-race meshes stay the same box
+    # geometry for now; only the menu picture uses menu_style / menu_paint.
+    dict(name="COUPE", kind="car", colour=0xFF4030, extra={},
+         menu_style="coupe", menu_paint="red",
+         min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
+         axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
+         mass=1.2, speed=155, accel=8.5, turn=6.0),
+    dict(name="HATCHBACK", kind="car", colour=0x2F80ED, extra={},
+         menu_style="hatchback", menu_paint="blue",
+         min=(-0.16, 0.0, -0.3), max=(0.16, 0.18, 0.3), body_x=0.12, radius=0.045,
+         axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
+         mass=1.3, speed=145, accel=7.5, turn=6.5),
+    dict(name="FLATBED", kind="pickup", colour=0xF0C020, extra={},
+         menu_style="pickup", menu_paint="yellow",
+         min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), body_x=0.125, radius=0.05,
+         axles=(-0.25, 0.25), wheels=[(-0.13, -0.25, 1), (0.13, -0.25, 1), (-0.13, 0.25, 0), (0.13, 0.25, 0)],
+         mass=1.8, speed=140, accel=7.0, turn=7.0),
 ]
 PLAYER_VEHICLE = VEHICLES[0]
 assert OPPONENTS[0][3] == PLAYER_VEHICLE["name"] + ".TXT", "opponent 0 must drive the player's car"
@@ -2109,7 +2127,7 @@ def car_picture_pixels(width, height, colour):
     """RGB pixels for a car picture: a side view of a box car in body colour
     ``colour`` (0xRRGGBB) with two-pane windows, lights and hubcaps, on a
     slate card with a floor shadow. Drawn for 192 x 128 (the 3x2 grid of
-    64x64 tiles). Every vehicle kind uses this same side view."""
+    64x64 tiles). Older vehicles without a menu_style still use this."""
     c = Canvas(width, height, (0, 0, 0))
     c.gradient((44, 54, 78), (22, 28, 42))
     c.rect(0, 108, width, height, (16, 20, 30))                    # floor
@@ -2169,11 +2187,17 @@ def gen_car_images(t):
     """DATA/INTRFACE/CARIMAGE/<car stem>CI/: the pictures MenuSetCarImage and
     MenuSetDriverImage (interface.c) show on the main and change-car menus.
     The car's picture is six 64x64 tiles, <stem>A..F (a 3x2 grid of one
-    192x128 image, left to right then top to bottom); each driver has a
+    192x128 image, left to right then top to bottom). Vehicles with a
+    ``menu_style`` (a carart.STYLES key) use carart.py in that style and
+    paint; the older ones keep the flat box drawing. Each driver has a
     64x64 portrait <abbreviation>64. A missing file falls back to 64by64.tif."""
     for spec in VEHICLES:
         stem = spec["name"]
-        pixels = car_picture_pixels(192, 128, spec["colour"])
+        style = spec.get("menu_style")
+        if style:
+            pixels = carart.car_picture_pixels(192, 128, spec.get("menu_paint", "red"), style)
+        else:
+            pixels = car_picture_pixels(192, 128, spec["colour"])
         for tile in range(6):
             tx, ty = 64 * (tile % 3), 64 * (tile // 3)
             tile_px = [pixels[(ty + y) * 192 + tx + x] for y in range(64) for x in range(64)]

@@ -207,6 +207,10 @@ if(NOT CARPOCALYPSE2_MATCHING)
         ASM asm_check_single_face.c asm_apply_impulse.c asm_rotate_object.c asm_friction.c asm_physics_leaves.c)
     c2_add_test_suite(collision ASM asm_collision.c asm_hull.c)
     c2_add_test_suite(damage MAP ASM asm_damage.c asm_damage_leaves.c)
+    # The damage suite reads the crush tuning of the synthetic test data (the very file
+    # scripts/testdata/make_boot_data.py splices into GENERAL.TXT) to pin down what it does to a car.
+    target_compile_definitions(c2_damage_tests PRIVATE
+        "C2_TEST_CRUSH_SETTINGS_FILE=\"${CMAKE_SOURCE_DIR}/scripts/testdata/crush_settings.txt\"")
     c2_add_test_suite(car)
     c2_add_test_suite(ai ASM asm_ai_leaves.c)
     c2_add_test_suite(pedestrn MAP ASM asm_pedestrn.c)
