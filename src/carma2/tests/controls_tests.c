@@ -17,6 +17,7 @@
 #include "input.h"
 #include "joystick.h"
 #include "pedestrn.h"
+#include "sdl3/sdl3_touch_layout.h"
 
 #include "test_harness.h"
 
@@ -487,6 +488,73 @@ static void test_adjust_headup_text_buffer(void) {
     ExpectPtr("scrolled by one", buffer.field_0x4, &texts[2]);
 }
 
+/* Invariant: default landscape pads sit on the edges; the screen centre is free for menu taps. */
+static void test_touch_layout_hit_regions(void) {
+    tC2_touch_layout layout;
+    int left = 0;
+    int right = 0;
+
+    C2TouchDefaultLayout(&layout);
+    ExpectInt("centre is not a pad", (int)C2TouchHitTest(&layout, 0.5f, 0.5f), (int)kC2_touch_pad_none);
+    ExpectInt("steer pad", (int)C2TouchHitTest(&layout, layout.steer_cx, layout.steer_cy), (int)kC2_touch_pad_steer);
+    ExpectInt("accel pad", (int)C2TouchHitTest(&layout, layout.accel_cx, layout.accel_cy), (int)kC2_touch_pad_accel);
+    ExpectInt("brake pad", (int)C2TouchHitTest(&layout, layout.brake_cx, layout.brake_cy), (int)kC2_touch_pad_brake);
+    ExpectInt("camera pad", (int)C2TouchHitTest(&layout, layout.camera_cx, layout.camera_cy), (int)kC2_touch_pad_camera);
+    ExpectInt("pause pad", (int)C2TouchHitTest(&layout, layout.pause_cx, layout.pause_cy), (int)kC2_touch_pad_pause);
+
+    C2TouchSteerFromOffset(-layout.steer_r, 0.f, layout.steer_r, layout.steer_deadzone, &left, &right);
+    ExpectInt("full left stick", left, 1);
+    ExpectInt("full left not right", right, 0);
+    C2TouchSteerFromOffset(layout.steer_r, 0.f, layout.steer_r, layout.steer_deadzone, &left, &right);
+    ExpectInt("full right stick", right, 1);
+    ExpectInt("full right not left", left, 0);
+    C2TouchSteerFromOffset(0.f, 0.f, layout.steer_r, layout.steer_deadzone, &left, &right);
+    ExpectInt("deadzone left", left, 0);
+    ExpectInt("deadzone right", right, 0);
+}
+
+/* Invariant: pad presses resolve through KEYMAP slots to engine key codes (incl. Escape on pause). */
+static void test_touch_codes_for_pad(void) {
+    int mapping[77];
+    int codes[8];
+    int n;
+    int i;
+
+    for (i = 0; i < 77; i++) {
+        mapping[i] = 11 + i;
+    }
+    /* Distinct, in-range codes for the slots the overlay uses. */
+    mapping[C2_TOUCH_SLOT_PAUSE] = 63;
+    mapping[C2_TOUCH_SLOT_LEFT] = 70;
+    mapping[C2_TOUCH_SLOT_RIGHT] = 71;
+    mapping[C2_TOUCH_SLOT_ACCEL] = 72;
+    mapping[C2_TOUCH_SLOT_DEC] = 73;
+    mapping[C2_TOUCH_SLOT_HANDBRAKE] = 106;
+    mapping[C2_TOUCH_SLOT_CAMERA] = 23;
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_accel, mapping, 77, codes, &n);
+    ExpectInt("accel one code", n, 1);
+    ExpectInt("accel -> KEYMAP accel", codes[0], 72);
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_brake, mapping, 77, codes, &n);
+    ExpectInt("brake two codes", n, 2);
+    ExpectInt("brake -> dec", codes[0], 73);
+    ExpectInt("brake -> handbrake", codes[1], 106);
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_camera, mapping, 77, codes, &n);
+    ExpectInt("camera one code", n, 1);
+    ExpectInt("camera -> KEYMAP camera", codes[0], 23);
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_pause, mapping, 77, codes, &n);
+    ExpectInt("pause two codes", n, 2);
+    ExpectInt("pause -> KEYMAP pause", codes[0], 63);
+    ExpectInt("pause also Escape", codes[1], C2_TOUCH_ENGINE_ESCAPE);
+}
+
 static const tC2_test g_tests[] = {
 
     C2_TEST(actor_list_callback),
@@ -500,6 +568,8 @@ static const tC2_test g_tests[] = {
     C2_TEST(edge_triggery_key),
     C2_TEST(add_headup_text),
     C2_TEST(adjust_headup_text_buffer),
+    C2_TEST(touch_layout_hit_regions),
+    C2_TEST(touch_codes_for_pad),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

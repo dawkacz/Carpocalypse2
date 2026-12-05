@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include "sdl3_input.h"
+#include "sdl3_touch.h"
 #include "sdl3_hwrend.h"
 #include "sdl3_ssdx.h"
 
@@ -187,6 +188,12 @@ void SDL3ServiceMessages(void) {
             if (index >= 0) {
                 g_Joystick_infos[index].axis_motions[event.gaxis.axis] = event.gaxis.value;
             }
+        } else if (event.type == SDL_EVENT_FINGER_DOWN
+                || event.type == SDL_EVENT_FINGER_UP
+                || event.type == SDL_EVENT_FINGER_MOTION
+                || event.type == SDL_EVENT_FINGER_CANCELED) {
+            /* On-screen steer/accel/brake/(camera|pause) -> keyboard path. */
+            (void)SDL3TouchHandleEvent(&event);
         }
     }
 }
@@ -427,6 +434,7 @@ void PDScreenBufferSwap(int pRendering_area_only) {
         /* Hardware drivers composite the 3D scene (+ the CPU overlay) and call
          * back into the platform swap once the frame has been presented. */
         SDL3ServiceMessages();
+        SDL3TouchDrawOverlay(gBack_screen);
         BrPixelmapDoubleBuffer(gScreen, gBack_screen);
         return;
     }
@@ -989,6 +997,7 @@ void carpocalypse2_PresentFrame(void) {
         /* The hardware driver presents the scene itself; the loading screens
          * still call this hook, so keep them swapping too. */
         if (gScreen != NULL && gBack_screen != NULL) {
+            SDL3TouchDrawOverlay(gBack_screen);
             BrPixelmapDoubleBuffer(gScreen, gBack_screen);
         } else {
             SDL_Delay(16);
@@ -1000,6 +1009,8 @@ void carpocalypse2_PresentFrame(void) {
         SDL_Delay(16);
         return;
     }
+
+    SDL3TouchDrawOverlay(gBack_screen);
 
     surface = SDL_GetWindowSurface(g_SDL_Window);
     if (surface == NULL) {
