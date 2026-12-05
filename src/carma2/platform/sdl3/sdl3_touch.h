@@ -10,8 +10,11 @@
  * Android (and optional desktop) virtual/touch controls.
  *
  * Platform glue only:
- * - Race pads map onto the same KEYMAP_*.TXT / keyboard slots that
- *   PollCarControls / CheckToggles / KeyIsDown(0) already use.
+ * - Race pads (steer / accel / brake / reverse / repair / reset / camera /
+ *   pause) map onto the same KEYMAP_*.TXT / keyboard slots that
+ *   PollCarControls / CheckToggles / KeyIsDown already use.
+ * - Hit-testing uses the 4:3 UI rect (pillarboxed under C2_WIDESCREEN) so
+ *   finger samples match the drawn overlay circles.
  * - Front-end / menu fingers map onto the existing mouse position + left-button
  *   path (PDGetMousePosition / PDMouseButtons / EitherMouseButtonDown).
  * No CARPOCALYPSE2_MATCHING or game-logic ports are touched.
@@ -33,7 +36,10 @@ int SDL3TouchHandleEvent(const SDL_Event* event);
  */
 void SDL3TouchApplyKeys(int* pKeys, int pMark);
 
-/* Draw translucent pad outlines into the 16-bit game back buffer (no-op if unavailable). */
+/*
+ * Draw race pads into the 16-bit game back buffer (no-op if unavailable):
+ * one shared cyan look, dithered fills, 9x9 purpose icons, moving steer knob.
+ */
 void SDL3TouchDrawOverlay(br_pixelmap* back_screen);
 
 #endif /* CARPOCALYPSE2_SDL3_TOUCH_H */

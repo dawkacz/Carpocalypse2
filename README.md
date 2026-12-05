@@ -68,12 +68,13 @@ a libs-only APK.
 
 4. Relaunch. Menus map touch onto the existing mouse/click path (tap to
    activate, drag for sliders). During a race, on-screen virtual pads
-   (steer stick, accel, brake, optional camera / pause) map to the same
-   keyboard slots as `KEYMAP_*.TXT` / a physical controller — SDL3
-   platform glue only, no game-logic changes. Disable with
-   `C2_TOUCH_CONTROLS=0`. The app launches immersive fullscreen in
-   sensor-landscape at the device native resolution; race/gameplay may
-   fill that aspect, while frontend menus stay 4:3 (pillar/letterboxed).
+   (steer, accel, brake, reverse, repair, reset/recover, camera, pause)
+   map to the same `KEYMAP_*.TXT` slots a keyboard uses — SDL3 platform
+   glue only. Hitboxes follow the 4:3 overlay (pillarboxed under
+   widescreen). Disable with `C2_TOUCH_CONTROLS=0`. The app launches
+   immersive fullscreen in sensor-landscape at the device native
+   resolution; race/gameplay may fill that aspect, while frontend menus
+   stay 4:3 (pillar/letterboxed).
    The Android window is non-resizable Vulkan fullscreen and waits for a
    landscape surface before the renderer opens (avoids a black SurfaceView
    on Android 15/16).

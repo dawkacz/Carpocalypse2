@@ -153,8 +153,16 @@ SDL_WindowFlags carpocalypse2_RendererWindowFlags(void) {
 
 /* Default frame cap. The game records one action-replay frame per rendered frame into a fixed buffer (and
  * replays one per rendered frame), and its timing was built for at most 100fps (the original 10ms frame-period
- * floor). Uncapped, races ran at ~1000fps and filled the replay buffer in a few seconds. */
+ * floor). Uncapped, races ran at ~1000fps and filled the replay buffer in a few seconds.
+ *
+ * Android defaults to 60: sdl3gpurend prefers MAILBOX (non-blocking) present, so without a tighter
+ * cap the CPU/GPU race at native resolution (~100fps target) and hitch under GC / FUSE I/O. Desktop
+ * keeps 100. C2_TEST_FPS always wins when set. */
+#if defined(SDL_PLATFORM_ANDROID)
+#define RENDERER_DEFAULT_FPS_CAP 60
+#else
 #define RENDERER_DEFAULT_FPS_CAP 100
+#endif
 
 /* Caps the frame rate: RENDERER_DEFAULT_FPS_CAP, or C2_TEST_FPS=n (n > 0 caps at n, e.g. 30 to match a slow
  * target; 0 turns the cap off). Sleeps until 1/fps seconds have passed since the previous frame. */
