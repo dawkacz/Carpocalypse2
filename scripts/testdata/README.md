@@ -45,7 +45,7 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 | --- | --- |
 | `datatree.py` | `DataTree`, text-line helpers (`v`, `bunch`, crush settings splice) |
 | `vehicles/` | `specs`, `mesh`, `parts`, `crush`, `carfile`, `images`, `lorry_cargo` (box + barn doors) |
-| `track/` | `layout.py` (centreline geometry), `surface.py` (arched road and pavement ribbons), `elevation.py` (hills, camber, verge ripple), `constants`, `props`, `perimeter`, `mesh`, `write` |
+| `track/` | `layout.py` (centreline geometry), `surface.py` (arched road and pavement ribbons), `elevation.py` (hills, camber, verge ripple), `river.py` (river bed, water sheet, bridges), `constants`, `props`, `perimeter`, `mesh`, `write` |
 | `generators/` | `core`, `races`, `world`, and the `GENERATORS` registry |
 | `geom.py` | Vectors, arc/fillet sampling, `sample_arc_road`, `height_at`, `seeded_rng` |
 | `meshkit.py` | `loft_strip`, `panel_box` (flap hinge indices), `loft_road_edges`, `extrude_quad_ring` |
@@ -77,6 +77,14 @@ kerbs, finish line, gates, opponent path graph and scenery) without starting the
   long hills of a few metres, camber that lifts the outer kerb of a bend, and a ripple on the grass
   past the kerb. The start grid is exactly flat. The field is exactly zero from ring 26.2 out, so the
   cliff still rises from y = 0. Props, gate feet, path nodes and scenery bases use the same height.
+  `track/river.py` cuts a river into that field. The shortcut is the underwater road: its middle
+  drops to about −0.34, under a non-solid `!WATER.MAT` sheet, and climbs back out before either
+  junction. The main loop stays dry and crosses the same river on two bridges (the carriageway held
+  up, with rails). A short infield span also crosses above the underwater stretch; the rest of that
+  stretch has only the water overhead, so a car on the shortcut drives under the sheet instead of
+  being limited to the bridges. A DEFAULT special volume (gravity 0.85, viscosity 4) is what the car
+  gets while it is under that sheet. The second character of the material name is not `!`, so the
+  driver is not drowned.
   The minimap and `track_preview.py` still colour each pixel by distance to the centre line, which is
   the same edge the ribbons use. The perimeter walls themselves are unchanged.
 - **Checkpoints.** Five gates (the engine's maximum: `tRace_info.checkpoints[5]` is not bounds checked):
@@ -100,14 +108,14 @@ kerbs, finish line, gates, opponent path graph and scenery) without starting the
 
 Checks without the game: `python3 scripts/testdata/test_track.py` (road shape and smoothness, hairpin,
 shortcut length, gate normals/order/spacing, five-gate limit, path graph connectivity and on-road
-sections, hills, camber and verge height, scenery clearance, ground materials, and the generated
+sections, hills, camber and verge height, the underwater shortcut, the bridges, scenery clearance, ground materials, and the generated
 `TESTTRK.TXT`) and `python3 src/carma2/tests/testdata_boundary_tests.py` (perimeter still closed;
 gameplay inside the cliff; woods ground flush with the wall).
 
 To check in the game (under Xvfb, `C2_RACE=TESTTRK.TXT C2_RENDERER=software`; the race starts ~15 s in):
 the HUD should read `CP 1/5 LAP 1/2` at the grid; the grid itself is flat, then the road drops away
 toward the first gate. Drive up the start straight past that gate (CP 2/5), and follow the loop or
-take the shortcut; the hairpin is banked and the verges ripple. The minimap shows the road and the
+take the shortcut, which runs under the river while the loop crosses on the bridges; the hairpin is banked and the verges ripple. The minimap shows the road and the
 checkered finish line; opponents drive the road and some take the shortcut.
 
 Everything is built to real-world size at the engine's scale of 1 unit = 6.9 m: a 4 m car, an 8 m

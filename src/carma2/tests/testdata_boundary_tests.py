@@ -10,7 +10,8 @@ What they pin down:
   * Wall pieces are small (the renderer drops huge polygons) and mountains stand on the wall.
   * Gameplay stays inside the cliff: the start grid, opponent path, checkpoint gates, props, shops and barns.
     The five road gates stay across the road (the cliff stops off-map bypasses). Hills fade to y = 0 before
-    the woods, so the wall still rises from the ground; the racing line itself is not flat.
+    the woods, so the wall still rises from the ground; the racing line itself is not flat. The infield
+    shortcut dips under the river; that bed stays inside the same height cap and the cliff ring stays at y = 0.
   * Pines never overlap a house, tree, shop or barn, and the woods/rock tiles are not ped spawn tiles.
   * Everything fits on the minimap image, so the player's map position is never off the image.
 """

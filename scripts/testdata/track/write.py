@@ -171,8 +171,9 @@ def gen_track(t):
     ExtractColumns scans them before LoadTrack prepares the track models.
     TESTTRK.TXT follows LoadTrack's read order. It lists the smashable specs
     (SMASHABLES) and the non-car files (NON_CARS, written to DATA/NONCARS);
-    the other optional lists (peds, funk, groove, special volumes, sounds,
-    material modifiers, splashes) are empty. PROPS.DAT holds the models of
+    the other optional lists (peds, funk, groove, sounds, material modifiers,
+    splashes) are empty. One DEFAULT special volume is the underwater
+    behaviour for the river (see track/river.py). PROPS.DAT holds the models of
     every placed prop: hittable non-cars, breakables and collectibles."""
     elevation.install()
     d = "RACES/" + TRACK_NAME
@@ -241,7 +242,24 @@ def gen_track(t):
         v("7,0", "degree of depth cue"),
         v("0,0,0", "depth cue colour"),
         v(0, "default engine noise"),
-        v(0, "number of special volumes"),
+        # DEFAULT replaces the underwater volume used when a car is under a
+        # `!` water face. Viscosity above 2 is what the physics treats as
+        # deep water; gravity is not 1 so the volume is not a no-op. Engine
+        # noise index 2 is the muffled pitch. The loader then forces this
+        # volume's material modifier to the low-grip water slot.
+        v(1, "number of special volumes"),
+        "DEFAULT",
+        v(0.85, "gravity multiplier"),
+        v(4.0, "viscosity multiplier"),
+        v(0.0, "car damage per millisecond"),
+        v(0.0, "pedestrian damage per millisecond"),
+        v(0, "camera effect index"),
+        v(0, "sky colour"),
+        "none",
+        v(sounds.VOLUME_ENTRY, "entry noise"),
+        v(sounds.VOLUME_EXIT, "exit noise"),
+        v(2, "engine noise index"),
+        v(0, "material index"),
         v(2, "number of sound generators (ReadSoundGenerators, sound.c)"),
         "POINT", v("%.1f,1.0,%.1f" % (TRACK_START[0] + 2.0, TRACK_START[2] - 4.0), "generator 0: position"),
         "RANDOM", v("3.0,8.0", "random gap between sounds (seconds)"),

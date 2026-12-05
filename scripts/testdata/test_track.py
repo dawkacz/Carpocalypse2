@@ -20,6 +20,7 @@ import geom  # noqa: E402
 import make_boot_data  # noqa: E402
 import track  # noqa: E402
 import track.elevation as elevation  # noqa: E402
+import track.river as river  # noqa: E402
 import track.surface as surface  # noqa: E402
 
 elevation.install()
@@ -526,6 +527,23 @@ class SurfaceMeshTests(unittest.TestCase):
                 best, best_y = self._material(fi), y
         return best
 
+    def _ribbon_material(self, x, z):
+        """Highest face at (x, z) that is not the water sheet or a bridge deck.
+
+        Those two sit above the shortcut bed on purpose. The carriageway
+        under them is still the driving surface the other ribbon tests check.
+        """
+        skip = {river.WATER_MATERIAL, river.BRIDGE_MATERIAL, river.BED_MATERIAL}
+        best, best_y = None, -1e9
+        for fi in self._faces_at(x, z):
+            mat = self._material(fi)
+            if mat in skip:
+                continue
+            y = _face_y_at(self.mesh, self.mesh.faces[fi], x, z)
+            if y > best_y:
+                best, best_y = mat, y
+        return best
+
     def test_ribbon_faces_point_up(self):
         ribbon = [fi for fi in range(len(self.mesh.faces)) if self._material(fi) in surface.RIBBON_MATERIALS]
         self.assertGreater(len(ribbon), 100)
@@ -542,7 +560,7 @@ class SurfaceMeshTests(unittest.TestCase):
             for k in range(n + 1):
                 s = min(road.length, step * k)
                 x, z = road.point_at(s)
-                mat = self._top_material(x, z)
+                mat = self._ribbon_material(x, z)
                 self.assertIn(mat, ("ROAD.MAT", "FINISH.MAT", "KERBWHT.MAT"), (road is track.BYPASS, s, x, z))
 
     def test_start_straight_kerbs_are_striped_arcs(self):
@@ -613,7 +631,7 @@ class SurfaceMeshTests(unittest.TestCase):
                 s = min(road.length, step * k)
                 for lat in (-1.5, -0.5, 0.0, 0.5, 1.5):
                     x, z = road.offset_at(s, lat)
-                    mat = self._top_material(x, z)
+                    mat = self._ribbon_material(x, z)
                     self.assertIn(
                         mat, surface.RIBBON_MATERIALS,
                         "gap at s=%.1f lat=%.1f (%.2f, %.2f): %s" % (s, lat, x, z, mat),
@@ -646,6 +664,43 @@ class SurfaceMeshTests(unittest.TestCase):
             ys.extend(self.mesh.vertices[i][1] for i in face)
         self.assertGreater(max(ys) - min(ys), 0.30)
 
+    def _faces_named(self, x, z, name):
+        return [fi for fi in self._faces_at(x, z) if self._material(fi) == name]
+
+    def test_underwater_shortcut_has_water_overhead_and_an_open_stretch(self):
+        """Most of the deep run has the water sheet above the road and no bridge.
+
+        The infield span crosses one station of that run; the rest is open
+        so the shortcut is a place to drive under the water, not only under a deck.
+        """
+        open_s = (river.FULL0 + 2.0, river.FULL1 - 2.0)
+        for s in open_s:
+            x, z = track.BYPASS.point_at(s)
+            self.assertEqual(self._top_material(x, z), river.WATER_MATERIAL, s)
+            self.assertTrue(self._faces_named(x, z, "ROAD.MAT"), s)
+            self.assertFalse(self._faces_named(x, z, river.BRIDGE_MATERIAL), s)
+            road_y = max(_face_y_at(self.mesh, self.mesh.faces[fi], x, z)
+                         for fi in self._faces_named(x, z, "ROAD.MAT"))
+            self.assertLess(road_y, river.WATER_Y, s)
+
+    def test_infield_bridge_spans_the_underwater_road(self):
+        x, z = track.BYPASS.point_at(river.INFIELD_S)
+        bridges = self._faces_named(x, z, river.BRIDGE_MATERIAL)
+        self.assertTrue(bridges)
+        deck_y = max(_face_y_at(self.mesh, self.mesh.faces[fi], x, z) for fi in bridges)
+        self.assertGreater(deck_y, river.WATER_Y + 0.1)
+        self.assertTrue(self._faces_named(x, z, river.WATER_MATERIAL))
+        self.assertTrue(self._faces_named(x, z, "ROAD.MAT"))
+
+    def test_main_bridges_stay_above_a_bed(self):
+        for _s, x, z in river.main_crossings():
+            self.assertIn(self._ribbon_material(x, z), surface.RIBBON_MATERIALS)
+            road = [fi for fi in self._faces_at(x, z) if self._material(fi) in surface.RIBBON_MATERIALS]
+            road_y = max(_face_y_at(self.mesh, self.mesh.faces[fi], x, z) for fi in road)
+            self.assertGreater(road_y, river.WATER_Y + 0.05, (x, z))
+            below = self._faces_named(x, z, river.WATER_MATERIAL) or self._faces_named(x, z, river.BED_MATERIAL)
+            self.assertTrue(below, (x, z))
+
     def test_perimeter_and_scenery_still_in_the_mesh(self):
         mats = set()
         for fi in range(len(self.mesh.faces)):
@@ -654,6 +709,60 @@ class SurfaceMeshTests(unittest.TestCase):
         self.assertIn("ROOF.MAT", mats)
         self.assertIn("PINE.MAT", mats)
         self.assertIn("SHOPWALL.MAT", mats)
+
+
+class RiverTests(unittest.TestCase):
+    """The infield shortcut drives under the river; the main loop crosses on bridges."""
+
+    def test_shortcut_middle_is_under_the_water(self):
+        """The offroad alternative, not a side ford, is the underwater road."""
+        deep = []
+        for s in (river.FULL0 + 1.0, river.INFIELD_S, river.FULL1 - 1.0):
+            y = geom.height_at(*track.BYPASS.point_at(s))
+            self.assertLess(y, river.WATER_Y - 0.2, s)
+            deep.append(y)
+        # Junctions stay dry so the shortcut still joins the loop above water.
+        for s in (0.0, track.BYPASS.length):
+            x, z = track.BYPASS.point_at(s)
+            # The joins sit on the dry hills. They are not in the channel,
+            # even where that hill is already a little below the water plane.
+            self.assertLess(river.depression(x, z), 0.05, s)
+            self.assertGreater(geom.height_at(x, z), river.BED_Y + 0.2, s)
+        nodes, _sections = track.path_graph()
+        under = [y for x, y, z in nodes if y < river.WATER_Y - 0.15]
+        self.assertTrue(under, "an opponent node sits on the underwater shortcut")
+
+    def test_shortcut_grade_stays_drivable(self):
+        step = 0.5
+        prev = None
+        worst = 0.0
+        n = int(track.BYPASS.length / step)
+        for k in range(n + 1):
+            y = geom.height_at(*track.BYPASS.point_at(min(track.BYPASS.length, step * k)))
+            if prev is not None:
+                worst = max(worst, abs(y - prev) / step)
+            prev = y
+        self.assertLess(worst, 0.12)
+
+    def test_main_loop_crosses_on_two_bridges(self):
+        crossings = river.main_crossings()
+        self.assertEqual(len(crossings), 2)
+        for s, x, z in crossings:
+            deck = geom.height_at(x, z)
+            self.assertGreater(deck, river.WATER_Y + 0.1, (s, x, z))
+            # Clear of the checkpoint gates.
+            for gx, gz in track.CHECKPOINT_POINTS:
+                self.assertGreater(math.hypot(x - gx, z - gz), 6.0, (x, z, gx, gz))
+
+    def test_water_material_is_driveable_not_drowning(self):
+        """identifier[0] == '!' is non-solid water; [1] == '!' would drown the driver."""
+        name = river.WATER_MATERIAL
+        self.assertEqual(name[0], "!")
+        self.assertNotEqual(name[1], "!")
+        names = {mat["name"] for mat in make_boot_data.track_materials()}
+        self.assertIn(name, names)
+        self.assertIn(river.BRIDGE_MATERIAL, names)
+        self.assertIn(river.BED_MATERIAL, names)
 
 
 class GeneratedFilesTests(unittest.TestCase):
@@ -710,6 +819,17 @@ class GeneratedFilesTests(unittest.TestCase):
 
     def test_laps(self):
         self.assertIn("\n%d\t// number of laps" % make_boot_data.TRACK_LAPS, self.races)
+
+    def test_default_underwater_volume(self):
+        """The river's DEFAULT volume is what a car under a `!` face is given.
+
+        Viscosity above 2 is the physics threshold for deep water.
+        """
+        self.assertIn("DEFAULT", self.lines)
+        i = self.lines.index("DEFAULT")
+        self.assertAlmostEqual(float(self.lines[i + 2]), 4.0)  # viscosity
+        self.assertGreater(float(self.lines[i + 2]), 2.0)
+        self.assertNotEqual(float(self.lines[i + 1]), 1.0)  # gravity, so the volume is used
 
 
 if __name__ == "__main__":

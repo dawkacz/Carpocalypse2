@@ -2,7 +2,7 @@
 import brfile
 import geom
 
-from track import elevation, surface
+from track import elevation, river, surface
 from track.constants import (
     PROP_COLOURS,
     SHED_HALF,
@@ -64,6 +64,9 @@ def track_mesh():
             mesh.faces += [(a, c, b), (b, c, e)]
             mesh.face_materials += [mesh.materials.index(mat) + 1] * 2
     surface.add_road_surface(mesh)
+    # Water sheet, bed under the bridges, rails and the infield span.
+    # The shortcut ribbon already follows the bed via height_at.
+    river.add_river(mesh)
     for x, z, colour in TRACK_HOUSES:
         wall = "WALL%06X.MAT" % colour
         # A 10 m square house: 3.8 m walls, ridge at 6.5 m, standing on the
@@ -110,4 +113,13 @@ def track_materials():
     lit = dict(TRACK_COLOURS, **{"WALL%06X.MAT" % c: c for _, _, c in TRACK_HOUSES}, **PROP_COLOURS)
     mats += [dict(name=k, colour=c, flags=brfile.BR_MATF_LIGHT, ka=0.7, kd=0.5)
              for k, c in lit.items() if not k.startswith(UNLIT_GROUND)]
+    # `!` as the first character is the engine's non-solid water. The second
+    # character is not `!`, so a car under the sheet is not drowned.
+    # Two-sided so the sheet is visible from the bed. The bed and the bridge
+    # decks are ordinary solid faces.
+    mats.append(dict(name=river.WATER_MATERIAL, colour=0x2E86C1,
+                      flags=brfile.BR_MATF_LIGHT | brfile.BR_MATF_TWO_SIDED,
+                      opacity=170, ka=0.6, kd=0.4))
+    mats.append(dict(name=river.BED_MATERIAL, colour=0x6B5344, flags=0))
+    mats.append(dict(name=river.BRIDGE_MATERIAL, colour=0xB7B1A8, flags=0))
     return mats

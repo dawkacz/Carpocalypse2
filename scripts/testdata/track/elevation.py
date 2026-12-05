@@ -17,11 +17,14 @@ pieces the engine already assumes:
 
 The racing line itself is hills plus camber. Verge ripple starts once that
 camber has faded, past the pavement, so the carriageway is not corrugated.
+``track.river`` then cuts the river bed and holds the bridge decks up: the
+shortcut drives the bed, the main loop crosses on the decks.
 """
 import math
 
 import geom
 from . import layout
+from . import river
 
 # Long-wave hills. The two frequencies are incommensurate so the lap does not
 # sit on one contour. Peak of each term is its amplitude; they rarely add in
@@ -235,7 +238,9 @@ def terrain_height(x, z):
     """Ground height at ``(x, z)`` in model units.
 
     Zero on the start grid and from the woods outward. Elsewhere: long hills,
-    bend camber near a road, and a grass ripple outside the kerb.
+    bend camber near a road, and a grass ripple outside the kerb. The river
+    bed is cut into that field, except on the main-loop bridge decks, which
+    stay at least ``river.DECK_Y`` so the loop crosses above the water.
     """
     spawn = _spawn_weight(x, z)
     edge = _perimeter_weight(x, z)
@@ -245,7 +250,10 @@ def terrain_height(x, z):
     # Ripple starts once the camber has finished fading. Stacking the two
     # ramps on one half-unit tile chords the grass up through the kerb ribbon.
     verge_w = _smoothstep(BANK_FADE_END, BANK_FADE_END + 2.0, dist)
-    return (_base_hill(x, z) + bank + _verge_ripple(x, z) * verge_w) * spawn * edge
+    base = (_base_hill(x, z) + bank + _verge_ripple(x, z) * verge_w) * spawn * edge
+    # spawn * edge is already in ``base``. Passing it again keeps the channel
+    # from digging back through the flat grid or the woods fade.
+    return river.carve(x, z, base, spawn * edge)
 
 
 def install():
