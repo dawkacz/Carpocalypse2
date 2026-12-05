@@ -400,9 +400,11 @@ def step(spec, handling, m):
     return new
 
 
-# Share of launch samples with spinning rear wheels above which the launch
-# is grip-limited and says nothing about the power.
-MAX_LAUNCH_SPIN = 0.05
+# Share of the 3 -> 10 m/s samples with spinning rear wheels above which the
+# launch is grip-limited and says nothing about the power. A first gear past
+# the grip spins through the whole window (1.0); one inside it still slips
+# for a sample or two at 3 m/s (about 0.05), which barely moves launch_g.
+MAX_LAUNCH_SPIN = 0.25
 
 # First gear's peak drive as a share of the rear tyres' traction-scaled
 # grip, and the cap on the multiplier.
