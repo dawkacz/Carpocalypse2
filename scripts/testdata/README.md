@@ -342,6 +342,13 @@ How the engine reads them (`ReadMechanics`, `CalcEngineForce`, `CalcForce`):
 - **Power.** The drive is `mass * accel * gears / gear * torque`, with full-throttle torque
   `1.2 - 0.2 - 1e-8 revs^2` (1.0 at rest, 0.64 at 6000 revs), so first gear pulls four times as hard as
   top. Rolling resistance is 0.05 g and `AddDrag` takes `0.0005 v^2 / mass` (m/s, tonnes).
+  The engine also has inertia: `MoveAndCollideCar` integrates the revs from the torque left over after the
+  drive, and `CalcEngineForce` adds a rev-matching term
+  `(torque * dt * 5000 + revs - target_revs) / ((1 / (speed_revs_ratio * M) / gear + gear / (force_torque_ratio * 0.0002)) * dt)`
+  that pulls the car back while the revs lag the road speed. In first gear the revs trail by about 400, and the
+  car gets only 60 to 80% of the drive above (issue #64; the C matches the asm, so this is retail behaviour).
+  From second gear up the effect is small. The tuner measures the launch in the game, so its power already
+  includes it; only its first guess (`--fresh`) and printed model numbers leave it out.
 - **Why the old values were unbalanced.** First gear asked for up to 3.2 g against about 0.6 g of rear grip.
   The port's `CalcForce` traction control then left the slipping rear wheels 1% over their grip (fixed since,
   issue #63: it now cuts the drive to 99% of the grip circle, as retail does), and the box only changes up
