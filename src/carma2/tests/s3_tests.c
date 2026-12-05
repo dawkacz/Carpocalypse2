@@ -830,6 +830,55 @@ static void test_soundbank_reader(void) {
     ExpectInt("end of bank fails", S3SoundBankReadEntry(&ctx, "SOUND/", 0), 0);
 }
 
+/* The soundbank layout scripts/testdata/make_boot_data.py (sound_entry / cda_entry) writes for the synthetic test
+ * game: full-line "//" comments before each record (no trailing comments), min == max volume (no randomisation),
+ * "0" pitch/speed ratios, a loop (repeat 0) and a one-shot (repeat 1) WAV, then a CDA record whose "file name"
+ * is a bare track number. Invariant: every record parses to exactly the values written, and the bank ends cleanly,
+ * so a generator/loader drift would show up here without game data. */
+static void test_generated_test_soundbank_layout(void) {
+    tS3_soundbank_read_ctx ctx;
+    char bank[] =
+        "// Synthesised test soundbank: see scripts/testdata/sounds.py\r\n"
+        "// engine noise, normal\r\n"
+        "5100\r\n0,0\r\nENGNORM.WAV\r\n6\r\n0\r\n200,200\r\n0.5,2\r\n0,0\r\n0\r\n0\r\n"
+        "// horn\r\n"
+        "5209\r\n0,0\r\nHORN.WAV\r\n7\r\n1\r\n200,200\r\n0,0\r\n0,0\r\n0\r\n0\r\n"
+        "// music: MUSIC/Track02.ogg\r\n"
+        "9600\r\n2,0\r\n2\r\n5\r\n1\r\n200,200\r\n0,0\r\n0,0\r\n0\r\n0\r\n";
+    tS3_descriptor* head;
+    tS3_descriptor* engine;
+    tS3_descriptor* horn;
+    tS3_descriptor* music;
+
+    s3_reset();
+    head = mk_desc(1, 0, 0, 0);
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.data = bank;
+    ctx.data_len = (int)strlen(bank);
+    S3SoundBankReaderSkipWhitespace(&ctx);
+    ExpectInt("engine record parses", S3SoundBankReadEntry(&ctx, "DATA/SOUND/", 0), 1);
+    engine = head->next;
+    ExpectInt("engine id", engine->sample_id, 5100);
+    ExpectStr("engine file", engine->path, "DATA/SOUND/ENGNORM.WAV");
+    ExpectInt("engine loops (repeat rate 0)", engine->repeat_rate, 0);
+    ExpectInt("fixed volume has no spread", engine->min_volume == engine->max_volume && engine->min_volume == 200, 1);
+    ExpectInt("engine pitch range is a ratio scaled by 0x10000", engine->min_pitch == 0x8000 && engine->max_pitch == 0x20000, 1);
+    ExpectInt("no preload flag", engine->flags, 0);
+
+    ExpectInt("horn record parses after a comment line", S3SoundBankReadEntry(&ctx, "DATA/SOUND/", 0), 1);
+    horn = engine->next;
+    ExpectInt("horn id", horn->sample_id, 5209);
+    ExpectInt("horn plays once", horn->repeat_rate, 1);
+    ExpectInt("unscaled pitch", horn->min_pitch == 0x10000 && horn->max_pitch == 0x10000, 1);
+
+    ExpectInt("CDA record parses", S3SoundBankReadEntry(&ctx, "DATA/SOUND/", 0), 1);
+    music = horn->next;
+    ExpectInt("music id", music->sample_id, 9600);
+    ExpectInt("music type is CDA", music->type, 2);
+    ExpectStr("CDA file name is the bare track number", music->path, "2");
+    ExpectInt("bank ends cleanly", S3SoundBankReadEntry(&ctx, "DATA/SOUND/", 0), 0);
+}
+
 /* S3SetSampleFilterCallbacks / S3ExecuteSampleFilterFuncs: the enable/disable filter hooks fire once per
  * descriptor state change. */
 static int g_filter_enable_calls;
@@ -1625,6 +1674,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(randomized_fields),
     C2_TEST(sample_and_descriptors),
     C2_TEST(soundbank_reader),
+    C2_TEST(generated_test_soundbank_layout),
     C2_TEST(sample_filters),
     C2_TEST(bind_ambient),
     C2_TEST(update_sound_source),

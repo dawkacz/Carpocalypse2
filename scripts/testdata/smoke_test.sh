@@ -21,6 +21,7 @@ shot=${3:-}
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/c2smoke.XXXXXX")
 
+python3 "$here/sounds.py" || exit 1
 python3 "$here/make_boot_data.py" "$work" || exit 1
 cd "$work" || exit 1
 
