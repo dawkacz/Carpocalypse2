@@ -176,6 +176,11 @@ if(NOT CARPOCALYPSE2_MATCHING)
         # OBJ exports; Blender itself is not needed.
         add_test(NAME vehicle_asset_tests
                  COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_body_assets.py")
+        # The synthetic vehicles' tuned handling (scripts/testdata/vehicles/handling.py, written by
+        # tools/autotune_handling.py): every stem tuned, power at the red-line top speed, grip split, turning
+        # circles, car-file plumbing and the tuner's telemetry metrics. The tuning itself needs the game.
+        add_test(NAME vehicle_handling_tests
+                 COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_handling.py")
     endif()
     # Shared assertion helpers and runner for every c2_*_tests executable (tests/test_harness.h).
     add_library(c2_test_harness STATIC ../tests/test_harness.c)

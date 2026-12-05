@@ -38,6 +38,7 @@
 #include "raycast.h"
 #include "replay.h"
 #include "sound.h"
+#include "testdrive.h"
 #include "spark.h"
 #include "structur.h"
 #include "utility.h"
@@ -5810,6 +5811,9 @@ void C2_NAKED C2_HOOK_FASTCALL PollCarControls(tU32 pTime_difference) {
             keys.horn = 1;
         }
     }
+    /* Port-only: C2_TESTDRIVE / C2_TELEMETRY autopilot and handling log
+     * (testdrive.h); a no-op unless one of them is set. */
+    TestDrive_Poll(c, &keys, &joystick, pTime_difference);
     c->keys = keys;
     c->joystick = joystick;
 #else

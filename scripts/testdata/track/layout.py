@@ -43,7 +43,7 @@ ROAD_HALF_WIDTH = 1.0
 KERB_WIDTH = 1.0
 REACH = ROAD_HALF_WIDTH + KERB_WIDTH
 # The tightest bend a road may have (centre line radius). The player's car
-# turns in a circle of 6 (VEHICLES, make_boot_data.py), a radius of about 3.
+# turns on a radius of 0.88 at full lock (VEHICLES ``turn``), the lorry 1.66.
 MIN_RADIUS = 4.0
 SAMPLE_SPACING = 0.2  # distance between centre line samples
 

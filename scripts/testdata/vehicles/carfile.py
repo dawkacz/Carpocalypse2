@@ -77,7 +77,13 @@ def car_text(spec):
         v(100, "downforce-to-weight balance speed"),
         v(4, "number of wheels"),
     ]
+    front_grip, rear_grip = spec["grip"]
     for i, (x, z, steer) in enumerate(spec["wheels"]):
+        # ReadMechanics keeps one value per axle: the steered (front) wheels'
+        # first friction angle, the driven (rear) wheels' pair (blended by
+        # sideways slip speed) and the rear traction multiplier, which divides
+        # the longitudinal demand so it only adds drive and brake grip.
+        grip = front_grip if steer else rear_grip
         lines += [
             v(0, "wheel %d: type" % i),
             v("wheel%d" % i, "identifier"),
@@ -88,8 +94,8 @@ def car_text(spec):
             v(0.05, "suspension give"),
             v(0.05, "damping"),
             v(0.75, "friction reduction when slipping"),
-            v("80,80", "friction angles"),
-            v(1.0, "traction multiplier"),
+            v("%s,%s" % (grip, grip), "friction angles"),
+            v(spec["traction"], "traction multiplier"),
             v(0.05, "rolling resistance"),
         ]
     lines += [

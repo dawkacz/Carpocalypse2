@@ -75,6 +75,13 @@ extern void C2_HOOK_FASTCALL SwitchCarModels(tCar_spec* pCar, int pIndex);
 
 void C2_HOOK_FASTCALL CalcEngineForce(tCar_spec* pCar, br_scalar pDt);
 
+/* Traction control's drive cut inside CalcForce (port helper, retail 0x41a839..0x41a91d). Given the
+ * driven wheels' longitudinal demand pDrive, their lateral force magnitude pLateral (< pMax_force) and
+ * their grip pMax_force (max_force_rear), returns how much to subtract from pDrive so the combined force
+ * sits at 99% of the grip circle: the drive left is sign(pDrive) * sqrt((0.99 * pMax_force)^2 - pLateral^2).
+ * Returns pDrive itself (cut everything) when that would not reduce the drive. */
+br_scalar C2_HOOK_FASTCALL TractionControlDriveCut(br_scalar pDrive, br_scalar pLateral, br_scalar pMax_force);
+
 // PrepareCars
 
 // CalcGraphicalWheelStuff

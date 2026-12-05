@@ -23235,6 +23235,35 @@ void C2_NAKED C2_HOOK_FASTCALL ConditionallyNoteSkid(tCar_spec* pCar, tFace_ref*
 // NudgeObject
 
 /* MSVC5 has no __declspec(noinline); keep CalcForce's helper calls out-of-line. */
+/* Traction control's drive cut (retail 0x41a839..0x41a91d, inside CalcForce).
+ *
+ * pDrive is the longitudinal force CalcForce asks of the driven (rear) wheels, pLateral the magnitude of
+ * their lateral force and pMax_force their combined grip (max_force_rear); all in CalcForce's force units
+ * (tonnes * m/s^2). The caller only gets here when the combined demand exceeds the grip and pLateral is
+ * below it (otherwise it cuts the torque instead). Returns the amount CalcForce subtracts from pDrive: the
+ * drive that is left, sign(pDrive) * sqrt((0.99 * pMax_force)^2 - pLateral^2), keeps the combined force at
+ * 99% of the grip circle, so the wheels stop slipping and the gearbox may change up again (it never changes
+ * up while wheel_slip & 2). When the cut would not shrink the drive, the whole drive is removed (the
+ * caller's initial ts2 = v99).
+ *
+ * Retail applies the 0.99 to the grip inside the square root. Scaling the difference
+ * (pDrive - sign * sqrt(pMax_force^2 - pLateral^2)) by 0.99 instead leaves 1% of the excess on the wheels,
+ * which is always over the grip: they kept slipping and the car never left first gear. */
+br_scalar C2_HOOK_FASTCALL TractionControlDriveCut(br_scalar pDrive, br_scalar pLateral, br_scalar pMax_force) {
+    br_scalar grip;
+    br_scalar left;
+    br_scalar cut;
+
+    grip = pMax_force * 0.99f;
+    left = grip * grip - pLateral * pLateral;
+    left = left > 0.f ? sqrtf(left) : 0.f;
+    cut = pDrive - (pDrive < 0.f ? -left : left);
+    if (fabsf(pDrive) > fabsf(cut)) {
+        return cut;
+    }
+    return pDrive;
+}
+
 #pragma inline_depth(0)
 
 #ifdef CARPOCALYPSE2_MATCHING
@@ -23283,8 +23312,6 @@ void C2_NAKED C2_HOOK_FASTCALL CalcForce(tCar_spec* pCar, br_scalar pDt) {
     br_scalar k;
     br_scalar ts;
     br_scalar ts2;
-    br_scalar ts3;
-    br_scalar ts4;
     br_scalar maxfl;
     br_scalar maxfr;
     br_scalar friction_number;
@@ -23867,12 +23894,7 @@ steer_centre:
             if (pCar->max_force_rear <= v87) {
                 pCar->torque = -(pCar->revs * pCar->revs / 100000000.f) - 0.1f;
             } else {
-                float v177 = sqrt(pCar->max_force_rear * pCar->max_force_rear - v87 * v87);
-                ts3 = ts2 < 0.f ? -1.f : 1.f;
-                ts4 = (ts2 - ts3 * v177) * 0.99f;
-                if (fabs(ts2) > fabs(ts4)) {
-                    ts2 = ts4;
-                }
+                ts2 = TractionControlDriveCut(v99, v87, pCar->max_force_rear);
             }
             v99 = v99 - ts2;
             v135 = sqrt(v99 * v99 + v109 * v109) / 2.f;

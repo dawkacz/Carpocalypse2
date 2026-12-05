@@ -49,7 +49,7 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 | Module | Role |
 | --- | --- |
 | `datatree.py` | `DataTree`, text-line helpers (`v`, `bunch`, crush settings splice) |
-| `vehicles/` | `specs`, `mesh`, `parts`, `crush`, `carfile`, `images`, `lorry_cargo` (box + barn doors), `loader` (bucket actor), `body_asset` (Blender OBJ reader) |
+| `vehicles/` | `specs`, `handling` (tuned grip and power, written by `tools/autotune_handling.py`), `mesh`, `parts`, `crush`, `carfile`, `images`, `lorry_cargo` (box + barn doors), `loader` (bucket actor), `body_asset` (Blender OBJ reader) |
 | `track/` | `layout.py` (centreline geometry), `surface.py` (arched road and pavement ribbons), `elevation.py` (hills, camber, verge ripple), `river.py` (river bed, water sheet, bridges), `constants`, `props`, `perimeter`, `mesh`, `write` |
 | `generators/` | `core`, `races`, `world`, and the `GENERATORS` registry |
 | `blender/` | `build_vehicles.py`: models the vehicle bodies in Blender (bpy) and exports `assets/vehicles/` |
@@ -61,6 +61,7 @@ Leaf modules (`brfile.py`, `carart.py`, `hud.py`, `menus.py`, `sounds.py`, …) 
 `python3 scripts/testdata/test_geom_meshkit.py` exercises the geometry helpers only.
 `python3 scripts/testdata/test_lorry_cargo.py` checks the lorry cargo box and barn doors.
 `python3 scripts/testdata/test_body_assets.py` checks the Blender vehicle bodies (also CTest `vehicle_asset_tests`).
+`python3 scripts/testdata/test_handling.py` checks the vehicles' tuned handling (also CTest `vehicle_handling_tests`).
 
 ## The track layout
 
@@ -308,6 +309,49 @@ Things worth knowing when extending it:
   - To hear or capture the game's audio headlessly, run with `SDL_AUDIO_DRIVER=disk` (writes
     `sdlaudio.raw`, S16 stereo 44.1 kHz, in the working directory). Without the soundbank the device is
     never opened.
+
+## Test vehicles: handling and the autotuner
+
+Each stem's mechanics come from two places. `vehicles/specs.py` holds the design inputs: mass, red-line
+speed (`speed`, mph), the full-lock turning radius (`turn`) and a handling class whose targets are in
+`HANDLING_CLASSES` (peak skid-pad lateral g, launch acceleration from 3 to 10 m/s, rear grip bias).
+`vehicles/handling.py` holds the tuned outputs (`accel`, the front and rear friction angles `grip`, the rear
+`traction` multiplier), written by the autotuner. Edit the targets, not the tuned numbers.
+
+How the engine reads them (`ReadMechanics`, `CalcEngineForce`, `CalcForce`):
+
+- **Grip.** A wheel's grip is `sqrt(load) * tan(friction angle) / 4 * sqrt(5 * mass * axle share)`, so it
+  scales with tan(angle). The steered wheels use the front angle, the driven wheels the rear pair. The rear
+  traction multiplier divides the driven wheels' longitudinal demand, so it adds drive and brake grip but
+  no cornering grip. Sliding wheels keep 75% (`friction reduction when slipping`).
+- **Power.** The drive is `mass * accel * gears / gear * torque`, with full-throttle torque
+  `1.2 - 0.2 - 1e-8 revs^2` (0.64 at 6000 revs). Rolling resistance is 0.05 g and `AddDrag` takes
+  `0.0005 v^2 / mass` (m/s, tonnes). The tuner solves `accel` so that top speed in top gear is the red-line
+  speed. The old values (4 to 8.5) were 2 to 4 times that: first gear asked for up to 3.2 g against about
+  0.6 g of rear grip, and top gear ran the engine far past the red line.
+- **Traction control** cuts the drive to 99% of the rear tyres' grip circle while they would slip. The box
+  only changes up while the rear wheels are not slipping (`wheel_slip & 2`).
+- **Turning.** `turn` is a radius in model units: full lock is the path curvature `1 / (turn * 6.9 m)`.
+  It used to be 6 (a 41 m radius, wider than the 27.6 m hairpin); it is now `2 * wheelbase`, a 30 degree
+  lock (6.1 m for a car, 11.5 m for the lorry).
+
+The autotuner (`tools/autotune_handling.py`) measures each stem in the running game. It generates the
+DATA tree with no opponents, puts the stem's mechanics into the player's car file, and lets the port's
+test-drive autopilot (`C2_TESTDRIVE`, `src/carma2/common/testdrive.c`) drive while it logs telemetry
+(`C2_TELEMETRY`). `launch` is full throttle down the start straight holding the heading, then full brakes.
+`circle` is full left lock from the right-hand kerb with the speed ramped up until the car slides off its
+circle. Each round it scales tan(friction angle) by the lateral-g error and the traction multiplier by the
+launch error (only while the launch is grip-limited), and sets `accel` in closed form:
+
+```sh
+python3 scripts/testdata/tools/autotune_handling.py --game build/carpocalypse2 --write
+```
+
+It needs a built SDL3 binary, `xvfb-run` and Mesa (it uses the GL renderer at 320x240; llvmpipe is fine).
+A run takes about 30 s, mostly start-up, and the whole tuning about 15 minutes with the default three jobs (leave the machine otherwise idle: a stalled frame spoils a trace, which the tuner then runs again).
+`--measure-only` prints the current values' measurements, and `--vehicles` limits it to some stems. The
+printed `a20-25` column compares the measured 20 to 25 m/s acceleration with the power model, which is
+the check on the closed-form `accel` (the straight is too short to reach top speed).
 
 ## Test vehicles: menu art and crush
 
