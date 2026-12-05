@@ -734,6 +734,19 @@ static void test_android_launch_window_policy(void) {
     ExpectInt("widescreen explicit off", C2AndroidWidescreenEnabled("0", 1), 0);
     ExpectInt("widescreen explicit on", C2AndroidWidescreenEnabled("1", 0), 1);
     ExpectInt("widescreen empty uses default off", C2AndroidWidescreenEnabled("", 0), 0);
+
+    /* Android defaults to Vulkan/sdl3gpu (2); GLES only when explicitly requested. */
+    ExpectInt("Android default renderer is sdl3gpu", C2AndroidDefaultRenderer(NULL), 2);
+    ExpectInt("Android empty renderer is sdl3gpu", C2AndroidDefaultRenderer(""), 2);
+    ExpectInt("Android C2_RENDERER=gl", C2AndroidDefaultRenderer("gl"), 1);
+    ExpectInt("Android C2_RENDERER=OpenGL", C2AndroidDefaultRenderer("OpenGL"), 1);
+    ExpectInt("Android C2_RENDERER=sdl3gpu", C2AndroidDefaultRenderer("sdl3gpu"), 2);
+    ExpectInt("Android C2_RENDERER=vulkan", C2AndroidDefaultRenderer("vulkan"), 2);
+    ExpectInt("Android C2_RENDERER=software", C2AndroidDefaultRenderer("software"), 0);
+
+    ExpectInt("ready landscape pixels", C2AndroidWindowPixelsReady(2400, 1080), 1);
+    ExpectInt("reject portrait pixels", C2AndroidWindowPixelsReady(1080, 2400), 0);
+    ExpectInt("reject tiny pixels", C2AndroidWindowPixelsReady(16, 16), 0);
 }
 
 /* Invariant: menus keep designed 4:3 (pillar/letterbox); race may fill wide aspect. */

@@ -71,6 +71,17 @@ directory when no `DATA/` is present. Existing `DATA/` is never overwritten.
 Use `--no-bundled-data` for a libs-only APK, or `--assets-dir` to reuse a
 prepared assets tree.
 
+## Renderer / black SurfaceView
+
+Android uses the same **SDL3 GPU (Vulkan)** default as desktop. On Android
+15/16 a black SurfaceView after launch is usually a window/surface race:
+`SDL_WINDOW_RESIZABLE` combined with immersive fullscreen, portrait-first
+display metrics before `sensorLandscape` settles, or claiming Vulkan without
+`SDL_WINDOW_VULKAN`. The SDL3 platform glue creates a non-resizable fullscreen
+window with the Vulkan flag, waits until landscape pixel size is ready, then
+starts the game. `C2_RENDERER=gl` is experimental on Android (glrend/glad still
+unreliable on real ES 3.0 contexts).
+
 ## Sideload smoke checklist
 
 1. Pick the ABI APK for the device (`arm64-v8a` unless you know otherwise).
@@ -80,6 +91,7 @@ prepared assets tree.
    synthesised `DATA/` when none is present (no `adb push` required for smoke).
    Confirm `DATA/64X48X8/PIXELMAP/PIX16/LOADSCRN.PIX` (and PIX8 twin) exist after
    extract — `StartLoadingScreen` blits that splash when starting a race.
+   Menus should appear after extract (not a permanent black SurfaceView).
 5. Optional — push BYO Carmageddon II data over the synthesised tree:
    `adb push /path/to/C2/DATA /sdcard/Android/data/com.carpocalypse2.game/files/DATA`
    (some Android 11+ devices block this path; retail importer is planned).

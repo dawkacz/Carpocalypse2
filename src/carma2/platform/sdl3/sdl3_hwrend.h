@@ -16,7 +16,7 @@
  * memory-backed sdl3_plib software device:
  *
  *   C2_RENDERER=sdl3gpu (default)  drivers/sdl3gpurend  (SDL3 GPU / Vulkan)
- *   C2_RENDERER=gl                 drivers/glrend       (OpenGL 3.2 core)
+ *   C2_RENDERER=gl                 drivers/glrend       (OpenGL 3.2 / GLES 3)
  *   C2_RENDERER=software           softrend + SDLREND  (legacy, broken)
  *
  * Both hardware drivers are built from the shared drivers/commonrend stack.

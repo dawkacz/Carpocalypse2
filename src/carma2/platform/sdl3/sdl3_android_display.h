@@ -23,6 +23,66 @@ extern "C" {
 #define C2_ANDROID_SCREEN_ORIENTATION "sensorLandscape"
 
 /*
+ * Android renderer when C2_RENDERER is unset/empty or explicit.
+ *
+ * Default remains SDL3 GPU / Vulkan (same as desktop). A black SurfaceView on
+ * Android 15/16 is usually a window/surface race (RESIZABLE+fullscreen,
+ * portrait-first metrics, missing SDL_WINDOW_VULKAN) — fixed in main.c /
+ * RendererWindowFlags — not a reason to switch the default to GLES: glrend's
+ * glad path still SIGSEGVs compiling shaders under real ES 3.0 contexts.
+ * C2_RENDERER=gl remains available for experiments once that stack is fixed.
+ *
+ * Returns: 0 = software, 1 = gl (GLES), 2 = sdl3gpu — same order as
+ * carpocalypse2_renderer in sdl3_hwrend.h.
+ */
+static inline int C2AndroidDefaultRenderer(const char* c2_renderer_env) {
+    int i;
+
+    if (c2_renderer_env == 0 || c2_renderer_env[0] == '\0') {
+        return 2; /* sdl3gpu / Vulkan */
+    }
+    /* Case-insensitive match without ctype (host tests stay libc-light). */
+    {
+        char lower[32];
+        for (i = 0; c2_renderer_env[i] != '\0' && i < (int)sizeof(lower) - 1; i++) {
+            char c = c2_renderer_env[i];
+            if (c >= 'A' && c <= 'Z') {
+                c = (char)(c - 'A' + 'a');
+            }
+            lower[i] = c;
+        }
+        lower[i] = '\0';
+        if (lower[0] == 'g' && lower[1] == 'l' && lower[2] == '\0') {
+            return 1;
+        }
+        if (lower[0] == 'o' && lower[1] == 'p' && lower[2] == 'e' && lower[3] == 'n'
+            && lower[4] == 'g' && lower[5] == 'l' && lower[6] == '\0') {
+            return 1;
+        }
+        if ((lower[0] == 's' && lower[1] == 'd' && lower[2] == 'l' && lower[3] == '3'
+                && lower[4] == 'g' && lower[5] == 'p' && lower[6] == 'u' && lower[7] == '\0')
+            || (lower[0] == 'g' && lower[1] == 'p' && lower[2] == 'u' && lower[3] == '\0')
+            || (lower[0] == 'v' && lower[1] == 'u' && lower[2] == 'l' && lower[3] == 'k'
+                && lower[4] == 'a' && lower[5] == 'n' && lower[6] == '\0')
+            || (lower[0] == '3' && lower[1] == 'd' && lower[2] == 'f' && lower[3] == 'x'
+                && lower[4] == '\0')
+            || (lower[0] == 'd' && lower[1] == '3' && lower[2] == 'd' && lower[3] == '\0')) {
+            return 2;
+        }
+    }
+    return 0; /* software / anything else */
+}
+
+/*
+ * True when a measured window pixel size is usable for Android present
+ * (non-zero and landscape). Used after CreateWindow while the activity
+ * finishes sensorLandscape / immersive layout.
+ */
+static inline int C2AndroidWindowPixelsReady(int pixel_w, int pixel_h) {
+    return pixel_w >= 320 && pixel_h >= 240 && pixel_w >= pixel_h;
+}
+
+/*
  * Decide launch window size and fullscreen for Android.
  *
  * display_w/h: current/desktop display mode pixels (may be 0 if unknown).
