@@ -104,13 +104,17 @@ LIGHT_Y = {"car": 0.05, "pickup": 0.075, "offroad": 0.1, "lorry": 0.11}
 # Bonnet, trunk/tailgate and side doors are not in this list: vehicles/mesh.py
 # flap_panels adds them for kind car/pickup/offroad. Lorry freight actors
 # live in vehicles/lorry_cargo.py.
+# Ease is one word. GetALineAndInterpretCommand splits on spaces, so "very easy"
+# matches nothing and the loader falls through to the normal (1x) force. "easy"
+# is 0.5x gNormal_force_to_detach, which crush_settings.txt puts under a light
+# wall hit (~0.16). Flaps use "normal" (vehicles/mesh.py, vehicles/lorry_cargo.py).
 VEHICLE_PARTS = [
-    ("fbmp", "easy", "fully_detach"),  # bumpers drop off
+    ("fbmp", "easy", "fully_detach"),  # bumpers drop off on a wall hit
     ("rbmp", "easy", "fully_detach"),
-    ("winf", "very easy", "fully_detach"),  # windows pop straight out
-    ("winb", "very easy", "fully_detach"),
-    ("winl", "very easy", "fully_detach"),
-    ("winr", "very easy", "fully_detach"),
+    ("winf", "easy", "fully_detach"),  # glass pops with the bumpers
+    ("winb", "easy", "fully_detach"),
+    ("winl", "easy", "fully_detach"),
+    ("winr", "easy", "fully_detach"),
 ]
 
 DAMAGE_UNITS = 12  # tCar_spec.damage_units; unit 2 (driver) has no image line

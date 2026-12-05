@@ -24,7 +24,7 @@ One suite per subsystem. Put a test in the suite of the source module it exercis
 | --- | --- |
 | `physics` | PHIL rigid-body simulation: forces, gravity, friction, joints, the solver (`physics.c`) |
 | `collision` | ray casts, box/sphere/polyhedron/face intersections, bounds, hulls, contact builders (`finteray.c`, `raycast.c`, `hull.c`, `physics_collision.c`) |
-| `damage` | car crush, dents, detaching, flaps, bending, splitting (`crush.c`, `crush1.c`, `flap.c`); also the crush tuning of the synthetic test data (`scripts/testdata/crush_settings.txt`, read through `C2_TEST_CRUSH_SETTINGS_FILE`: ranges, dent size and shape, and door detach ordering) |
+| `damage` | car crush, dents, detaching, flaps, bending, splitting (`crush.c`, `crush1.c`, `flap.c`); also the crush tuning of the synthetic test data (`scripts/testdata/crush_settings.txt`, read through `C2_TEST_CRUSH_SETTINGS_FILE`: ranges, dent size and shape, and the wall-hit ladder where flaps open before they detach and before the car splits) |
 | `car` | damage units, suspension, bounds, skids, APO upgrades, pointer-holding `tCar_spec` fields (`car.c`, `apo.c`) |
 | `ai` | opponent routes, pursuit, respawn, cops, drone paths, navigation arithmetic (`opponent.c`, `oppoproc.c`, `drone.c`) |
 | `pedestrn` | pedestrian bones, movement, scaling, tables and callbacks (`pedestrn.c`) |

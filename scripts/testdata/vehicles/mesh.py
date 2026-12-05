@@ -33,10 +33,13 @@ def flap_panels(spec):
 
     Each dict is one child actor. ``suffix`` is appended to the lower-case
     car name (``doorl`` / ``doorr`` contain ``door``, which is how
-    ``LoadCarCrushDataEntry`` sets ``is_door``). ``ease`` is a single word:
-    the crush loader splits the line on spaces, so ``very easy`` would not
-    match. ``hinge_edge`` is a ``meshkit.panel_box`` edge. ``extras`` are
-    further boxes on the same mesh (the off-roader's spare); they are drawn
+    ``LoadCarCrushDataEntry`` sets ``is_door``). ``ease`` is a single word
+    (the loader splits on spaces). Every flap is ``normal``: with
+    ``crush_settings.txt`` that threshold sits above a full-speed wall hit
+    (~0.26), so the hit swings the panel and leaves it on. Bumpers and glass
+    are ``easy`` and come off on that same hit. ``hinge_edge`` is a
+    ``meshkit.panel_box`` edge. ``extras`` are further boxes on the same mesh
+    (the off-roader's spare); they are drawn
     after the hinged box so hinge indices stay in 0..7.
 
     The car faces -z. Doors hinge on the front outer edge. The bonnet hinges
@@ -63,7 +66,7 @@ def flap_panels(spec):
     else:
         bonnet_y = (cy0 - 0.022, cy0 + 0.004)
     panels.append(dict(
-        suffix="bonnet", ease="easy", hinge_edge="x+z", material=body, extras=(),
+        suffix="bonnet", ease="normal", hinge_edge="x+z", material=body, extras=(),
         mn=(-bx + 0.012, bonnet_y[0], z0 + (0.028 if kind == "offroad" else 0.022)),
         mx=(bx - 0.012, bonnet_y[1], cz0 - 0.006),
     ))

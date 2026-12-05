@@ -14,8 +14,8 @@ the actor name in a 16-byte buffer and rejects names shorter than 4 characters.
 - ``ldor`` / ``rdor`` — rear barn doors. The names contain ``dor``, so
   ``LoadCarCrushDataEntry`` sets ``is_door``. Crush type ``flap``, kev-o-flap
   0 (the panel swings; the detach type is still fully detachable), softness
-  ``soft``, ease ``easy`` (half the normal force) so the doors open before
-  the box lets go.
+  ``soft``, ease ``normal`` (the normal detach force). A wall hit swings them
+  and leaves them on; they tear off above that force, still before the box.
 
 Hinge indices are into that door mesh, in ``brfile.Mesh.box`` order (z varies
 fastest). ``panel_box`` gives the left door the ``-x`` edge ``(0, 2, 1)`` and
@@ -23,10 +23,10 @@ the right door the ``+x`` edge ``(4, 6, 5)``: hinge 0 and 1 are the vertical
 outer edge, hinge 2 sits off that axis on the same face. Handles, lamps and
 the cross rail are further boxes, so those eight vertices stay put.
 
-``crush_settings.txt`` sets the normal detach force to 0.005, and a full-speed
-wall hit is about 0.26. Doors therefore move at 0.0025 and the box at 0.01,
-both below the car-split threshold. This generator change was not smoked
-in-game (no game binary in the workspace).
+``crush_settings.txt`` sets the normal detach force to 0.30. A wall hit is
+about 0.16 to 0.26, so it opens these doors (threshold 0.30) without detaching
+them, and the box (``difficult``, 0.60) stays on too. Both sit under the
+lightest car's split impulse (1.2 t, softness and snappability 1).
 """
 import brfile
 import meshkit
@@ -206,7 +206,7 @@ def _flap_lines(identifier, hinges):
         v(h1, "hinge vertex 1 (outer edge, top)"),
         v(h2, "hinge vertex 2 (off the hinge axis)"),
         v(0, "kev-o-flap: 0 swings, and the door can still detach"),
-        "easy",
+        "normal",
         "box",
         v(0, "smashable materials"),
     ]
