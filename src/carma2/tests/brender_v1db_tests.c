@@ -30,6 +30,7 @@
 #include "core/v1db/prepmesh.h"
 #include "core/v1db/regsupt.h"
 #include "core/v1db/render.h"
+#include "drivers/softrend/zsrmacro.h"
 #include "../platform/sdl3/sdl3_raster.h"
 
 #include <float.h>
@@ -536,6 +537,24 @@ static void test_modsupt_apply_and_fit_map(void) {
 
     BrModelApplyMap(&m, BR_APPLYMAP_PLANE, &xform);
     ExpectTrue("Plane map finite u", isfinite(verts[0].map.v[0]) && isfinite(verts[0].map.v[1]));
+}
+
+/* Software renderer order-table bucket (SoftrendOrderTableBucket, used by INSERT_PRIMITIVE_HEAD).
+ * Invariant: the index is always inside [0, size-1]; for ordinary depths it is retail's
+ * (int)(scale * depth) with negatives in bucket 0 and the far end clamped. Regression (#62): a NaN depth
+ * (from a NaN camera) passed the "depth < 0" test and became bucket INT_MIN, crashing the renderer. */
+static void test_softrend_order_table_bucket(void) {
+    const br_scalar scale = 256.f / 149.8f;
+
+    ExpectInt("depth 0", SoftrendOrderTableBucket(0.f, scale, 256), 0);
+    ExpectInt("mid depth", SoftrendOrderTableBucket(50.f, scale, 256), (int)(scale * 50.f));
+    ExpectInt("negative depth", SoftrendOrderTableBucket(-3.f, scale, 256), 0);
+    ExpectInt("far end clamps", SoftrendOrderTableBucket(149.8f, scale, 256), 255);
+    ExpectInt("beyond far end clamps", SoftrendOrderTableBucket(1000.f, scale, 256), 255);
+    ExpectInt("int-overflowing depth clamps", SoftrendOrderTableBucket(1e30f, scale, 256), 255);
+    ExpectInt("+inf clamps", SoftrendOrderTableBucket(INFINITY, scale, 256), 255);
+    ExpectInt("-inf goes first", SoftrendOrderTableBucket(-INFINITY, scale, 256), 0);
+    ExpectInt("NaN goes first", SoftrendOrderTableBucket(NAN, scale, 256), 0);
 }
 
 /* Invariant: BrZsPrimitiveBucketSelect maps Z in [min_z, max_z] into [0, size-1] per sort_type. */
@@ -1739,6 +1758,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(make_mesh_from_bounds),
     C2_TEST(modsupt_apply_and_fit_map),
     C2_TEST(otable_bucket_and_bounds),
+    C2_TEST(softrend_order_table_bucket),
     C2_TEST(prepmap_and_prepmatl),
     C2_TEST(prepmesh_update_and_helpers),
     C2_TEST(regsupt_add_and_remove_many),

@@ -323,6 +323,12 @@ void C2_HOOK_FASTCALL SetUpPanningCamera(tCar_spec* c);
 
 void C2_HOOK_FASTCALL PutOpponentsInNeutral(void);
 
+/* Pushes *pCam_pos out of the pCount track faces in pFace_list (found around the
+ * camera by FindFacesInBox) so it stays pHither world units in front of them;
+ * pDelta is the car-to-camera vector, used to orient two-sided faces (whose
+ * normals are flipped in place). Port helper split out of CollideCamera2. */
+void C2_HOOK_FASTCALL PushCameraOutOfNearbyFaces(br_vector3* pCam_pos, const br_vector3* pDelta, tFace_ref* pFace_list, int pCount, br_scalar pHither);
+
 int C2_HOOK_FASTCALL CollideCamera2(br_vector3* car_pos, br_vector3* cam_pos, br_vector3* old_camera_pos, int manual_move, tPhysics_object *collision_info);
 
 void C2_HOOK_FASTCALL PanningExternalCamera(tCar_spec* c, tU32 pTime);

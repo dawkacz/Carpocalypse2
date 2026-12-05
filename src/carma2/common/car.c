@@ -1726,10 +1726,119 @@ void C2_NAKED C2_HOOK_FASTCALL SetUpPanningCamera(tCar_spec* c) {
 #endif
 }
 
+/* Pushes the camera out of the track faces around it (the second half of
+ * CollideCamera2, 0x004122b0). pFace_list holds the pCount faces FindFacesInBox
+ * found in a box of half-size pHither around *pCam_pos; their normals are
+ * flipped in place for two-sided materials facing along *pDelta (the
+ * car-to-camera vector). The camera is moved so that it is at least pHither
+ * (world units) in front of the nearest face, then of a second face at an
+ * angle to it, then out of the corner the first three faces make. Split out of
+ * CollideCamera2 so the tests can drive it without a track. */
+void C2_HOOK_FASTCALL PushCameraOutOfNearbyFaces(br_vector3* pCam_pos, const br_vector3* pDelta, tFace_ref* pFace_list, int pCount, br_scalar pHither) {
+    int i;
+    br_vector3 tv;
+    br_scalar face_dots[6];
+    int count_min_dots;
+    int index_min_dots[3];
+
+    /* FindFacesInBox is called with room for 6 faces. */
+    if (pCount > CARPOCALYPSE2_ASIZE(face_dots)) {
+        pCount = CARPOCALYPSE2_ASIZE(face_dots);
+    }
+    for (i = 0; i < pCount; i++) {
+        tFace_ref* fr = &pFace_list[i];
+        if ((fr->material->flags & BR_MATF_TWO_SIDED) && BrVector3Dot(&fr->normal, pDelta) > 0.f) {
+            BrVector3Negate(&fr->normal, &fr->normal);
+        }
+        BrVector3Sub(&tv, pCam_pos, &fr->v[0]);
+        face_dots[i] = BrVector3Dot(&tv, &fr->normal);
+    }
+
+    for (i = 0; i < CARPOCALYPSE2_ASIZE(index_min_dots); i++) {
+        int j;
+        float min_dot = 100.f;
+        int index_min_dot;
+
+        for (j = 0; j < pCount; j++) {
+            if (face_dots[j] > 0.f && face_dots[j] < min_dot) {
+                min_dot = face_dots[j];
+                index_min_dot = j;
+            }
+        }
+        if (min_dot == 100.f) {
+            break;
+        }
+        index_min_dots[i] = index_min_dot;
+        face_dots[index_min_dot] = -100.f;
+    }
+    count_min_dots = i;
+    if (count_min_dots >= 1) {
+        br_scalar d;
+
+        BrVector3Sub(&tv, pCam_pos, &pFace_list[index_min_dots[0]].v[0]);
+        d = BrVector3Dot(&pFace_list[index_min_dots[0]].normal, &tv);
+        if (d < pHither) {
+            d = pHither - d;
+            BrVector3Scale(&tv, &pFace_list[index_min_dots[0]].normal, d);
+            BrVector3Accumulate(pCam_pos, &tv);
+        }
+        if (count_min_dots >= 2) {
+            int o_i = 1;
+
+            d = BrVector3Dot(&pFace_list[index_min_dots[0]].normal, &pFace_list[index_min_dots[1]].normal);
+            if (d > .95f && count_min_dots >= 3) {
+                o_i = 2;
+                /* Retail (0x004122b0) also drops the count to 2 here: the third face
+                 * has become the "other" face, so the three-face corner push below
+                 * must not run. Without this it divides by
+                 * Dot(n2, Cross(n0, n2)) == 0 and the camera position becomes NaN,
+                 * e.g. on flat ground where every nearby face shares one normal
+                 * (issue #62: the NaN camera then crashed the software renderer). */
+                count_min_dots = 2;
+                d = BrVector3Dot(&pFace_list[index_min_dots[0]].normal, &pFace_list[index_min_dots[2]].normal);
+            }
+            if (d <= .95f) {
+                br_vector3 tv;
+
+                BrVector3Sub(&tv, pCam_pos, &pFace_list[index_min_dots[o_i]].v[0]);
+                d = BrVector3Dot(&pFace_list[index_min_dots[o_i]].normal, &tv);
+                if (d < pHither) {
+                    br_scalar a;
+
+                    a = BrVector3Dot(&pFace_list[index_min_dots[0]].normal, &pFace_list[index_min_dots[o_i]].normal);
+                    BrVector3Scale(&tv, &pFace_list[index_min_dots[0]].normal, a);
+                    BrVector3Sub(&pFace_list[index_min_dots[o_i]].normal, &pFace_list[index_min_dots[o_i]].normal, &tv);
+                    BrVector3Scale(&tv, &pFace_list[index_min_dots[0]].normal, pHither - d);
+                    BrVector3Accumulate(pCam_pos, &tv);
+                }
+            }
+            if (count_min_dots >= 3) {
+                br_vector3 tv;
+                br_scalar d;
+
+                BrVector3Sub(&tv, pCam_pos, &pFace_list[index_min_dots[o_i]].v[0]);
+                d = BrVector3Dot(&pFace_list[index_min_dots[o_i]].normal, &tv);
+                if (d < pHither && d >= 0.f) {
+                    BrVector3Cross(&tv, &pFace_list[index_min_dots[0]].normal, &pFace_list[index_min_dots[o_i]].normal);
+                    if (BrVector3Dot(&tv, &pFace_list[index_min_dots[2]].normal) < 0.f) {
+                        BrVector3Negate(&tv, &tv);
+                    }
+                    if (d > .5f) {
+                        br_scalar a;
+
+                        a = (pHither - d) / (BrVector3Dot(&pFace_list[index_min_dots[2]].normal, &tv));
+                        BrVector3Scale(&tv, &tv, a);
+                        BrVector3Accumulate(pCam_pos, &tv);
+                    }
+                }
+            }
+        }
+    }
+}
+
 // FUNCTION: CARMA2_HW 0x004122b0
 int C2_NAKED C2_HOOK_FASTCALL CollideCamera2(br_vector3* car_pos, br_vector3* cam_pos, br_vector3* old_camera_pos, int manual_move, tPhysics_object *collision_info) {
 #ifndef CARPOCALYPSE2_MATCHING
-    int i;
     int k;
     br_vector3 cam_hither_pos;
     br_vector3 car_coll_pos;
@@ -1742,9 +1851,6 @@ int C2_NAKED C2_HOOK_FASTCALL CollideCamera2(br_vector3* car_pos, br_vector3* ca
     br_matrix34 mat;
     br_vector3 tv;
     tFace_ref face_list[6];
-    br_scalar face_dots[6];
-    int count_min_dots;
-    int index_min_dots[3];
     int loop_done;
     int count;
     br_vector3 nor;
@@ -1909,114 +2015,37 @@ int C2_NAKED C2_HOOK_FASTCALL CollideCamera2(br_vector3* car_pos, br_vector3* ca
     BrVector3Sub(&bnds.original_bounds.min, cam_pos, &tv);
     BrVector3Add(&bnds.original_bounds.max, cam_pos, &tv);
     count = FindFacesInBox(&bnds, face_list, CARPOCALYPSE2_ASIZE(face_list), NULL);
-    for (i = 0; i < count; i++) {
-        tFace_ref* fr = &face_list[i];
-        if ((fr->material->flags & BR_MATF_TWO_SIDED) && BrVector3Dot(&fr->normal, &delta) > 0.f) {
-            BrVector3Negate(&fr->normal, &fr->normal);
-        }
-        BrVector3Sub(&tv, cam_pos, &fr->v[0]);
-        face_dots[i] = BrVector3Dot(&tv, &fr->normal);
-    }
+    PushCameraOutOfNearbyFaces(cam_pos, &delta, face_list, count, hither);
+    /* Retail runs the own-car check whether or not any face was close
+     * (count <= 0 jumps straight to it, L004133e8); the port used to nest it
+     * under "at least one face", so the camera could clip into the car's own
+     * shape when nothing else was around. */
+    if (collision_info != NULL && gAction_replay_camera_mode != kActionReplayCameraMode_Manual) {
+        for (;;) {
+            br_vector3 p1;
+            br_vector3 p2;
+            br_vector3 new_cam_pos;
+            br_vector3 temp_normal;
+            br_vector3 pos_screen;
+            int num_collisions;
 
-    for (i = 0; i < CARPOCALYPSE2_ASIZE(index_min_dots); i++) {
-        int j;
-        float min_dot = 100.f;
-        int index_min_dot;
-
-        for (j = 0; j < count; j++) {
-            if (face_dots[j] > 0.f && face_dots[j] < min_dot) {
-                min_dot = face_dots[j];
-                index_min_dot = j;
+            BrVector3Sub(&delta, cam_pos, car_pos);
+            BrVector3Normalise(&delta, &delta);
+            BrVector3Scale(&delta, &delta, hither);
+            BrVector3Sub(&pos_screen, cam_pos, &delta);
+            DrMatrix34ApplyLPInverse(&p1, cam_pos, &collision_info->actor->t.t.mat);
+            DrMatrix34ApplyLPInverse(&p2, &pos_screen, &collision_info->actor->t.t.mat);
+            num_collisions = ShapeRayCast(&p1, &p2, collision_info->shape, &new_cam_pos, &ts, &temp_normal);
+            if (num_collisions == 0) {
+                break;
             }
-        }
-        if (min_dot == 100.f) {
-            break;
-        }
-        index_min_dots[i] = index_min_dot;
-        face_dots[index_min_dot] = -100.f;
-    }
-    count_min_dots = i;
-    if (count_min_dots >= 1) {
-        br_scalar d;
-
-        BrVector3Sub(&tv, cam_pos, &face_list[index_min_dots[0]].v[0]);
-        d = BrVector3Dot(&face_list[index_min_dots[0]].normal, &tv);
-        if (d < hither) {
-            d = hither - d;
-            BrVector3Scale(&tv, &face_list[index_min_dots[0]].normal, d);
-            BrVector3Accumulate(cam_pos, &tv);
-        }
-        if (count_min_dots >= 2) {
-            int o_i = 1;
-
-            d = BrVector3Dot(&face_list[index_min_dots[0]].normal, &face_list[index_min_dots[1]].normal);
-            if (d > .95f && count_min_dots >= 3) {
-                o_i = 2;
-                d = BrVector3Dot(&face_list[index_min_dots[0]].normal, &face_list[index_min_dots[2]].normal);
+            if (num_collisions > 0) {
+                BrMatrix34ApplyP(cam_pos, &new_cam_pos, &collision_info->actor->t.t.mat);
             }
-            if (d <= .95f) {
-                br_vector3 tv;
-
-                BrVector3Sub(&tv, cam_pos, &face_list[index_min_dots[o_i]].v[0]);
-                d = BrVector3Dot(&face_list[index_min_dots[o_i]].normal, &tv);
-                if (d < hither) {
-                    br_scalar a;
-
-                    a = BrVector3Dot(&face_list[index_min_dots[0]].normal, &face_list[index_min_dots[o_i]].normal);
-                    BrVector3Scale(&tv, &face_list[index_min_dots[0]].normal, a);
-                    BrVector3Sub(&face_list[index_min_dots[o_i]].normal, &face_list[index_min_dots[o_i]].normal, &tv);
-                    BrVector3Scale(&tv, &face_list[index_min_dots[0]].normal, hither - d);
-                    BrVector3Accumulate(cam_pos, &tv);
-                }
-            }
-            if (count_min_dots >= 3) {
-                br_vector3 tv;
-                br_scalar d;
-
-                BrVector3Sub(&tv, cam_pos, &face_list[index_min_dots[o_i]].v[0]);
-                d = BrVector3Dot(&face_list[index_min_dots[o_i]].normal, &tv);
-                if (d < hither && d >= 0.f) {
-                    BrVector3Cross(&tv, &face_list[index_min_dots[0]].normal, &face_list[index_min_dots[o_i]].normal);
-                    if (BrVector3Dot(&tv, &face_list[index_min_dots[2]].normal) < 0.f) {
-                        BrVector3Negate(&tv, &tv);
-                    }
-                    if (d > .5f) {
-                        br_scalar a;
-
-                        a = (hither - d) / (BrVector3Dot(&face_list[index_min_dots[2]].normal, &tv));
-                        BrVector3Scale(&tv, &tv, a);
-                        BrVector3Accumulate(cam_pos, &tv);
-                    }
-                }
-            }
-        }
-        if (collision_info != NULL && gAction_replay_camera_mode != kActionReplayCameraMode_Manual) {
-            for (;;) {
-                br_vector3 p1;
-                br_vector3 p2;
-                br_vector3 new_cam_pos;
-                br_vector3 temp_normal;
-                br_vector3 pos_screen;
-                int num_collisions;
-
-                BrVector3Sub(&delta, cam_pos, car_pos);
-                BrVector3Normalise(&delta, &delta);
-                BrVector3Scale(&delta, &delta, hither);
-                BrVector3Sub(&pos_screen, cam_pos, &delta);
-                DrMatrix34ApplyLPInverse(&p1, cam_pos, &collision_info->actor->t.t.mat);
-                DrMatrix34ApplyLPInverse(&p2, &pos_screen, &collision_info->actor->t.t.mat);
-                num_collisions = ShapeRayCast(&p1, &p2, collision_info->shape, &new_cam_pos, &ts, &temp_normal);
-                if (num_collisions == 0) {
-                    break;
-                }
-                if (num_collisions > 0) {
-                    BrMatrix34ApplyP(cam_pos, &new_cam_pos, &collision_info->actor->t.t.mat);
-                }
-                BrVector3Accumulate(cam_pos, &delta);
-                /* the original only retries when the cast reports < 0; looping on every hit hung the game */
-                if (num_collisions > 0) {
-                    break;
-                }
+            BrVector3Accumulate(cam_pos, &delta);
+            /* the original only retries when the cast reports < 0; looping on every hit hung the game */
+            if (num_collisions > 0) {
+                break;
             }
         }
     }
