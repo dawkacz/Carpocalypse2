@@ -809,8 +809,9 @@ def gen_races(t):
 # centre each way (1 unit = 6.9 m), crossed by a winding road circuit with a
 # bypass, five checkpoint gates, scenery and props. The shape and where
 # everything stands is in track.py (LAYOUT); this file turns it into files. A
-# bright cartoon daytime look: flat, saturated colours that contrast with each
-# other.
+# perimeter of woods and mountains (see "Perimeter blockers" below) closes the
+# square so cars cannot reach its edge. A bright cartoon daytime look: flat,
+# saturated colours that contrast with each other.
 TRACK_NAME = "TESTTRK"
 TRACK_HALF = track.TRACK_HALF
 # Half-unit tiles, so the curved road and kerbs have fairly crisp edges.
@@ -827,7 +828,42 @@ TRACK_COLOURS = {
     "KERBRED.MAT": 0xE53935, "KERBWHT.MAT": 0xFFFFFF, "FINISH.MAT": 0x202020, "ROOF.MAT": 0xC0392B,
     "TRUNK.MAT": 0x8B5A2B, "LEAVES.MAT": 0x2E9E3E,
     "SHOPWALL.MAT": 0xF48FB1, "AWNING.MAT": 0x26A69A, "BARNWALL.MAT": 0xB5651D,
+    # Perimeter: forest floor and bare rock under the woods / mountains (unlit
+    # ground like the grass, and neither is GRASS2.MAT, so peds never spawn
+    # in the thicket or inside the mountains), then the lit mountain parts.
+    "FOREST.MAT": 0x2F7A3A, "ROCKGND.MAT": 0x7A6F66,
+    "PINE.MAT": 0x1F6B33, "CLIFF.MAT": 0x8C7B6B, "ROCK.MAT": 0x6F6259, "SNOW.MAT": 0xF4F8FF,
 }
+# Ground materials are unlit flat colour; everything else in TRACK_COLOURS is lit.
+# Includes FINISH (the finish-line paint on the road) and the perimeter bands.
+UNLIT_GROUND = ("GRASS", "ROAD", "KERB", "FINISH", "FOREST", "ROCKGND")
+
+# Perimeter blockers. Distances are "ring" distances (max(|x|, |z|)) from the
+# track centre, so every band is a square ring that follows the ground's
+# edge. From the inside out:
+#   woods   WOODS_INNER..WALL_INNER: two staggered rows of pines (forest floor
+#           tiles) that slow a car down and look like the edge of the map;
+#   cliff   WALL_INNER..WALL_OUTER: a solid rock wall WALL_HEIGHT high, which
+#           is what actually stops a car; WALL_OUTER is past the ground's
+#           edge (TRACK_HALF), so nothing the car can drive on lies behind it;
+#   peaks   snow-capped mountains standing on the cliff, so the wall reads as
+#           a mountain range and a car launched off a ramp or a crash cannot
+#           clear it.
+# Everything stays inside the minimap image (see MAP_SCALE).
+WOODS_INNER = 27.0
+WALL_INNER = 28.0
+WALL_OUTER = 32.0
+WALL_HEIGHT = 1.5      # 10 m: well above anything a car's jump reaches
+WALL_SEGMENT = 3.0     # wall pieces are this long: the renderer drops huge polygons
+PEAK_STEP = 4.5        # distance between mountain peaks along a side
+PEAK_WIDTH, PEAK_DEPTH = 6.0, 4.0
+PEAK_HEIGHTS = (2.4, 3.3, 2.8, 3.9, 3.0)  # repeating, so the skyline varies
+PINE_SPACING = 0.9     # along a row; the rows are offset by half of it, so no straight gap is left
+PINE_ROWS = (26.9, 27.55)
+# Houses are 1.5 units wide at most, so pines keep this far from a house's
+# centre (a pine is 0.6 wide at the foot).
+PINE_HOUSE_CLEARANCE = 1.3
+PINE_TREE_CLEARANCE = 0.5
 # Shops (beyond the right-hand straight, open towards it: -x) and barns
 # (beyond the top straight, open towards it: +z), 8 m square and 5 m high:
 # (x, z) of the centre. The open side is closed by a breakable shop window or
@@ -952,10 +988,107 @@ TRACK_COLLECTIBLES = (
 )
 
 
+def track_ground_material(x, z, i, j):
+    """Ground material for the tile centred at (x, z), tile indices (i, j).
+
+    Rock under the cliff and mountains, forest floor under the woods; inside
+    that ring the richer track layout in ``track.ground_material`` (road,
+    kerbs, finish line, grass checkerboard) wins."""
+    ring = max(abs(x), abs(z))
+    if ring >= WALL_INNER:
+        return "ROCKGND.MAT"
+    if ring >= WOODS_INNER:
+        return "FOREST.MAT"
+    return track.ground_material(x, z, i, j)
+
+
+def ring_points(distance, step, offset=0.0):
+    """Points spaced ``step`` apart around the square ring ``distance`` from
+    the centre, as (x, z). Each side runs from one corner (exclusive) to the
+    next, so no point is listed twice; ``offset`` shifts the pattern along
+    the ring's sides."""
+    count = int(round(2 * distance / step))
+    pts = []
+    for k in range(count):
+        a = -distance + (k * 2 * distance / count + offset) % (2 * distance)
+        pts += [(a, -distance), (distance, a), (-a, distance), (-distance, -a)]
+    return pts
+
+
+def perimeter_pines():
+    """(x, z) of every pine in the woods: PINE_ROWS rings of PINE_SPACING,
+    each ring shifted half a step from the one before, minus the spots that
+    a house, tree, shop or barn already occupies."""
+    pines = []
+    # Shops / barns sit near the edge of the richer track (ring ~26.8); their
+    # footprints reach into the woods band, so leave the same gap as for houses.
+    sheds = list(TRACK_SHOPS) + list(TRACK_BARNS)
+    for row, distance in enumerate(PINE_ROWS):
+        for x, z in ring_points(distance, PINE_SPACING, row * PINE_SPACING / 2):
+            near_house = any(abs(x - hx) < PINE_HOUSE_CLEARANCE and abs(z - hz) < PINE_HOUSE_CLEARANCE
+                             for hx, hz, _ in TRACK_HOUSES)
+            near_tree = any(abs(x - tx) < PINE_TREE_CLEARANCE and abs(z - tz) < PINE_TREE_CLEARANCE
+                            for tx, tz in TRACK_TREES)
+            near_shed = any(abs(x - sx) < PINE_HOUSE_CLEARANCE and abs(z - sz) < PINE_HOUSE_CLEARANCE
+                            for sx, sz in sheds)
+            if not (near_house or near_tree or near_shed):
+                pines.append((x, z))
+    return pines
+
+
+def add_pyramid(mesh, centre, half_x, half_z, y0, y1, material):
+    """A four-sided pyramid with a rectangular base at height ``y0`` and its
+    apex at height ``y1`` over ``centre`` (x, z)."""
+    cx, cz = centre
+    base = [(cx + sx * half_x, y0, cz + sz * half_z) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    mesh.convex(base + [(cx, y1, cz)], [(0, 1, 2, 3)] + [(k, (k + 1) % 4, 4) for k in range(4)], material)
+
+
+def add_perimeter(mesh):
+    """Close the ground square with the perimeter blockers (see WOODS_INNER):
+    the rock wall as boxes of at most WALL_SEGMENT, mountain peaks with snow
+    caps on it, and the pines in front. The east / west walls stop at the
+    ends of the north / south ones, so the ring has no overlaps and no gap."""
+    n = int(math.ceil(2 * WALL_OUTER / WALL_SEGMENT))
+    for k in range(n):
+        a0 = -WALL_OUTER + 2 * WALL_OUTER * k / n
+        a1 = -WALL_OUTER + 2 * WALL_OUTER * (k + 1) / n
+        for sign in (-1, 1):
+            lo, hi = sorted((sign * WALL_INNER, sign * WALL_OUTER))
+            mesh.box((a0, 0, lo), (a1, WALL_HEIGHT, hi), "CLIFF.MAT")
+    n = int(math.ceil(2 * WALL_INNER / WALL_SEGMENT))
+    for k in range(n):
+        a0 = -WALL_INNER + 2 * WALL_INNER * k / n
+        a1 = -WALL_INNER + 2 * WALL_INNER * (k + 1) / n
+        for sign in (-1, 1):
+            lo, hi = sorted((sign * WALL_INNER, sign * WALL_OUTER))
+            mesh.box((lo, 0, a0), (hi, WALL_HEIGHT, a1), "CLIFF.MAT")
+    mid = (WALL_INNER + WALL_OUTER) / 2
+    peaks = []  # (centre x, centre z, half x, half z)
+    steps = int(WALL_INNER // PEAK_STEP)
+    for k in range(-steps, steps + 1):
+        a = k * PEAK_STEP
+        peaks += [(a, -mid, PEAK_WIDTH / 2, PEAK_DEPTH / 2), (a, mid, PEAK_WIDTH / 2, PEAK_DEPTH / 2),
+                  (-mid, a, PEAK_DEPTH / 2, PEAK_WIDTH / 2), (mid, a, PEAK_DEPTH / 2, PEAK_WIDTH / 2)]
+    peaks += [(sx * mid, sz * mid, PEAK_DEPTH / 2, PEAK_DEPTH / 2) for sx in (-1, 1) for sz in (-1, 1)]
+    for i, (px, pz, hx, hz) in enumerate(peaks):
+        top = PEAK_HEIGHTS[i % len(PEAK_HEIGHTS)]
+        add_pyramid(mesh, (px, pz), hx, hz, WALL_HEIGHT, top, "ROCK.MAT")
+        # The snow cap is the top third of the same pyramid, grown a little
+        # so its faces do not fight the rock's for the same pixels.
+        f = 2.0 / 3.0
+        add_pyramid(mesh, (px, pz), hx * (1 - f) * 1.04, hz * (1 - f) * 1.04,
+                    WALL_HEIGHT + f * (top - WALL_HEIGHT) - 0.02, top + 0.01, "SNOW.MAT")
+    for x, z in perimeter_pines():
+        add_pyramid(mesh, (x, z), 0.3, 0.3, 0.0, 0.55, "PINE.MAT")
+        add_pyramid(mesh, (x, z), 0.2, 0.2, 0.4, 0.85, "PINE.MAT")
+
+
 def track_mesh():
     """The whole track as one brfile.Mesh: the tiled ground, then houses
-    (wall box plus gable roof) and trees (trunk plus diamond crown). Scenery
-    is part of the track model so cars collide with it."""
+    (wall box plus gable roof), trees (trunk plus diamond crown), shops and
+    barns, and the perimeter woods and mountains. Scenery is part of the
+    track model so cars collide with it."""
     h, n = TRACK_HALF, TRACK_TILES
     step = 2 * h / n
     mesh = brfile.Mesh()
@@ -969,7 +1102,7 @@ def track_mesh():
             c, e = a + n + 1, b + n + 1
             # Wound so the normals point up (+y), as the engine's floor test expects.
             mesh.faces += [(a, c, b), (b, c, e)]
-            mat = track.ground_material(-h + step * (i + 0.5), -h + step * (j + 0.5), i, j)
+            mat = track_ground_material(-h + step * (i + 0.5), -h + step * (j + 0.5), i, j)
             mesh.face_materials += [mesh.materials.index(mat) + 1] * 2
     for x, z, colour in TRACK_HOUSES:
         wall = "WALL%06X.MAT" % colour
@@ -980,6 +1113,7 @@ def track_mesh():
         # An 8 m tree: 3 m trunk under a crown 5 m across.
         mesh.box((x - 0.06, 0, z - 0.06), (x + 0.06, 0.45, z + 0.06), "TRUNK.MAT")
         mesh.diamond((x, 0.8, z), 0.35, 0.4, "LEAVES.MAT")
+    add_perimeter(mesh)
     # Shops and barns: three walls and a roof, open on the side facing the
     # road, where a separate breakable actor (shop window, plank wall) closes it.
     s = SHED_HALF
@@ -999,19 +1133,15 @@ def track_mesh():
     return mesh
 
 
-# Ground materials are unlit; everything else on the track is lit.
-GROUND_MATERIALS = ("GRASS", "ROAD", "KERB", "FINISH")
-
-
 def track_materials():
     """Material dicts for every name track_mesh uses. Ground is unlit (flat
     colour, as bright as the colour itself); scenery is lit but flat-shaded
     so each face of a box reads as its own shade."""
     mats = [dict(name=k, colour=c, flags=0) for k, c in TRACK_COLOURS.items()
-            if k.startswith(GROUND_MATERIALS)]
+            if k.startswith(UNLIT_GROUND)]
     lit = dict(TRACK_COLOURS, **{"WALL%06X.MAT" % c: c for _, _, c in TRACK_HOUSES}, **PROP_COLOURS)
     mats += [dict(name=k, colour=c, flags=brfile.BR_MATF_LIGHT, ka=0.7, kd=0.5)
-             for k, c in lit.items() if not k.startswith(GROUND_MATERIALS)]
+             for k, c in lit.items() if not k.startswith(UNLIT_GROUND)]
     return mats
 
 
@@ -1122,17 +1252,22 @@ MAP_OUTSIDE = (24, 48, 30)  # beyond the track's edge
 
 def map_pixels():
     """RGB rows of the top-down map: the ground colours over the track (the
-    road loop and kerbs; one colour for both grass shades), dark beyond it."""
+    road loop and kerbs; one colour for both grass shades, the woods and the
+    rock ring around them), dark beyond the mountains."""
     h = TRACK_HALF
     rows = []
     for py in range(MAP_H):
         z = (py + 0.5 - MAP_H / 2) / MAP_SCALE
         for px in range(MAP_W):
             x = (px + 0.5 - MAP_W / 2) / MAP_SCALE
-            if abs(x) > h or abs(z) > h:
+            if abs(x) > WALL_OUTER or abs(z) > WALL_OUTER:
                 rows.append(MAP_OUTSIDE)
                 continue
-            m = track.ground_material(x, z, int((x + h) * 2), int((z + h) * 2))
+            if abs(x) > h or abs(z) > h:
+                # Rock band past the ground mesh, under the cliff / mountains.
+                rows.append(rgb_tuple(TRACK_COLOURS["ROCKGND.MAT"]))
+                continue
+            m = track_ground_material(x, z, int((x + h) * 2), int((z + h) * 2))
             rows.append(rgb_tuple(TRACK_COLOURS["GRASS.MAT" if m == "GRASS2.MAT" else m]))
     return rows
 

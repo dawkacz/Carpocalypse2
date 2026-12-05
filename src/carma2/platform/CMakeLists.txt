@@ -167,6 +167,10 @@ if(NOT CARPOCALYPSE2_MATCHING)
     if(Python3_Interpreter_FOUND)
         add_test(NAME asm_extract_tests
                  COMMAND ${Python3_EXECUTABLE} -W ignore "${CMAKE_CURRENT_SOURCE_DIR}/../tests/asm_extract_tests.py")
+        # The synthetic test map's perimeter woods, cliff and mountains (scripts/testdata/make_boot_data.py):
+        # a gap-free wall, gameplay objects and the checkpoint gate inside it. Pure geometry, no game data.
+        add_test(NAME testdata_boundary_tests
+                 COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/../tests/testdata_boundary_tests.py")
     endif()
     # Shared assertion helpers and runner for every c2_*_tests executable (tests/test_harness.h).
     add_library(c2_test_harness STATIC ../tests/test_harness.c)
