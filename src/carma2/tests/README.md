@@ -33,7 +33,7 @@ One suite per subsystem. Put a test in the suite of the source module it exercis
 | `world_fx` | world and actor helpers, oil spills, depth and sky, explosions, skid marks, lighting, graphics, frame timing (`world*.c`, `oil.c`, `depth.c`, `explosions.c`, `skidmark.c`, `lighting.c`, `graphics.c`, `mainloop.c`) |
 | `net` | wire-message layouts and sizes, guaranteed messages, scores, player bookkeeping (`network.c`, `netgame.c`, `win95net.c`) |
 | `replay` | action-replay pipe chunks, sessions, car-position replay, replay workers (`piping.c`, `replay*.c`) |
-| `controls` | joystick index cycling, actor-list callbacks, nearest-pedestrian search, key polling, headup text lists (`controls.c`, `input.c`, `joystick.c`) |
+| `controls` | joystick index cycling, actor-list callbacks, nearest-pedestrian search, key polling, headup text lists, Android touch-pad layout/hit-test and menu-pointer helpers, APK DATA manifest line policy (`controls.c`, `input.c`, `joystick.c`, `platform/sdl3/sdl3_touch_layout.h`, `sdl3_android_data_layout.h`) |
 | `hud` | headups and opponent status, cockpit hands, DR font widths, graf data, 2D pixelmap copies and fades, shadow clip planes, frame timers (`displays.c`, `font.c`, `grafdata.c`, `graphics.c` / `graphics2.c` 2D leaves, `timer.c`) |
 | `frontend` | front-end menu specs (`tFrontend_spec` tables in `interface-*.c`) and menu handler helpers (`frontend_*.c`) |
 | `movie` | Action Replay movie export: QuickTime Animation codec, `.MOV` container written through SDL3's `SDL_IOStream` (`sdlmovie.c`), recorder state machine and frame pacing (`video.c`, `movie.c`) |
@@ -50,8 +50,10 @@ Plain-Python ctest entries sit beside the C suites (registered only where a Pyth
 `asm_extract_tests` (the C-vs-asm bench generator), `testdata_boundary_tests`
 (`testdata_boundary_tests.py`: the synthetic test map's perimeter woods, cliff and mountains, and that the
 gameplay objects and checkpoint gate stay inside them; see `scripts/testdata/README.md`),
-`vehicle_asset_tests` (the Blender vehicle bodies) and `vehicle_handling_tests` (the synthetic vehicles'
-tuned grip and power, `scripts/testdata/test_handling.py`).
+`vehicle_asset_tests` (the Blender vehicle bodies), `vehicle_handling_tests` (the synthetic vehicles'
+tuned grip and power, `scripts/testdata/test_handling.py`) and `android_apk_assets_tests` (LOADSCRN
+splash under every graf tree, APK manifest DATA/-only paths, host first-run extract simulation — no
+device or retail data; see `packaging/android/README.md`).
 
 ## Kinds of tests
 

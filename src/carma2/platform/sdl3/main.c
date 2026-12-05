@@ -10,6 +10,8 @@
 #endif
 
 #include "sdl3.h"
+#include "sdl3_android_data.h"
+#include "sdl3_android_display.h"
 #include "sdl3_hwrend.h"
 #include "sdl3_platform.h"
 
@@ -121,9 +123,12 @@ static void carpocalypse2_SignalHandler(int sig) {
 // Prefer the app's own external files directory
 // (/storage/emulated/0/Android/data/com.carpocalypse2.game/files): it needs
 // no storage permission and it is where the APK's install notes tell the
-// player to push DATA/ and MUSIC/ with adb. Fall back to the internal files
+// player to push retail DATA/ and MUSIC/ with adb when not using the
+// synthesised tree bundled in the APK. Fall back to the internal files
 // directory if the external one cannot be entered (unmounted card, locked
-// profile).
+// profile). After chdir, carpocalypse2_EnsureAndroidBundledData() (in
+// sdl3_android_data.c — platform/SDL3 glue only) extracts APK assets into
+// DATA/ on first run when none is present.
 //
 // SDL_CreateDirectory() makes exactly one level and reports an
 // already-present directory as a failure, so walk the path creating each
@@ -213,6 +218,15 @@ int main(int argc, char *argv[]) {
         SDL_Quit();
         return 1;
     }
+    /* Platform/SDL3 glue only: extract synthesised DATA from APK assets when
+     * the writable tree has none yet (see sdl3_android_data.c). */
+    if (!carpocalypse2_EnsureAndroidBundledData()) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Failed to extract bundled DATA (%s)", SDL_GetError());
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "carpocalypse2",
+            "Failed to extract bundled game data from the APK.", NULL);
+        SDL_Quit();
+        return 1;
+    }
 #endif
 
     path = SDL_GetCurrentDirectory();
@@ -223,6 +237,15 @@ int main(int argc, char *argv[]) {
         return 1;
     }
     SDL_strlcpy(gPathNetworkIni, path, SDL_arraysize(gPathNetworkIni));
+#if defined(SDL_PLATFORM_ANDROID)
+    /* Strip a trailing slash so PathCat does not produce files//DATA/... */
+    {
+        size_t n = SDL_strlen(gPathNetworkIni);
+        while (n > 1 && (gPathNetworkIni[n - 1] == '/' || gPathNetworkIni[n - 1] == '\\')) {
+            gPathNetworkIni[--n] = '\0';
+        }
+    }
+#endif
     SDL_free(path);
 
     g_PerformanceFrequency = SDL_GetPerformanceFrequency();
@@ -230,12 +253,42 @@ int main(int argc, char *argv[]) {
     {
         /* C2_RESOLUTION=WxH sets the starting window size (e.g. 1920x1080); C2_FULLSCREEN=1 starts in
          * borderless desktop fullscreen. The game still works in 640x480 coordinates: hardware renderers
-         * draw the 3D at the window's pixel size and scale the 2D, so this only changes the output. */
+         * draw the 3D at the window's pixel size and scale the 2D, so this only changes the output.
+         *
+         * Android: always immersive fullscreen at the device native pixel size (landscape). Race /
+         * gameplay may Hor+ fill that aspect when widescreen is on; frontend menus stay in a 4:3
+         * pillar/letterbox (C2GLUIRect) and are never stretched. */
         int win_w = 640, win_h = 480;
         const char* res = SDL_getenv("C2_RESOLUTION");
         const char* fs = SDL_getenv("C2_FULLSCREEN");
         SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | carpocalypse2_RendererWindowFlags();
 
+#if defined(SDL_PLATFORM_ANDROID)
+        {
+            SDL_DisplayID display = SDL_GetPrimaryDisplay();
+            const SDL_DisplayMode* dm = NULL;
+            int display_w = 0;
+            int display_h = 0;
+            int want_fs = 1;
+
+            if (display != 0) {
+                dm = SDL_GetCurrentDisplayMode(display);
+                if (dm == NULL) {
+                    dm = SDL_GetDesktopDisplayMode(display);
+                }
+            }
+            if (dm != NULL) {
+                display_w = dm->w;
+                display_h = dm->h;
+            }
+            C2AndroidLaunchWindow(display_w, display_h, res, &win_w, &win_h, &want_fs);
+            if (want_fs) {
+                flags |= SDL_WINDOW_FULLSCREEN;
+            }
+            SDL_Log("carpocalypse2: Android launch %dx%d fullscreen (native display %dx%d)",
+                win_w, win_h, display_w, display_h);
+        }
+#else
         if (res != NULL && SDL_sscanf(res, "%dx%d", &win_w, &win_h) != 2) {
             win_w = 640;
             win_h = 480;
@@ -248,6 +301,7 @@ int main(int argc, char *argv[]) {
             /* shortcut: desktop resolution only, no exclusive mode switch; add SDL_SetWindowFullscreenMode if needed. */
             flags |= SDL_WINDOW_FULLSCREEN;
         }
+#endif
         g_SDL_Window = SDL_CreateWindow("carpocalypse2", win_w, win_h, flags);
     }
     if (g_SDL_Window == NULL) {
@@ -256,6 +310,13 @@ int main(int argc, char *argv[]) {
         SDL_Quit();
         return 1;
     }
+#if defined(SDL_PLATFORM_ANDROID)
+    /* Reinforce immersive fullscreen after create: some Android SDL builds open
+     * the window before the activity has applied sensorLandscape metrics. */
+    if (!SDL_SetWindowFullscreen(g_SDL_Window, true)) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "SDL_SetWindowFullscreen failed (%s)", SDL_GetError());
+    }
+#endif
     gHWnd = g_SDL_Window;
 
     const char* args[] = { "carpocalypse2", NULL };

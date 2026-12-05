@@ -244,6 +244,60 @@ class VehicleStyleTests(unittest.TestCase):
                 self.assertGreater(mark["door"][1], mark["roof_y"] + 2, spec["name"])
 
 
+class LoadScrnTests(unittest.TestCase):
+    """StartLoadingScreen needs LOADSCRN.PIX under each graf PIXELMAP tree."""
+
+    def test_pixels_size_and_determinism(self):
+        import loadscrn
+
+        a = loadscrn.loadscrn_pixels()
+        b = loadscrn.loadscrn_pixels()
+        self.assertEqual(len(a), loadscrn.LOADSCRN_W * loadscrn.LOADSCRN_H)
+        self.assertEqual(a, b)
+        # Splash is not a flat fill: title, cars and map wash add colour variety.
+        self.assertGreater(len(set(a)), 500)
+
+    def test_misc_pixelmaps_writes_loadscrn(self):
+        """gen_misc_pixelmaps emits PIX8 + PIX16 LOADSCRN for every GRAF_DIRS mode
+        so prepare-android-assets / make_boot_data ship the splash."""
+        from datatree import DataTree
+        from generators.core import gen_misc_pixelmaps
+        from vehicles.specs import GRAF_DIRS
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = DataTree(tmp)
+            gen_misc_pixelmaps(t)
+            for d in GRAF_DIRS:
+                for depth in ("PIX8", "PIX16"):
+                    path = os.path.join(tmp, "DATA", d, "PIXELMAP", depth, "LOADSCRN.PIX")
+                    self.assertTrue(os.path.isfile(path), path)
+                    self.assertGreater(os.path.getsize(path), 1000)
+
+
+class PowerupsLayoutTests(unittest.TestCase):
+    """LoadPowerups + disable-TIFF needs POWERUPS root .PIX for directory enum."""
+
+    def test_gen_powerups_writes_root_and_pix16(self):
+        """GENERAL.TXT sets disable TIFF conversion; LoadAllImagesInDirectory then
+        scans POWERUPS/ only. Root CIRCLES/SQUARES/DIAMONDS.PIX must exist so
+        stems are discovered; PIX16 twins remain for LoadBunchOfPixies."""
+        from datatree import DataTree
+        from generators.core import gen_powerups
+        from vehicles.specs import GRAF_DIRS
+
+        names = ("CIRCLES", "SQUARES", "DIAMONDS", "TESTICON", "CASHICON", "FIXICON")
+        with tempfile.TemporaryDirectory() as tmp:
+            t = DataTree(tmp)
+            gen_powerups(t)
+            for d in GRAF_DIRS:
+                for name in names:
+                    root = os.path.join(tmp, "DATA", d, "POWERUPS", name + ".PIX")
+                    pix16 = os.path.join(tmp, "DATA", d, "POWERUPS", "PIX16", name + ".PIX")
+                    self.assertTrue(os.path.isfile(root), root)
+                    self.assertTrue(os.path.isfile(pix16), pix16)
+                    self.assertGreater(os.path.getsize(root), 100)
+
+
 class CrushSettingsTests(unittest.TestCase):
     def values(self):
         block = make_boot_data.crush_settings_block()

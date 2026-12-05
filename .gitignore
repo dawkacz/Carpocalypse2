@@ -10,3 +10,4 @@ symbols.json
 
 # Blender backup saves (assets/vehicles/*.blend are the sources; .blend1 are autosave copies)
 *.blend1
+dist-android/

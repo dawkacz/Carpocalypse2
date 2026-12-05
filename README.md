@@ -30,7 +30,31 @@ Copy the data from a legally obtained Carmageddon II install in:
 
 ### Android (APK)
 
-Push the original game data onto the device:
+Android **uses the same C game code** as desktop SDL3 (`libcarpocalypse2.so`).
+Android-specific custom code (APK assembly/signing, manifest, touch/data
+glue, first-run DATA extract) stays **outside** the C reimplementation tree
+(`src/carma2/common/` / matching ports) and lives under `packaging/` and
+`src/carma2/platform/sdl3/` instead. Full boundary + smoke notes:
+[`packaging/android/README.md`](packaging/android/README.md).
+
+CI publishes **per-ABI APKs** (not a fat APK): prefer `Android-arm64-v8a` on
+modern devices; use `Android-armeabi-v7a` only for older 32-bit ARM.
+Confirm with `adb shell getprop ro.product.cpu.abi`. Artifacts include
+`.signing.txt` / `.cert-sha256` sidecars; filenames containing `-debug` are
+debug-signed and are not publishable.
+
+Release/sideload APKs embed a **synthesised** `DATA/` tree from
+`scripts/testdata` (copyright-free smoke content, not retail Carmageddon II)
+via `packaging/prepare-android-assets.sh`. On first launch the app copies
+that tree into its app-specific files directory (`sdl3_android_data.c`), so
+races can start with no `adb push`. Existing `DATA/` (retail or a previous
+extract) is left alone. Pass `--no-bundled-data` to `bundle-android.sh` for
+a libs-only APK.
+
+1. Install: `adb install -r path/to.apk`
+2. Launch once (creates the app files directory and extracts synthesised
+   `DATA/` when none is present).
+3. Optional — push BYO Carmageddon II data over the synthesised tree (see Legal):
 
    ```
    adb push /path/to/C2/DATA \
@@ -38,18 +62,31 @@ Push the original game data onto the device:
    ```
 
    The app requests no storage permission and can only read its own
-   app-specific directory, which is the path above. The data must be pushed
-   after the app has been launched at least once (that creates the
-   directory). Note that some Android 11+ devices refuse `adb` access to
-   `Android/data` entirely; an in-app importer for those devices is planned,
-   and is the only blocker for a permissionless data setup.
-Start the app. Touch input is passed to the game as the pointer, so menus
-   and the original controls are usable without a mouse; the app runs in
-   sensor-landscape.
+   app-specific directory. Some Android 11+ devices refuse `adb` access to
+   `Android/data`; retail import on those devices still needs a future
+   in-app importer.
+
+4. Relaunch. Menus map touch onto the existing mouse/click path (tap to
+   activate, drag for sliders). During a race, on-screen virtual pads
+   (steer stick, accel, brake, optional camera / pause) map to the same
+   keyboard slots as `KEYMAP_*.TXT` / a physical controller — SDL3
+   platform glue only, no game-logic changes. Disable with
+   `C2_TOUCH_CONTROLS=0`. The app launches immersive fullscreen in
+   sensor-landscape at the device native resolution; race/gameplay may
+   fill that aspect, while frontend menus stay 4:3 (pillar/letterboxed).
 
 Debug-signed builds can only be replaced with `adb install -r` while the
-signature still matches — reinstalling over a future release-signed build
-requires uninstalling first.
+signature still matches — switching to a release-signed build (or another
+machine's debug key) requires uninstalling first and wipes app storage.
+Stable sideload rehearsals: set release `ANDROID_KEYSTORE_*` secrets, or point
+`CARPOCALYPSE2_ANDROID_DEBUG_KEYSTORE` at a durable debug keystore.
+
+Gameplay-oriented Android checks (no retail data): `c2_controls_tests` and
+`android_apk_assets_tests` under ctest; host packaging smoke
+`packaging/android/host-assets-smoke.sh`; device/emulator
+`packaging/android/sideload-smoke.sh --apk …`. Visual pad/menu/LOADSCRN
+confirmation stays manual — see the automated table in
+[`packaging/android/README.md`](packaging/android/README.md).
 
 ### Action Replay movies
 
@@ -112,7 +149,6 @@ Yes this was used AI (free, non-paid agent models), so vibecoded PRs are welcome
 
 Todo:
 
-- Touch overlay for android
 - ImGUI menu like [dethrace](https://github.com/Link4Electronics/dethrace)
 - 3DFX path for hardware rendering (sdl3gpu and opengl)
 - Relax opengl requirement to opengl/es2.0 for low-end android devices
@@ -127,9 +163,11 @@ Todo:
 ## Legal
 
 Carpocalypse2 is a fan-made reverse-engineering research project,
-licensed under the [GNU GPL v3](LICENSE). It contains no original game
-code or assets — a legally obtained copy of *Carmageddon II:
-Carpocalypse Now* is required to use it.
+licensed under the [GNU GPL v3](LICENSE). It contains no original
+Carmageddon II game code or assets. Desktop builds and libs-only APKs
+still need a legally obtained copy of *Carmageddon II: Carpocalypse Now*
+for retail `DATA/`. Sideload Android APKs may embed the project's own
+synthesised testdata (`scripts/testdata`) for smoke play only.
 
 This project is not associated with, or endorsed by, SCi, Stainless
 Software or THQ Nordic. All trademarks and copyrights related to

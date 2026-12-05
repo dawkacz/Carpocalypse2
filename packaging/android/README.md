@@ -1,0 +1,130 @@
+# Android packaging (sideload / dev path)
+
+Gradle-free APK assembly for Carpocalypse2. The native game is built as
+`libcarpocalypse2.so` (renamed to `libmain.so` for SDLActivity); this tree
+holds the manifest, icon, and docs that `packaging/bundle-android.sh` uses.
+
+## Boundary (same C code; Android-specific code stays outside it)
+
+Android builds and runs **our C game** — the same `carpocalypse2` sources as
+the desktop SDL3 port, linked as a shared library. It is not a second
+codebase.
+
+| Layer | Where | Rule |
+|-------|-------|------|
+| Shared C game | `src/carma2/common/`, matching / `CARPOCALYPSE2_MATCHING` ports, physics/collision/damage, reccmp | Portable logic only. **No** Android-only custom code here. |
+| Android-specific | `packaging/` (this tree, `bundle-android.sh`, `prepare-android-assets.sh`), Android CI/actions, Manifest/icons, optional `packaging/android/java/`, glue under `src/carma2/platform/sdl3/` (incl. `sdl3_android_data.c`) | Touch overlays, APK/data path wiring, synthesised DATA assets, signing, sideload docs. |
+
+**Also out of this sideload path:** Play Store listing, Play App Signing,
+privacy forms, and shipping **retail** assets inside the APK (BYO-retail
+stays as on desktop). Copyright-free synthesised testdata from
+`scripts/testdata` may be embedded for first-run smoke play. Prefer overlays
+and packaging scripts over editing `common/`.
+
+## Per-ABI APKs (not a fat APK)
+
+CI builds and uploads **one APK per ABI**:
+
+| Artifact name (CI)     | ABI           | Typical devices                          |
+|------------------------|---------------|------------------------------------------|
+| `Android-arm64-v8a`    | `arm64-v8a`   | Virtually all phones/tablets since ~2017 |
+| `Android-armeabi-v7a`  | `armeabi-v7a` | Older 32-bit ARM devices / some TV boxes |
+
+Install the artifact that matches the device (`adb shell getprop ro.product.cpu.abi`).
+There is no universal/multi-ABI APK in this path on purpose: each job already
+cross-builds one ABI, and sideload testers only need one file. A Play App
+Bundle sketch (not wired into CI) lives in `aab-sketch.md`.
+
+Filenames from the bundler:
+
+- Release key: `carpocalypse2-<version>-android-<abi>.apk`
+- Debug key: `carpocalypse2-<version>-android-<abi>-debug.apk`
+
+Alongside each APK the bundler writes:
+
+- `<apk-basename>.cert-sha256` — certificate SHA-256 (no colons)
+- `<apk-basename>.signing.txt` — ABI, versionCode, signing mode, publishability
+
+## Debug vs release signing
+
+| Mode | When | Update behavior |
+|------|------|-----------------|
+| **Release** | `--keystore` / `CARPOCALYPSE2_ANDROID_*` keystore secrets | Same cert → `adb install -r` keeps app data |
+| **Debug** | No release keystore | Local `~/.android/debug.keystore`, or `CARPOCALYPSE2_ANDROID_DEBUG_KEYSTORE` (+ optional pass/alias env vars) |
+
+CI without `ANDROID_KEYSTORE_*` secrets **debug-signs** and names the APK
+with `-debug`. Fresh runners get a fresh debug key, so those APKs cannot
+update each other. For stable sideload rehearsals, point
+`CARPOCALYPSE2_ANDROID_DEBUG_KEYSTORE` at a checked-out or secret-backed
+keystore, or configure the release secrets + `ANDROID_EXPECT_CERT`.
+
+`--expect-cert` / `CARPOCALYPSE2_ANDROID_EXPECT_CERT` is **refused** on the
+debug path so a misconfigured release expectation cannot silently ship a
+debug-signed APK.
+
+## Bundled synthesised DATA
+
+By default `bundle-android.sh` runs `prepare-android-assets.sh` (which calls
+`scripts/testdata/make_boot_data.py`) and packs `DATA/` into APK assets.
+On first launch, `sdl3_android_data.c` extracts that tree into the app files
+directory when no `DATA/` is present. Existing `DATA/` is never overwritten.
+Use `--no-bundled-data` for a libs-only APK, or `--assets-dir` to reuse a
+prepared assets tree.
+
+## Sideload smoke checklist
+
+1. Pick the ABI APK for the device (`arm64-v8a` unless you know otherwise).
+2. Read `.signing.txt`: confirm `signingMode` and `certificateSha256`.
+3. `adb install -r path/to.apk` (first install may omit `-r`).
+4. Launch once: Android creates the app files directory and extracts
+   synthesised `DATA/` when none is present (no `adb push` required for smoke).
+   Confirm `DATA/64X48X8/PIXELMAP/PIX16/LOADSCRN.PIX` (and PIX8 twin) exist after
+   extract — `StartLoadingScreen` blits that splash when starting a race.
+5. Optional — push BYO Carmageddon II data over the synthesised tree:
+   `adb push /path/to/C2/DATA /sdcard/Android/data/com.carpocalypse2.game/files/DATA`
+   (some Android 11+ devices block this path; retail importer is planned).
+6. Relaunch: menus map touch onto the mouse/click path (tap to activate,
+   drag for sliders). During a race, on-screen virtual pads (SDL3 glue under
+   `platform/sdl3/`) map steer/accel/brake / optional camera/pause onto
+   `KEYMAP_*.TXT` keyboard slots; centre taps still drive the pointer.
+   Disable with `C2_TOUCH_CONTROLS=0`. A physical gamepad still works.
+7. Confirm landscape lock at the device native resolution (immersive
+   fullscreen — no portrait letterbox of the whole app). Race/gameplay may
+   fill the wide aspect; frontend menus must stay 4:3 (pillar/letterboxed,
+   not stretched). Uninstalling is required before switching between
+   debug-signed and release-signed builds (saves are wiped).
+
+### Automated checks (no retail data)
+
+| Layer | Command | What it covers |
+|-------|---------|----------------|
+| C unit (ctest) | `c2_controls_tests` | Race pad hit regions / KEYMAP codes, menu pointer policy, APK manifest line parsing (`sdl3_touch_layout.h`, `sdl3_android_data_layout.h`) |
+| Python (ctest) | `android_apk_assets_tests` | LOADSCRN under every graf tree, manifest DATA/-only paths, host extract simulation (stage → `DATA/`, no overwrite) |
+| Host packaging | `packaging/android/host-assets-smoke.sh` | Full `prepare-android-assets.sh` (~tens of seconds) + LOADSCRN in manifest + extract simulation |
+| Device / emulator | `packaging/android/sideload-smoke.sh --apk path/to.apk` | `adb install`, launch, best-effort `DATA/` + LOADSCRN + logcat probe |
+
+`prepare-android-assets.sh` itself refuses to finish if `LOADSCRN.PIX` is missing from any `GRAF_DIRS` PIX8/PIX16 tree.
+
+**Still manual on device:** confirming menus respond to taps/drags, race pads feel right, LOADSCRN is *visible* when starting a race, landscape lock, and debug↔release uninstall. CI does not boot an emulator; PR jobs compile both ABIs, and tag/`workflow_dispatch` packaging embeds synthesised DATA.
+
+## Local bundle
+
+After an NDK CMake build of `libcarpocalypse2.so` and an SDL3 Android prefix:
+
+```sh
+packaging/bundle-android.sh \
+  --lib build/libcarpocalypse2.so \
+  --version "$(git describe --tags --always)" \
+  --version-code "$(git rev-list --count HEAD)" \
+  --arch arm64-v8a \
+  --build-dir build \
+  --sdk-root "$ANDROID_SDK_ROOT" \
+  --sdl3-java-src /path/to/SDL \
+  --sdl3-lib /path/to/prefix/lib/libSDL3.so \
+  --output-dir dist
+# optional: --assets-dir /path/to/prepared-assets
+# optional: --no-bundled-data
+```
+
+APK packaging in CI runs on version tags and `workflow_dispatch` only; every
+PR still compiles both ABIs without packaging.

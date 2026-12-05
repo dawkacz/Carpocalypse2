@@ -1,6 +1,8 @@
 /* Controls and input tests (controls.c, input.c, joystick.c): joystick index cycling, actor-list callbacks,
  * the nearest-pedestrian search used by the debug/edit keys, key polling, the headup text buffer and the
- * C2_TESTDRIVE autopilot's steering helpers (testdrive.c).
+ * C2_TESTDRIVE autopilot's steering helpers (testdrive.c), plus Android SDL3 touch-pad / menu-pointer
+ * helpers, native landscape fullscreen launch policy, menu-vs-race aspect rects, and APK DATA manifest
+ * parsing (platform/sdl3/sdl3_touch_layout.h, sdl3_android_display.h, sdl3_android_data_layout.h).
  * Runs without game data, a window, a renderer or an input device.
  *
  *   C2_CONTROLS_CASES=N   random cases per differential test (default 3000)
@@ -19,6 +21,9 @@
 #include "joystick.h"
 #include "pedestrn.h"
 #include "testdrive.h"
+#include "sdl3/sdl3_android_data_layout.h"
+#include "sdl3/sdl3_android_display.h"
+#include "sdl3/sdl3_touch_layout.h"
 
 #include "test_harness.h"
 
@@ -489,8 +494,6 @@ static void test_adjust_headup_text_buffer(void) {
     ExpectPtr("scrolled by one", buffer.field_0x4, &texts[2]);
 }
 
-
-
 /* C2_TESTDRIVE steering helpers. Invariants: the analogue stick value, squared by ControlCar's joystick
  * path (stick^2 / 2^32 * maxcurve), reproduces the requested fraction of full lock; the heading hold
  * steers against the error (car rotated left -> steer right), is clamped to the steering lock, and stays
@@ -514,6 +517,287 @@ static void test_testdrive_steering_helpers(void) {
     ExpectNear("wrap +3pi/2", TestDrive_WrapAngle(4.712389f), -1.570796f, 1e-4);
     ExpectNear("wrap -pi to +pi", TestDrive_WrapAngle(-3.14159265f), 3.14159265f, 1e-4);
 }
+
+/* Invariant: default landscape pads sit on the edges; the screen centre is free for menu taps. */
+static void test_touch_layout_hit_regions(void) {
+    tC2_touch_layout layout;
+    int left = 0;
+    int right = 0;
+
+    C2TouchDefaultLayout(&layout);
+    ExpectInt("centre is not a pad", (int)C2TouchHitTest(&layout, 0.5f, 0.5f), (int)kC2_touch_pad_none);
+    ExpectInt("steer pad", (int)C2TouchHitTest(&layout, layout.steer_cx, layout.steer_cy), (int)kC2_touch_pad_steer);
+    ExpectInt("accel pad", (int)C2TouchHitTest(&layout, layout.accel_cx, layout.accel_cy), (int)kC2_touch_pad_accel);
+    ExpectInt("brake pad", (int)C2TouchHitTest(&layout, layout.brake_cx, layout.brake_cy), (int)kC2_touch_pad_brake);
+    ExpectInt("camera pad", (int)C2TouchHitTest(&layout, layout.camera_cx, layout.camera_cy), (int)kC2_touch_pad_camera);
+    ExpectInt("pause pad", (int)C2TouchHitTest(&layout, layout.pause_cx, layout.pause_cy), (int)kC2_touch_pad_pause);
+
+    C2TouchSteerFromOffset(-layout.steer_r, 0.f, layout.steer_r, layout.steer_deadzone, &left, &right);
+    ExpectInt("full left stick", left, 1);
+    ExpectInt("full left not right", right, 0);
+    C2TouchSteerFromOffset(layout.steer_r, 0.f, layout.steer_r, layout.steer_deadzone, &left, &right);
+    ExpectInt("full right stick", right, 1);
+    ExpectInt("full right not left", left, 0);
+    C2TouchSteerFromOffset(0.f, 0.f, layout.steer_r, layout.steer_deadzone, &left, &right);
+    ExpectInt("deadzone left", left, 0);
+    ExpectInt("deadzone right", right, 0);
+}
+
+/* Invariant: menus always take the pointer path; race pads keep exclusive hit regions. */
+static void test_touch_menu_pointer_policy(void) {
+    tC2_touch_layout layout;
+    float wx = 0.f;
+    float wy = 0.f;
+
+    C2TouchDefaultLayout(&layout);
+    ExpectInt("menu always pointer", C2TouchShouldDriveMenuPointer(0, kC2_touch_pad_steer), 1);
+    ExpectInt("menu centre pointer", C2TouchShouldDriveMenuPointer(0, kC2_touch_pad_none), 1);
+    ExpectInt("race centre pointer", C2TouchShouldDriveMenuPointer(1, kC2_touch_pad_none), 1);
+    ExpectInt("race pad not pointer", C2TouchShouldDriveMenuPointer(1, kC2_touch_pad_accel), 0);
+    ExpectInt("race steer not pointer", C2TouchShouldDriveMenuPointer(1, kC2_touch_pad_steer), 0);
+
+    C2TouchNormToWindow(0.5f, 0.25f, 1280, 720, &wx, &wy);
+    ExpectTrue("norm x mid", wx > 639.f && wx < 641.f);
+    ExpectTrue("norm y quarter", wy > 179.f && wy < 181.f);
+
+    ExpectInt("scroll up flick", C2TouchMenuScrollDelta(0.5f, 0.3f, 0.08f), 1);
+    ExpectInt("scroll down flick", C2TouchMenuScrollDelta(0.5f, 0.7f, 0.08f), -1);
+    ExpectInt("scroll deadzone", C2TouchMenuScrollDelta(0.5f, 0.52f, 0.08f), 0);
+
+    /* Centre of the default layout stays free for taps during a race. */
+    ExpectInt("race centre free", (int)C2TouchHitTest(&layout, 0.5f, 0.5f), (int)kC2_touch_pad_none);
+    ExpectInt("centre drives pointer while racing",
+        C2TouchShouldDriveMenuPointer(1, C2TouchHitTest(&layout, 0.5f, 0.5f)), 1);
+}
+
+/* Invariant: pad presses resolve through KEYMAP slots to engine key codes (incl. Escape on pause). */
+static void test_touch_codes_for_pad(void) {
+    int mapping[77];
+    int codes[8];
+    int n;
+    int i;
+
+    for (i = 0; i < 77; i++) {
+        mapping[i] = 11 + i;
+    }
+    /* Distinct, in-range codes for the slots the overlay uses. */
+    mapping[C2_TOUCH_SLOT_PAUSE] = 63;
+    mapping[C2_TOUCH_SLOT_LEFT] = 70;
+    mapping[C2_TOUCH_SLOT_RIGHT] = 71;
+    mapping[C2_TOUCH_SLOT_ACCEL] = 72;
+    mapping[C2_TOUCH_SLOT_DEC] = 73;
+    mapping[C2_TOUCH_SLOT_HANDBRAKE] = 106;
+    mapping[C2_TOUCH_SLOT_CAMERA] = 23;
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_accel, mapping, 77, codes, &n);
+    ExpectInt("accel one code", n, 1);
+    ExpectInt("accel -> KEYMAP accel", codes[0], 72);
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_brake, mapping, 77, codes, &n);
+    ExpectInt("brake two codes", n, 2);
+    ExpectInt("brake -> dec", codes[0], 73);
+    ExpectInt("brake -> handbrake", codes[1], 106);
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_camera, mapping, 77, codes, &n);
+    ExpectInt("camera one code", n, 1);
+    ExpectInt("camera -> KEYMAP camera", codes[0], 23);
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_pause, mapping, 77, codes, &n);
+    ExpectInt("pause two codes", n, 2);
+    ExpectInt("pause -> KEYMAP pause", codes[0], 63);
+    ExpectInt("pause also Escape", codes[1], C2_TOUCH_ENGINE_ESCAPE);
+}
+
+/* Invariant: pad edges still hit; just outside the radius is free; NULL layout is none;
+ * steer is tested before accel so overlapping regions prefer steer (gameplay: left stick
+ * cannot be stolen by a right-side pad that somehow overlaps). */
+static void test_touch_pad_edges_and_priority(void) {
+    tC2_touch_layout layout;
+    float edge_x;
+    float out_x;
+    int left = 0;
+    int right = 0;
+
+    ExpectInt("null layout is none", (int)C2TouchHitTest(NULL, 0.5f, 0.5f), (int)kC2_touch_pad_none);
+    C2TouchDefaultLayout(&layout);
+
+    /* Stay slightly inside the radius: float add/mul of cx+r can land outside r^2. */
+    edge_x = layout.accel_cx + layout.accel_r * 0.999f;
+    ExpectInt("accel near radius edge", (int)C2TouchHitTest(&layout, edge_x, layout.accel_cy),
+        (int)kC2_touch_pad_accel);
+    out_x = layout.accel_cx + layout.accel_r + 0.002f;
+    ExpectInt("just outside accel", (int)C2TouchHitTest(&layout, out_x, layout.accel_cy),
+        (int)kC2_touch_pad_none);
+
+    /* Deadzone threshold: ax == -deadzone is left; just inside is idle. */
+    C2TouchSteerFromOffset(-layout.steer_deadzone * layout.steer_r, 0.f, layout.steer_r,
+        layout.steer_deadzone, &left, &right);
+    ExpectInt("steer at -deadzone is left", left, 1);
+    C2TouchSteerFromOffset(-(layout.steer_deadzone * layout.steer_r) + 0.001f * layout.steer_r, 0.f,
+        layout.steer_r, layout.steer_deadzone, &left, &right);
+    ExpectInt("steer inside deadzone idle", left | right, 0);
+
+    /* Force an overlap: move accel onto the steer centre; hit-test must still report steer. */
+    layout.accel_cx = layout.steer_cx;
+    layout.accel_cy = layout.steer_cy;
+    ExpectInt("steer wins overlap", (int)C2TouchHitTest(&layout, layout.steer_cx, layout.steer_cy),
+        (int)kC2_touch_pad_steer);
+}
+
+/* Invariant: during a race every pad stays keys-only; only kC2_touch_pad_none drives the menu pointer. */
+static void test_touch_race_pads_exclusive(void) {
+    static const tC2_touch_pad pads[] = {
+        kC2_touch_pad_steer,
+        kC2_touch_pad_accel,
+        kC2_touch_pad_brake,
+        kC2_touch_pad_camera,
+        kC2_touch_pad_pause,
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(pads) / sizeof(pads[0]); i++) {
+        ExpectInt("race pad not pointer", C2TouchShouldDriveMenuPointer(1, pads[i]), 0);
+        ExpectInt("menu pad still pointer", C2TouchShouldDriveMenuPointer(0, pads[i]), 1);
+    }
+    ExpectInt("pointer enum is not a race pad hit", (int)kC2_touch_pad_pointer > (int)kC2_touch_pad_pause, 1);
+}
+
+/* Invariant: out-of-range KEYMAP codes and steer pads emit nothing; truncated buffers still fill. */
+static void test_touch_codes_reject_invalid(void) {
+    int mapping[77];
+    int codes[8];
+    int n;
+    int i;
+
+    for (i = 0; i < 77; i++) {
+        mapping[i] = -1;
+    }
+    mapping[C2_TOUCH_SLOT_ACCEL] = 200; /* >= 151 → reject */
+    mapping[C2_TOUCH_SLOT_DEC] = 73;
+    mapping[C2_TOUCH_SLOT_HANDBRAKE] = 106;
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_accel, mapping, 77, codes, &n);
+    ExpectInt("out-of-range accel yields no codes", n, 0);
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_steer, mapping, 77, codes, &n);
+    ExpectInt("steer pad emits no codes", n, 0);
+
+    n = 1; /* only room for DEC */
+    C2TouchCodesForPad(kC2_touch_pad_brake, mapping, 77, codes, &n);
+    ExpectInt("brake truncated to one", n, 1);
+    ExpectInt("brake first is dec", codes[0], 73);
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_brake, NULL, 77, codes, &n);
+    ExpectInt("null mapping clears count", n, 0);
+}
+
+/* Invariant: Android launch uses native landscape pixels + fullscreen; optional
+ * C2_RESOLUTION overrides size; portrait metrics are swapped to landscape. */
+static void test_android_launch_window_policy(void) {
+    int w = 0;
+    int h = 0;
+    int fs = 0;
+
+    ExpectTrue("manifest orientation constant",
+        strcmp(C2_ANDROID_SCREEN_ORIENTATION, "sensorLandscape") == 0);
+
+    C2AndroidLaunchWindow(1920, 1080, NULL, &w, &h, &fs);
+    ExpectInt("native 1080p width", w, 1920);
+    ExpectInt("native 1080p height", h, 1080);
+    ExpectInt("always fullscreen", fs, 1);
+
+    C2AndroidLaunchWindow(1080, 2400, NULL, &w, &h, &fs);
+    ExpectInt("portrait metrics swap to landscape width", w, 2400);
+    ExpectInt("portrait metrics swap to landscape height", h, 1080);
+    ExpectInt("portrait-swap still fullscreen", fs, 1);
+
+    C2AndroidLaunchWindow(1920, 1080, "1280x720", &w, &h, &fs);
+    ExpectInt("C2_RESOLUTION override width", w, 1280);
+    ExpectInt("C2_RESOLUTION override height", h, 720);
+
+    C2AndroidLaunchWindow(0, 0, NULL, &w, &h, &fs);
+    ExpectInt("unknown display falls back width", w, 640);
+    ExpectInt("unknown display falls back height", h, 480);
+
+    C2AndroidLaunchWindow(100, 100, "bad", &w, &h, &fs);
+    ExpectInt("tiny/invalid falls back width", w, 640);
+    ExpectInt("tiny/invalid falls back height", h, 480);
+
+    ExpectInt("widescreen default on", C2AndroidWidescreenEnabled(NULL, 1), 1);
+    ExpectInt("widescreen explicit off", C2AndroidWidescreenEnabled("0", 1), 0);
+    ExpectInt("widescreen explicit on", C2AndroidWidescreenEnabled("1", 0), 1);
+    ExpectInt("widescreen empty uses default off", C2AndroidWidescreenEnabled("", 0), 0);
+}
+
+/* Invariant: menus keep designed 4:3 (pillar/letterbox); race may fill wide aspect. */
+static void test_android_menu_vs_race_aspect(void) {
+    int mx, my, mw, mh;
+    int rx, ry, rw, rh;
+
+    C2AndroidMenuOutputRect(1920, 1080, &mx, &my, &mw, &mh);
+    ExpectInt("menu 16:9 pillarbox x", mx, (1920 - 1440) / 2);
+    ExpectInt("menu 16:9 pillarbox y", my, 0);
+    ExpectInt("menu 16:9 width", mw, 1440);
+    ExpectInt("menu 16:9 height", mh, 1080);
+    ExpectInt("menu stays 4:3", mw * 3 == mh * 4, 1);
+
+    C2AndroidRaceOutputRect(1920, 1080, &rx, &ry, &rw, &rh);
+    ExpectInt("race fills 16:9 x", rx, 0);
+    ExpectInt("race fills 16:9 y", ry, 0);
+    ExpectInt("race fills 16:9 width", rw, 1920);
+    ExpectInt("race fills 16:9 height", rh, 1080);
+
+    C2AndroidMenuOutputRect(1080, 1920, &mx, &my, &mw, &mh);
+    ExpectInt("menu tall letterbox keeps 4:3", mw * 3 == mh * 4, 1);
+    ExpectInt("menu tall width uses panel width", mw, 1080);
+
+    C2AndroidMenuOutputRect(640, 480, &mx, &my, &mw, &mh);
+    ExpectInt("menu exact 4:3 x", mx, 0);
+    ExpectInt("menu exact 4:3 w", mw, 640);
+    ExpectInt("menu exact 4:3 h", mh, 480);
+}
+
+/* Invariant: APK manifest parser skips comments/blanks, requires DATA/ paths, counts copyable rows. */
+static void test_apk_manifest_line_policy(void) {
+    char buf[] = "# header\n\nDATA/a.txt\r\n  DATA/b.bin\nMUSIC/skip\nDATA/c.dat\n";
+    char* cursor = buf;
+    char* line;
+    int n = 0;
+    int invalid = 0;
+    char count_buf[] = "# hdr\nDATA/one\nnot-data\nDATA/two\n";
+
+    ExpectTrue("manifest name constant", strcmp(C2_APK_MANIFEST_NAME, "C2_APK_DATA_MANIFEST.txt") == 0);
+    ExpectTrue("stamp asset constant", strcmp(C2_APK_STAMP_ASSET, "C2_APK_DATA_STAMP.txt") == 0);
+    ExpectTrue("stamp file under DATA", strcmp(C2_APK_STAMP_FILE, "DATA/.c2_apk_testdata") == 0);
+
+    while ((line = C2ApkNextManifestLine(&cursor)) != NULL) {
+        line = C2ApkTrimManifestLine(line);
+        if (C2ApkManifestLineIsSkippable(line)) {
+            continue;
+        }
+        if (C2ApkManifestLineIsDataPath(line)) {
+            n++;
+        }
+    }
+    ExpectInt("three DATA paths from mixed manifest", n, 3);
+
+    ExpectInt("count with invalid line", C2ApkCountManifestDataPaths(count_buf, &invalid), 2);
+    ExpectInt("invalid non-DATA flagged", invalid, 1);
+
+    ExpectInt("null path reject", C2ApkManifestLineIsDataPath(NULL), 0);
+    ExpectInt("empty skippable", C2ApkManifestLineIsSkippable(""), 1);
+    ExpectInt("comment skippable", C2ApkManifestLineIsSkippable("# x"), 1);
+    ExpectInt("DATA root is path", C2ApkManifestLineIsDataPath("DATA/x"), 1);
+    ExpectInt("data lower case reject", C2ApkManifestLineIsDataPath("data/x"), 0);
+}
+
 static const tC2_test g_tests[] = {
 
     C2_TEST(actor_list_callback),
@@ -528,6 +812,15 @@ static const tC2_test g_tests[] = {
     C2_TEST(add_headup_text),
     C2_TEST(adjust_headup_text_buffer),
     C2_TEST(testdrive_steering_helpers),
+    C2_TEST(touch_layout_hit_regions),
+    C2_TEST(touch_menu_pointer_policy),
+    C2_TEST(touch_codes_for_pad),
+    C2_TEST(touch_pad_edges_and_priority),
+    C2_TEST(touch_race_pads_exclusive),
+    C2_TEST(touch_codes_reject_invalid),
+    C2_TEST(android_launch_window_policy),
+    C2_TEST(android_menu_vs_race_aspect),
+    C2_TEST(apk_manifest_line_policy),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

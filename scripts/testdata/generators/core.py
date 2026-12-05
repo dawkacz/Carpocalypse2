@@ -8,6 +8,7 @@ import sys
 import brfile
 import glyphs
 import hud
+import loadscrn
 import menus
 import palette
 import sounds
@@ -557,8 +558,12 @@ MISC_PIXELMAPS = [
 def gen_misc_pixelmaps(t):
     """Images the engine loads by name at start-up: the flat-colour ones in
     MISC_PIXELMAPS, the HUD images InitHeadups (displays.c) loads (hud.py,
-    RGBA_4444 like the HUD textures they are copied into), and the map
-    markers InitMap (graphics3.c) converts to the back-screen format."""
+    RGBA_4444 like the HUD textures they are copied into), the map markers
+    InitMap (graphics3.c) converts to the back-screen format, and
+    LOADSCRN.PIX for StartLoadingScreen (cutscene.c) → SplashScreenWith
+    (graphics2.c). Android APK synthesised DATA picks this up via
+    prepare-android-assets.sh → make_boot_data.py."""
+    splash = loadscrn.loadscrn_pixels()
     for d in GRAF_DIRS:
         pix = d + "/PIXELMAP"
         for name, w, h, colour in MISC_PIXELMAPS:
@@ -567,6 +572,9 @@ def gen_misc_pixelmaps(t):
             t.image(pix, name, w, h, rgb=px, argb4444=True)
         for name, (w, h, px) in (("CPNUMB.PIX", hud.checkpoint_digits()), ("SMASHY.PIX", hud.smash_dot())):
             t.image(pix, name, w, h, rgb=px)
+        # Full-screen race-load splash (hi-res back buffer). Both PIX8 and
+        # PIX16 so LoadPixelmap finds it in either depth; SDL3 uses PIX16.
+        t.image(pix, "LOADSCRN.PIX", loadscrn.LOADSCRN_W, loadscrn.LOADSCRN_H, rgb=splash)
 
 
 def gen_interface_models(t):
@@ -597,11 +605,24 @@ def gen_powerups(t):
     action 7), at indices that spin in place. Every index in between is a
     one-line "dummy". Race respawn brings all three back."""
     for d in GRAF_DIRS:
-        for name, colour in (("CIRCLES", "yellow"), ("SQUARES", "cyan"), ("DIAMONDS", "magenta")):
-            t.image(d + "/POWERUPS", name + ".PIX", 16, 64, fill=colour)
-        t.image(d + "/POWERUPS", "TESTICON.PIX", 16, 16, fill="green")
-        t.image(d + "/POWERUPS", "CASHICON.PIX", 16, 16, fill="yellow")
-        t.image(d + "/POWERUPS", "FIXICON.PIX", 16, 16, fill="red")
+        # GENERAL.TXT disables TIFF conversion, so LoadAllImagesInDirectory
+        # (world3.c) enumerates POWERUPS/ only — not POWERUPS/PIX16/. Mirror
+        # each .PIX at the directory root so stems are discovered; AddPixelmaps
+        # → LoadBunchOfPixies then loads PIX16/<stem>.PIX (or the root .P16).
+        powerup_pix = (
+            ("CIRCLES", "yellow", 16, 64),
+            ("SQUARES", "cyan", 16, 64),
+            ("DIAMONDS", "magenta", 16, 64),
+            ("TESTICON", "green", 16, 16),
+            ("CASHICON", "yellow", 16, 16),
+            ("FIXICON", "red", 16, 16),
+        )
+        for name, colour, w, h in powerup_pix:
+            rel = d + "/POWERUPS"
+            t.image(rel, name + ".PIX", w, h, fill=colour)
+            pix16 = t.path("%s/PIX16/%s.PIX" % (rel, name))
+            with open(pix16, "rb") as fh:
+                t.binary("%s/%s.PIX" % (rel, name), fh.read())
 
     def powerup(name, icon, action, ints):
         return [

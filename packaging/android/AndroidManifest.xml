@@ -4,6 +4,10 @@
   packaging/bundle-android.sh assembles (no Gradle: the bundler drives
   aapt/d8/zipalign/apksigner directly, see that script's header).
 
+  This manifest is for the developer sideload / GitHub-release APK path.
+  It is not a Play Console / AAB shipping checklist — see
+  packaging/android/README.md and packaging/android/aab-sketch.md.
+
   package="com.carpocalypse2.game" is permanent: Android treats a changed
   package name plus an unchanged signing certificate as a different app, so
   changing it after a release would strand every install.
@@ -12,12 +16,13 @@
   resolved from res/values/strings.xml (versionName), which it generates; the
   literals here keep the manifest valid to read and to build by hand.
 
-  The activity is SDL's stock org.libsdl.app.SDLActivity. It dlopens
-  libmain.so (the bundler renames libcarpocalypse2.so to that) and calls
-  the SDL_main that src/carma2/platform/sdl3/main.c exports. No subclass is
-  needed because nothing has to be overridden (SDLActivity.getArguments()
-  already returns no arguments, which is what main()'s argument parser
-  expects: it rejects anything it does not know).
+  Each CI APK carries exactly one ABI under lib/<abi>/ (per-ABI artifacts,
+  not a fat APK). The activity is SDL's stock org.libsdl.app.SDLActivity. It
+  dlopens libmain.so (the bundler renames libcarpocalypse2.so to that) and
+  calls the SDL_main that src/carma2/platform/sdl3/main.c exports. No
+  subclass is needed because nothing has to be overridden
+  (SDLActivity.getArguments() already returns no arguments, which is what
+  main()'s argument parser expects: it rejects anything it does not know).
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.carpocalypse2.game"
@@ -25,31 +30,46 @@
     android:versionName="@string/version_name"
     android:installLocation="auto">
 
+    <!-- minSdk 24 matches the NDK ANDROID_PLATFORM used by CI; targetSdk 34
+         is enough for sideload / GitHub Releases. Bumping for Play Store
+         policy is a separate store-compliance task, not this packaging path. -->
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
-    <!-- No storage permission: the game data lives in the app's own external
-         files directory (see the Android block in
-         src/carma2/platform/sdl3/main.c), which needs none. -->
+    <!-- No storage / INTERNET permissions: synthesised DATA is extracted from
+         APK assets into the app's own external/internal files directory on
+         first run (sdl3_android_data.c / main.c). Retail Carmageddon II DATA
+         may still be adb-pushed into that same app-specific tree; neither
+         path needs a permission. This repository ships no retail assets. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
 
+    <!-- Fullscreen theme hides the title/action bar so SDL can go immersive.
+         extractNativeLibs=false keeps the NDK .so zlib-aligned in the APK. -->
     <application android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"
         android:hasCode="true"
+        android:isGame="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
-        android:extractNativeLibs="false">
+        android:extractNativeLibs="false"
+        android:resizeableActivity="false">
 
-        <!-- sensorLandscape, not portrait or unlocked: the game renders one
-             4:3 landscape screen (640x480 at startup) and has no portrait
-             layout. configChanges keeps SDLActivity alive across the
-             rotations it does handle itself. -->
+        <!-- sensorLandscape (not portrait / unlocked): launch and play in
+             landscape at the device native pixel size. SDL creates a
+             fullscreen window matching the display; race/gameplay may fill
+             that aspect (Hor+). Frontend menus keep their designed 4:3 via
+             pillar/letterboxing and must not be stretched. configChanges
+             keeps SDLActivity alive across the rotations it handles itself.
+             windowLayoutInDisplayCutoutMode=shortEdges uses the full panel
+             including notches when the OEM allows it. -->
         <activity android:name="org.libsdl.app.SDLActivity"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode"
             android:screenOrientation="sensorLandscape"
             android:launchMode="singleTask"
             android:alwaysRetainTaskState="true"
+            android:resizeableActivity="false"
+            android:windowLayoutInDisplayCutoutMode="shortEdges"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include "sdl3_input.h"
+#include "sdl3_touch.h"
 #include "sdl3_hwrend.h"
 #include "sdl3_ssdx.h"
 
@@ -34,8 +35,6 @@
 #define DR_DPRINTF(...)
 #endif
 
-#define DELTA_DOUBLE_CLICK_NS (300 * 1000 * 1000)
-
 int gDefault_spec_index;
 int gDefault_data_index;
 tGraf_spec gGraf_specs[2] = {
@@ -54,8 +53,6 @@ void *gPDActionReplayBuffer;
 int gPDActionReplayBufferSize;
 int gKeyboardBufferLength;
 unsigned char gKeyboardBuffer[20];
-Uint64 last_left_button_down;
-Uint64 last_right_button_down;
 void *gHWnd;
 bool gMouseLButtonDown;
 bool gMouseRButtonDown;
@@ -115,15 +112,15 @@ void SDL3ServiceMessages(void) {
             PDShutdownSystem();
             abort();
         } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
-            bool doubleclicked = false;
             switch (event.button.button) {
             case 1:
                 if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                     gMouseLButtonDown = true;
-                    if (last_left_button_down - event.button.timestamp < DELTA_DOUBLE_CLICK_NS) {
-                        doubleclicked = true;
-                    }
-                    last_left_button_down = event.button.timestamp;
+                    /* Match Win32: every press records a click position for
+                     * EitherMouseButtonDown's "double" path (return 2). */
+                    gPD_mouse_position_x = gCursorPos_LastClick_x = event.button.x;
+                    gPD_mouse_position_y = gCursorPos_LastClick_y = event.button.y;
+                    gCursorPos_LastClick_Valid = true;
                 } else {
                     gMouseLButtonDown = false;
                 }
@@ -131,19 +128,13 @@ void SDL3ServiceMessages(void) {
             case 3:
                 if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                     gMouseRButtonDown = true;
-                    if (last_right_button_down - event.button.timestamp < DELTA_DOUBLE_CLICK_NS) {
-                        doubleclicked = true;
-                    }
-                    last_right_button_down = event.button.timestamp;
+                    gPD_mouse_position_x = gCursorPos_LastClick_x = event.button.x;
+                    gPD_mouse_position_y = gCursorPos_LastClick_y = event.button.y;
+                    gCursorPos_LastClick_Valid = true;
                 } else {
                     gMouseRButtonDown = false;
                 }
                 break;
-            }
-            if (doubleclicked) {
-                gPD_mouse_position_x = gCursorPos_LastClick_x = event.button.x;
-                gPD_mouse_position_y = gCursorPos_LastClick_y = event.button.y;
-                gCursorPos_LastClick_Valid = true;
             }
         } else if (event.type == SDL_EVENT_KEY_DOWN) {
             if (0x1f < event.key.key  && event.key.key != 0x7f) {
@@ -187,6 +178,12 @@ void SDL3ServiceMessages(void) {
             if (index >= 0) {
                 g_Joystick_infos[index].axis_motions[event.gaxis.axis] = event.gaxis.value;
             }
+        } else if (event.type == SDL_EVENT_FINGER_DOWN
+                || event.type == SDL_EVENT_FINGER_UP
+                || event.type == SDL_EVENT_FINGER_MOTION
+                || event.type == SDL_EVENT_FINGER_CANCELED) {
+            /* On-screen steer/accel/brake/(camera|pause) -> keyboard path. */
+            (void)SDL3TouchHandleEvent(&event);
         }
     }
 }
@@ -217,8 +214,19 @@ void PDSetFileVariables(void) {
 
 void PDBuildAppPath(char* pThe_path) {
     char *curdir = SDL_GetCurrentDirectory();
-    SDL_snprintf(pThe_path, 256, "%s/", curdir);
+    size_t n;
+    /* One trailing separator only: GetCurrentDirectory on Android may already
+     * end in '/', and a double slash confuses some pack/path helpers. */
+    SDL_strlcpy(pThe_path, curdir != NULL ? curdir : ".", 256);
     SDL_free(curdir);
+    n = SDL_strlen(pThe_path);
+    while (n > 1 && (pThe_path[n - 1] == '/' || pThe_path[n - 1] == '\\')) {
+        pThe_path[--n] = '\0';
+    }
+    if (n + 1 < 256) {
+        pThe_path[n] = '/';
+        pThe_path[n + 1] = '\0';
+    }
     dr_dprintf("Application path '%s'", pThe_path);
 }
 
@@ -427,6 +435,7 @@ void PDScreenBufferSwap(int pRendering_area_only) {
         /* Hardware drivers composite the 3D scene (+ the CPU overlay) and call
          * back into the platform swap once the frame has been presented. */
         SDL3ServiceMessages();
+        SDL3TouchDrawOverlay(gBack_screen);
         BrPixelmapDoubleBuffer(gScreen, gBack_screen);
         return;
     }
@@ -500,14 +509,15 @@ int PDFileUnlock(const char *pThe_path) {
 #endif
 }
 
-#if defined(CARPOCALYPSE2_FIX_BUGS) && !defined(SDL_PLATFORM_WINDOWS)
+#if defined(CARPOCALYPSE2_FIX_BUGS) && !defined(SDL_PLATFORM_WINDOWS) && !defined(SDL_PLATFORM_ANDROID)
 /* Case-insensitive path resolver for directory enumeration. The retail game
  * hard-codes directory names such as ".../COMMON/BOOM" and path segments that
  * differ in case from what ships on disk (".../COMMON/boom", "DATA" vs "data"),
  * which makes case-sensitive hosts (Linux) enumerate zero files. Windows gets
  * neither this resolver nor the dirent.h it is built on: its filesystem is
- * case-insensitive. Resolve each component case-insensitively. Handles
- * redundant separators. */
+ * case-insensitive. Android skips this walker (scoped-storage paths are already
+ * correctly cased; intermediate opendir can truncate). Resolve each component
+ * case-insensitively. Handles redundant separators. */
 static int CI_ResolveDirCaseInsensitive(const char* pPath, char* out, size_t out_size) {
     char resolved[256];
     char comp[256];
@@ -566,20 +576,12 @@ static int CI_ResolveDirCaseInsensitive(const char* pPath, char* out, size_t out
 #endif
 
 int PDEnumPath(const char* path, tEnumPathCallback pCallback, void* data) {
+    int callback_res = 0;
+#if defined(SDL_PLATFORM_WINDOWS)
     int count;
     int i;
-    int callback_res;
     char **files;
-#if defined(CARPOCALYPSE2_FIX_BUGS) && !defined(SDL_PLATFORM_WINDOWS)
-    char resolved_path[256];
-    strncpy(resolved_path, path, sizeof(resolved_path) - 1);
-    resolved_path[sizeof(resolved_path) - 1] = '\0';
-    CI_ResolveDirCaseInsensitive(path, resolved_path, sizeof(resolved_path));
-    files = SDL_GlobDirectory(resolved_path, "*.*", 0, &count);
-#else
     files = SDL_GlobDirectory(path, "*.*", 0, &count);
-#endif
-    callback_res = 0;
     if (!files) {
         return 0;
     }
@@ -590,11 +592,7 @@ int PDEnumPath(const char* path, tEnumPathCallback pCallback, void* data) {
         if (l >= 4 && SDL_strcasecmp(files[i] + l - 4, ".lnk") == 0) {
             continue;
         }
-#if defined(CARPOCALYPSE2_FIX_BUGS) && !defined(SDL_PLATFORM_WINDOWS)
-        PathCat(found_path, resolved_path, files[i]);
-#else
         PathCat(found_path, path, files[i]);
-#endif
         if (!SDL_GetPathInfo(found_path, &info)) {
             continue;
         }
@@ -607,6 +605,52 @@ int PDEnumPath(const char* path, tEnumPathCallback pCallback, void* data) {
         }
     }
     SDL_free(files);
+#else
+    /* POSIX dirent/stat: on Android, SDL_GlobDirectory / SDL_GetPathInfo fall
+     * through to APK assets and can skip or mis-classify real files under the
+     * app files tree (FUSE). LoadPowerups' POWERUPS scan needs a true FS enum. */
+    char resolved_path[512];
+    DIR* dir;
+    struct dirent* ent;
+    struct stat st;
+
+    strncpy(resolved_path, path, sizeof(resolved_path) - 1);
+    resolved_path[sizeof(resolved_path) - 1] = '\0';
+#if defined(CARPOCALYPSE2_FIX_BUGS) && !defined(SDL_PLATFORM_ANDROID)
+    /* Android app-files paths are already correctly cased; the case walker
+     * also truncates when intermediate opendir fails under scoped storage. */
+    CI_ResolveDirCaseInsensitive(path, resolved_path, sizeof(resolved_path));
+#endif
+    dir = opendir(resolved_path[0] == '\0' ? "." : resolved_path);
+    if (dir == NULL) {
+        return 0;
+    }
+    while ((ent = readdir(dir)) != NULL) {
+        tPath_name found_path;
+        const char* name = ent->d_name;
+        size_t l;
+        if (name[0] == '.' && (name[1] == '\0' || (name[1] == '.' && name[2] == '\0'))) {
+            continue;
+        }
+        l = strlen(name);
+        /* Match the historical "*.*" filter: require a dot in the name. */
+        if (strchr(name, '.') == NULL) {
+            continue;
+        }
+        if (l >= 4 && SDL_strcasecmp(name + l - 4, ".lnk") == 0) {
+            continue;
+        }
+        PathCat(found_path, resolved_path, name);
+        if (stat(found_path, &st) != 0 || !S_ISREG(st.st_mode)) {
+            continue;
+        }
+        callback_res = pCallback(found_path, data);
+        if (callback_res != 0) {
+            break;
+        }
+    }
+    closedir(dir);
+#endif
     return callback_res;
 }
 
@@ -711,12 +755,14 @@ void PDGetCurrentTime(char *pTimeStr) {
 }
 
 int C2_HOOK_FASTCALL PDGetMouseClickPosition(int *pX_coord, int *pY_coord) {
-    gCursorPos_LastClick_Valid = 0;
+    /* LastClick is stored in window coordinates (same as motion/button events);
+     * convert to game space so EitherMouseButtonDown can compare with
+     * PDGetMousePosition. */
     if (!gCursorPos_LastClick_Valid) {
         return 0;
     }
-    *pX_coord = gCursorPos_LastClick_x;
-    *pY_coord = gCursorPos_LastClick_y;
+    carpocalypse2_WindowToGamePosition(gCursorPos_LastClick_x, gCursorPos_LastClick_y, pX_coord, pY_coord);
+    gCursorPos_LastClick_Valid = false;
     return 1;
 }
 
@@ -989,6 +1035,7 @@ void carpocalypse2_PresentFrame(void) {
         /* The hardware driver presents the scene itself; the loading screens
          * still call this hook, so keep them swapping too. */
         if (gScreen != NULL && gBack_screen != NULL) {
+            SDL3TouchDrawOverlay(gBack_screen);
             BrPixelmapDoubleBuffer(gScreen, gBack_screen);
         } else {
             SDL_Delay(16);
@@ -1000,6 +1047,8 @@ void carpocalypse2_PresentFrame(void) {
         SDL_Delay(16);
         return;
     }
+
+    SDL3TouchDrawOverlay(gBack_screen);
 
     surface = SDL_GetWindowSurface(g_SDL_Window);
     if (surface == NULL) {

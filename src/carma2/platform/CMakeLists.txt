@@ -61,6 +61,8 @@ elseif(CARPOCALYPSE2_PLATFORM_SDL3)
         sdl3/sdl3_hwrend.h
         sdl3/sdl3_input.c
         sdl3/sdl3_input.h
+        sdl3/sdl3_touch.c
+        sdl3/sdl3_touch.h
         sdl3/sdl3_audio.c
         sdl3/sdl3_net.c
         sdl3/sdl3_net.h
@@ -90,6 +92,13 @@ elseif(CARPOCALYPSE2_PLATFORM_SDL3)
         # though Apple's linker cannot interpose fopen()/open().
         target_sources(c2_platform PRIVATE sdl3/sdl3_casefix.c)
     endif()
+    # APK first-run DATA extract (Android body; stub elsewhere). Lives in
+    # platform/sdl3 glue only — not under matching/reimpl game C trees.
+    # See packaging/prepare-android-assets.sh and packaging/bundle-android.sh.
+    target_sources(c2_platform PRIVATE
+        sdl3/sdl3_android_data.c
+        sdl3/sdl3_android_data.h
+    )
 else()
     message(FATAL_ERROR "Unsupported platform")
 endif()
@@ -181,6 +190,11 @@ if(NOT CARPOCALYPSE2_MATCHING)
         # circles, car-file plumbing and the tuner's telemetry metrics. The tuning itself needs the game.
         add_test(NAME vehicle_handling_tests
                  COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_handling.py")
+        # Android APK gameplay asset contract (LOADSCRN, manifest DATA/-only paths, host extract
+        # simulation). No device/emulator/retail data; packaging/android/host-assets-smoke.sh covers
+        # the slower full prepare-android-assets path.
+        add_test(NAME android_apk_assets_tests
+                 COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/../tests/android_apk_assets_tests.py")
     endif()
     # Shared assertion helpers and runner for every c2_*_tests executable (tests/test_harness.h).
     add_library(c2_test_harness STATIC ../tests/test_harness.c)
