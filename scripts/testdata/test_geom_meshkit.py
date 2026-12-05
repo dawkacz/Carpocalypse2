@@ -21,12 +21,19 @@ class SeededRngTests(unittest.TestCase):
 
 
 class HeightAtTests(unittest.TestCase):
-    def test_default_is_flat(self):
+    def tearDown(self):
+        # Importing track installs the terrain. Put it back so a later module
+        # in the same process (unittest discover) still sees the hills.
+        import track.elevation as elevation
+        elevation.install()
+
+    def test_reset_is_flat(self):
+        """``set_height_fn(None)`` is the flat plane, whatever track installed."""
+        geom.set_height_fn(None)
         self.assertEqual(geom.height_at(3.5, -2.0), 0.0)
 
     def test_custom_height_fn(self):
         geom.set_height_fn(lambda x, z: 0.1 * x + 0.05 * z)
-        self.addCleanup(geom.set_height_fn, None)
         self.assertAlmostEqual(geom.height_at(2.0, 4.0), 0.4)
 
 

@@ -1,7 +1,8 @@
 """Assemble and write DATA/RACES/TESTTRK and NONCARS specs."""
 import brfile
+import geom
 import sounds
-from track import layout as track_layout
+from track import elevation, layout as track_layout
 
 from datatree import v
 from track.constants import (
@@ -97,11 +98,13 @@ def track_prop_actors():
     the collectible powerup NN, and anything else is looked up only by its
     model (smashables)."""
     index = {s["model"]: s["index"] for s in NON_CARS}
-    actors = [dict(name="&%02dx%04d.ACT" % (index[m], i), model=m, translation=(x, 0.0, z))
+    # Actor origin is the prop's foot. Same height the ground mesh uses, so a
+    # lamp on a verge is not left at y = 0, buried in the hill or floating.
+    actors = [dict(name="&%02dx%04d.ACT" % (index[m], i), model=m, translation=(x, geom.height_at(x, z), z))
               for i, (m, x, z) in enumerate(TRACK_NON_CARS)]
-    actors += [dict(name="%s%03d.ACT" % (m[:5], i), model=m + ".DAT", translation=(x, 0.0, z))
+    actors += [dict(name="%s%03d.ACT" % (m[:5], i), model=m + ".DAT", translation=(x, geom.height_at(x, z), z))
                for i, (m, x, z) in enumerate(TRACK_SMASHABLES)]
-    actors += [dict(name="&\xa3%02d%04d.ACT" % (p, i), model=m, translation=(x, 0.0, z))
+    actors += [dict(name="&\xa3%02d%04d.ACT" % (p, i), model=m, translation=(x, geom.height_at(x, z), z))
                for i, (m, p, x, z) in enumerate(TRACK_COLLECTIBLES)]
     return actors
 def sky_pixels(width, height):
@@ -171,6 +174,7 @@ def gen_track(t):
     the other optional lists (peds, funk, groove, special volumes, sounds,
     material modifiers, splashes) are empty. PROPS.DAT holds the models of
     every placed prop: hittable non-cars, breakables and collectibles."""
+    elevation.install()
     d = "RACES/" + TRACK_NAME
     t.binary(d + "/GROUND.DAT", brfile.file_info(brfile.FILE_TYPE_MODEL)
              + track_mesh().chunks("GROUND", flags=brfile.BR_MODF_KEEP_ORIGINAL))

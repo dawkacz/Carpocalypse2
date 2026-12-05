@@ -11,7 +11,7 @@ from typing import Callable, List, Optional, Sequence, Tuple, Union
 Vec2 = Tuple[float, float]
 Vec3 = Tuple[float, float, float]
 
-# Callable (x, z) -> height in model units. Default is flat ground until elevation lands.
+# Callable (x, z) -> height in model units. Flat until track.elevation.install().
 HeightFn = Callable[[float, float], float]
 
 _FLAT_HEIGHT: HeightFn = lambda x, z: 0.0
@@ -21,8 +21,9 @@ _height_fn: HeightFn = _FLAT_HEIGHT
 def set_height_fn(fn: Optional[HeightFn]) -> None:
     """Install the global height sampler used by ``height_at`` and mesh builders.
 
-    Pass ``None`` to restore the flat ``y = 0`` plane. Wave-2 elevation code can
-    replace this without changing call sites."""
+    Pass ``None`` to restore the flat ``y = 0`` plane. ``track.elevation.install``
+    sets the test track's hills, camber and verge ripple; mesh builders keep
+    calling ``height_at``."""
     global _height_fn
     _height_fn = _FLAT_HEIGHT if fn is None else fn
 

@@ -45,7 +45,7 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 | --- | --- |
 | `datatree.py` | `DataTree`, text-line helpers (`v`, `bunch`, crush settings splice) |
 | `vehicles/` | `specs`, `mesh`, `parts`, `crush`, `carfile`, `images`, `lorry_cargo` (box + barn doors) |
-| `track/` | `layout.py` (centreline geometry), `surface.py` (arched road and pavement ribbons), `constants`, `props`, `perimeter`, `mesh`, `write` |
+| `track/` | `layout.py` (centreline geometry), `surface.py` (arched road and pavement ribbons), `elevation.py` (hills, camber, verge ripple), `constants`, `props`, `perimeter`, `mesh`, `write` |
 | `generators/` | `core`, `races`, `world`, and the `GENERATORS` registry |
 | `geom.py` | Vectors, arc/fillet sampling, `sample_arc_road`, `height_at`, `seeded_rng` |
 | `meshkit.py` | `loft_strip`, `panel_box` (flap hinge indices), `loft_road_edges`, `extrude_quad_ring` |
@@ -73,35 +73,42 @@ kerbs, finish line, gates, opponent path graph and scenery) without starting the
   The grass grid keeps half-unit tiles for the field, the woods and the rock. A tile inside the
   carriageway is left out so the racing line has one floor; pavement tiles stay, with the kerb ribbon
   `SURFACE_LIFT` above them, so a square of the old paint cannot show past the arc. The lift is a
-  z-bias on top of `geom.height_at`, not a hill. The minimap and
-  `track_preview.py` still colour each pixel by distance to the centre line, which is the same edge
-  the ribbons use. Gates, the path graph, scenery and the perimeter are unchanged.
+  z-bias on top of `geom.height_at`, not a hill. `track/elevation.py` installs that height function:
+  long hills of a few metres, camber that lifts the outer kerb of a bend, and a ripple on the grass
+  past the kerb. The start grid is exactly flat. The field is exactly zero from ring 26.2 out, so the
+  cliff still rises from y = 0. Props, gate feet, path nodes and scenery bases use the same height.
+  The minimap and `track_preview.py` still colour each pixel by distance to the centre line, which is
+  the same edge the ribbons use. The perimeter walls themselves are unchanged.
 - **Checkpoints.** Five gates (the engine's maximum: `tRace_info.checkpoints[5]` is not bounds checked):
   on the start straight past the grid, on the top straight before the shortcut junction, on the
   right-hand straight after the shortcut rejoins (so both routes cross every gate), on the bottom
   straight, and the finish gate on the start straight just behind the grid. Gates are spaced around
-  the lap for race flow. Quad winding sets the gate's normal along the direction of travel; gates
-  must be crossed in order (a gate out of order shows "wrong checkpoint"). The last gate is the
+  the lap for race flow. Each gate foot sits on the terrain under it (the finish, on the flat grid,
+  stays at y = 0) and the sides stay vertical, so the normal still points along the direction of
+  travel. Gates must be crossed in order (a gate out of order shows "wrong checkpoint"). The last gate is the
   finish: `gCheckpoint` must reach the count for a lap to end. The race asks for two laps
   (`TRACK_LAPS`), so CP and lap counters both roll over.
 - **Opponent paths.** `track.path_graph()` places a node every few units (on both ends of every bend)
-  and joins them with sections. The two junction nodes have three sections, so opponents choose
+  and joins them with sections. A node's y is `geom.height_at`, so the section follows the hill.
+  The two junction nodes have three sections, so opponents choose
   between the main route and the shortcut. Straights allow full speed (255), bends limit it to 170; both
   are in the engine's 0 to 255 speed-limit units and have not been tuned against lap times.
 - **Scenery** is placed deterministically (seed in `track.SEED`) relative to the road. Shops sit
   beside the right-hand straight; barns beside the top straight; fences along the bottom outer verge.
 - **Perimeter** (woods, cliff, mountains) is unchanged: `track/perimeter.py` (`add_perimeter`) still
-  closes the square so cars cannot leave the map.
+  closes the square so cars cannot leave the map. Elevation is zero across that ring.
 
 Checks without the game: `python3 scripts/testdata/test_track.py` (road shape and smoothness, hairpin,
 shortcut length, gate normals/order/spacing, five-gate limit, path graph connectivity and on-road
-sections, scenery clearance, ground materials, and the generated `TESTTRK.TXT`) and
-`python3 src/carma2/tests/testdata_boundary_tests.py` (perimeter still closed; gameplay inside the cliff).
+sections, hills, camber and verge height, scenery clearance, ground materials, and the generated
+`TESTTRK.TXT`) and `python3 src/carma2/tests/testdata_boundary_tests.py` (perimeter still closed;
+gameplay inside the cliff; woods ground flush with the wall).
 
 To check in the game (under Xvfb, `C2_RACE=TESTTRK.TXT C2_RENDERER=software`; the race starts ~15 s in):
-the HUD should read `CP 1/5 LAP 1/2` at the grid; drive up the start straight past the first gate
-(CP 2/5), and follow the loop or take the shortcut; the minimap shows the road and the checkered finish
-line; opponents drive the road and some take the shortcut.
+the HUD should read `CP 1/5 LAP 1/2` at the grid; the grid itself is flat, then the road drops away
+toward the first gate. Drive up the start straight past that gate (CP 2/5), and follow the loop or
+take the shortcut; the hairpin is banked and the verges ripple. The minimap shows the road and the
+checkered finish line; opponents drive the road and some take the shortcut.
 
 Everything is built to real-world size at the engine's scale of 1 unit = 6.9 m: a 4 m car, an 8 m
 lorry, a 14 m road, 10 m houses. `OPPONENT.TXT` entry 0 is the player's own car, because a new game
@@ -223,7 +230,7 @@ Things worth knowing when extending it:
   image (`TESTMAP`, 640x480) covers the whole track at `MAP_SCALE` pixels per unit. Its screen
   position comes from `OPTIONS.TXT` (`HeadupMapX/Y/W/H`). Without that file the engine puts it at
   (228, 150), in the middle of the view.
-- **Perimeter blockers** (`add_perimeter` in `track/perimeter.py`). The test map's ground is a flat
+- **Perimeter blockers** (`add_perimeter` in `track/perimeter.py`). The test map's ground is a
   square with an edge a car would fall off, so a square ring of scenery closes it, in rings measured
   as `max(|x|, |z|)` from the centre (all part of `GROUND.DAT`, so cars collide with it):
   - **Woods** (`WOODS_INNER`..`WALL_INNER`, 27..28): two staggered rows of 4-sided pine pyramids on
@@ -237,8 +244,9 @@ Things worth knowing when extending it:
     units, so the ring reads as a mountain range and a car thrown by a crash cannot clear it.
   - Rock and forest ground tiles are not `GRASS2.MAT`, so peds never spawn in the thicket or under the
     mountains. The minimap image paints both rings, and the whole perimeter stays inside it.
-  - The five checkpoint gates from `track.py` stay across the road (unchanged); driving around them off
-    the map is blocked by the cliff. The start grid, path graph, props, shops and barns are unchanged.
+  - The five checkpoint gates stay across the road, with their feet on the terrain; driving around them
+    off the map is blocked by the cliff. The start grid is flat. Path nodes, props, shops and barns
+    use the same ground height, which is zero by the time the woods start.
     Shops sit near ring 26.8, so their footprints reach into the woods band; pines leave a gap there
     (the shed and then the cliff fill it), the same way they do beside a house.
   - `src/carma2/tests/testdata_boundary_tests.py` (ctest `testdata_boundary_tests`) checks that the cliff

@@ -1,8 +1,9 @@
 """Track-related constants (layout pointers into track_layout.layout)."""
 from track import layout as track_layout
 
-# The synthetic track: a flat square of grass, TRACK_HALF units from the
-# centre each way (1 unit = 6.9 m), crossed by a winding road circuit with
+# The synthetic track: a square of grass, TRACK_HALF units from the
+# centre each way (1 unit = 6.9 m), with the hills from track/elevation.py,
+# crossed by a winding road circuit with
 # esses, a hairpin and an infield shortcut, five checkpoint gates, scenery
 # and props. The shape and where everything stands is in track_layout.py (LAYOUT);
 # this file turns it into files. A perimeter of woods and mountains (see

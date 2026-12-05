@@ -2,7 +2,7 @@
 import brfile
 import geom
 
-from track import surface
+from track import elevation, surface
 from track.constants import (
     PROP_COLOURS,
     SHED_HALF,
@@ -28,13 +28,16 @@ def track_mesh():
     A grid tile that would have been painted with those colours is grass,
     unless it sits inside the carriageway, in which case it is omitted so
     the racing line has one floor. Pavement tiles stay under the kerb ribbon.
+    Houses, trees, shops and barns stand on ``geom.height_at`` at their
+    centre. The perimeter stays on y = 0: the terrain is zero there.
     """
+    elevation.install()
     h, n = TRACK_HALF, TRACK_TILES
     step = 2 * h / n
     mesh = brfile.Mesh()
     # A grid of small squares rather than one big quad: the renderer drops
-    # polygons far larger than the view. Y comes from geom.height_at so a
-    # later elevation function lifts the field with the ribbons.
+    # polygons far larger than the view. Y comes from geom.height_at, which
+    # track.elevation has set, so the field and the ribbons share one surface.
     mesh.vertices = [
         (-h + step * i, geom.height_at(-h + step * i, -h + step * j), -h + step * j)
         for j in range(n + 1) for i in range(n + 1)
@@ -63,30 +66,38 @@ def track_mesh():
     surface.add_road_surface(mesh)
     for x, z, colour in TRACK_HOUSES:
         wall = "WALL%06X.MAT" % colour
-        # A 10 m square house: 3.8 m walls, ridge at 6.5 m.
-        mesh.box((x - 0.75, 0, z - 0.75), (x + 0.75, 0.55, z + 0.75), wall)
-        mesh.roof_x((x - 0.85, 0.55, z - 0.85), (x + 0.85, 0.55, z + 0.85), 0.95, "ROOF.MAT")
+        # A 10 m square house: 3.8 m walls, ridge at 6.5 m, standing on the
+        # terrain under its centre. The slope across the footprint is small.
+        y = geom.height_at(x, z)
+        mesh.box((x - 0.75, y, z - 0.75), (x + 0.75, y + 0.55, z + 0.75), wall)
+        mesh.roof_x((x - 0.85, y + 0.55, z - 0.85), (x + 0.85, y + 0.55, z + 0.85), y + 0.95, "ROOF.MAT")
     for x, z in TRACK_TREES:
         # An 8 m tree: 3 m trunk under a crown 5 m across.
-        mesh.box((x - 0.06, 0, z - 0.06), (x + 0.06, 0.45, z + 0.06), "TRUNK.MAT")
-        mesh.diamond((x, 0.8, z), 0.35, 0.4, "LEAVES.MAT")
+        y = geom.height_at(x, z)
+        mesh.box((x - 0.06, y, z - 0.06), (x + 0.06, y + 0.45, z + 0.06), "TRUNK.MAT")
+        mesh.diamond((x, y + 0.8, z), 0.35, 0.4, "LEAVES.MAT")
     add_perimeter(mesh)
     # Shops and barns: three walls and a roof, open on the side facing the
     # road, where a separate breakable actor (shop window, plank wall) closes it.
+    # The same ground height lifts the shell and, in track.write, the breakable.
     s = SHED_HALF
     for x, z in TRACK_SHOPS:  # open towards -x
-        mesh.box((x + s - 0.04, 0, z - s), (x + s, SHED_HEIGHT, z + s), "SHOPWALL.MAT")
+        y = geom.height_at(x, z)
+        mesh.box((x + s - 0.04, y, z - s), (x + s, y + SHED_HEIGHT, z + s), "SHOPWALL.MAT")
         for side in (-1, 1):
-            mesh.box((x - s, 0, z + side * s - (0.04 if side > 0 else 0)),
-                     (x + s, SHED_HEIGHT, z + side * s + (0.04 if side < 0 else 0)), "SHOPWALL.MAT")
-        mesh.box((x - s - 0.05, SHED_HEIGHT, z - s - 0.05), (x + s + 0.05, SHED_HEIGHT + 0.05, z + s + 0.05), "AWNING.MAT")
+            mesh.box((x - s, y, z + side * s - (0.04 if side > 0 else 0)),
+                     (x + s, y + SHED_HEIGHT, z + side * s + (0.04 if side < 0 else 0)), "SHOPWALL.MAT")
+        mesh.box((x - s - 0.05, y + SHED_HEIGHT, z - s - 0.05),
+                 (x + s + 0.05, y + SHED_HEIGHT + 0.05, z + s + 0.05), "AWNING.MAT")
     for x, z in TRACK_BARNS:  # open towards +z
-        mesh.box((x - s, 0, z - s), (x + s, SHED_HEIGHT, z - s + 0.04), "BARNWALL.MAT")
+        y = geom.height_at(x, z)
+        mesh.box((x - s, y, z - s), (x + s, y + SHED_HEIGHT, z - s + 0.04), "BARNWALL.MAT")
         for side in (-1, 1):
-            mesh.box((x + side * s - (0.04 if side > 0 else 0), 0, z - s),
-                     (x + side * s + (0.04 if side < 0 else 0), SHED_HEIGHT, z + s), "BARNWALL.MAT")
-        mesh.roof_x((x - s - 0.05, SHED_HEIGHT, z - s - 0.05), (x + s + 0.05, SHED_HEIGHT, z + s + 0.05),
-                    SHED_HEIGHT + 0.3, "ROOF.MAT")
+            mesh.box((x + side * s - (0.04 if side > 0 else 0), y, z - s),
+                     (x + side * s + (0.04 if side < 0 else 0), y + SHED_HEIGHT, z + s), "BARNWALL.MAT")
+        mesh.roof_x((x - s - 0.05, y + SHED_HEIGHT, z - s - 0.05),
+                    (x + s + 0.05, y + SHED_HEIGHT, z + s + 0.05),
+                    y + SHED_HEIGHT + 0.3, "ROOF.MAT")
     return mesh
 
 

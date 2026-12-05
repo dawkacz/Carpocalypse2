@@ -8,8 +8,9 @@ What they pin down:
     path from the arena to the ground's edge crosses that ring, so a car cannot leave the map.
   * The wall reaches past the ground's edge, rises from the ground, and is tall enough for a crash.
   * Wall pieces are small (the renderer drops huge polygons) and mountains stand on the wall.
-  * Gameplay is untouched: the start grid, opponent path, checkpoint gates, props, shops and barns all lie
-    inside the cliff; the five road gates from track.py stay across the road (the cliff stops off-map bypasses).
+  * Gameplay stays inside the cliff: the start grid, opponent path, checkpoint gates, props, shops and barns.
+    The five road gates stay across the road (the cliff stops off-map bypasses). Hills fade to y = 0 before
+    the woods, so the wall still rises from the ground; the racing line itself is not flat.
   * Pines never overlap a house, tree, shop or barn, and the woods/rock tiles are not ped spawn tiles.
   * Everything fits on the minimap image, so the player's map position is never off the image.
 """
@@ -87,7 +88,7 @@ class PerimeterWall(unittest.TestCase):
         for lo, hi in self.walls:
             self.assertEqual(lo[1], 0.0, "cliff box must start on the ground")
             self.assertAlmostEqual(hi[1], m.WALL_HEIGHT)
-        # A 1-unit hop (6.9 m) is far above any jump the arena's flat ground gives a car.
+        # Hills stay under half a unit. A wall of 1.5 still clears a jump off them.
         self.assertGreaterEqual(m.WALL_HEIGHT, 1.0)
 
     def test_wall_extends_past_the_ground_edge(self):
@@ -100,6 +101,23 @@ class PerimeterWall(unittest.TestCase):
             size = sorted((hi[0] - lo[0], hi[2] - lo[2]))
             self.assertLessEqual(size[0], m.WALL_SEGMENT + 1e-6, "length along the side")
             self.assertAlmostEqual(size[1], m.WALL_OUTER - m.WALL_INNER, msg="thickness")
+
+    def test_woods_ground_is_flush_with_the_wall_foot(self):
+        """Forest and rock tiles meet the cliff at y = 0, so a valley cannot run under it."""
+        import geom
+        wanted = {self.mesh.materials.index(name) + 1 for name in ("FOREST.MAT", "ROCKGND.MAT")}
+        seen = 0
+        for face, mat in zip(self.mesh.faces, self.mesh.face_materials):
+            if mat not in wanted:
+                continue
+            vs = [self.mesh.vertices[i] for i in face]
+            if min(ring_distance(v[0], v[2]) for v in vs) < m.WOODS_INNER:
+                continue
+            seen += 1
+            for v in vs:
+                self.assertEqual(v[1], 0.0, "ground under the woods is not flush with the cliff")
+                self.assertEqual(geom.height_at(v[0], v[2]), 0.0)
+        self.assertGreater(seen, 10)
 
     def test_mountains_stand_on_the_wall_inside_the_band(self):
         rock = material_boxes(self.mesh, "ROCK.MAT")
@@ -183,9 +201,12 @@ class GameplayStaysInside(unittest.TestCase):
         they must still clear WALL_INNER so the cliff, not the shed, is the hard edge."""
         inner = m.WOODS_INNER - 0.5
         self.assertLess(ring_distance(m.TRACK_START[0], m.TRACK_START[2]), inner)
+        import geom
         path_nodes, _ = track.path_graph()
-        for x, _, z in path_nodes:
+        for x, y, z in path_nodes:
             self.assertLess(ring_distance(x, z), inner)
+            self.assertAlmostEqual(y, geom.height_at(x, z), places=5)
+            self.assertLess(abs(y), 0.55)
         shed_spots = set(m.TRACK_SHOPS + m.TRACK_BARNS)
         for _, _, x, z in m.TRACK_COLLECTIBLES:
             # Toolboxes on shops/barns sit with those sheds in the woods band.
@@ -233,11 +254,16 @@ class GameplayStaysInside(unittest.TestCase):
 
         m.gen_track(Capture())
         quads = [l.split("\t")[0] for l in lines if "quad point" in l]
-        # Five gates, four corners each.
+        # Five gates, four corners each: foot, top, top, foot.
         self.assertEqual(len(quads), 20)
-        for q in quads:
-            x, _, z = (float(p) for p in q.split(","))
-            self.assertLess(ring_distance(x, z), m.WOODS_INNER)
+        import geom
+        for g in range(5):
+            pts = [tuple(float(p) for p in quads[g * 4 + k].split(",")) for k in range(4)]
+            for foot, top in ((pts[0], pts[1]), (pts[3], pts[2])):
+                self.assertLess(ring_distance(foot[0], foot[2]), m.WOODS_INNER)
+                # Written to 3 decimals.
+                self.assertAlmostEqual(foot[1], geom.height_at(foot[0], foot[2]), delta=0.001)
+                self.assertAlmostEqual(top[1] - foot[1], track.GATE_HEIGHT, delta=0.001)
 
     def test_materials_exist_for_every_perimeter_part(self):
         names = {mat["name"] for mat in m.track_materials()}
@@ -246,6 +272,13 @@ class GameplayStaysInside(unittest.TestCase):
         for mat in m.track_materials():
             if mat["name"] in ("FOREST.MAT", "ROCKGND.MAT"):
                 self.assertEqual(mat["flags"], 0, "ground is unlit flat colour")
+
+    def test_racing_line_is_not_flat(self):
+        """The cliff contract still holds once the arena itself has hills."""
+        import geom
+        ys = [geom.height_at(*track.MAIN.point_at(s)) for s in (30.0, 70.0, 105.0, 140.0)]
+        self.assertGreater(max(ys) - min(ys), 0.2)
+        self.assertTrue(all(abs(y) < 0.55 for y in ys))
 
 
 if __name__ == "__main__":

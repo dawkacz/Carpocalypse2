@@ -16,9 +16,13 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import geom  # noqa: E402
 import make_boot_data  # noqa: E402
 import track  # noqa: E402
+import track.elevation as elevation  # noqa: E402
 import track.surface as surface  # noqa: E402
+
+elevation.install()
 
 LAY = track.LAYOUT
 
@@ -130,7 +134,17 @@ class CheckpointTests(unittest.TestCase):
     def test_gates_span_road_and_kerbs(self):
         for quad in self.quads:
             self.assertGreaterEqual(dist((quad[0][0], quad[0][2]), (quad[3][0], quad[3][2])) / 2, track.REACH)
-            self.assertGreaterEqual(quad[1][1], 1.0)
+            self.assertGreaterEqual(quad[1][1] - quad[0][1], 1.0)
+
+    def test_gates_sit_on_the_ground(self):
+        """Each upright's foot is the terrain under it, and the finish stays flat."""
+        for quad in self.quads:
+            for foot, head in ((quad[0], quad[1]), (quad[3], quad[2])):
+                self.assertAlmostEqual(foot[1], geom.height_at(foot[0], foot[2]), places=5)
+                self.assertAlmostEqual(head[1] - foot[1], track.GATE_HEIGHT, places=5)
+        finish = self.quads[-1]
+        for foot in (finish[0], finish[3]):
+            self.assertEqual(foot[1], 0.0)
 
     def test_gates_are_in_lap_order(self):
         rel = [(track.MAIN.closest_s(x, z) - self.s_start) % track.MAIN.length for x, z in track.CHECKPOINT_POINTS]
@@ -179,9 +193,14 @@ class PathGraphTests(unittest.TestCase):
         self.nodes, self.sections = track.path_graph()
 
     def test_nodes_lie_on_roads(self):
+        """Nodes sit on the centre line and on the terrain, not on y = 0."""
+        lifted = 0
         for x, y, z in self.nodes:
-            self.assertEqual(y, 0.0)
+            self.assertAlmostEqual(y, geom.height_at(x, z), places=5)
             self.assertLess(track.NET.road_distance(x, z), 0.15)
+            if abs(y) > 0.05:
+                lifted += 1
+        self.assertGreater(lifted, 0, "path nodes should follow the hills")
 
     def test_section_lengths_are_sensible(self):
         for a, b, speed, _ in self.sections:
@@ -314,6 +333,87 @@ class SceneryTests(unittest.TestCase):
                 self.assertGreater(dist(p, s), 1.3)
 
 
+class ElevationTests(unittest.TestCase):
+    """Hills, banked bends and verge ripple, with a flat grid and a flat perimeter."""
+
+    def test_start_grid_is_flat(self):
+        sx, _, sz = track.TRACK_START
+        for dx in (-1.0, 0.0, 0.5):
+            for dz in (0.0, 2.0, 2.4):
+                self.assertEqual(geom.height_at(sx + dx, sz + dz), 0.0)
+
+    def test_the_lap_has_a_visible_hill(self):
+        """Leaving the grid the road drops, and the lap rises and falls by metres."""
+        self.assertEqual(geom.height_at(-22.0, 8.0), 0.0)
+        self.assertLess(geom.height_at(-22.0, -10.0), -0.05)
+        ys = []
+        slopes = []
+        step = 0.5
+        prev = None
+        n = int(track.MAIN.length / step)
+        for k in range(n + 1):
+            s = min(track.MAIN.length, step * k)
+            x, z = track.MAIN.point_at(s)
+            y = geom.height_at(x, z)
+            ys.append(y)
+            if prev is not None:
+                slopes.append(abs(y - prev) / step)
+            prev = y
+        self.assertGreaterEqual(max(ys) - min(ys), 0.30)
+        self.assertLess(max(abs(y) for y in ys), 0.55)
+        self.assertLess(max(slopes), 0.12, "centre-line grade stays drivable")
+
+    def test_heights_stay_inside_half_a_unit(self):
+        worst = 0.0
+        for ix in range(-30, 31):
+            for iz in range(-30, 31):
+                worst = max(worst, abs(geom.height_at(ix, iz)))
+        self.assertLess(worst, 0.55)
+
+    def test_hairpin_outer_kerb_is_higher(self):
+        bend = max(track.MAIN.bends, key=lambda b: (b[1] - b[0]) if abs(b[2] - 4.0) < 1e-6 else -1.0)
+        s0, s1, _radius, turn = bend
+        s = 0.5 * (s0 + s1)
+        outer = geom.height_at(*track.MAIN.offset_at(s, -turn * track.REACH))
+        inner = geom.height_at(*track.MAIN.offset_at(s, turn * 0.8))
+        self.assertGreater(outer, inner + 0.08)
+        self.assertLess(outer - inner, 0.45)
+
+    def test_verges_undulate_off_the_carriageway(self):
+        diffs = []
+        step = 1.0
+        n = int(track.MAIN.length / step)
+        for k in range(n + 1):
+            s = min(track.MAIN.length, step * k)
+            cx, cz = track.MAIN.point_at(s)
+            # Skip the flat grid: the ripple there is masked out on purpose.
+            if abs(cx - elevation.SPAWN_X) < 6.0 and elevation.SPAWN_Z0 - 2.0 < cz < elevation.SPAWN_Z1 + 2.0:
+                continue
+            for lat in (track.REACH + 1.6, -(track.REACH + 1.6)):
+                x, z = track.MAIN.offset_at(s, lat)
+                if max(abs(x), abs(z)) > 22.0:
+                    continue
+                diffs.append(geom.height_at(x, z) - geom.height_at(cx, cz))
+        self.assertGreater(len(diffs), 20)
+        self.assertGreaterEqual(max(diffs) - min(diffs), 0.08)
+
+    def test_woods_and_cliff_stay_at_zero(self):
+        for ix in range(-32, 33):
+            for iz in range(-32, 33):
+                if max(abs(ix), abs(iz)) >= elevation.PERIMETER_ZERO:
+                    self.assertEqual(geom.height_at(ix, iz), 0.0)
+
+    def test_props_follow_the_ground(self):
+        from track.write import track_prop_actors
+        lifted = 0
+        for actor in track_prop_actors():
+            x, y, z = actor["translation"]
+            self.assertAlmostEqual(y, geom.height_at(x, z), places=5)
+            if abs(y) > 0.05:
+                lifted += 1
+        self.assertGreater(lifted, 0)
+
+
 class GroundMaterialTests(unittest.TestCase):
     def tile(self, x, z):
         h = track.TRACK_HALF
@@ -366,6 +466,22 @@ def _face_normal_y(mesh, face):
     return (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2])
 
 
+def _face_y_at(mesh, face, x, z):
+    """Height of the face's plane at ``(x, z)``.
+
+    The centroid's y is the wrong "top" once a tile tilts: a grass triangle's
+    centre can sit uphill of a kerb quad that still covers the sample, even
+    though the kerb is the higher surface at the sample itself.
+    """
+    a, b, c = (mesh.vertices[i] for i in face)
+    den = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2])
+    if abs(den) < 1e-14:
+        return (a[1] + b[1] + c[1]) / 3.0
+    u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / den
+    v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / den
+    return u * a[1] + v * b[1] + (1.0 - u - v) * c[1]
+
+
 class SurfaceMeshTests(unittest.TestCase):
     """Road and pavement are arched ribbons, not painted half-unit squares.
 
@@ -405,8 +521,7 @@ class SurfaceMeshTests(unittest.TestCase):
         """Material of the highest face covering (x, z), or None."""
         best, best_y = None, -1e9
         for fi in self._faces_at(x, z):
-            vs = [self.mesh.vertices[i] for i in self.mesh.faces[fi]]
-            y = sum(v[1] for v in vs) / 3.0
+            y = _face_y_at(self.mesh, self.mesh.faces[fi], x, z)
             if y > best_y:
                 best, best_y = self._material(fi), y
         return best
@@ -417,7 +532,8 @@ class SurfaceMeshTests(unittest.TestCase):
         for fi in ribbon:
             self.assertGreater(_face_normal_y(self.mesh, self.mesh.faces[fi]), 0.0)
             for i in self.mesh.faces[fi]:
-                self.assertAlmostEqual(self.mesh.vertices[i][1], surface.SURFACE_LIFT, places=4)
+                x, y, z = self.mesh.vertices[i]
+                self.assertAlmostEqual(y, geom.height_at(x, z) + surface.SURFACE_LIFT, places=4)
 
     def test_centreline_is_road_or_finish_with_no_holes(self):
         for road in (track.MAIN, track.BYPASS):
@@ -508,6 +624,28 @@ class SurfaceMeshTests(unittest.TestCase):
         self.assertIn(self._top_material(-22.0 - track.REACH - 0.45, -10.0), ("GRASS.MAT", "GRASS2.MAT"))
         self.assertIn(self._top_material(-10.0, 8.0), ("GRASS.MAT", "GRASS2.MAT"))
 
+    def test_houses_and_trees_sit_on_the_ground(self):
+        for x, z, _colour in track.LAYOUT.houses:
+            y = geom.height_at(x, z)
+            corner = (x - 0.75, z - 0.75)
+            near = [v for v in self.mesh.vertices
+                    if abs(v[0] - corner[0]) < 1e-6 and abs(v[2] - corner[1]) < 1e-6]
+            self.assertTrue(any(abs(v[1] - y) < 1e-4 for v in near), (x, z, y))
+        for x, z in track.LAYOUT.trees[:3]:
+            y = geom.height_at(x, z)
+            foot = (x - 0.06, z - 0.06)
+            near = [v for v in self.mesh.vertices
+                    if abs(v[0] - foot[0]) < 1e-6 and abs(v[2] - foot[1]) < 1e-6]
+            self.assertTrue(any(abs(v[1] - y) < 1e-4 for v in near), (x, z, y))
+
+    def test_ribbon_is_not_a_flat_sheet(self):
+        ys = []
+        for fi, face in enumerate(self.mesh.faces):
+            if self._material(fi) != "ROAD.MAT":
+                continue
+            ys.extend(self.mesh.vertices[i][1] for i in face)
+        self.assertGreater(max(ys) - min(ys), 0.30)
+
     def test_perimeter_and_scenery_still_in_the_mesh(self):
         mats = set()
         for fi in range(len(self.mesh.faces)):
@@ -565,6 +703,10 @@ class GeneratedFilesTests(unittest.TestCase):
             f = line.split(",")
             self.assertLess(int(f[0]), len(nodes))
             self.assertLess(int(f[1]), len(nodes))
+        for i, (x, y, z) in enumerate(nodes):
+            written = [float(p) for p in body[1 + i].split(",")]
+            self.assertAlmostEqual(written[1], y, delta=0.001)
+            self.assertAlmostEqual(written[1], geom.height_at(x, z), delta=0.001)
 
     def test_laps(self):
         self.assertIn("\n%d\t// number of laps" % make_boot_data.TRACK_LAPS, self.races)
