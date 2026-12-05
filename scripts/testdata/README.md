@@ -3,7 +3,7 @@
 `make_boot_data.py` writes a small `DATA/` tree, made from scratch, that takes the SDL3 port from start-up
 through `InitialiseApplication` to the interactive front end, with data for every menu. It is for
 smoke-testing the engine without the retail game files. It also writes one track (`RACES/TESTTRK`: a
-sunny cartoon day, with a sky texture, grass, a winding road loop with a chicane, bends of different radii, a bypass and red and white kerbs,
+sunny cartoon day, with a sky texture, grass, a winding road with esses, a hairpin, an infield shortcut and red and white kerbs,
 and a few box houses and trees), seven vehicles built from boxes and wheels (`VEHICLES`: the player's red car
 `CARS/TESTCAR`, with an analogue tacho because the digital one overruns `gRevs`, plus a blue pickup,
 an orange off-roader and a purple lorry, and three extra cars — `COUPE`, `HATCHBACK`, `FLATBED` —
@@ -33,35 +33,40 @@ The track also has things to hit and collect:
 drift apart. Run `python3 scripts/testdata/track_preview.py out.png [px-per-unit]` to draw it (road,
 kerbs, finish line, gates, opponent path graph and scenery) without starting the game.
 
-- **Road.** A clockwise loop made of straights joined by tangent arcs: a 40-unit start straight, a wide
-  bend (radius 11) into the top straight, a chicane (two 45 degree bends), a 90 degree corner
-  (radius 6) onto the right-hand straight, a sweeping bottom-right bend (radius 10) and a tight
-  corner (radius 4) back onto the start straight. A second road, the bypass, leaves the top straight at a
-  junction, curves through the infield and joins the right-hand straight at a T junction. It skips the
-  chicane and the right corner and is about as long as the part it skips. Ground tiles are half a unit
-  and are textured by distance to the nearest road (road, kerb stripes by distance along the road,
-  checkered finish line).
+- **Road.** A clockwise loop of straights joined by tangent arcs (~167 units): a long start straight
+  on the left, a sweeping bend onto the top straight, a three-bend S-curve (esses), a short approach
+  into a tight hairpin (radius 4, ~120°) that dips into the infield then exits onto the right-hand
+  straight, a bottom straight and a corner back to the start. Radii run from 4 to 9. A second road, the
+  shortcut, leaves the top straight after the barns, curves through the infield and rejoins the
+  right-hand straight after the hairpin. It skips the esses and hairpin and is about 20% shorter than
+  that section. Ground tiles are half a unit and are textured by distance to the nearest road (road,
+  kerb stripes by distance along the road, checkered finish line).
 - **Checkpoints.** Five gates (the engine's maximum: `tRace_info.checkpoints[5]` is not bounds checked):
-  on the start straight past the grid, on the top straight before the junction, on the right-hand straight (past
-  the bypass junction, so both routes cross it), on the bottom straight, and the finish gate on the start
-  straight just behind the grid. Quad winding sets the gate's normal, which must point along the
-  direction of travel, and gates must be crossed in order (a gate out of order shows "wrong checkpoint").
-  The last gate is the finish: `gCheckpoint` must reach the count for a lap to end. The race asks for
-  two laps (`TRACK_LAPS`), so CP and lap counters both roll over.
+  on the start straight past the grid, on the top straight before the shortcut junction, on the
+  right-hand straight after the shortcut rejoins (so both routes cross every gate), on the bottom
+  straight, and the finish gate on the start straight just behind the grid. Gates are spaced around
+  the lap for race flow. Quad winding sets the gate's normal along the direction of travel; gates
+  must be crossed in order (a gate out of order shows "wrong checkpoint"). The last gate is the
+  finish: `gCheckpoint` must reach the count for a lap to end. The race asks for two laps
+  (`TRACK_LAPS`), so CP and lap counters both roll over.
 - **Opponent paths.** `track.path_graph()` places a node every few units (on both ends of every bend)
   and joins them with sections. The two junction nodes have three sections, so opponents choose
-  between the main route and the bypass. Straights allow full speed (255), bends limit it to 170; both
+  between the main route and the shortcut. Straights allow full speed (255), bends limit it to 170; both
   are in the engine's 0 to 255 speed-limit units and have not been tuned against lap times.
-- **Scenery** is placed deterministically (seed in `track.SEED`) relative to the road.
+- **Scenery** is placed deterministically (seed in `track.SEED`) relative to the road. Shops sit
+  beside the right-hand straight; barns beside the top straight; fences along the bottom outer verge.
+- **Perimeter** (woods, cliff, mountains) is unchanged: `add_perimeter` in `make_boot_data.py` still
+  closes the square so cars cannot leave the map.
 
-Checks without the game: `python3 scripts/testdata/test_track.py` (road shape and smoothness, gate
-normals and order, five-gate limit, path graph connectivity and on-road sections, scenery clearance,
-ground materials, and the generated `TESTTRK.TXT`).
+Checks without the game: `python3 scripts/testdata/test_track.py` (road shape and smoothness, hairpin,
+shortcut length, gate normals/order/spacing, five-gate limit, path graph connectivity and on-road
+sections, scenery clearance, ground materials, and the generated `TESTTRK.TXT`) and
+`python3 src/carma2/tests/testdata_boundary_tests.py` (perimeter still closed; gameplay inside the cliff).
 
 To check in the game (under Xvfb, `C2_RACE=TESTTRK.TXT C2_RENDERER=software`; the race starts ~15 s in):
 the HUD should read `CP 1/5 LAP 1/2` at the grid; drive up the start straight past the first gate
-(CP 2/5), and follow the loop; the minimap shows the road and the checkered finish line; opponents drive
-the road and some take the bypass.
+(CP 2/5), and follow the loop or take the shortcut; the minimap shows the road and the checkered finish
+line; opponents drive the road and some take the shortcut.
 
 Everything is built to real-world size at the engine's scale of 1 unit = 6.9 m: a 4 m car, an 8 m
 lorry, a 14 m road, 10 m houses. `OPPONENT.TXT` entry 0 is the player's own car, because a new game

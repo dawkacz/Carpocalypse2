@@ -60,11 +60,14 @@ class RoadShapeTests(unittest.TestCase):
 
     def test_main_loop_has_varied_bends(self):
         bends = track.MAIN.bends
-        self.assertGreaterEqual(len(bends), 6)
+        self.assertGreaterEqual(len(bends), 10, "v2 layout: esses + hairpin need many bends")
         self.assertGreaterEqual(len({r for _, _, r, _ in bends}), 4, "bends should differ in radius")
         self.assertEqual({turn for *_, turn in bends}, {-1, 1}, "needs left and right bends")
         # No 90 degree corners: every bend is at least rounded by MIN_RADIUS (checked in Road).
         self.assertGreaterEqual(min(r for _, _, r, _ in bends), track.MIN_RADIUS)
+        # Hairpin: at least one tight bend that turns more than a right angle.
+        hairpin = [b for b in bends if b[2] <= 4.5 and (b[1] - b[0]) / b[2] >= math.pi * 0.55]
+        self.assertTrue(hairpin, "expected a hairpin (tight bend sweeping > ~100 deg)")
 
     def test_distant_road_stays_clear(self):
         """Parts of the main loop more than 25 units apart along the road never come within kerb distance."""
@@ -88,12 +91,14 @@ class RoadShapeTests(unittest.TestCase):
         for end in (track.BYPASS.points[0], track.BYPASS.points[-1]):
             self.assertLessEqual(min(dist(end, q) for q in track.MAIN.points), track.SAMPLE_SPACING)
 
-    def test_bypass_is_a_comparable_alternative(self):
-        """Neither route should dominate: the bypass is within 25% of the loop section it replaces."""
+    def test_bypass_is_a_true_shortcut(self):
+        """The infield route is a genuine shortcut: 15-25% shorter than the esses+hairpin section."""
         a = track.MAIN.closest_s(*track.BYPASS.points[0])
         b = track.MAIN.closest_s(*track.BYPASS.points[-1])
         skipped = (b - a) % track.MAIN.length
-        self.assertLess(abs(track.BYPASS.length - skipped) / skipped, 0.25)
+        ratio = track.BYPASS.length / skipped
+        self.assertLess(ratio, 0.85, "shortcut should beat the long way by at least 15%")
+        self.assertGreater(ratio, 0.75, "shortcut should stay within 25% so AI pathing stays sane")
 
     def test_everything_inside_the_ground(self):
         for road in (track.MAIN, track.BYPASS):
@@ -130,6 +135,13 @@ class CheckpointTests(unittest.TestCase):
         rel = [(track.MAIN.closest_s(x, z) - self.s_start) % track.MAIN.length for x, z in track.CHECKPOINT_POINTS]
         self.assertEqual(rel, sorted(rel), "checkpoints must follow the lap")
         self.assertEqual(len(set(rel)), len(rel))
+
+    def test_gates_spread_around_the_lap(self):
+        """Race flow: no huge empty stretch and no two gates stacked on the same corner."""
+        rel = [(track.MAIN.closest_s(x, z) - self.s_start) % track.MAIN.length for x, z in track.CHECKPOINT_POINTS]
+        gaps = [(rel[(i + 1) % 5] - rel[i]) % track.MAIN.length for i in range(5)]
+        self.assertGreaterEqual(min(gaps), track.MAIN.length * 0.08)
+        self.assertLessEqual(max(gaps), track.MAIN.length * 0.45)
 
     def test_finish_is_behind_the_start_grid(self):
         # Four cars: two rows, the second 2 units back (+z) and 0.4 more for odd slots.
@@ -189,7 +201,7 @@ class PathGraphTests(unittest.TestCase):
             degree[a] += 1
             degree[b] += 1
         self.assertLessEqual(max(degree), 8, "the loader keeps at most 8 sections per node")
-        self.assertEqual(sorted(degree).count(3), 2, "exactly the two bypass junctions have three roads")
+        self.assertEqual(sorted(degree).count(3), 2, "exactly the two shortcut junctions have three roads")
         self.assertEqual(min(degree), 2)
 
     def test_graph_is_connected_and_the_loop_closes(self):
@@ -307,10 +319,13 @@ class GroundMaterialTests(unittest.TestCase):
         return track.ground_material(x, z, int((x + h) * 2), int((z + h) * 2))
 
     def test_road_kerb_grass(self):
-        self.assertEqual(self.tile(-20.0, -10.0), "ROAD.MAT")
-        self.assertIn(self.tile(-18.5, -10.0), ("KERBRED.MAT", "KERBWHT.MAT"))
-        self.assertIn(self.tile(0.0, 0.0), ("GRASS.MAT", "GRASS2.MAT"))
-        self.assertEqual(self.tile(10.0, -3.0), "ROAD.MAT", "the bypass's straight run into the right-hand straight")
+        self.assertEqual(self.tile(-22.0, -10.0), "ROAD.MAT")
+        self.assertIn(self.tile(-20.5, -10.0), ("KERBRED.MAT", "KERBWHT.MAT"))
+        # Infield between the start straight and the shortcut (centre is near the shortcut now).
+        self.assertIn(self.tile(-10.0, 8.0), ("GRASS.MAT", "GRASS2.MAT"))
+        # Mid-shortcut: the infield curve toward the right-hand rejoin.
+        mid = track.BYPASS.point_at(track.BYPASS.length * 0.5)
+        self.assertEqual(self.tile(mid[0], mid[1]), "ROAD.MAT", "the shortcut centre line")
 
     def test_finish_line_only_at_the_last_gate(self):
         h = track.TRACK_HALF
@@ -318,19 +333,20 @@ class GroundMaterialTests(unittest.TestCase):
         finish = [(i, j) for j in range(n) for i in range(n)
                   if self.tile(-h + (i + 0.5) / 2, -h + (j + 0.5) / 2) == "FINISH.MAT"]
         self.assertGreaterEqual(len(finish), 4)
-        gz = track.CHECKPOINT_POINTS[-1][1]
+        gx, gz = track.CHECKPOINT_POINTS[-1]
         for i, j in finish:
             self.assertLess(abs(-h + (j + 0.5) / 2 - gz), 1.0)
-            self.assertLess(abs(-h + (i + 0.5) / 2 + 20.0), track.ROAD_HALF_WIDTH + 0.1)
+            self.assertLess(abs(-h + (i + 0.5) / 2 - gx), track.ROAD_HALF_WIDTH + 0.1)
 
     def test_kerbs_are_striped_along_the_road(self):
-        seen = {self.tile(-18.5, z) for z in [x * 0.5 for x in range(-8, 10)]}
+        seen = {self.tile(-20.5, z) for z in [x * 0.5 for x in range(-8, 10)]}
         self.assertEqual(seen, {"KERBRED.MAT", "KERBWHT.MAT"})
 
     def test_junction_mouths_are_open(self):
-        """Where the bypass meets the right-hand straight the straight's kerb must not cross the bypass."""
-        self.assertEqual(self.tile(21.0, -3.0), "ROAD.MAT")
-        self.assertEqual(self.tile(20.0, -3.0), "ROAD.MAT")
+        """Where the shortcut meets the right-hand straight the straight's kerb must not cross it."""
+        rejoin = track.BYPASS.points[-1]
+        self.assertEqual(self.tile(rejoin[0] - 1.0, rejoin[1]), "ROAD.MAT")
+        self.assertEqual(self.tile(rejoin[0] - 2.0, rejoin[1]), "ROAD.MAT")
 
 
 class GeneratedFilesTests(unittest.TestCase):

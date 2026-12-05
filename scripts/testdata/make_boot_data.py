@@ -901,12 +901,13 @@ def gen_races(t):
 
 
 # The synthetic track: a flat square of grass, TRACK_HALF units from the
-# centre each way (1 unit = 6.9 m), crossed by a winding road circuit with a
-# bypass, five checkpoint gates, scenery and props. The shape and where
-# everything stands is in track.py (LAYOUT); this file turns it into files. A
-# perimeter of woods and mountains (see "Perimeter blockers" below) closes the
-# square so cars cannot reach its edge. A bright cartoon daytime look: flat,
-# saturated colours that contrast with each other.
+# centre each way (1 unit = 6.9 m), crossed by a winding road circuit with
+# esses, a hairpin and an infield shortcut, five checkpoint gates, scenery
+# and props. The shape and where everything stands is in track.py (LAYOUT);
+# this file turns it into files. A perimeter of woods and mountains (see
+# "Perimeter blockers" below) closes the square so cars cannot reach its
+# edge. A bright cartoon daytime look: flat, saturated colours that contrast
+# with each other.
 TRACK_NAME = "TESTTRK"
 TRACK_HALF = track.TRACK_HALF
 # Half-unit tiles, so the curved road and kerbs have fairly crisp edges.
@@ -1046,7 +1047,7 @@ NON_CARS = [
     dict(index=4, model="BIN", mass=0.04, snap=0.0, torque=0.5),
 ]
 # Placements (model, x, z), all chosen in track.py: lamps along the outside of
-# the main loop, signs before each bend and on the bypass, poles at each
+# the main loop, signs before each bend and on the shortcut, poles at each
 # bend's apex and either side of each checkpoint gate, and bins on the verges.
 TRACK_NON_CARS = (
     [("LAMP", x, z) for x, z in track.LAYOUT.lamps]
@@ -1087,7 +1088,7 @@ def track_ground_material(x, z, i, j):
     """Ground material for the tile centred at (x, z), tile indices (i, j).
 
     Rock under the cliff and mountains, forest floor under the woods; inside
-    that ring the richer track layout in ``track.ground_material`` (road,
+    that ring the v2 track layout in ``track.ground_material`` (road,
     kerbs, finish line, grass checkerboard) wins."""
     ring = max(abs(x), abs(z))
     if ring >= WALL_INNER:
@@ -1115,7 +1116,7 @@ def perimeter_pines():
     each ring shifted half a step from the one before, minus the spots that
     a house, tree, shop or barn already occupies."""
     pines = []
-    # Shops / barns sit near the edge of the richer track (ring ~26.8); their
+    # Shops / barns sit near the edge of the v2 track (ring ~26.8); their
     # footprints reach into the woods band, so leave the same gap as for houses.
     sheds = list(TRACK_SHOPS) + list(TRACK_BARNS)
     for row, distance in enumerate(PINE_ROWS):

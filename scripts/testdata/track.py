@@ -12,15 +12,16 @@ The roads are rounded polygons: straight edges joined by circular arcs that
 are tangent to both neighbours (``Road``), so the road has no kink. There are
 two of them (see ``MAIN_VERTICES`` and ``BYPASS_VERTICES``):
 
-* the main loop, clockwise seen from above: a start straight along the left
-  edge, a long sweeping bend into the top straight, a chicane (right then left
-  45 degree kinks), a wide right-hand corner, a straight down the right edge, a
-  big corner into the bottom straight and a tight corner back to the start;
-* an infield bypass that leaves the top straight at a junction, curves through
-  the infield and meets the right-hand straight at a T junction. It skips the
-  chicane and the right-hand corner and is about as long as that part of the
-  loop, so neither route dominates; no checkpoint gate lies on the part it
-  skips, so every route passes every gate.
+* the main loop, clockwise seen from above: a long start straight on the left,
+  a sweeping bend onto a top straight (barns), a three-bend S-curve (esses), a
+  short approach, a tight hairpin that dips into the infield then exits onto
+  the right-hand straight (shops), a bottom straight (fences) and a corner
+  back onto the start;
+* an infield shortcut that leaves the top straight after the barns, curves
+  through the centre of the arena and rejoins the right-hand straight after
+  the hairpin. It skips the esses and the hairpin and is about 20% shorter
+  than that section, so it is a genuine alternative with a length reward; no
+  checkpoint gate lies on the part it skips, so every route passes every gate.
 
 Everything is deterministic: the scenery that is not placed by hand is chosen
 with a seeded generator that only uses ``random.random()`` (stable across
@@ -45,38 +46,46 @@ SAMPLE_SPACING = 0.2  # distance between centre line samples
 # Main loop vertices (x, z, fillet radius), clockwise from the bottom-left
 # corner. The edge from the last vertex back to the first is the start straight.
 MAIN_VERTICES = [
-    (-20.0, 20.0, 4.0),    # tight corner out of the bottom straight onto the start straight
-    (-20.0, -20.0, 11.0),  # long bend into the top straight
-    (5.0, -20.0, 5.0),     # chicane, right kink
-    (13.0, -12.0, 5.0),    # chicane, left kink (back to heading east)
-    (22.0, -12.0, 6.0),    # right-hand corner onto the right-hand straight
-    (22.0, 20.0, 10.0),    # big corner into the bottom straight
+    (-22.0, 17.0, 5.0),    # out of the bottom straight onto the start straight
+    (-22.0, -17.0, 8.0),   # sweeping bend onto the top straight
+    (-14.0, -22.0, 5.0),   # top straight (barns sit beyond this edge)
+    (-4.0, -22.0, 5.0),    # end of top straight into the esses
+    (4.0, -14.0, 5.0),     # esses: left kink into the infield
+    (14.0, -22.0, 5.0),    # esses: right kink back out
+    (20.0, -15.0, 6.0),    # short approach into the hairpin
+    (22.0, -4.0, 4.0),     # hairpin entry
+    (11.0, 4.0, 4.0),      # hairpin apex (tight left, ~120 deg)
+    (22.0, 8.0, 4.0),      # hairpin exit onto the right-hand straight
+    (22.0, 22.0, 5.0),     # SE corner onto the bottom straight (shops on the right)
+    (-10.0, 22.0, 9.0),    # bottom straight into the SW corner
 ]
-# Bypass vertices: the first and last are the ends, on the main loop's
-# centre line; the middle one is filleted.
+# Bypass / shortcut vertices: the first and last are the ends, on the main
+# loop's centre line; the middle one is filleted. Leaves after the barns,
+# rejoins after the hairpin so the esses + hairpin are the long way round.
 BYPASS_VERTICES = [
-    (-4.0, -20.0, 0.0),
-    (4.0, -3.0, 7.0),
-    (22.0, -3.0, 0.0),
+    (-7.0, -22.0, 0.0),
+    (0.0, 8.0, 9.0),
+    (22.0, 13.0, 0.0),
 ]
 
 # Start grid: the player's car in the first slot (SetInitialPosition puts every
 # other car 1 unit to the left (-x) and the rows 2 units behind, +z), so the
 # start sits half a unit right of the centre line to keep both columns on the
 # road.
-TRACK_START = (-19.5, 0.1, 8.0)
+TRACK_START = (-21.5, 0.1, 8.0)
 
 # Checkpoints, in the order they must be driven. Each is a point on the main
 # loop's centre line; the quad is a gate across the road and kerbs. The last
 # one is the finish and sits behind the start grid: the engine ends the lap
 # when the last checkpoint is crossed, and a gate ahead of the grid would be
-# crossed in the wrong order right after the start.
+# crossed in the wrong order right after the start. Gates 1-2 sit before the
+# shortcut leaves, gates 3-5 after it rejoins, so both routes share every gate.
 CHECKPOINT_POINTS = [
-    (-20.0, -4.0),   # 1: start straight, after the grid
-    (-6.5, -20.0),   # 2: top straight, before the bypass junction
-    (22.0, 4.0),     # 3: right-hand straight, after the bypass rejoins
-    (0.0, 20.0),     # 4: bottom straight
-    (-20.0, 13.0),   # 5: finish, behind the grid
+    (-22.0, -4.0),   # 1: start straight, after the grid
+    (-12.0, -22.0),  # 2: top straight, before the shortcut junction
+    (22.0, 15.0),    # 3: right-hand straight, after the shortcut rejoins
+    (2.0, 22.0),     # 4: bottom straight
+    (-22.0, 13.0),   # 5: finish, behind the grid
 ]
 # The engine holds at most five checkpoints (tRace_info.checkpoints[5]) and
 # does not check the count it reads.
@@ -89,12 +98,12 @@ GATE_HEIGHT = 2.0
 # footprint is axis aligned, so they stand beside straights that run along an
 # axis (checked in test_track.py).
 SHED_HALF = 0.6
-TRACK_SHOPS = [(26.8, 3.0), (26.8, 8.0)]
-TRACK_BARNS = [(-7.5, -24.8), (-1.5, -24.8)]
+TRACK_SHOPS = [(26.8, 12.0), (26.8, 15.0)]
+TRACK_BARNS = [(-11.0, -25.2), (-8.0, -25.2)]
 # Picket fences along the outer verge of the bottom straight (axis aligned
 # along x): x of every section's left end, with a gap to drive through.
-FENCE_Z = 23.4
-FENCE_XS = [x for x in range(-14, 11) if abs(x + 0.5) > 2]
+FENCE_Z = 25.4
+FENCE_XS = [x for x in range(-6, 15) if abs(x + 0.5) > 2]
 
 HOUSE_COLOURS = [0xFFD23F, 0x80CBC4, 0xB39DDB, 0xFFAB76]
 HOUSE_COUNT = 9
@@ -103,7 +112,7 @@ HOUSE_ROAD_CLEARANCE = 5.5  # centre of a house to the nearest road centre line
 TREE_ROAD_CLEARANCE = 4.0
 SCENERY_LIMIT = 27.5  # keep scenery this far inside the ground's edge
 
-SEED = 20241204
+SEED = 20241205
 
 
 def _norm(x, z):
@@ -380,13 +389,14 @@ def _node_distances(road, forced, max_straight_gap, max_bend_gap):
     return out
 
 
-def path_graph(max_straight_gap=10.0, max_bend_gap=3.5):
+def path_graph(max_straight_gap=7.0, max_bend_gap=3.0):
     """The opponent path graph: (nodes, sections). Nodes are (x, 0, z); a
     section is (node a, node b, speed limit, road index). Nodes sit along the
-    main loop (sparse on straights, dense in bends) and along the bypass; the
-    bypass's two ends reuse the main loop's nodes at its junctions, so
-    opponents can choose between the routes. A node has at most 8 sections
-    (the loader's limit)."""
+    main loop (sparse on straights, dense in bends) and along the shortcut; the
+    shortcut's two ends reuse the main loop's nodes at its junctions, so
+    opponents can choose between the routes. Gaps are a little tighter than
+    the v1 layout because the v2 lap is longer and the hairpin needs denser
+    coverage. A node has at most 8 sections (the loader's limit)."""
     nodes = []
     sections = []
 
@@ -515,7 +525,7 @@ def build_layout():
         x, z = BYPASS.offset_at(BYPASS.length * frac, 0.0)
         lay.coins.append((x, z))
         keep(x, z, 0.3)
-    # A repair on the bypass, a reward for the shortcut.
+    # A repair on the shortcut, a reward for taking the shorter route.
     x, z = BYPASS.offset_at(BYPASS.length * 0.62, 0.0)
     lay.toolboxes.append((x, z))
     keep(x, z, 0.3)
