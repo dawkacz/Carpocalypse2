@@ -425,10 +425,12 @@ jobs:
   # bundle-android.sh; no Gradle: aapt, javac/d8, zipalign and apksigner
   # straight from the SDK) and upload it as the Android-<abi> artifact, which
   # the release job attaches to the GitHub Release. There is no fat/universal
-  # APK and no AAB in CI (see packaging/android/README.md). The game links as
-  # a shared library on Android (see src/carma2/platform/CMakeLists.txt); SDL3
-  # is built per ABI with the same 16 KB page-size flags the APK's libraries
-  # must carry.
+  # APK and no AAB in CI (see packaging/android/README.md). The bundler embeds
+  # synthesised DATA from scripts/testdata (prepare-android-assets.sh) so
+  # first launch can extract without adb push; platform extract glue is
+  # sdl3_android_data.c only. The game links as a shared library on Android
+  # (see src/carma2/platform/CMakeLists.txt); SDL3 is built per ABI with the
+  # same 16 KB page-size flags the APK's libraries must carry.
   android:
     name: "CI Android ${{ matrix.abi }}"
     runs-on: ubuntu-latest

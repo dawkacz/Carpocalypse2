@@ -10,6 +10,7 @@
 #endif
 
 #include "sdl3.h"
+#include "sdl3_android_data.h"
 #include "sdl3_hwrend.h"
 #include "sdl3_platform.h"
 
@@ -121,9 +122,12 @@ static void carpocalypse2_SignalHandler(int sig) {
 // Prefer the app's own external files directory
 // (/storage/emulated/0/Android/data/com.carpocalypse2.game/files): it needs
 // no storage permission and it is where the APK's install notes tell the
-// player to push DATA/ and MUSIC/ with adb. Fall back to the internal files
+// player to push retail DATA/ and MUSIC/ with adb when not using the
+// synthesised tree bundled in the APK. Fall back to the internal files
 // directory if the external one cannot be entered (unmounted card, locked
-// profile).
+// profile). After chdir, carpocalypse2_EnsureAndroidBundledData() (in
+// sdl3_android_data.c — platform/SDL3 glue only) extracts APK assets into
+// DATA/ on first run when none is present.
 //
 // SDL_CreateDirectory() makes exactly one level and reports an
 // already-present directory as a failure, so walk the path creating each
@@ -210,6 +214,15 @@ int main(int argc, char *argv[]) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No writable data directory (%s)", SDL_GetError());
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "carpocalypse2",
             "No writable data directory on this device.", NULL);
+        SDL_Quit();
+        return 1;
+    }
+    /* Platform/SDL3 glue only: extract synthesised DATA from APK assets when
+     * the writable tree has none yet (see sdl3_android_data.c). */
+    if (!carpocalypse2_EnsureAndroidBundledData()) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Failed to extract bundled DATA (%s)", SDL_GetError());
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "carpocalypse2",
+            "Failed to extract bundled game data from the APK.", NULL);
         SDL_Quit();
         return 1;
     }

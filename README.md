@@ -32,8 +32,8 @@ Copy the data from a legally obtained Carmageddon II install in:
 
 Android **uses the same C game code** as desktop SDL3 (`libcarpocalypse2.so`).
 Android-specific custom code (APK assembly/signing, manifest, touch/data
-glue) stays **outside** the C reimplementation tree (`src/carma2/common/` /
-matching ports) and lives under `packaging/` and
+glue, first-run DATA extract) stays **outside** the C reimplementation tree
+(`src/carma2/common/` / matching ports) and lives under `packaging/` and
 `src/carma2/platform/sdl3/` instead. Full boundary + smoke notes:
 [`packaging/android/README.md`](packaging/android/README.md).
 
@@ -43,9 +43,18 @@ Confirm with `adb shell getprop ro.product.cpu.abi`. Artifacts include
 `.signing.txt` / `.cert-sha256` sidecars; filenames containing `-debug` are
 debug-signed and are not publishable.
 
+Release/sideload APKs embed a **synthesised** `DATA/` tree from
+`scripts/testdata` (copyright-free smoke content, not retail Carmageddon II)
+via `packaging/prepare-android-assets.sh`. On first launch the app copies
+that tree into its app-specific files directory (`sdl3_android_data.c`), so
+races can start with no `adb push`. Existing `DATA/` (retail or a previous
+extract) is left alone. Pass `--no-bundled-data` to `bundle-android.sh` for
+a libs-only APK.
+
 1. Install: `adb install -r path/to.apk`
-2. Launch once (creates the app files directory).
-3. Push BYO Carmageddon II data (this repo ships none — see Legal):
+2. Launch once (creates the app files directory and extracts synthesised
+   `DATA/` when none is present).
+3. Optional — push BYO Carmageddon II data over the synthesised tree (see Legal):
 
    ```
    adb push /path/to/C2/DATA \
@@ -54,7 +63,8 @@ debug-signed and are not publishable.
 
    The app requests no storage permission and can only read its own
    app-specific directory. Some Android 11+ devices refuse `adb` access to
-   `Android/data`; an in-app importer for those devices is planned.
+   `Android/data`; retail import on those devices still needs a future
+   in-app importer.
 
 4. Relaunch. Touch is pointer-like for menus; race controls expect a gamepad
    until a touch overlay lands. The app runs in sensor-landscape.
@@ -141,9 +151,11 @@ Todo:
 ## Legal
 
 Carpocalypse2 is a fan-made reverse-engineering research project,
-licensed under the [GNU GPL v3](LICENSE). It contains no original game
-code or assets — a legally obtained copy of *Carmageddon II:
-Carpocalypse Now* is required to use it.
+licensed under the [GNU GPL v3](LICENSE). It contains no original
+Carmageddon II game code or assets. Desktop builds and libs-only APKs
+still need a legally obtained copy of *Carmageddon II: Carpocalypse Now*
+for retail `DATA/`. Sideload Android APKs may embed the project's own
+synthesised testdata (`scripts/testdata`) for smoke play only.
 
 This project is not associated with, or endorsed by, SCi, Stainless
 Software or THQ Nordic. All trademarks and copyrights related to

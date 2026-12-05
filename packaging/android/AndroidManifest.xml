@@ -35,11 +35,11 @@
          policy is a separate store-compliance task, not this packaging path. -->
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
-    <!-- No storage / INTERNET permissions: the game data lives in the app's
-         own external files directory (see the Android block in
-         src/carma2/platform/sdl3/main.c), which needs none. Sideload still
-         means adb-push (or a future in-APK / importer path) of BYO retail
-         DATA — this repository ships none. -->
+    <!-- No storage / INTERNET permissions: synthesised DATA is extracted from
+         APK assets into the app's own external/internal files directory on
+         first run (sdl3_android_data.c / main.c). Retail Carmageddon II DATA
+         may still be adb-pushed into that same app-specific tree; neither
+         path needs a permission. This repository ships no retail assets. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />

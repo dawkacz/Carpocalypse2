@@ -13,12 +13,13 @@ codebase.
 | Layer | Where | Rule |
 |-------|-------|------|
 | Shared C game | `src/carma2/common/`, matching / `CARPOCALYPSE2_MATCHING` ports, physics/collision/damage, reccmp | Portable logic only. **No** Android-only custom code here. |
-| Android-specific | `packaging/` (this tree, `bundle-android.sh`), Android CI/actions, Manifest/icons, optional `packaging/android/java/`, glue under `src/carma2/platform/sdl3/` | Touch overlays, APK/data path wiring, signing, sideload docs. |
+| Android-specific | `packaging/` (this tree, `bundle-android.sh`, `prepare-android-assets.sh`), Android CI/actions, Manifest/icons, optional `packaging/android/java/`, glue under `src/carma2/platform/sdl3/` (incl. `sdl3_android_data.c`) | Touch overlays, APK/data path wiring, synthesised DATA assets, signing, sideload docs. |
 
 **Also out of this sideload path:** Play Store listing, Play App Signing,
-privacy forms, and shipping retail assets inside the APK (BYO-retail stays
-as on desktop). Prefer overlays and packaging scripts over editing
-`common/`.
+privacy forms, and shipping **retail** assets inside the APK (BYO-retail
+stays as on desktop). Copyright-free synthesised testdata from
+`scripts/testdata` may be embedded for first-run smoke play. Prefer overlays
+and packaging scripts over editing `common/`.
 
 ## Per-ABI APKs (not a fat APK)
 
@@ -61,15 +62,25 @@ keystore, or configure the release secrets + `ANDROID_EXPECT_CERT`.
 debug path so a misconfigured release expectation cannot silently ship a
 debug-signed APK.
 
+## Bundled synthesised DATA
+
+By default `bundle-android.sh` runs `prepare-android-assets.sh` (which calls
+`scripts/testdata/make_boot_data.py`) and packs `DATA/` into APK assets.
+On first launch, `sdl3_android_data.c` extracts that tree into the app files
+directory when no `DATA/` is present. Existing `DATA/` is never overwritten.
+Use `--no-bundled-data` for a libs-only APK, or `--assets-dir` to reuse a
+prepared assets tree.
+
 ## Sideload smoke checklist
 
 1. Pick the ABI APK for the device (`arm64-v8a` unless you know otherwise).
 2. Read `.signing.txt`: confirm `signingMode` and `certificateSha256`.
 3. `adb install -r path/to.apk` (first install may omit `-r`).
-4. Launch once so Android creates the app files directory.
-5. Push BYO Carmageddon II data:
+4. Launch once: Android creates the app files directory and extracts
+   synthesised `DATA/` when none is present (no `adb push` required for smoke).
+5. Optional — push BYO Carmageddon II data over the synthesised tree:
    `adb push /path/to/C2/DATA /sdcard/Android/data/com.carpocalypse2.game/files/DATA`
-   (some Android 11+ devices block this path; in-app importer is planned).
+   (some Android 11+ devices block this path; retail importer is planned).
 6. Relaunch: menus should accept touch-as-pointer; race controls expect a
    gamepad until a touch overlay lands (separate sidecar task).
 7. Confirm landscape lock and that uninstalling is required before switching
@@ -90,6 +101,8 @@ packaging/bundle-android.sh \
   --sdl3-java-src /path/to/SDL \
   --sdl3-lib /path/to/prefix/lib/libSDL3.so \
   --output-dir dist
+# optional: --assets-dir /path/to/prepared-assets
+# optional: --no-bundled-data
 ```
 
 APK packaging in CI runs on version tags and `workflow_dispatch` only; every
