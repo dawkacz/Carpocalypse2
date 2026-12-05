@@ -8,7 +8,7 @@
  * to be broken. This module opens a real BRender hardware driver instead:
  *
  *   C2_RENDERER=sdl3gpu (default)  drivers/sdl3gpurend
- *   C2_RENDERER=gl                 drivers/glrend
+ *   C2_RENDERER=gl                 drivers/glrend / GLES
  *   C2_RENDERER=software           softrend + SDLREND (legacy fallback)
  *
  * Both hardware drivers share drivers/commonrend and expose the same
@@ -72,6 +72,22 @@ carpocalypse2_renderer carpocalypse2_GetRenderer(void) {
     {
         const char* e = SDL_getenv("C2_RENDERER");
 
+#if defined(SDL_PLATFORM_ANDROID)
+        /* Same tokens as desktop; default is still Vulkan (see
+         * C2AndroidDefaultRenderer). Window flags + surface wait in main.c
+         * address the Android 16 black-SurfaceView race. */
+        switch (C2AndroidDefaultRenderer(e)) {
+        case 1:
+            g_renderer = C2_RENDERER_GL;
+            break;
+        case 2:
+            g_renderer = C2_RENDERER_SDL3GPU;
+            break;
+        default:
+            g_renderer = C2_RENDERER_SOFTWARE;
+            break;
+        }
+#else
         if (e == NULL || e[0] == '\0') {
             /* The software screen is the broken path; default to hardware. */
             g_renderer = C2_RENDERER_SDL3GPU;
@@ -84,6 +100,7 @@ carpocalypse2_renderer carpocalypse2_GetRenderer(void) {
         } else {
             g_renderer = C2_RENDERER_SOFTWARE;
         }
+#endif
     }
 
     SDL_Log("carpocalypse2: renderer '%s' (C2_RENDERER=%s)", renderer_name(g_renderer),
@@ -104,7 +121,19 @@ int carpocalypse2_UseSDL3GPU(void) {
 }
 
 SDL_WindowFlags carpocalypse2_RendererWindowFlags(void) {
-    if (carpocalypse2_GetRenderer() != C2_RENDERER_GL) {
+    carpocalypse2_renderer r = carpocalypse2_GetRenderer();
+
+#if defined(SDL_PLATFORM_ANDROID)
+    /* On Android the SurfaceView backend is sticky: creating without the
+     * matching flag (OPENGL vs VULKAN) lets EGL own the native window and
+     * Vulkan ClaimWindow then fails with NATIVE_WINDOW_IN_USE — or worse,
+     * presents black. Request the right API up front. */
+    if (r == C2_RENDERER_SDL3GPU) {
+        return SDL_WINDOW_VULKAN;
+    }
+#endif
+
+    if (r != C2_RENDERER_GL) {
         return 0;
     }
 
@@ -361,8 +390,9 @@ static br_error open_sdl3gpu_screen(br_pixelmap** screen) {
 
 br_error carpocalypse2_OpenHardwareScreen(br_pixelmap** screen) {
     br_error r;
+    carpocalypse2_renderer preferred = carpocalypse2_GetRenderer();
 
-    switch (carpocalypse2_GetRenderer()) {
+    switch (preferred) {
     case C2_RENDERER_GL:
         r = open_gl_screen(screen);
         break;

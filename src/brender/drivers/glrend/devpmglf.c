@@ -6,6 +6,7 @@
 #include "brgl_display.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 #include <brassert.h>
 
 /*
@@ -230,9 +231,26 @@ br_device_pixelmap* DevicePixelmapGLAllocateFront(br_device* dev, br_output_faci
     BrLogPrintf("GLREND: OpenGL Renderer = %s\n", self->asFront.gl_renderer);
 
 #ifndef __vita__
-    if (GLVersion.major < 3 || (GLVersion.major == 3 && GLVersion.minor < 1)) {
-        BR_FATAL2("GLREND: Got OpenGL %d.%d context, expected 3.1", GLVersion.major, GLVersion.minor);
-        goto cleanup_context;
+    /*
+     * Desktop GL needs 3.1+ (core profile). OpenGL ES reports 3.0 for ES 3.0,
+     * which this driver already supports via the GL_ES shader paths — Android
+     * creates an ES 3.0 context from sdl3_hwrend and previously died here with
+     * a black screen after BrFailure.
+     */
+    {
+        int is_es = self->asFront.gl_version != NULL
+            && (strstr(self->asFront.gl_version, "OpenGL ES") != NULL
+                || strstr(self->asFront.gl_version, "GLES") != NULL);
+        int min_minor = is_es ? 0 : 1;
+
+        if (GLVersion.major < 3 || (GLVersion.major == 3 && GLVersion.minor < min_minor)) {
+            if (is_es) {
+                BR_FATAL2("GLREND: Got OpenGL ES %d.%d context, expected 3.0+", GLVersion.major, GLVersion.minor);
+            } else {
+                BR_FATAL2("GLREND: Got OpenGL %d.%d context, expected 3.1+", GLVersion.major, GLVersion.minor);
+            }
+            goto cleanup_context;
+        }
     }
 #endif
 

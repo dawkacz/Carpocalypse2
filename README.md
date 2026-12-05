@@ -74,6 +74,9 @@ a libs-only APK.
    `C2_TOUCH_CONTROLS=0`. The app launches immersive fullscreen in
    sensor-landscape at the device native resolution; race/gameplay may
    fill that aspect, while frontend menus stay 4:3 (pillar/letterboxed).
+   The Android window is non-resizable Vulkan fullscreen and waits for a
+   landscape surface before the renderer opens (avoids a black SurfaceView
+   on Android 15/16).
 
 Debug-signed builds can only be replaced with `adb install -r` while the
 signature still matches — switching to a release-signed build (or another

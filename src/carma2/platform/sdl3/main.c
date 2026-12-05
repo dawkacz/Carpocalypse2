@@ -260,8 +260,7 @@ int main(int argc, char *argv[]) {
          * pillar/letterbox (C2GLUIRect) and are never stretched. */
         int win_w = 640, win_h = 480;
         const char* res = SDL_getenv("C2_RESOLUTION");
-        const char* fs = SDL_getenv("C2_FULLSCREEN");
-        SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | carpocalypse2_RendererWindowFlags();
+        SDL_WindowFlags flags = carpocalypse2_RendererWindowFlags();
 
 #if defined(SDL_PLATFORM_ANDROID)
         {
@@ -271,6 +270,9 @@ int main(int argc, char *argv[]) {
             int display_h = 0;
             int want_fs = 1;
 
+            /* Immersive fullscreen must not also be RESIZABLE: on API 35/36 that
+             * combination races SurfaceView teardown during sensorLandscape and
+             * leaves Vulkan/GLES presenting black. */
             if (display != 0) {
                 dm = SDL_GetCurrentDisplayMode(display);
                 if (dm == NULL) {
@@ -289,17 +291,22 @@ int main(int argc, char *argv[]) {
                 win_w, win_h, display_w, display_h);
         }
 #else
-        if (res != NULL && SDL_sscanf(res, "%dx%d", &win_w, &win_h) != 2) {
-            win_w = 640;
-            win_h = 480;
-        }
-        if (win_w < 320 || win_h < 240) {
-            win_w = 640;
-            win_h = 480;
-        }
-        if (fs != NULL && SDL_atoi(fs) > 0) {
-            /* shortcut: desktop resolution only, no exclusive mode switch; add SDL_SetWindowFullscreenMode if needed. */
-            flags |= SDL_WINDOW_FULLSCREEN;
+        {
+            const char* fs = SDL_getenv("C2_FULLSCREEN");
+
+            flags |= SDL_WINDOW_RESIZABLE;
+            if (res != NULL && SDL_sscanf(res, "%dx%d", &win_w, &win_h) != 2) {
+                win_w = 640;
+                win_h = 480;
+            }
+            if (win_w < 320 || win_h < 240) {
+                win_w = 640;
+                win_h = 480;
+            }
+            if (fs != NULL && SDL_atoi(fs) > 0) {
+                /* shortcut: desktop resolution only, no exclusive mode switch; add SDL_SetWindowFullscreenMode if needed. */
+                flags |= SDL_WINDOW_FULLSCREEN;
+            }
         }
 #endif
         g_SDL_Window = SDL_CreateWindow("carpocalypse2", win_w, win_h, flags);
@@ -311,10 +318,37 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 #if defined(SDL_PLATFORM_ANDROID)
-    /* Reinforce immersive fullscreen after create: some Android SDL builds open
-     * the window before the activity has applied sensorLandscape metrics. */
+    /* Reinforce immersive fullscreen, then wait until the SurfaceView reports
+     * a stable landscape pixel size. Opening sdl3gpurend against a still-portrait
+     * or mid-rotation buffer is a common Android 16 black-screen path. */
     if (!SDL_SetWindowFullscreen(g_SDL_Window, true)) {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "SDL_SetWindowFullscreen failed (%s)", SDL_GetError());
+    }
+    {
+        int i;
+        int px_w = 0;
+        int px_h = 0;
+        int stable = 0;
+        int last_w = -1;
+        int last_h = -1;
+
+        for (i = 0; i < 90; i++) {
+            SDL_PumpEvents();
+            SDL_GetWindowSizeInPixels(g_SDL_Window, &px_w, &px_h);
+            if (C2AndroidWindowPixelsReady(px_w, px_h) && px_w == last_w && px_h == last_h) {
+                stable++;
+                if (stable >= 3) {
+                    break;
+                }
+            } else {
+                stable = 0;
+            }
+            last_w = px_w;
+            last_h = px_h;
+            SDL_Delay(16);
+        }
+        SDL_Log("carpocalypse2: Android surface ready %dx%d after %d waits (stable=%d)",
+            px_w, px_h, i, stable);
     }
 #endif
     gHWnd = g_SDL_Window;
