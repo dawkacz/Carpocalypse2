@@ -204,6 +204,8 @@ add_library(c2_common STATIC
     physics_collision.c
     collision_debug.c
     collision_debug.h
+    testdrive.c
+    testdrive.h
     piping.c
     piping.h
     polyfont.c

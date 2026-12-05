@@ -46,12 +46,14 @@ One suite per subsystem. Put a test in the suite of the source module it exercis
 `layout` is only for checks that span modules. A layout check that belongs to one subsystem (for example
 the `tCar_spec` pointer fields) goes in that subsystem's suite.
 
-Three plain-Python ctest entries sit beside the C suites (registered only where a Python 3 interpreter exists):
+Plain-Python ctest entries sit beside the C suites (registered only where a Python 3 interpreter exists):
 `asm_extract_tests` (the C-vs-asm bench generator), `testdata_boundary_tests`
 (`testdata_boundary_tests.py`: the synthetic test map's perimeter woods, cliff and mountains, and that the
-gameplay objects and checkpoint gate stay inside them; see `scripts/testdata/README.md`), and
-`android_apk_assets_tests` (LOADSCRN splash under every graf tree, APK manifest DATA/-only paths, host
-first-run extract simulation — no device or retail data; see `packaging/android/README.md`).
+gameplay objects and checkpoint gate stay inside them; see `scripts/testdata/README.md`),
+`vehicle_asset_tests` (the Blender vehicle bodies), `vehicle_handling_tests` (the synthetic vehicles'
+tuned grip and power, `scripts/testdata/test_handling.py`) and `android_apk_assets_tests` (LOADSCRN
+splash under every graf tree, APK manifest DATA/-only paths, host first-run extract simulation — no
+device or retail data; see `packaging/android/README.md`).
 
 ## Kinds of tests
 
