@@ -40,8 +40,12 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 | `vehicles/` | `specs`, `mesh`, `parts`, `crush`, `carfile`, `images` |
 | `track/` | `layout.py` (centreline geometry), `constants`, `props`, `perimeter`, `mesh`, `write` |
 | `generators/` | `core`, `races`, `world`, and the `GENERATORS` registry |
+| `geom.py` | Vectors, arc/fillet sampling, `sample_arc_road`, `height_at`, `seeded_rng` |
+| `meshkit.py` | `loft_strip`, `panel_box` (flap hinge indices), `loft_road_edges`, `extrude_quad_ring` |
 
 Leaf modules (`brfile.py`, `carart.py`, `hud.py`, `menus.py`, `sounds.py`, …) are unchanged.
+
+`python3 scripts/testdata/test_geom_meshkit.py` exercises the geometry helpers only.
 
 ## The track layout
 
