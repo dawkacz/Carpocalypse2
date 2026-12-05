@@ -7,12 +7,14 @@
 #include <SDL3/SDL.h>
 
 /*
- * Android (and optional desktop) virtual/touch driving controls.
+ * Android (and optional desktop) virtual/touch controls.
  *
- * Platform glue only: finger hits are mapped onto the same engine key codes
- * that keyboard and KEYMAP_*.TXT already drive (PollCarControls / CheckToggles
- * / KeyIsDown(0) for the in-race options menu). No CARPOCALYPSE2_MATCHING or
- * game-logic ports are touched.
+ * Platform glue only:
+ * - Race pads map onto the same KEYMAP_*.TXT / keyboard slots that
+ *   PollCarControls / CheckToggles / KeyIsDown(0) already use.
+ * - Front-end / menu fingers map onto the existing mouse position + left-button
+ *   path (PDGetMousePosition / PDMouseButtons / EitherMouseButtonDown).
+ * No CARPOCALYPSE2_MATCHING or game-logic ports are touched.
  *
  * Pure layout helpers live in sdl3_touch_layout.h (unit-testable without SDL).
  */

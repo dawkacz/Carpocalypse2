@@ -28,7 +28,9 @@ typedef enum tC2_touch_pad {
     kC2_touch_pad_accel,
     kC2_touch_pad_brake,
     kC2_touch_pad_camera,
-    kC2_touch_pad_pause
+    kC2_touch_pad_pause,
+    /* Finger driving the front-end mouse path (not a race pad). */
+    kC2_touch_pad_pointer
 } tC2_touch_pad;
 
 typedef struct tC2_touch_layout {
@@ -190,6 +192,54 @@ static inline void C2TouchCodesForPad(tC2_touch_pad pad, const int* key_mapping,
     }
 #undef C2_TOUCH_PUSH_SLOT
     *inout_count = n;
+}
+
+/*
+ * Front-end / menu touches should drive the existing mouse path.
+ * During a race only non-pad fingers (screen centre) become pointers so the
+ * virtual pads keep exclusive ownership of their hit regions.
+ */
+static inline int C2TouchShouldDriveMenuPointer(int racing, tC2_touch_pad pad) {
+    if (!racing) {
+        return 1;
+    }
+    return pad == kC2_touch_pad_none;
+}
+
+/* Convert SDL finger coords in [0,1] to window pixel coordinates. */
+static inline void C2TouchNormToWindow(float nx, float ny, int win_w, int win_h,
+    float* out_x, float* out_y) {
+    int w = win_w > 0 ? win_w : 1;
+    int h = win_h > 0 ? win_h : 1;
+
+    if (out_x != 0) {
+        *out_x = nx * (float)w;
+    }
+    if (out_y != 0) {
+        *out_y = ny * (float)h;
+    }
+}
+
+/*
+ * Classify a vertical drag for menu scrollers: returns -1 / 0 / +1 when the
+ * finger moved past threshold in normalised Y (negative = finger moved up /
+ * content should scroll toward later items, matching a typical list flick).
+ */
+static inline int C2TouchMenuScrollDelta(float start_y, float cur_y, float threshold) {
+    float dy;
+    float t = threshold;
+
+    if (t < 0.f) {
+        t = 0.f;
+    }
+    dy = cur_y - start_y;
+    if (dy <= -t) {
+        return 1;
+    }
+    if (dy >= t) {
+        return -1;
+    }
+    return 0;
 }
 
 #ifdef __cplusplus

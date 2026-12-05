@@ -513,6 +513,33 @@ static void test_touch_layout_hit_regions(void) {
     ExpectInt("deadzone right", right, 0);
 }
 
+/* Invariant: menus always take the pointer path; race pads keep exclusive hit regions. */
+static void test_touch_menu_pointer_policy(void) {
+    tC2_touch_layout layout;
+    float wx = 0.f;
+    float wy = 0.f;
+
+    C2TouchDefaultLayout(&layout);
+    ExpectInt("menu always pointer", C2TouchShouldDriveMenuPointer(0, kC2_touch_pad_steer), 1);
+    ExpectInt("menu centre pointer", C2TouchShouldDriveMenuPointer(0, kC2_touch_pad_none), 1);
+    ExpectInt("race centre pointer", C2TouchShouldDriveMenuPointer(1, kC2_touch_pad_none), 1);
+    ExpectInt("race pad not pointer", C2TouchShouldDriveMenuPointer(1, kC2_touch_pad_accel), 0);
+    ExpectInt("race steer not pointer", C2TouchShouldDriveMenuPointer(1, kC2_touch_pad_steer), 0);
+
+    C2TouchNormToWindow(0.5f, 0.25f, 1280, 720, &wx, &wy);
+    ExpectTrue("norm x mid", wx > 639.f && wx < 641.f);
+    ExpectTrue("norm y quarter", wy > 179.f && wy < 181.f);
+
+    ExpectInt("scroll up flick", C2TouchMenuScrollDelta(0.5f, 0.3f, 0.08f), 1);
+    ExpectInt("scroll down flick", C2TouchMenuScrollDelta(0.5f, 0.7f, 0.08f), -1);
+    ExpectInt("scroll deadzone", C2TouchMenuScrollDelta(0.5f, 0.52f, 0.08f), 0);
+
+    /* Centre of the default layout stays free for taps during a race. */
+    ExpectInt("race centre free", (int)C2TouchHitTest(&layout, 0.5f, 0.5f), (int)kC2_touch_pad_none);
+    ExpectInt("centre drives pointer while racing",
+        C2TouchShouldDriveMenuPointer(1, C2TouchHitTest(&layout, 0.5f, 0.5f)), 1);
+}
+
 /* Invariant: pad presses resolve through KEYMAP slots to engine key codes (incl. Escape on pause). */
 static void test_touch_codes_for_pad(void) {
     int mapping[77];
@@ -569,6 +596,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(add_headup_text),
     C2_TEST(adjust_headup_text_buffer),
     C2_TEST(touch_layout_hit_regions),
+    C2_TEST(touch_menu_pointer_policy),
     C2_TEST(touch_codes_for_pad),
 };
 

@@ -35,8 +35,6 @@
 #define DR_DPRINTF(...)
 #endif
 
-#define DELTA_DOUBLE_CLICK_NS (300 * 1000 * 1000)
-
 int gDefault_spec_index;
 int gDefault_data_index;
 tGraf_spec gGraf_specs[2] = {
@@ -55,8 +53,6 @@ void *gPDActionReplayBuffer;
 int gPDActionReplayBufferSize;
 int gKeyboardBufferLength;
 unsigned char gKeyboardBuffer[20];
-Uint64 last_left_button_down;
-Uint64 last_right_button_down;
 void *gHWnd;
 bool gMouseLButtonDown;
 bool gMouseRButtonDown;
@@ -116,15 +112,15 @@ void SDL3ServiceMessages(void) {
             PDShutdownSystem();
             abort();
         } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
-            bool doubleclicked = false;
             switch (event.button.button) {
             case 1:
                 if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                     gMouseLButtonDown = true;
-                    if (last_left_button_down - event.button.timestamp < DELTA_DOUBLE_CLICK_NS) {
-                        doubleclicked = true;
-                    }
-                    last_left_button_down = event.button.timestamp;
+                    /* Match Win32: every press records a click position for
+                     * EitherMouseButtonDown's "double" path (return 2). */
+                    gPD_mouse_position_x = gCursorPos_LastClick_x = event.button.x;
+                    gPD_mouse_position_y = gCursorPos_LastClick_y = event.button.y;
+                    gCursorPos_LastClick_Valid = true;
                 } else {
                     gMouseLButtonDown = false;
                 }
@@ -132,19 +128,13 @@ void SDL3ServiceMessages(void) {
             case 3:
                 if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                     gMouseRButtonDown = true;
-                    if (last_right_button_down - event.button.timestamp < DELTA_DOUBLE_CLICK_NS) {
-                        doubleclicked = true;
-                    }
-                    last_right_button_down = event.button.timestamp;
+                    gPD_mouse_position_x = gCursorPos_LastClick_x = event.button.x;
+                    gPD_mouse_position_y = gCursorPos_LastClick_y = event.button.y;
+                    gCursorPos_LastClick_Valid = true;
                 } else {
                     gMouseRButtonDown = false;
                 }
                 break;
-            }
-            if (doubleclicked) {
-                gPD_mouse_position_x = gCursorPos_LastClick_x = event.button.x;
-                gPD_mouse_position_y = gCursorPos_LastClick_y = event.button.y;
-                gCursorPos_LastClick_Valid = true;
             }
         } else if (event.type == SDL_EVENT_KEY_DOWN) {
             if (0x1f < event.key.key  && event.key.key != 0x7f) {
@@ -719,12 +709,14 @@ void PDGetCurrentTime(char *pTimeStr) {
 }
 
 int C2_HOOK_FASTCALL PDGetMouseClickPosition(int *pX_coord, int *pY_coord) {
-    gCursorPos_LastClick_Valid = 0;
+    /* LastClick is stored in window coordinates (same as motion/button events);
+     * convert to game space so EitherMouseButtonDown can compare with
+     * PDGetMousePosition. */
     if (!gCursorPos_LastClick_Valid) {
         return 0;
     }
-    *pX_coord = gCursorPos_LastClick_x;
-    *pY_coord = gCursorPos_LastClick_y;
+    carpocalypse2_WindowToGamePosition(gCursorPos_LastClick_x, gCursorPos_LastClick_y, pX_coord, pY_coord);
+    gCursorPos_LastClick_Valid = false;
     return 1;
 }
 

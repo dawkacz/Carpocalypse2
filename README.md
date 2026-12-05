@@ -66,9 +66,10 @@ a libs-only APK.
    `Android/data`; retail import on those devices still needs a future
    in-app importer.
 
-4. Relaunch. Menus still use touch-as-pointer. During a race, on-screen
-   virtual pads (steer stick, accel, brake, optional camera / pause) map to
-   the same keyboard slots as `KEYMAP_*.TXT` / a physical controller — SDL3
+4. Relaunch. Menus map touch onto the existing mouse/click path (tap to
+   activate, drag for sliders). During a race, on-screen virtual pads
+   (steer stick, accel, brake, optional camera / pause) map to the same
+   keyboard slots as `KEYMAP_*.TXT` / a physical controller — SDL3
    platform glue only, no game-logic changes. Disable with
    `C2_TOUCH_CONTROLS=0`. The app runs in sensor-landscape.
 
