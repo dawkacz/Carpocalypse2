@@ -198,6 +198,11 @@ class Mesh:
 
     def __init__(self):
         self.vertices, self.faces, self.face_materials, self.materials = [], [], [], []
+        # (kind, ...) in build order. ``box`` is (mn, mx, material); ``cylinder_x``
+        # is (centre, radius, half_width, material). The menu side view reads this
+        # instead of reconstructing panels from the triangle list. roof/diamond
+        # primitives are not recorded; the vehicle meshes do not use them.
+        self.parts = []
 
     def convex(self, verts, faces, material):
         """Add a convex part: ``faces`` index into ``verts``; each triangle
@@ -230,6 +235,8 @@ class Mesh:
         # vertex index = 4*xi + 2*yi + zi
         self.convex(verts, [(0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6),
                             (0, 2, 6, 4), (1, 3, 7, 5)], material)
+        self.parts.append(("box", (float(mn[0]), float(mn[1]), float(mn[2])),
+                           (float(mx[0]), float(mx[1]), float(mx[2])), material))
 
     def cylinder_x(self, centre, radius, half_width, material, sides=8):
         """A ``sides``-gon prism along the x axis (a wheel)."""
@@ -240,6 +247,8 @@ class Mesh:
         faces = [tuple(range(sides)), tuple(range(sides, 2 * sides))]
         faces += [(k, (k + 1) % sides, sides + (k + 1) % sides, sides + k) for k in range(sides)]
         self.convex(verts, faces, material)
+        self.parts.append(("cylinder_x", (float(cx), float(cy), float(cz)),
+                           float(radius), float(half_width), material))
 
     def roof_x(self, mn, mx, peak, material):
         """A gable roof: triangular prism over the x0..x1, z0..z1 rectangle

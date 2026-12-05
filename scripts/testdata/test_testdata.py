@@ -34,13 +34,16 @@ class CarArtTests(unittest.TestCase):
         self.assertEqual(a, b)
 
     def test_liveries_differ(self):
-        """Each opponent's car must look different in the menus: the body
-        area of the three liveries is dominated by red, blue and yellow."""
+        """Each opponent's car must look different in the menus: the bonnet
+        (body paint, clear of the side glass) of the three liveries is
+        dominated by red, blue and yellow."""
+        bonnet = carart.side_landmarks(
+            next(v for v in make_boot_data.VEHICLES if v["menu_style"] == "coupe"))["bonnet"]
+        x0, y0, x1, y1 = bonnet
         body = {}
         for name in carart.PAINTS:
             px = carart.car_picture_pixels(192, 128, name)
-            # A strip through the middle of the flank, clear of windows and wheels.
-            strip = [px[y * 192 + x] for y in range(70, 90) for x in range(66, 134)]
+            strip = [px[y * 192 + x] for y in range(y0 + 1, y1 - 1) for x in range(x0 + 4, x1 - 4)]
             body[name] = mean_colour(strip)
         r, g, b = body["red"]
         self.assertTrue(r > g * 2 and r > b * 2, body["red"])
@@ -76,16 +79,17 @@ class VehicleStyleTests(unittest.TestCase):
         return sum(luma(p) for p in region) / len(region)
 
     def test_two_doors_one_per_side(self):
-        """One long door per side and no glass behind it that a second door
-        could belong to: the quarter glass base ends where the door begins."""
+        """One door per side. Its side glass sits on that door, not in a
+        second door behind it. A pickup cab and a lorry cab are a short
+        fraction of a long vehicle, so the door is not a fixed 50px span."""
         for name, st in carart.STYLES.items():
             self.assertEqual(st["doors"], 1, name)
-            dx0, dy0, dx1, _ = carart._bbox(st["door"])
-            self.assertGreaterEqual(dx1 - dx0, 50, name)       # a 2-door's door is long
-            for quarter in st["quarter"]:
-                for x, y in quarter:
-                    if y >= dy0 - 3:      # the glass's base; its top follows the roof over the door
-                        self.assertLessEqual(x, dx0 + 2, name)
+            dx0, _dy0, dx1, _dy1 = carart._bbox(st["door"])
+            self.assertGreaterEqual(dx1 - dx0, 30, name)
+            self.assertEqual(st["quarter"], [], name)
+            wx0, _wy0, wx1, _wy1 = carart._bbox(st["window"])
+            self.assertGreaterEqual(wx0, dx0 - 2, name)
+            self.assertLessEqual(wx1, dx1 + 2, name)
 
     def test_nose_differs_from_tail(self):
         """Mirrored about the car's centre, the outline must not match: the
@@ -132,29 +136,44 @@ class VehicleStyleTests(unittest.TestCase):
         self.assertEqual((w, h), (192 * len(carart.DOOR_DAMAGE_STATES), 128 * len(carart.STYLES)))
 
     def test_menu_art_vehicles_use_carart_styles(self):
-        """PICKUP / OFFROAD / LORRY and the extra COUPE / HATCHBACK / FLATBED
-        stems use carart menu pictures; only TESTCAR keeps the flat drawing.
-        Style+paint pairs must be unique so every menu car looks different.
-        COUPE / HATCHBACK / FLATBED stay as separate models (not replacements)."""
-        styled = [v for v in make_boot_data.VEHICLES if v.get("menu_style")]
-        plain = [v for v in make_boot_data.VEHICLES if not v.get("menu_style")]
-        self.assertEqual({v["name"] for v in plain}, {"TESTCAR"})
-        self.assertEqual(
-            {v["name"] for v in styled},
-            {"PICKUP", "OFFROAD", "LORRY", "COUPE", "HATCHBACK", "FLATBED"},
-        )
-        pairs = [(v["menu_style"], v["menu_paint"]) for v in styled]
-        self.assertEqual(len(set(pairs)), len(pairs))
-        for v in styled:
+        """Every stem, including TESTCAR, uses a carart style whose outline is
+        that stem's race mesh. Style+paint+livery triples are unique.
+        TESTCAR and COUPE share the deck-lid mesh and the red paint; COUPE's
+        shoulder band is inside the outline. PICKUP and FLATBED share the
+        pickup mesh and differ by paint. COUPE / HATCHBACK / FLATBED stay
+        separate models."""
+        from vehicles.images import car_picture_pixels as flat_box_pixels
+
+        vehicles = list(make_boot_data.VEHICLES)
+        self.assertTrue(all(v.get("menu_style") for v in vehicles))
+        triples = [(v["menu_style"], v["menu_paint"], v.get("menu_livery", 0)) for v in vehicles]
+        self.assertEqual(len(set(triples)), len(triples))
+        for v in vehicles:
             self.assertIn(v["menu_style"], carart.STYLES)
             self.assertIn(v["menu_paint"], carart.PAINTS)
-        # Older three keep their own stems; extras are additional, not renames.
-        stems = {v["name"] for v in make_boot_data.VEHICLES}
-        for name in ("PICKUP", "OFFROAD", "LORRY", "COUPE", "HATCHBACK", "FLATBED"):
+        stems = {v["name"] for v in vehicles}
+        for name in ("TESTCAR", "PICKUP", "OFFROAD", "LORRY", "COUPE", "HATCHBACK", "FLATBED"):
             self.assertIn(name, stems)
         opponent_stems = {car_file for _, _, _, car_file in make_boot_data.OPPONENTS}
-        for v in styled:
+        for v in vehicles:
             self.assertIn(v["name"] + ".TXT", opponent_stems)
+
+        def menu(spec):
+            return carart.car_picture(
+                192, 128, spec["menu_paint"], spec["menu_style"],
+                livery=spec.get("menu_livery", 0), spec=spec)
+
+        pictures = {v["name"]: menu(v) for v in vehicles}
+        names = sorted(pictures)
+        for i, a in enumerate(names):
+            for b in names[i + 1:]:
+                differing = sum(1 for p, q in zip(pictures[a].px, pictures[b].px) if p != q)
+                self.assertGreater(differing, 200, (a, b))
+        # Same mesh => same silhouette. The livery does not move the outline.
+        self.assertEqual(pictures["TESTCAR"].mask, pictures["COUPE"].mask)
+        self.assertEqual(pictures["PICKUP"].mask, pictures["FLATBED"].mask)
+        flat = flat_box_pixels(192, 128, next(v["colour"] for v in vehicles if v["name"] == "TESTCAR"))
+        self.assertGreater(sum(1 for p, q in zip(pictures["TESTCAR"].px, flat) if p != q), 1000)
 
     def test_older_vehicles_match_style_quality(self):
         """PICKUP / OFFROAD / LORRY menu art is asymmetric and detailed like
@@ -164,6 +183,56 @@ class VehicleStyleTests(unittest.TestCase):
             art = carart.car_picture(192, 128, st["paint"], name)
             self.assertGreater(carart.silhouette_asymmetry(art), 4.0, name)
             self.assertGreater(len(set(art.px)), 400, name)
+
+    def test_side_view_follows_flap_parts(self):
+        """The intact menu silhouette is the race mesh seen from the right.
+
+        The highest pixel in the peak column is the mesh roof (roof bars
+        count). The bonnet, deck lid, upright hatch or tailgate sets the
+        outline height on its own column, so a deck lid stays lower than the
+        roof and an upright rear panel stays tall. Wheel centres sit on the
+        tyres and the tyre does not extend below the ground line.
+        """
+        def top_at(art, x):
+            x = int(x)
+            for y in range(art.height):
+                if art.mask[y * art.width + x]:
+                    return y
+            return None
+
+        for spec in make_boot_data.VEHICLES:
+            art = carart.car_picture(
+                192, 128, spec["menu_paint"], spec["menu_style"],
+                livery=spec.get("menu_livery", 0), spec=spec)
+            mark = carart.side_landmarks(spec)
+            self.assertEqual(top_at(art, mark["peak_x"]), mark["roof_y"], spec["name"])
+            self.assertFalse(any(art.mask[(mark["roof_y"] - 1) * 192 + x] for x in range(192)), spec["name"])
+            for part in ("bonnet", "rear", "cargo"):
+                rect = mark[part]
+                if rect is None:
+                    continue
+                x = (rect[0] + rect[2]) // 2
+                y = (rect[1] + rect[3]) // 2
+                self.assertEqual(top_at(art, x), rect[1], (spec["name"], part))
+                self.assertTrue(art.mask[y * 192 + x], (spec["name"], part))
+            dx0, dy0, dx1, dy1 = mark["door"]
+            self.assertTrue(art.mask[((dy0 + dy1) // 2) * 192 + (dx0 + dx1) // 2], spec["name"])
+            for cx, cy, radius in mark["wheels"]:
+                self.assertTrue(art.mask[int(cy) * 192 + int(cx)], spec["name"])
+                below = int(round(cy + radius)) + 2
+                self.assertLess(below, 128, spec["name"])
+                self.assertFalse(art.mask[below * 192 + int(cx)], spec["name"])
+            if spec["kind"] != "lorry":
+                self.assertIsNotNone(mark["bonnet"], spec["name"])
+                self.assertIsNotNone(mark["rear"], spec["name"])
+                # The nose panel is lower than the cabin roof.
+                self.assertGreater(mark["bonnet"][1], mark["roof_y"] + 2, spec["name"])
+            else:
+                self.assertIsNone(mark["bonnet"], spec["name"])
+                self.assertIsNotNone(mark["cargo"], spec["name"])
+                # The cargo box is the tallest part; the cab door is lower.
+                self.assertEqual(mark["cargo"][1], mark["roof_y"], spec["name"])
+                self.assertGreater(mark["door"][1], mark["roof_y"] + 2, spec["name"])
 
 
 class CrushSettingsTests(unittest.TestCase):

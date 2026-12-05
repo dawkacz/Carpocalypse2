@@ -6,21 +6,20 @@ original game's art.
 
 ``car_picture_pixels`` is the side view the front end shows for each car
 (MenuSetCarImage in interface.c). There are five vehicle styles in ``STYLES``
-(a coupe, a hatchback, a pickup, an off-roader and a lorry). Each is a
-two-door body with one long door, a different nose from its tail, and a
-livery in ``PAINTS``, so the cars can be told apart in the Change Car and
-main menus.
+(coupe, hatchback, pickup, off-roader, lorry). Each outline is the
+orthographic right-side elevation of that stem's race mesh, so the bonnet,
+doors, trunk or tailgate, glass, bumpers and wheels sit where the 3D parts
+sit. ``TESTCAR`` uses the coupe style because it shares that deck-lid mesh.
+A livery band can be drawn inside the silhouette so two stems that share a
+mesh still differ on the menu; the band does not change the outline.
 
 The same drawing code can also show a crash: ``damage="ajar"`` swings the door
 open and ``damage="detached"`` removes it, drops it on the ground and exposes
 the interior (seat, steering wheel, dash) through the empty doorway. The game
-only ever shows the intact picture; the crashed states are previews of what a
-real car model with door flaps should look like (``python3 carart.py out.png``
-writes a contact sheet). The pictures are flat 2D menu stand-ins. In-race, car, pickup and off-road
-stems also have bonnet, trunk or tailgate and side-door actors
-(``vehicles/parts.py``). The lorry's cargo box and barn doors are separate
-actors (``vehicles/lorry_cargo.py``).
-``TESTCAR``'s menu picture is still the flat box drawing. See ``README.md``
+only ever shows the intact picture; the crashed states are previews
+(``python3 carart.py out.png`` writes a contact sheet). The lorry has no
+separate cab-door actor; the preview cuts a door into the cab side, sized to
+the side glass, so those states still have an opening. See ``README.md``
 ("Test vehicles: menu art and crush").
 """
 
@@ -194,7 +193,8 @@ def _glass_shader(top, bottom):
 def _wheel(a, cx, cy, r=15):
     """Tyre of radius ``r`` with a tread ring, a bright rim and five spokes."""
     k = r / 15.0
-    a.ellipse(cx, cy, r + 2, r + 2, (8, 8, 10))                 # arch shadow
+    # Soft contact shadow. Not part of the silhouette (the mesh has no arch).
+    a.ellipse(cx, cy, r + 2, r + 2, (8, 8, 10), solid=False)
     a.ellipse(cx, cy, r, r, TYRE)
     a.ellipse(cx, cy, r, r, lambda x, y: _mix(TYRE, (52, 52, 58), 0.5 + 0.5 * _noise(x, y, 7)), 0.55)
     a.ellipse(cx, cy, 11 * k, 11 * k, (40, 40, 46))             # sidewall
@@ -207,254 +207,345 @@ def _wheel(a, cx, cy, r=15):
     a.ellipse(cx, cy, 1.2, 1.2, (60, 64, 76))
 
 
-SILL = (112, 118, 132)
-SILL_HI = (176, 182, 196)
-CHROME = (214, 220, 232)
-SEAM = (30, 14, 16)
+SEAM = (24, 26, 32)
 CABIN_DARK = (34, 36, 44)
 CABIN_FLOOR = (14, 15, 20)
 SEAT = (74, 78, 92)
 DOOR_DAMAGE_STATES = ("intact", "ajar", "detached")
 
 
-def _fx_coupe(a, c):
-    """Coupe ends. Front: low, long and pointed, with a slim wedge headlight,
-    a low intake and a splitter. Rear: a high ducktail with a spoiler on struts,
-    a horizontal lamp bar, a twin exhaust and a dark diffuser."""
-    a.ellipse(174, 74, 10, 6, (255, 236, 150), 0.2, solid=False)
-    a.polygon([(165, 69), (181, 75), (167, 78)], (255, 240, 170))
-    a.line(166, 70, 180, 75, (255, 255, 235))
-    a.rect(176, 85, 187, 93, (14, 16, 20))
-    for gy in (87, 89, 91):
-        a.line(177, gy, 186, gy, (96, 102, 116))
-    a.rect(168, 96, 190, 98, (40, 42, 50))                      # splitter
-    a.line(108, 69, 140, 70, c[2], 0.8)                         # bonnet vent
-    a.line(108, 71, 138, 72, c[1], 0.4)
-    a.polygon([(4, 60), (34, 58), (35, 61), (9, 65)], c[2])     # spoiler blade
-    a.line(5, 60, 33, 58, c[1], 0.7)
-    a.rect(12, 62, 14, 66, (30, 30, 36))                        # struts
-    a.rect(26, 60, 28, 64, (30, 30, 36))
-    a.rect(8, 67, 14, 73, (255, 62, 56))                        # lamp bar
-    a.rect(8, 67, 14, 68, (255, 150, 140))
-    a.rect(8, 71, 14, 73, (140, 24, 28))
-    a.rect(6, 88, 14, 98, (30, 32, 38))                         # diffuser
-    for gx in (7, 9, 11):
-        a.line(gx, 90, gx, 97, (70, 74, 86))
-    a.ellipse(6, 93, 2.5, 2.5, CHROME)
-    a.ellipse(6, 93, 1.2, 1.2, (20, 20, 24))
-    a.ellipse(50, 76, 4, 4, c[2], 0.9)                          # fuel flap
-    a.ellipse(50, 76, 3, 3, c[0], 0.9)
+# Side elevation of the race mesh onto the 192 x 128 menu card.
+# Model y is up and the nose is -z. Picture x grows toward the nose (right)
+# and picture y grows downward. Tyre contact (model y = 0) sits on GROUND_Y.
+GROUND_Y = 112
+TOP_Y = 8
+MARGIN_X = 6
+# Cab-door sill for the lorry preview, just above its chassis (y = 0.10).
+# The lorry mesh has no cab-door actor; this opening is menu-only and sits
+# inside the cab, so the intact silhouette is still the cab and the cargo box.
+LORRY_DOOR_SILL = 0.12
+
+# Style key -> (vehicle stem, default paint). The stem's mesh is the outline.
+# ``coupe`` is the deck-lid car shared by TESTCAR and COUPE, not a separate
+# sports-car shape.
+_STYLE_SOURCE = (
+    ("coupe", "COUPE", "red"),
+    ("hatchback", "HATCHBACK", "blue"),
+    ("pickup", "PICKUP", "yellow"),
+    ("offroad", "OFFROAD", "orange"),
+    ("lorry", "LORRY", "purple"),
+)
+_STYLE_STEM = {key: stem for key, stem, _paint in _STYLE_SOURCE}
 
 
-def _fx_hatchback(a, c):
-    """Hatchback ends. Front: short, blunt, with a round headlight and a small
-    low grille. Rear: a near-vertical hatch under a roof spoiler, a tall
-    vertical lamp and a plain black bumper."""
-    a.ellipse(177, 73, 11, 9, (255, 236, 150), 0.2, solid=False)
-    a.ellipse(177, 73, 6, 6, (255, 240, 170))
-    a.ellipse(177, 73, 3, 3, (255, 255, 240))
-    a.ellipse(177, 73, 6, 6, (170, 140, 70), 0.3)
-    a.rect(181, 83, 187, 91, (14, 16, 20))
-    a.line(181, 87, 186, 87, (96, 102, 116))
-    a.rect(172, 94, 189, 98, (30, 32, 38))
-    a.polygon([(18, 37), (36, 38), (34, 41), (22, 42)], c[2])   # roof spoiler
-    a.line(19, 37, 35, 38, c[1], 0.6)
-    a.rect(8, 68, 13, 84, (255, 62, 56))                        # tall lamp
-    a.rect(8, 68, 13, 70, (255, 150, 140))
-    a.rect(8, 80, 13, 84, (140, 24, 28))
-    a.rect(8, 74, 10, 77, (255, 190, 60))
-    a.rect(5, 86, 15, 98, (22, 24, 30))                         # rear bumper
-    a.rect(5, 86, 15, 88, (70, 74, 86))
-    a.line(14, 66, 26, 44, c[2], 0.8)                           # hatch edge
+def _role(material):
+    """Shade bucket for one BRender material name on the side elevation."""
+    name = material.upper()
+    if name.endswith("WINDOW.MAT") or name.endswith("GLASS.MAT"):
+        return "glass"
+    if name.endswith("LIGHTS.MAT"):
+        return "light"
+    if name.endswith("HUB.MAT"):
+        return "bumper"
+    if name.endswith("CARGO.MAT"):
+        return "cargo"
+    if name.endswith("BARN.MAT"):
+        return "barn"
+    if name.endswith("TYRE.MAT"):
+        return "dark"
+    return "body"
 
 
-def _fx_pickup(a, c):
-    """Pickup ends. Front: tall and square, with a slatted grille, round
-    headlight and a chrome bull bar. Rear: an open load bed with a dark inner
-    wall, a tailgate, a vertical lamp and a chrome step bumper."""
-    a.ellipse(176, 72, 9, 8, (255, 236, 150), 0.2, solid=False)
-    a.ellipse(176, 72, 5, 5, (255, 240, 170))
-    a.ellipse(176, 72, 2.5, 2.5, (255, 255, 240))
-    a.rect(178, 77, 187, 92, (14, 16, 20))
-    for gy in (79, 82, 85, 88, 91):
-        a.line(178, gy, 186, gy, CHROME)
-    a.rect(184, 74, 188, 96, (150, 156, 170))                   # bull bar
-    a.rect(184, 74, 185, 96, CHROME)
-    a.rect(170, 94, 190, 98, SILL)
-    a.polygon([(10, 60), (68, 60), (70, 64), (8, 64)], (30, 30, 34))   # bed wall
-    a.line(10, 60, 68, 60, (90, 94, 106))
-    a.line(12, 64, 12, 92, SEAM, 0.85)                          # tailgate
-    a.line(13, 64, 13, 92, (255, 255, 255), 0.18)
-    a.rect(8, 69, 12, 79, (255, 62, 56))                        # lamp
-    a.rect(8, 69, 12, 70, (255, 150, 140))
-    a.rect(3, 90, 17, 98, SILL)                                 # step bumper
-    a.rect(3, 90, 17, 92, SILL_HI)
-    a.rect(20, 74, 40, 76, c[2], 0.6)                           # bed-side press
-    a.line(20, 77, 40, 77, c[1], 0.45)
-    a.rect(48, 70, 52, 74, c[2], 0.8)                           # tie-down
+def _side_primitives(spec):
+    """Right-side boxes and tyre centres of ``spec``.
+
+    Each box is ``(mn, mx, role, suffix)`` in model units (y up, nose at -z).
+    Hinge posts (shorter than 1.2 cm on their longest side) and the left side
+    are left out: they would speckle the outline or draw the far door.
+    Tyres are ``(z, radius)`` for the +x wheel on each axle. The hub is
+    drawn with that wheel.
+    """
+    from vehicles.mesh import vehicle_mesh
+    from vehicles.parts import vehicle_parts
+
+    prefix = spec["name"].lower()
+    boxes, wheels = [], []
+    seen_z = set()
+    meshes = [("body", vehicle_mesh(spec))]
+    meshes.extend(vehicle_parts(spec).items())
+    for actor, mesh in meshes:
+        suffix = "body" if actor == "body" else actor[len(prefix):]
+        if suffix in ("doorl", "winl", "ldor"):
+            continue
+        for part in mesh.parts:
+            if part[0] == "box":
+                mn, mx, material = part[1], part[2], part[3]
+                if max(mx[i] - mn[i] for i in range(3)) < 0.012:
+                    continue
+                if mx[0] <= 0.0:
+                    continue
+                boxes.append((mn, mx, _role(material), suffix))
+            elif part[0] == "cylinder_x":
+                centre, radius, _half, material = part[1], part[2], part[3], part[4]
+                if centre[0] <= 0 or not material.upper().endswith("TYRE.MAT"):
+                    continue
+                key = round(centre[2], 5)
+                if key in seen_z:
+                    continue
+                seen_z.add(key)
+                wheels.append((centre[2], radius))
+    if not boxes or not wheels:
+        raise ValueError("%s side view is missing boxes or wheels" % spec["name"])
+    return boxes, wheels
 
 
-def _fx_offroad(a, c):
-    """Off-roader ends. Front: high square nose with a mesh grille, round
-    headlight, snorkel and a tube brush guard. Rear: a high tailgate with a
-    spare tyre, jerry can, tall lamp and a step bumper."""
-    a.ellipse(174, 66, 10, 9, (255, 236, 150), 0.22, solid=False)
-    a.ellipse(174, 66, 6, 6, (255, 240, 170))
-    a.ellipse(174, 66, 2.8, 2.8, (255, 255, 240))
-    a.rect(178, 72, 187, 90, (18, 20, 26))                      # mesh grille
-    for gy in range(74, 90, 3):
-        a.line(179, gy, 186, gy, (90, 96, 110))
-    for gx in (180, 183, 186):
-        a.line(gx, 73, gx, 89, (70, 76, 90))
-    a.rect(184, 62, 190, 96, (120, 126, 140))                   # brush guard
-    a.rect(184, 62, 185, 96, CHROME)
-    a.line(186, 64, 189, 70, CHROME)
-    a.line(186, 88, 189, 96, CHROME)
-    a.rect(168, 94, 190, 98, SILL)
-    a.rect(160, 28, 166, 62, (40, 44, 54))                      # snorkel
-    a.ellipse(163, 26, 5, 4, (50, 54, 66))
-    a.ellipse(163, 26, 3, 2.5, (20, 22, 28))
-    a.rect(70, 24, 130, 30, c[2])                               # roof rack rails
-    a.rect(72, 22, 76, 32, (30, 32, 40))
-    a.rect(124, 22, 128, 32, (30, 32, 40))
-    a.rect(80, 20, 118, 24, (36, 38, 46))                       # roof box
-    a.ellipse(22, 78, 14, 14, (18, 18, 22))                     # spare tyre
-    a.ellipse(22, 78, 10, 10, (42, 42, 48))
-    a.ellipse(22, 78, 4, 4, CHROME)
-    a.ellipse(22, 78, 1.5, 1.5, (30, 30, 36))
-    a.rect(36, 70, 48, 90, (48, 52, 40))                        # jerry can
-    a.rect(38, 68, 46, 72, (70, 74, 58))
-    a.rect(6, 58, 12, 78, (255, 62, 56))                        # tall lamp
-    a.rect(6, 58, 12, 60, (255, 150, 140))
-    a.rect(6, 72, 12, 78, (140, 24, 28))
-    a.rect(2, 90, 18, 98, SILL)                                 # step bumper
-    a.rect(2, 90, 18, 92, SILL_HI)
-    a.line(8, 48, 8, 56, c[2], 0.8)                             # rear wiper stub
+def _frame(spec):
+    """``(boxes, wheels, scale, X, Y)`` fitting ``spec`` into the menu card.
+
+    ``scale`` is pixels per model unit. ``X(z)`` and ``Y(y)`` map model
+    coordinates onto the picture.
+    """
+    boxes, wheels = _side_primitives(spec)
+    zs, ys = [], []
+    for mn, mx, _role_name, _suffix in boxes:
+        zs += [mn[2], mx[2]]
+        ys += [mn[1], mx[1]]
+    for z, radius in wheels:
+        zs += [z - radius, z + radius]
+        ys.append(2.0 * radius)
+    z_min, z_max = min(zs), max(zs)
+    y_max = max(max(ys), 1e-6)
+    scale = min((192 - 2 * MARGIN_X) / (z_max - z_min), (GROUND_Y - TOP_Y) / y_max)
+
+    def X(z):
+        return MARGIN_X + (z_max - z) * scale
+
+    def Y(y):
+        return GROUND_Y - y * scale
+
+    return boxes, wheels, scale, X, Y
 
 
-def _fx_lorry(a, c):
-    """Lorry ends. Front: tall cab-forward face with a wide grille, stacked
-    headlamps and a chrome bumper bar. Rear: a tall cargo box with barn doors,
-    a vertical lamp cluster and an underrun bar."""
-    a.ellipse(176, 58, 8, 6, (255, 236, 150), 0.2, solid=False)
-    a.ellipse(176, 58, 4.5, 3.5, (255, 240, 170))
-    a.ellipse(176, 68, 4.5, 3.5, (255, 220, 140))               # stacked lamps
-    a.ellipse(176, 58, 2, 1.6, (255, 255, 240))
-    a.ellipse(176, 68, 2, 1.6, (255, 240, 180))
-    a.rect(178, 74, 187, 94, (16, 18, 24))                      # wide grille
-    for gy in (76, 80, 84, 88, 92):
-        a.line(179, gy, 186, gy, CHROME)
-    a.rect(168, 94, 190, 99, SILL)
-    a.rect(184, 92, 190, 98, CHROME)                            # bumper bar
-    a.rect(8, 22, 96, 86, (236, 236, 240))                      # cargo box face
-    a.line(52, 24, 52, 84, (180, 180, 188))                     # barn-door split
-    a.line(10, 54, 94, 54, (180, 180, 188))
-    a.ellipse(40, 52, 2.5, 2.5, CHROME)                         # door handles
-    a.ellipse(64, 52, 2.5, 2.5, CHROME)
-    a.rect(8, 22, 96, 26, (200, 200, 208))                      # roof rail
-    a.rect(4, 48, 10, 72, (255, 62, 56))                        # lamp cluster
-    a.rect(4, 48, 10, 50, (255, 150, 140))
-    a.rect(4, 58, 10, 62, (255, 190, 60))
-    a.rect(4, 66, 10, 72, (140, 24, 28))
-    a.rect(2, 88, 20, 96, (40, 42, 50))                         # underrun bar
-    a.rect(2, 88, 20, 90, SILL_HI)
-    a.rect(100, 70, 108, 78, c[2], 0.7)                         # fuel tank
-    a.ellipse(104, 74, 5, 5, (30, 32, 38))
-    a.rect(110, 34, 118, 42, (255, 200, 60))                    # cab marker lamp
+def _irect(x_a, y_a, x_b, y_b):
+    """Integer picture rect ``(x0, y0, x1, y1)``, exclusive of the far edges.
+
+    A panel thinner than a pixel (the upright hatch, a tailgate) is kept at
+    one pixel so the part is still visible.
+    """
+    x0, x1 = int(round(min(x_a, x_b))), int(round(max(x_a, x_b)))
+    y0, y1 = int(round(min(y_a, y_b))), int(round(max(y_a, y_b)))
+    if x1 <= x0:
+        x1 = x0 + 1
+    if y1 <= y0:
+        y1 = y0 + 1
+    return x0, y0, x1, y1
 
 
-# Per-style geometry in the 192 x 128 picture, x to the right = front of the car.
-# door: the one door per side, hinged at its front (largest x) edge. window and
-# quarter: the door glass and the glass behind the door. Every polygon is a list
-# of (x, y). nose_dent: the area crumpled when the car is crashed.
-STYLES = {
-    "coupe": {
+def _model_rect(mn, mx, X, Y):
+    """Picture rect of one model box. The nose (-z) is to the right."""
+    return _irect(X(mn[2]), Y(mn[1]), X(mx[2]), Y(mx[1]))
+
+
+def _first_box(boxes, suffix):
+    """The first box recorded for ``suffix`` (the hinged panel, not extras)."""
+    for mn, mx, _role_name, suf in boxes:
+        if suf == suffix:
+            return mn, mx
+    return None
+
+
+def _union_rect(rects):
+    """Bounding rect of ``rects``, or None when the list is empty."""
+    if not rects:
+        return None
+    return (min(r[0] for r in rects), min(r[1] for r in rects),
+            max(r[2] for r in rects), max(r[3] for r in rects))
+
+
+def side_landmarks(spec):
+    """Pixel landmarks of ``spec``'s right-side elevation.
+
+    Rects are ``(x0, y0, x1, y1)`` with the far edges exclusive. ``wheels``
+    is ``(cx, cy, radius)`` per axle. ``roof_y`` and ``peak_x`` name a column
+    whose top pixel is the highest point of the mesh (a roof bar counts).
+    ``bonnet``, ``rear`` and ``cargo`` are those parts, or None. ``door`` is
+    the right-hand door panel, or, on a lorry, the cab panel under the side
+    glass. ``window`` is the right side glass.
+    """
+    boxes, wheels, scale, X, Y = _frame(spec)
+    rects = [_model_rect(mn, mx, X, Y) for mn, mx, _role_name, _suffix in boxes]
+    wheel_px = [(X(z), Y(radius), radius * scale) for z, radius in wheels]
+
+    def rect_for(suffix):
+        found = _first_box(boxes, suffix)
+        return _model_rect(found[0], found[1], X, Y) if found else None
+
+    door_box = _first_box(boxes, "doorr")
+    win_box = _first_box(boxes, "winr")
+    if win_box is None:
+        raise ValueError("%s has no right side window" % spec["name"])
+    if door_box:
+        door = _model_rect(door_box[0], door_box[1], X, Y)
+    else:
+        mn, mx = win_box
+        door = _model_rect((mn[0], LORRY_DOOR_SILL, mn[2]), (mx[0], mn[1], mx[2]), X, Y)
+    window = _model_rect(win_box[0], win_box[1], X, Y)
+    cargo = _union_rect([_model_rect(mn, mx, X, Y) for mn, mx, _r, suf in boxes if suf == "cargo"])
+    roof_y = min(r[1] for r in rects)
+    peak = rects[[r[1] for r in rects].index(roof_y)]
+    return {
+        "door": door,
+        "window": window,
+        "wheels": wheel_px,
+        "bonnet": rect_for("bonnet"),
+        "rear": rect_for("trunk") or rect_for("tailgate"),
+        "cargo": cargo,
+        "roof_y": roof_y,
+        "peak_x": (peak[0] + peak[2]) // 2,
+        "nose_x": max(r[2] for r in rects),
+        "tail_x": min(r[0] for r in rects),
+    }
+
+
+def _quad(rect):
+    """Rectangle ``rect`` as a four-point polygon, top edge first."""
+    x0, y0, x1, y1 = rect
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def _handle(door, window):
+    """A small handle on the lower part of the door, inboard of the nose edge."""
+    x0, y0, x1, y1 = door
+    hx1 = x1 - 3
+    hx0 = max(x0 + 2, hx1 - 10)
+    belt = window[3]
+    hy0 = min(y1 - 4, max(y0 + 2, belt + 1))
+    hy1 = min(y1 - 1, hy0 + 3)
+    if hx1 - hx0 < 4 or hy1 - hy0 < 2:
+        return (x0 + 2, y0 + 2, min(x1 - 1, x0 + 8), min(y1 - 1, y0 + 5))
+    return (hx0, hy0, hx1, hy1)
+
+
+def _style_dict(spec, paint):
+    """``STYLES`` entry whose polygons are ``spec``'s side elevation."""
+    mark = side_landmarks(spec)
+    wx0, wy0, wx1, wy1 = mark["window"]
+    nose = mark["nose_x"]
+    return {
         "doors": 1,
-        "paint": "red",
-        "body": [(8, 98), (8, 74), (11, 66), (30, 62), (70, 64), (146, 66), (172, 70),
-                 (183, 78), (187, 86), (187, 98)],
-        "cabin": [(34, 63), (84, 41), (120, 41), (150, 67), (60, 67)],
-        "door": [(80, 66), (143, 66), (147, 92), (80, 92)],
-        "window": [(80, 64), (90, 44), (118, 44), (142, 64)],
-        "quarter": [[(56, 63), (76, 48), (86, 43), (79, 63)]],
-        "handle": (86, 70, 98, 72),
-        "mirror": [(139, 57), (149, 56), (150, 62), (141, 64)],
-        "wheels": [(44, 98, 15), (146, 98, 15)],
-        "roof": [(84, 41), (120, 41)],
-        "windscreen": [(120, 44), (141, 64)],
-        "nose_dent": [(166, 69), (183, 77), (187, 90), (186, 98), (175, 98), (171, 86)],
-        "ends": _fx_coupe,
-    },
-    "hatchback": {
-        "doors": 1,
-        "paint": "blue",
-        "body": [(8, 98), (8, 70), (11, 66), (60, 66), (146, 67), (170, 69), (182, 76),
-                 (187, 84), (187, 98)],
-        "cabin": [(11, 67), (26, 41), (110, 41), (143, 67)],
-        "door": [(70, 66), (140, 66), (143, 92), (70, 92)],
-        "window": [(72, 64), (79, 44), (110, 44), (137, 64)],
-        "quarter": [[(18, 64), (28, 44), (66, 44), (68, 64)]],
-        "handle": (76, 70, 86, 72),
-        "mirror": [(137, 57), (146, 56), (147, 62), (139, 64)],
-        "wheels": [(40, 98, 14), (148, 98, 14)],
-        "roof": [(26, 41), (110, 41)],
-        "windscreen": [(110, 44), (137, 64)],
-        "nose_dent": [(164, 68), (182, 76), (187, 88), (186, 98), (174, 98), (170, 84)],
-        "ends": _fx_hatchback,
-    },
-    "pickup": {
-        "doors": 1,
-        "paint": "yellow",
-        "body": [(8, 98), (8, 64), (70, 64), (138, 66), (172, 68), (184, 74), (187, 84), (187, 98)],
-        "cabin": [(70, 66), (80, 42), (120, 42), (139, 66)],
-        "door": [(86, 66), (138, 66), (140, 92), (86, 92)],
-        "window": [(88, 64), (90, 45), (118, 45), (134, 64)],
-        "quarter": [[(72, 64), (80, 45), (86, 45), (86, 64)]],
-        "handle": (92, 70, 102, 72),
-        "mirror": [(136, 58), (146, 57), (147, 63), (138, 65)],
-        "wheels": [(44, 98, 16), (148, 98, 16)],
-        "roof": [(80, 42), (120, 42)],
-        "windscreen": [(120, 45), (134, 64)],
-        "nose_dent": [(166, 68), (184, 74), (187, 90), (186, 98), (174, 98), (170, 84)],
-        "ends": _fx_pickup,
-    },
-    # Tall 4x4: high ride, short overhangs, cabin over the middle, chunky tyres.
-    "offroad": {
-        "doors": 1,
-        "paint": "orange",
-        "body": [(8, 98), (8, 58), (14, 52), (60, 50), (150, 52), (172, 56), (184, 64),
-                 (188, 76), (188, 98)],
-        "cabin": [(58, 52), (68, 28), (128, 28), (148, 54)],
-        "door": [(78, 52), (142, 52), (144, 90), (78, 90)],
-        "window": [(80, 50), (86, 32), (124, 32), (138, 50)],
-        "quarter": [[(60, 50), (68, 32), (78, 32), (78, 50)]],
-        "handle": (86, 56, 98, 58),
-        "mirror": [(140, 44), (150, 43), (151, 50), (142, 52)],
-        "wheels": [(40, 98, 18), (150, 98, 18)],
-        "roof": [(68, 28), (128, 28)],
-        "windscreen": [(128, 32), (138, 50)],
-        "nose_dent": [(164, 56), (184, 64), (188, 86), (186, 98), (172, 98), (168, 78)],
-        "ends": _fx_offroad,
-    },
-    # Cab-forward box lorry: short tall cab at the nose, long cargo body aft.
-    "lorry": {
-        "doors": 1,
-        "paint": "purple",
-        "body": [(6, 98), (6, 86), (8, 22), (96, 22), (98, 48), (118, 48), (130, 30),
-                 (168, 30), (182, 42), (188, 58), (188, 98)],
-        "cabin": [(118, 48), (130, 30), (168, 30), (180, 50), (118, 70)],
-        "door": [(122, 48), (172, 48), (174, 90), (122, 90)],
-        "window": [(124, 46), (132, 34), (164, 34), (170, 46)],
+        "paint": paint,
+        "door": _quad(mark["door"]),
+        "window": _quad(mark["window"]),
         "quarter": [],
-        "handle": (128, 54, 140, 56),
-        "mirror": [(170, 40), (182, 38), (184, 48), (172, 50)],
-        "wheels": [(34, 98, 14), (78, 98, 14), (156, 98, 14)],
-        "roof": [(130, 30), (168, 30)],
-        "windscreen": [(164, 34), (170, 46)],
-        "nose_dent": [(168, 42), (182, 50), (188, 70), (186, 98), (174, 98), (170, 78)],
-        "ends": _fx_lorry,
-    },
-}
+        # The side glass is on the one door. The back window is a thin rear
+        # face, not a second door, so there is no quarter light behind it.
+        "handle": _handle(mark["door"], mark["window"]),
+        "wheels": [(cx, cy, r) for cx, cy, r in mark["wheels"]],
+        "windscreen": [(wx0, wy0), (wx1, wy1)],
+        "nose_dent": [(nose - 18, wy0), (nose - 2, wy0 + 6),
+                      (nose - 2, min(108, wy1 + 18)), (nose - 14, min(112, wy1 + 26))],
+        "bonnet": mark["bonnet"],
+        "rear": mark["rear"],
+        "landmarks": mark,
+    }
+
+
+def _spec_for_style(style):
+    """The vehicle spec whose mesh defines ``style``."""
+    from vehicles.specs import VEHICLES
+    stem = _STYLE_STEM[style]
+    for spec in VEHICLES:
+        if spec["name"] == stem:
+            return spec
+    raise KeyError(style)
+
+
+def _build_styles():
+    """The five menu styles, one per distinct race-mesh silhouette."""
+    return {key: _style_dict(_spec_for_style(key), paint) for key, _stem, paint in _STYLE_SOURCE}
+
+
+STYLES = _build_styles()
+
+
+def _shaders(colours, top, bottom):
+    """Role name -> shader, in the picture's vertical span."""
+    cargo = ((244, 244, 244), (255, 255, 255), (176, 176, 184))
+    barn = ((216, 216, 224), (244, 244, 250), (140, 140, 152))
+
+    def light(x, y):
+        wobble = _noise(x, y, 4) * 8
+        return (255, 228 + wobble, 150 + wobble)
+
+    def bumper(x, y):
+        wobble = _noise(x, y, 5) * 6
+        return (198 + wobble, 204 + wobble, 216 + wobble)
+
+    def dark(x, y):
+        wobble = _noise(x, y, 6) * 4
+        return (28 + wobble, 30 + wobble, 36 + wobble)
+
+    return {
+        "body": _paint_shader(colours, top, bottom, 1),
+        "glass": _glass_shader(top, min(bottom, top + 36)),
+        "light": light,
+        "bumper": bumper,
+        "cargo": _paint_shader(cargo, top, bottom, 2),
+        "barn": _paint_shader(barn, top, bottom, 3),
+        "dark": dark,
+    }
+
+
+def _fill_rect(a, rect, paint, depth, zbuf):
+    """Paint ``rect`` where ``depth`` (model x of the right face) is nearest."""
+    x0, y0, x1, y1 = rect
+    for y in range(max(0, y0), min(a.height, y1)):
+        row = y * a.width
+        for x in range(max(0, x0), min(a.width, x1)):
+            i = row + x
+            if depth >= zbuf[i]:
+                zbuf[i] = depth
+                a._put(x, y, paint(x, y) if callable(paint) else paint)
+
+
+def _raster(a, spec, shaders, skip):
+    """Draw ``spec``'s boxes. ``skip`` is a set of part suffixes to leave out
+    (the open door and its glass)."""
+    boxes, _wheels, _scale, X, Y = _frame(spec)
+    zbuf = [-1e9] * (a.width * a.height)
+    for mn, mx, role, suffix in boxes:
+        if suffix in skip:
+            continue
+        _fill_rect(a, _model_rect(mn, mx, X, Y), shaders[role], mx[0], zbuf)
+
+
+def _seam(a, rect):
+    """One-pixel panel edge. ``solid=False`` so a seam cannot grow the silhouette."""
+    if not rect:
+        return
+    x0, y0, x1, y1 = rect
+    a.line(x0, y0, x1 - 1, y0, SEAM, 0.9, solid=False)
+    a.line(x0, y1 - 1, x1 - 1, y1 - 1, SEAM, 0.9, solid=False)
+    a.line(x0, y0, x0, y1 - 1, SEAM, 0.9, solid=False)
+    a.line(x1 - 1, y0, x1 - 1, y1 - 1, SEAM, 0.9, solid=False)
+
+
+def _draw_livery(a, door, livery, colours):
+    """Shoulder band inside the door. Livery 0 draws nothing.
+
+    Clipped to the silhouette, so TESTCAR and COUPE (one mesh, one paint)
+    can be told apart on the menu without a different outline.
+    """
+    if not livery:
+        return
+    x0, y0, x1, y1 = door
+    span = max(1, y1 - y0)
+    band0 = y0 + max(2, span // 5)
+    band1 = min(y1 - 1, band0 + max(4, span // 3))
+    held = a.clip
+    a.clip = list(a.mask)
+    a.rect(x0 + 2, band0, max(x0 + 3, x1 - 2), band1, colours[1])
+    a.clip = held
 
 
 def _bbox(points):
@@ -543,28 +634,31 @@ def _draw_door(a, style, polys, body_shader, glass, colours, handle=True):
         a.rect(hx0, hy0, hx1, hy1, (232, 236, 244))
 
 
-def car_picture_pixels(width, height, paint="red", style="coupe", damage="intact"):
+def car_picture_pixels(width, height, paint="red", style="coupe", damage="intact", livery=0, spec=None):
     """RGB pixels (row-major list of (r, g, b)) of ``car_picture``."""
-    return car_picture(width, height, paint, style, damage).px
+    return car_picture(width, height, paint, style, damage, livery, spec).px
 
 
-def car_picture(width, height, paint="red", style="coupe", damage="intact"):
-    """The ``Art`` for the car picture (its ``mask`` is the car's silhouette): a two-door side view of vehicle ``style``
-    (a key of ``STYLES``) in the livery ``paint`` (a key of ``PAINTS``). It has
-    shaded and grained bodywork, glass with reflections, one long door with a
-    handle and mirror, a nose that differs from the tail, lights with a glow,
-    wheel arches and detailed wheels, over a soft floor shadow, with a darkened
-    outline. Drawn for 192 x 128 (the 3x2 grid of 64x64 tiles); other sizes are
-    not scaled.
+def car_picture(width, height, paint="red", style="coupe", damage="intact", livery=0, spec=None):
+    """The ``Art`` for the car picture. Its ``mask`` is the car's silhouette.
+
+    The silhouette is the orthographic right-side view of ``spec`` (or of the
+    stem that defines ``style``): body, flap panels, glass, bumpers, lights,
+    cargo and wheels, scaled onto the 192 x 128 card with the nose to the
+    right. Shading, glass streaks and wheel spokes are procedural. Other
+    sizes are not scaled.
 
     ``damage`` is one of ``DOOR_DAMAGE_STATES``: "intact"; "ajar", the door
     swung open about its front hinge with the interior showing behind it; or
-    "detached", the door torn off and lying on the ground with the whole
-    doorway open to the interior. Both crashed states also have a crumpled nose
-    and a cracked windscreen."""
+    "detached", the door torn off and lying on the ground. Both crashed
+    states also have a crumpled nose and a cracked side window. ``livery``
+    1 paints a shoulder band inside the door and does not change the mask.
+    """
     if damage not in DOOR_DAMAGE_STATES:
         raise ValueError("damage must be one of %r" % (DOOR_DAMAGE_STATES,))
-    st = STYLES[style]
+    if spec is None:
+        spec = _spec_for_style(style)
+    st = _style_dict(spec, paint)
     colours = PAINTS[paint]
     a = Art(width, height)
     a.gradient((50, 60, 86), (20, 26, 40))
@@ -573,24 +667,14 @@ def car_picture(width, height, paint="red", style="coupe", damage="intact"):
     for rx, ry, al in ((92, 9, 0.18), (84, 7, 0.22), (74, 5, 0.3)):
         a.ellipse(96, 110, rx, ry, (4, 5, 8), al, solid=False)
 
-    body = _paint_shader(colours, 38, 98, 1)
-    glass = _glass_shader(41, 63)
-    crashed = damage != "intact"
-    a.polygon(st["body"], body)
-    a.polygon(st["cabin"], body)
-    a.rect(24, 92, 172, 98, lambda x, y: _mix(colours[2], (10, 10, 14), 0.4))   # sill
-    for quarter in st["quarter"]:
-        a.polygon(quarter, glass)
-    a.line(st["roof"][0][0] + 1, st["roof"][0][1] - 1, st["roof"][1][0], st["roof"][1][1] - 1,
-           (255, 255, 255), 0.4)
-    st["ends"](a, colours)
-    # The quarter-panel seam behind the door and the character lines.
-    dx0, dy0, dx1, dy1 = _bbox(st["door"])
-    a.line(dx0, 79, dx0 - 24, 79, colours[1], 0.5)
-    a.line(dx0 + 10, 80, dx1 - 8, 80, colours[1], 0.5)
-
+    mark = st["landmarks"]
+    shaders = _shaders(colours, mark["roof_y"], GROUND_Y - 6)
+    skip = set() if damage == "intact" else {"doorr", "winr"}
+    _raster(a, spec, shaders, skip)
+    body, glass = shaders["body"], shaders["glass"]
     door_polys = (st["door"], st["window"])
-    door_len = dx1 - dx0
+    dx0, dy0, dx1, dy1 = _bbox(st["door"])
+    door_len = max(1.0, dx1 - dx0)
     if damage == "intact":
         _draw_door(a, st, door_polys, body, glass, colours)
     else:
@@ -603,17 +687,19 @@ def car_picture(width, height, paint="red", style="coupe", damage="intact"):
             _draw_door(a, st, swung, body, glass, colours, handle=False)
             a.line(swung[0][0][0], swung[0][0][1] + 2, swung[0][3][0], swung[0][3][1] - 2,
                    (255, 255, 255), 0.25)
-    # Mirror sits on the door in the intact and ajar states.
-    if damage != "detached":
-        a.polygon(st["mirror"], colours[2])
-        a.line(st["mirror"][0][0], st["mirror"][0][1], st["mirror"][1][0], st["mirror"][1][1],
-               colours[1], 0.6)
-
+    # Panel edges of the flap parts, drawn inside the mesh outline.
+    _seam(a, mark["bonnet"])
+    _seam(a, mark["rear"])
+    _seam(a, mark["window"])
     for cx, cy, r in st["wheels"]:
         _wheel(a, cx, cy, r)
-
-    if crashed:
+    if damage == "intact":
+        _draw_livery(a, mark["door"], livery, colours)
+    if damage != "intact":
+        held = a.clip
+        a.clip = list(a.mask)
         _draw_crash(a, st, colours)
+        a.clip = held
     if damage == "detached":
         box = _bbox(door_polys[0] + door_polys[1])
         lying = tuple(_lay_flat(p, box, 3, 114, 58) for p in door_polys)
@@ -624,7 +710,6 @@ def car_picture(width, height, paint="red", style="coupe", damage="intact"):
         for i in range(n):
             (x0, y0), (x1, y1) = lying[0][i], lying[0][(i + 1) % n]
             a.line(x0, y0, x1, y1, SEAM, 0.7)
-        a.polygon(_lay_flat(st["mirror"], box, 3, 114, 58), colours[2])
 
     a.outline((6, 8, 14), OUTLINE_STRENGTH)
     return a
