@@ -203,8 +203,8 @@ class GameplayStaysInside(unittest.TestCase):
         self.assertEqual(m.track_ground_material(27.5, 3.5, int((27.5 + h) * 2), int((3.5 + h) * 2)), "FOREST.MAT")
         self.assertIn(m.track_ground_material(5.5, 5.5, int((5.5 + h) * 2), int((5.5 + h) * 2)),
                       ("GRASS.MAT", "GRASS2.MAT"))
-        # Start straight of the richer track (centre line x = -20).
-        self.assertEqual(m.track_ground_material(-20.0, 8.0, int((-20.0 + h) * 2), int((8.0 + h) * 2)), "ROAD.MAT")
+        # Start straight of the v2 track (centre line x = -22).
+        self.assertEqual(m.track_ground_material(-22.0, 8.0, int((-22.0 + h) * 2), int((8.0 + h) * 2)), "ROAD.MAT")
 
     def test_peds_only_spawn_on_open_grass(self):
         """Peds spawn on GRASS2.MAT: no tile in the woods or under the mountains may be one."""
