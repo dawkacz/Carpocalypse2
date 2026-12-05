@@ -248,12 +248,17 @@ Things worth knowing when extending it:
   so transparent pixels are exactly 0). An RGB565 image there turns into stripes of wrong colours.
   - The rev dial (`rev1..13.tif`, 128x128, top left) is also the speedometer: `DoInstruments` paints
     the speedo digits and the gear into it, so their positions in the cockpit file are dial pixels.
-    The digit cells are opaque, because the dial texture is reused every frame.
-  - The damage diagram (`greytop5.tif`, 64x128, top right) gets one `DAMAGE.PIX` light per unit, at
-    the positions in the cockpit file.
+    The digit cells are opaque, because the dial texture is reused every frame. Segments, rim ticks
+    and centred digit glyphs are drawn for readability at 640x480; `python3 hud.py out.png` writes a
+    contact sheet of the main pieces.
+  - The damage diagram (`greytop5.tif`, 64x128, top right) is a top-down car silhouette whose wheel /
+    brake pads sit on the cockpit damage-light positions; `DAMAGE.PIX` lights paint over them.
   - The APO meters (`powerbar.tif` plus icon and block images) are drawn by `DoTestPowerHeadup`.
   - HUD text slots (`HEADUP.TXT`) start below the dial. `TEXT.TXT` holds readable labels for the
-    strings a race shows (`MISC_STRINGS`); the rest stay `TEXT <n>`.
+    strings a race shows (`MISC_STRINGS`); the rest stay `TEXT <n>`. Opponent mood lines live in
+    `STATUS.TXT` (`MOOD_MESSAGES`, one block per `tOpponent_Status` 0..8) with clear racing labels
+    such as `HUNTING YOU` / `FROZEN` / `WASTED`; `%` / `&` expand to the HE/SHE and HIM/HER misc
+    strings (indices 256..259).
 - **Minimap.** `MapOverlay` copies a window around the player out of the track's map image, using
   the map matrix in the track file, and blanks it when the player is off the image. So the map
   image (`TESTMAP`, 640x480) covers the whole track at `MAP_SCALE` pixels per unit. Its screen

@@ -276,30 +276,70 @@ def gen_keymaps(t):
 
 # Readable TEXT.TXT lines for the strings a race shows, in our own words,
 # by the index the engine asks for (the eMiscString_* names in
-# carpocalypse2_types.h, and the opponent status labels DoOpponentStatusHeadup
-# reads directly). The rest stay "TEXT <n>". None has a format specifier:
-# where the engine passes extra sprintf arguments they are simply unused.
+# carpocalypse2_types.h). Opponent mood lines live in STATUS.TXT
+# (gen_status_messages); DoOpponentStatusHeadup also substitutes % / & with
+# the pronouns at 256..259. The rest stay "TEXT <n>". None has a format
+# specifier: where the engine passes extra sprintf arguments they are unused.
 MISC_STRINGS = {
     1: "TIMER FROZEN", 2: "MINI MAP ON", 3: "MINI MAP OFF", 4: "FREE REPAIR",
     5: "REPAIR COST:", 7: "RECOVERY COST:", 10: "ALL OPPONENTS WRECKED",
     12: "CREDITS", 13: "CREDIT", 14: "LOST", 16: "CR", 17: "CR LOST",
-    18: "PEDS", 19: "WRECKED", 20: "LAP", 21: "CP",
+    18: "KILLS", 19: "WASTED", 20: "LAP", 21: "CP",
     22: "FINISH BONUS:", 23: "TIME BONUS:", 37: "NO REPLAY HERE",
-    41: "INSTANT REPAIR", 42: "LAST LAP", 43: "WRONG CHECKPOINT", 44: "NAUGHTY",
-    45: "FINE", 47: "CR", 48: "FREE RECOVERY", 96: "NOT ENOUGH CREDITS TO RECOVER",
-    97: "RECOVERING IN", 98: "SECOND", 99: "SECONDS", 108: "SKY ON", 109: "SKY OFF",
+    41: "INSTANT REPAIR", 42: "FINAL LAP", 43: "WRONG CHECKPOINT", 44: "BAD BOY",
+    45: "FINE", 47: "CR", 48: "FREE RECOVERY",
+    58: "HAS JOINED", 59: "DRIVEN TO DESTRUCTION", 60: "CAR CRUSHER",
+    61: "SMASHY THINGS", 62: "CHECKPOINT STAMPEDE", 63: "SUDDEN DEATH",
+    64: "LAP ME", 65: "CURSE OF THE VAMPIRE", 66: "FOX AND HOUNDS",
+    68: "STARTING", 69: "READY", 70: "PLAYING", 71: "CLOSED", 72: "OPEN",
+    77: "UNKNOWN", 78: "READY", 79: "LOADING", 80: "IN WRECKS GALLERY",
+    81: "IN RACE SUMMARY", 82: "NOT RESPONDING", 83: "RACING",
+    84: "IN MAIN MENU", 85: "RECOVERING", 86: "IN ACTION REPLAY",
+    87: "HOST ABANDONED RACE", 88: "HOST",
+    96: "NOT ENOUGH CREDITS TO RECOVER",
+    97: "RECOVERING IN", 98: "SECOND", 99: "SECONDS",
+    100: "TRACK APPEARS VERY QUICKLY", 101: "TRACK APPEARS QUITE QUICKLY",
+    102: "TRACK APPEARS QUITE LATE", 103: "TRACK APPEARS VERY LATE",
+    108: "SKY ON", 109: "SKY OFF",
     110: "NO SKY ON THIS TRACK", 111: "FOG ON", 112: "FOG OFF", 113: "NO FOG ON THIS TRACK",
     114: "VIEW DISTANCE UP", 115: "VIEW DISTANCE DOWN", 116: "FEWEST SOUNDS",
     117: "SOME SOUNDS", 118: "ALL SOUNDS", 119: "CAR DETAIL CHANGED",
-    120: "ACCESSORIES ON", 121: "ACCESSORIES OFF", 125: "RECOVERY CANCELLED",
-    175: "ARMOUR UP", 176: "POWER UP", 177: "OFFENCE UP",
+    120: "ACCESSORIES ON", 121: "ACCESSORIES OFF",
+    124: "NET GAMES ALWAYS ACCESSORIZED", 125: "RECOVERY CANCELLED",
+    139: "TASK SWITCHED",
+    174: "ALREADY AT MAX - NEED MORE SLOTS",
+    175: "ARMOUR UPGRADED", 176: "POWER UPGRADED", 177: "OFFENCE UPGRADED",
+    179: "CANNOT AFFORD IT",
     246: "OPPONENT", 247: "PLAYER", 248: "HEALTH", 249: "STATE", 250: "NO TARGET",
     251: "LOCKED ON", 252: "LOCK OFF", 253: "LOCKED", 254: "CHECKPOINT FINDER OFF",
-    255: "CHECKPOINT FINDER ON", 262: "STANDARD CAMERA", 263: "PANNING CAMERA",
+    255: "CHECKPOINT FINDER ON",
+    # Pronouns for STATUS.TXT mood lines (% -> 256/257, & -> 258/259).
+    256: "HE", 257: "SHE", 258: "HIM", 259: "HER",
+    262: "STANDARD CAMERA", 263: "PANNING CAMERA",
     264: "ACTION CAMERA", 265: "MANUAL CAMERA", 266: "RIGID CAMERA", 267: "PED CAMERA",
     268: "DRONE CAMERA", 269: "REVERSE CAMERA", 270: "COCKPIT CAMERA", 271: "CAMERA",
-    274: "PEDS CALMED DOWN", 276: "TARGETS", 286: "PRESS RETURN TO GIVE UP",
+    274: "PEDS CALMED DOWN", 276: "TARGETS",
+    277: "INITIALISING MOVIE", 279: "RECORDING MOVIE", 280: "PLEASE WAIT",
+    282: "POST PROCESSING", 284: "MOVIE ERROR", 285: "ABORTING",
+    286: "PRESS RETURN TO GIVE UP",
     287: "HUD OFF", 288: "SMALL HUD", 289: "FULL HUD", 290: "GAME SAVED",
+    291: "DREAM ON", 292: "ALREADY HAVE IT",
+}
+
+# Opponent status lines for DATA/STATUS.TXT, indexed by tOpponent_Status
+# (carpocalypse2_types.h / GetOpponentStatus). Each mood has a few short
+# variants; DoOpponentStatusHeadup picks one at random. "%" / "&" expand to
+# the HE/SHE and HIM/HER misc strings above.
+MOOD_MESSAGES = {
+    0: ("RACING", "HEADING FOR THE LINE", "% IS RACING"),          # Racing
+    1: ("HUNTING YOU", "COMING FOR YOU", "% IS AFTER YOU"),        # Trying_to_kill_you
+    2: ("FLEEING", "RUNNING AWAY", "% IS RUNNING"),                # Running_away
+    3: ("CLOSING IN", "HEADING YOUR WAY", "% IS APPROACHING"),     # Trying_to_get_to_you
+    4: ("FROZEN", "HELD FAST", "% IS FROZEN"),                     # Frozen
+    5: ("CONFUSED", "LOST", "% IS LOST"),                          # Confused
+    6: ("ON THE GRID", "WAITING TO START"),                        # On_grid
+    7: ("STUNNED", "DAZED", "% IS STUNNED"),                       # Stunned
+    8: ("WASTED", "WRECKED", "% IS WASTED"),                       # Wasted
 }
 
 
@@ -533,10 +573,16 @@ def gen_registry(t):
 
 def gen_status_messages(t):
     """DATA/STATUS.TXT: ReadMoodMessages (graphics3.c) reads, for each of
-    the 9 opponent moods, a message count followed by that many lines."""
+    the 9 opponent moods (tOpponent_Status 0..8), a message count followed
+    by that many lines. Labels match GetOpponentStatus so the oppobar HUD
+    reads clearly without retail copy."""
     lines = []
+    assert len(MOOD_MESSAGES) == 9
     for mood in range(9):
-        lines += [v(1, "mood %d: number of messages" % mood), "MOOD %d" % mood]
+        msgs = MOOD_MESSAGES[mood]
+        assert 1 <= len(msgs) <= 10
+        lines.append(v(len(msgs), "mood %d: number of messages" % mood))
+        lines.extend(msgs)
     t.text("STATUS.TXT", lines)
 
 
@@ -588,7 +634,11 @@ def gen_scrollers(t):
     """DATA/SCROLLERS.TXT: InitHeadups (displays.c) reads a count of
     head-up scrolling messages, then 'font1 font2 text' per line, with '_'
     standing for a space in the text."""
-    t.text("SCROLLERS.TXT", [v(1, "number of head-up scrolling messages"), "0 0 TEST_MESSAGE"])
+    t.text("SCROLLERS.TXT", [
+        v(2, "number of head-up scrolling messages"),
+        "0 0 SMOKE_DATA_READY",
+        "0 0 RACE_HUD_ONLINE",
+    ])
 
 
 def gen_powerups(t):
