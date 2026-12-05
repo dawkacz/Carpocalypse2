@@ -431,22 +431,24 @@ void SDL3TouchApplyKeys(int* pKeys, int pMark) {
 /*
  * Race pad overlay graphics (16-bit CPU buffer / GPU overlay).
  *
- * The compositor treats magenta BR_COLOUR_565(31,0,31) as transparent and
- * every other RGB565 sample as opaque, so "soft" fills use checkerboard
- * dithering to let the scene show through. Icons are tiny bitmaps — no font
- * dependency. Avoid the magenta key colour for any pad ink.
+ * One shared cyan rim/fill for every pad; purpose is communicated only by
+ * the centred icon (and the steer knob). Soft fills are checkerboard-dithered
+ * so the scene shows through (RGB565 samples are otherwise opaque). Magenta
+ * BR_COLOUR_565(31,0,31) is the compositor key — never used as pad ink.
  */
+
+#define C2_TOUCH_ICON_SIZE 9
 
 typedef enum tC2_touch_icon {
     kC2_touch_icon_none = 0,
-    kC2_touch_icon_accel,
-    kC2_touch_icon_brake,
-    kC2_touch_icon_reverse,
-    kC2_touch_icon_repair,
-    kC2_touch_icon_reset,
-    kC2_touch_icon_camera,
-    kC2_touch_icon_pause,
-    kC2_touch_icon_steer
+    kC2_touch_icon_accel,   /* up arrow — go */
+    kC2_touch_icon_brake,   /* down arrow — stop */
+    kC2_touch_icon_reverse, /* bold R — reverse gear */
+    kC2_touch_icon_repair,  /* wrench */
+    kC2_touch_icon_reset,   /* circular recover arrow */
+    kC2_touch_icon_camera,  /* camera body + lens */
+    kC2_touch_icon_pause,   /* || bars */
+    kC2_touch_icon_steer    /* left/right chevrons (under the knob) */
 } tC2_touch_icon;
 
 static br_uint_16 touch_rgb565(int r8, int g8, int b8) {
@@ -536,35 +538,35 @@ static void touch_fill_dither(br_pixelmap* pm, int cx, int cy, int radius, br_ui
 }
 
 /*
- * 7x7 icon bitmaps (MSB = left). Drawn centred on the pad. Carmageddon-ish
- * glyph shapes, not text — readable at small radii on a phone.
+ * 9x9 icons (bit 8 = leftmost). Shapes chosen so a glance names the control:
+ * gas up-arrow, brake down-arrow, R, wrench, recover loop, camera, pause, ↔.
  */
-static const unsigned char gTouch_icon_accel[7] = {
-    0x08, 0x1c, 0x3e, 0x08, 0x08, 0x08, 0x00
+static const unsigned short gTouch_icon_accel[C2_TOUCH_ICON_SIZE] = {
+    0x010, 0x038, 0x07c, 0x0fe, 0x038, 0x038, 0x038, 0x038, 0x000
 };
-static const unsigned char gTouch_icon_brake[7] = {
-    0x00, 0x08, 0x08, 0x08, 0x3e, 0x1c, 0x08
+static const unsigned short gTouch_icon_brake[C2_TOUCH_ICON_SIZE] = {
+    0x000, 0x038, 0x038, 0x038, 0x038, 0x0fe, 0x07c, 0x038, 0x010
 };
-static const unsigned char gTouch_icon_reverse[7] = {
-    0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11
+static const unsigned short gTouch_icon_reverse[C2_TOUCH_ICON_SIZE] = {
+    0x0f8, 0x08c, 0x086, 0x08c, 0x0f8, 0x098, 0x08c, 0x086, 0x000
 };
-static const unsigned char gTouch_icon_repair[7] = {
-    0x08, 0x08, 0x3e, 0x08, 0x08, 0x14, 0x22
+static const unsigned short gTouch_icon_repair[C2_TOUCH_ICON_SIZE] = {
+    0x0c0, 0x0a0, 0x090, 0x08e, 0x049, 0x02a, 0x01c, 0x008, 0x000
 };
-static const unsigned char gTouch_icon_reset[7] = {
-    0x0e, 0x11, 0x20, 0x20, 0x11, 0x0a, 0x04
+static const unsigned short gTouch_icon_reset[C2_TOUCH_ICON_SIZE] = {
+    0x038, 0x044, 0x082, 0x100, 0x100, 0x082, 0x054, 0x038, 0x010
 };
-static const unsigned char gTouch_icon_camera[7] = {
-    0x04, 0x1f, 0x15, 0x15, 0x1f, 0x00, 0x00
+static const unsigned short gTouch_icon_camera[C2_TOUCH_ICON_SIZE] = {
+    0x018, 0x018, 0x1ff, 0x101, 0x145, 0x145, 0x101, 0x1ff, 0x000
 };
-static const unsigned char gTouch_icon_pause[7] = {
-    0x00, 0x12, 0x12, 0x12, 0x12, 0x12, 0x00
+static const unsigned short gTouch_icon_pause[C2_TOUCH_ICON_SIZE] = {
+    0x000, 0x0cc, 0x0cc, 0x0cc, 0x0cc, 0x0cc, 0x0cc, 0x0cc, 0x000
 };
-static const unsigned char gTouch_icon_steer[7] = {
-    0x00, 0x12, 0x2a, 0x7f, 0x2a, 0x12, 0x00
+static const unsigned short gTouch_icon_steer[C2_TOUCH_ICON_SIZE] = {
+    0x000, 0x088, 0x144, 0x222, 0x1ff, 0x222, 0x144, 0x088, 0x000
 };
 
-static const unsigned char* touch_icon_bits(tC2_touch_icon icon) {
+static const unsigned short* touch_icon_bits(tC2_touch_icon icon) {
     switch (icon) {
     case kC2_touch_icon_accel:
         return gTouch_icon_accel;
@@ -589,7 +591,7 @@ static const unsigned char* touch_icon_bits(tC2_touch_icon icon) {
 
 static void touch_blit_icon(br_pixelmap* pm, int cx, int cy, int scale, tC2_touch_icon icon,
     br_uint_16 colour) {
-    const unsigned char* rows;
+    const unsigned short* rows;
     int row;
     int col;
     int ox;
@@ -599,16 +601,16 @@ static void touch_blit_icon(br_pixelmap* pm, int cx, int cy, int scale, tC2_touc
     if (rows == NULL || scale < 1) {
         return;
     }
-    ox = cx - (7 * scale) / 2;
-    oy = cy - (7 * scale) / 2;
-    for (row = 0; row < 7; row++) {
-        unsigned char bits = rows[row];
-        for (col = 0; col < 7; col++) {
+    ox = cx - (C2_TOUCH_ICON_SIZE * scale) / 2;
+    oy = cy - (C2_TOUCH_ICON_SIZE * scale) / 2;
+    for (row = 0; row < C2_TOUCH_ICON_SIZE; row++) {
+        unsigned short bits = rows[row];
+        for (col = 0; col < C2_TOUCH_ICON_SIZE; col++) {
             int px;
             int py;
             int sx;
             int sy;
-            if ((bits & (1u << (6 - col))) == 0) {
+            if ((bits & (1u << ((C2_TOUCH_ICON_SIZE - 1) - col))) == 0) {
                 continue;
             }
             for (sy = 0; sy < scale; sy++) {
@@ -622,53 +624,34 @@ static void touch_blit_icon(br_pixelmap* pm, int cx, int cy, int scale, tC2_touc
     }
 }
 
+/* Shared look for every pad: same rim/fill; only the icon differs. */
 static void touch_draw_pad(br_pixelmap* pm, int cx, int cy, int radius, int pressed,
     br_uint_16 rim, br_uint_16 fill, br_uint_16 ink, tC2_touch_icon icon) {
-    int inner;
     int icon_scale;
 
     if (pm == NULL || radius < 4) {
         return;
     }
-    touch_fill_dither(pm, cx, cy, radius - 1, pressed ? ink : fill);
-    touch_ring(pm, cx, cy, radius, 2, pressed ? ink : rim);
-    inner = radius - 4;
-    if (inner > 3) {
-        touch_ring(pm, cx, cy, inner, 1, pressed ? rim : touch_rgb565(40, 40, 40));
-    }
-    icon_scale = radius / 10;
+    touch_fill_dither(pm, cx, cy, radius - 1, fill);
+    touch_ring(pm, cx, cy, radius, pressed ? 3 : 2, pressed ? ink : rim);
+    icon_scale = radius / 8;
     if (icon_scale < 1) {
         icon_scale = 1;
     }
-    if (icon_scale > 3) {
-        icon_scale = 3;
+    if (icon_scale > 4) {
+        icon_scale = 4;
     }
-    touch_blit_icon(pm, cx, cy, icon_scale, icon, pressed ? touch_rgb565(255, 255, 240) : ink);
+    touch_blit_icon(pm, cx, cy, icon_scale, icon, pressed ? ink : rim);
 }
 
 void SDL3TouchDrawOverlay(br_pixelmap* back_screen) {
     int w;
     int h;
     int min_s;
-    /* Carmageddon-ish palette: toxic lime / blood / amber / steel — not purple. */
-    const br_uint_16 steel_rim = touch_rgb565(180, 200, 210);
-    const br_uint_16 steel_fill = touch_rgb565(30, 45, 55);
-    const br_uint_16 steel_ink = touch_rgb565(210, 230, 240);
-    const br_uint_16 lime_rim = touch_rgb565(120, 220, 40);
-    const br_uint_16 lime_fill = touch_rgb565(20, 50, 10);
-    const br_uint_16 lime_ink = touch_rgb565(180, 255, 60);
-    const br_uint_16 blood_rim = touch_rgb565(220, 40, 40);
-    const br_uint_16 blood_fill = touch_rgb565(50, 10, 10);
-    const br_uint_16 blood_ink = touch_rgb565(255, 70, 50);
-    const br_uint_16 amber_rim = touch_rgb565(240, 170, 30);
-    const br_uint_16 amber_fill = touch_rgb565(50, 35, 5);
-    const br_uint_16 amber_ink = touch_rgb565(255, 200, 60);
-    const br_uint_16 teal_rim = touch_rgb565(40, 190, 180);
-    const br_uint_16 teal_fill = touch_rgb565(10, 40, 40);
-    const br_uint_16 teal_ink = touch_rgb565(80, 240, 220);
-    const br_uint_16 ivory_rim = touch_rgb565(220, 210, 180);
-    const br_uint_16 ivory_fill = touch_rgb565(40, 35, 25);
-    const br_uint_16 ivory_ink = touch_rgb565(255, 245, 210);
+    /* One palette for all pads — identity comes from the icon, not the colour. */
+    const br_uint_16 rim = touch_rgb565(120, 220, 230);
+    const br_uint_16 fill = touch_rgb565(20, 35, 45);
+    const br_uint_16 ink = touch_rgb565(230, 250, 255);
     int steer_cx;
     int steer_cy;
     int steer_r;
@@ -698,10 +681,21 @@ void SDL3TouchDrawOverlay(br_pixelmap* back_screen) {
     steer_cx = (int)(gTouch_layout.steer_cx * (float)w);
     steer_cy = (int)(gTouch_layout.steer_cy * (float)h);
     steer_r = (int)(gTouch_layout.steer_r * (float)min_s);
-    touch_draw_pad(back_screen, steer_cx, steer_cy, steer_r,
-        gTouch_steer_active || gTouch_left || gTouch_right,
-        steel_rim, steel_fill, steel_ink, kC2_touch_icon_steer);
-    /* Moving stick knob tracks the finger (clamped inside the rim). */
+    /* Steer: rim + ↔ under a finger-tracking knob (no colourful special case). */
+    touch_fill_dither(back_screen, steer_cx, steer_cy, steer_r - 1, fill);
+    touch_ring(back_screen, steer_cx, steer_cy, steer_r,
+        (gTouch_steer_active || gTouch_left || gTouch_right) ? 3 : 2,
+        (gTouch_steer_active || gTouch_left || gTouch_right) ? ink : rim);
+    {
+        int chevron_scale = steer_r / 14;
+        if (chevron_scale < 1) {
+            chevron_scale = 1;
+        }
+        if (chevron_scale > 3) {
+            chevron_scale = 3;
+        }
+        touch_blit_icon(back_screen, steer_cx, steer_cy, chevron_scale, kC2_touch_icon_steer, rim);
+    }
     knob_r = steer_r / 4;
     if (knob_r < 4) {
         knob_r = 4;
@@ -711,28 +705,25 @@ void SDL3TouchDrawOverlay(br_pixelmap* back_screen) {
         float kny = gTouch_steer_active ? gTouch_steer_ny : 0.f;
         int kx = steer_cx + (int)(knx * (float)(steer_r - knob_r - 2));
         int ky = steer_cy + (int)(kny * (float)(steer_r - knob_r - 2));
-        touch_fill_dither(back_screen, kx, ky, knob_r,
-            (gTouch_left || gTouch_right) ? amber_ink : steel_ink);
+        touch_fill_dither(back_screen, kx, ky, knob_r, fill);
         touch_ring(back_screen, kx, ky, knob_r, 2,
-            (gTouch_left || gTouch_right) ? amber_rim : steel_rim);
+            (gTouch_left || gTouch_right) ? ink : rim);
     }
 
     touch_draw_pad(back_screen, C2_TOUCH_PX(gTouch_layout.accel_cx, gTouch_layout.accel_cy,
-        gTouch_layout.accel_r), gTouch_accel, lime_rim, lime_fill, lime_ink, kC2_touch_icon_accel);
+        gTouch_layout.accel_r), gTouch_accel, rim, fill, ink, kC2_touch_icon_accel);
     touch_draw_pad(back_screen, C2_TOUCH_PX(gTouch_layout.brake_cx, gTouch_layout.brake_cy,
-        gTouch_layout.brake_r), gTouch_brake, blood_rim, blood_fill, blood_ink, kC2_touch_icon_brake);
+        gTouch_layout.brake_r), gTouch_brake, rim, fill, ink, kC2_touch_icon_brake);
     touch_draw_pad(back_screen, C2_TOUCH_PX(gTouch_layout.reverse_cx, gTouch_layout.reverse_cy,
-        gTouch_layout.reverse_r), gTouch_reverse, amber_rim, amber_fill, amber_ink,
-        kC2_touch_icon_reverse);
+        gTouch_layout.reverse_r), gTouch_reverse, rim, fill, ink, kC2_touch_icon_reverse);
     touch_draw_pad(back_screen, C2_TOUCH_PX(gTouch_layout.camera_cx, gTouch_layout.camera_cy,
-        gTouch_layout.camera_r), gTouch_camera, ivory_rim, ivory_fill, ivory_ink,
-        kC2_touch_icon_camera);
+        gTouch_layout.camera_r), gTouch_camera, rim, fill, ink, kC2_touch_icon_camera);
     touch_draw_pad(back_screen, C2_TOUCH_PX(gTouch_layout.pause_cx, gTouch_layout.pause_cy,
-        gTouch_layout.pause_r), gTouch_pause, ivory_rim, ivory_fill, ivory_ink, kC2_touch_icon_pause);
+        gTouch_layout.pause_r), gTouch_pause, rim, fill, ink, kC2_touch_icon_pause);
     touch_draw_pad(back_screen, C2_TOUCH_PX(gTouch_layout.repair_cx, gTouch_layout.repair_cy,
-        gTouch_layout.repair_r), gTouch_repair, teal_rim, teal_fill, teal_ink, kC2_touch_icon_repair);
+        gTouch_layout.repair_r), gTouch_repair, rim, fill, ink, kC2_touch_icon_repair);
     touch_draw_pad(back_screen, C2_TOUCH_PX(gTouch_layout.reset_cx, gTouch_layout.reset_cy,
-        gTouch_layout.reset_r), gTouch_reset, amber_rim, amber_fill, amber_ink, kC2_touch_icon_reset);
+        gTouch_layout.reset_r), gTouch_reset, rim, fill, ink, kC2_touch_icon_reset);
 
 #undef C2_TOUCH_PX
 }

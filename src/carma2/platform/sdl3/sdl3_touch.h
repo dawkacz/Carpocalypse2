@@ -38,7 +38,7 @@ void SDL3TouchApplyKeys(int* pKeys, int pMark);
 
 /*
  * Draw race pads into the 16-bit game back buffer (no-op if unavailable):
- * dithered fills, coloured rims, 7x7 role icons, and a moving steer knob.
+ * one shared cyan look, dithered fills, 9x9 purpose icons, moving steer knob.
  */
 void SDL3TouchDrawOverlay(br_pixelmap* back_screen);
 
