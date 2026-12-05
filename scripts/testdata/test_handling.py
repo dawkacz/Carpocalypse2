@@ -77,14 +77,14 @@ class HandlingDataTests(unittest.TestCase):
 
     def test_grip_split_and_range(self):
         """Rear friction angle = front + the class's rear_bias (understeer at
-        the limit); angles stay where tan() is well behaved; traction is a
-        sane multiplier."""
+        the limit); angles stay where tan() is well behaved; the traction
+        multiplier only ever adds grip, up to the tuner's cap."""
         for spec in specs.VEHICLES:
             front, rear = spec["grip"]
             bias = specs.HANDLING_CLASSES[spec["handling"]]["rear_bias"]
             self.assertAlmostEqual(rear - front, bias, delta=0.02, msg=spec["name"])
             self.assertTrue(45.0 <= front < rear <= 85.0, spec["name"])
-            self.assertTrue(0.5 <= spec["traction"] <= 2.0, spec["name"])
+            self.assertTrue(1.0 <= spec["traction"] <= at.MAX_TRACTION, spec["name"])
 
     def test_turning_radius_follows_the_wheelbase(self):
         """turn is a radius in model units (ReadMechanics: curvature
