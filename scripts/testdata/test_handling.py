@@ -167,7 +167,7 @@ class MetricTests(unittest.TestCase):
         spec = dict(specs.VEHICLES[0])
         target = specs.HANDLING_CLASSES[spec["handling"]]
         h = dict(accel=2.0, grip=(70.0, 71.0), traction=1.0)
-        m = dict(lat_g=target["lat_g"] / 2, launch_g=0.45, rear_grip=6.0)
+        m = dict(lat_g=target["lat_g"] / 2, launch_g=0.45, rear_grip=6.0, spin=0.0)
         new = at.step(spec, h, m)
         self.assertAlmostEqual(math.tan(math.radians(new["grip"][0])), 2 * math.tan(math.radians(70.0)), delta=0.05)
         self.assertEqual(new["grip"][1] - new["grip"][0], target["rear_bias"])
@@ -176,6 +176,11 @@ class MetricTests(unittest.TestCase):
         # Plenty of grip: no traction multiplier below 1.
         m["rear_grip"] = 100.0
         self.assertEqual(at.step(spec, h, m)["traction"], 1.0)
+        # A spinning launch is grip-limited: the power waits, traction moves.
+        m.update(rear_grip=6.0, spin=0.9)
+        spun = at.step(spec, h, m)
+        self.assertEqual(spun["accel"], 2.0)
+        self.assertAlmostEqual(spun["traction"], round(2.0 * 4 / (0.85 * 6.0), 3))
 
     def test_launch_guess(self):
         """The model's first guess for the power gives the launch target:

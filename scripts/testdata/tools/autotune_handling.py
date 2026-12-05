@@ -375,9 +375,11 @@ def step(spec, handling, m):
     front = min(84.0, max(45.0, front))
     rear = min(85.0, front + target["rear_bias"])
     new["grip"] = (round(front, 2), round(rear, 2))
-    # Power: the launch is engine-limited (see below), so its acceleration is
-    # drive minus resistance; scale the drive part to the target.
-    if m["launch_g"] == m["launch_g"] and m["launch_g"] > 0.02:
+    # Power: once the wheels do not spin, the launch is engine-limited, so its
+    # acceleration is drive minus resistance; scale the drive part to the
+    # target. A spinning launch only shows the tyres' sliding grip, so the
+    # power waits until the traction multiplier below has stopped the spin.
+    if m["launch_g"] == m["launch_g"] and m["launch_g"] > 0.02 and m["spin"] <= MAX_LAUNCH_SPIN:
         roll = ROLLING_RESISTANCE
         k = (target["launch_g"] + roll) / (m["launch_g"] + roll)
         new["accel"] = round(handling["accel"] * k, 3)
@@ -393,6 +395,10 @@ def step(spec, handling, m):
         new["traction"] = round(min(MAX_TRACTION, max(1.0, need)), 3)
     return new
 
+
+# Share of launch samples with spinning rear wheels above which the launch
+# is grip-limited and says nothing about the power.
+MAX_LAUNCH_SPIN = 0.05
 
 # First gear's peak drive as a share of the rear tyres' traction-scaled
 # grip, and the cap on the multiplier.
