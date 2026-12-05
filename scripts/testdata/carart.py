@@ -6,7 +6,7 @@ original game's art.
 
 ``car_picture_pixels`` is the side view the front end shows for each car
 (MenuSetCarImage in interface.c). There are five vehicle styles in ``STYLES``
-(coupe, hatchback, pickup, off-roader, lorry). Each outline is the
+(coupe, hatchback, pickup, off-roader, lorry, loader). Each outline is the
 orthographic right-side elevation of that stem's race mesh, so the bonnet,
 doors, trunk or tailgate, glass, bumpers and wheels sit where the 3D parts
 sit. ``TESTCAR`` uses the coupe style because it shares that deck-lid mesh.
@@ -19,7 +19,8 @@ the interior (seat, steering wheel, dash) through the empty doorway. The game
 only ever shows the intact picture; the crashed states are previews
 (``python3 carart.py out.png`` writes a contact sheet). The lorry has no
 separate cab-door actor; the preview cuts a door into the cab side, sized to
-the side glass, so those states still have an opening. See ``README.md``
+the side glass, so those states still have an opening; the loader likewise
+uses its cab platform. See ``README.md``
 ("Test vehicles: menu art and crush").
 """
 
@@ -34,6 +35,8 @@ PAINTS = {
     # Match the orange OFFROAD and purple LORRY body colours in VEHICLES.
     "orange": ((230, 120, 28), (255, 178, 78), (140, 60, 16)),
     "purple": ((142, 92, 217), (190, 150, 250), (70, 40, 120)),
+    # Construction-machine amber for the LOADER.
+    "amber": ((240, 168, 24), (255, 214, 100), (150, 96, 10)),
 }
 
 GLASS_TOP = (176, 220, 244)
@@ -224,6 +227,9 @@ MARGIN_X = 6
 # The lorry mesh has no cab-door actor; this opening is menu-only and sits
 # inside the cab, so the intact silhouette is still the cab and the cargo box.
 LORRY_DOOR_SILL = 0.12
+# Menu-only door sill by kind, for vehicles without a door actor. The loader's
+# opening is the painted cab platform under its side glass (y 0.15 .. 0.23).
+MENU_DOOR_SILL = {"lorry": LORRY_DOOR_SILL, "loader": 0.16}
 
 # Style key -> (vehicle stem, default paint). The stem's mesh is the outline.
 # ``coupe`` is the deck-lid car shared by TESTCAR and COUPE, not a separate
@@ -234,6 +240,7 @@ _STYLE_SOURCE = (
     ("pickup", "PICKUP", "yellow"),
     ("offroad", "OFFROAD", "orange"),
     ("lorry", "LORRY", "purple"),
+    ("loader", "LOADER", "amber"),
 )
 _STYLE_STEM = {key: stem for key, stem, _paint in _STYLE_SOURCE}
 
@@ -395,8 +402,8 @@ def side_landmarks(spec):
     is ``(cx, cy, radius)`` per axle. ``roof_y`` and ``peak_x`` name a column
     whose top pixel is the highest point of the mesh (a roof bar counts).
     ``bonnet``, ``rear`` and ``cargo`` are those parts, or None. ``door`` is
-    the right-hand door panel, or, on a lorry, the cab panel under the side
-    glass. ``window`` is the right side glass.
+    the right-hand door panel, or, on a lorry or loader, the cab panel under
+    the side glass (``MENU_DOOR_SILL``). ``window`` is the right side glass.
     """
     boxes, wheels, scale, X, Y, tris = _frame(spec)
     rects = [_model_rect(mn, mx, X, Y) for mn, mx, _role_name, _suffix in boxes]
@@ -415,7 +422,7 @@ def side_landmarks(spec):
         door = _model_rect(door_box[0], door_box[1], X, Y)
     else:
         mn, mx = win_box
-        door = _model_rect((mn[0], LORRY_DOOR_SILL, mn[2]), (mx[0], mn[1], mx[2]), X, Y)
+        door = _model_rect((mn[0], MENU_DOOR_SILL[spec["kind"]], mn[2]), (mx[0], mn[1], mx[2]), X, Y)
     window = _model_rect(win_box[0], win_box[1], X, Y)
     cargo = _union_rect([_model_rect(mn, mx, X, Y) for mn, mx, _r, suf in boxes if suf == "cargo"])
     roof_y = min(r[1] for r in rects)

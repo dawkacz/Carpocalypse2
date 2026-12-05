@@ -4,12 +4,14 @@
 through `InitialiseApplication` to the interactive front end, with data for every menu. It is for
 smoke-testing the engine without the retail game files. It also writes one track (`RACES/TESTTRK`: a
 sunny cartoon day, with a sky texture, grass, a winding road with esses, a hairpin, an infield shortcut and red and white kerbs,
-and a few box houses and trees), seven vehicles (`VEHICLES`: the player's red car
+and a few box houses and trees), eight vehicles (`VEHICLES`: the player's red car
 `CARS/TESTCAR`, with an analogue tacho because the digital one overruns `gRevs`, plus a blue pickup,
-an orange off-roader, a purple lorry, and three extra cars — `COUPE`, `HATCHBACK` and `FLATBED`).
+an orange off-roader, a purple lorry, three extra cars — `COUPE`, `HATCHBACK` and `FLATBED` — and an
+amber wheel loader, `LOADER`).
 Every stem's menu picture is a `carart.py` side elevation of its race mesh.
 Cars, pickups and the off-roader have hinged bonnet, door and trunk/tailgate actors; the lorry cab
-stays on the body and the freight is a detachable cargo box with barn doors. The generator also writes
+stays on the body and the freight is a detachable cargo box with barn doors; the loader's bucket is
+a detachable actor in front of its front frame. The generator also writes
 the race effects they need, so a race starts: run with `C2_RACE=TESTTRK.TXT` to skip the front end. The track file is
 `VERSION 1` because the lighting block it adds is what lights 16-bit track materials; without it the
 world renders almost black.
@@ -29,7 +31,10 @@ The track also has things to hit and collect:
   them off). Door names contain `door`, which is how the loader marks `is_door`. The body keeps a cabin
   (seats, dash, dark floor) behind the doors and an engine bay under the bonnet. The lorry also has a cargo
   box (`lorrycargo`, fully detachable) and two rear barn doors (`lorryldor`, `lorryrdor`, flaps hinged on
-  the outer edge). The cab and chassis stay on the body actor.
+  the outer edge). The cab and chassis stay on the body actor. The loader has no flaps either: its
+  bucket (`loaderbckt`, modelled in Blender, `vehicles/loader.py`) is a `hard`, `normal`-ease
+  `detach` entry, and its front bumper is a guard on the front frame behind the bucket
+  (`front_bumper_z`).
 
 - **Pedestrians:** one boxy character (`PEDS/PEEPS/TESTPED`: purple shirt, dark trousers, pelvis,
   torso, head, two arms and two legs) spawns on the grass all over the track. Peds walk with a
@@ -44,7 +49,7 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 | Module | Role |
 | --- | --- |
 | `datatree.py` | `DataTree`, text-line helpers (`v`, `bunch`, crush settings splice) |
-| `vehicles/` | `specs`, `mesh`, `parts`, `crush`, `carfile`, `images`, `lorry_cargo` (box + barn doors) |
+| `vehicles/` | `specs`, `mesh`, `parts`, `crush`, `carfile`, `images`, `lorry_cargo` (box + barn doors), `loader` (bucket actor), `body_asset` (Blender OBJ reader) |
 | `track/` | `layout.py` (centreline geometry), `surface.py` (arched road and pavement ribbons), `elevation.py` (hills, camber, verge ripple), `river.py` (river bed, water sheet, bridges), `constants`, `props`, `perimeter`, `mesh`, `write` |
 | `generators/` | `core`, `races`, `world`, and the `GENERATORS` registry |
 | `blender/` | `build_vehicles.py`: models the vehicle bodies in Blender (bpy) and exports `assets/vehicles/` |
@@ -213,7 +218,8 @@ Things worth knowing when extending it:
   Min crush is 0.05. `CrushCarActorCbfn` adds the hit times the nearest-vertex weight (at most 1) to a
   part's detach accumulator, and a flap starts swinging as soon as that hit dents it. Normal detach is
   0.30, so one wall hit swings a `normal` flap and leaves it on. Bumpers and glass are `easy` (0.15) and
-  come off; the lorry cargo box is `difficult` (0.60). The lightest car (1.2 t, softness and snappability
+  come off; the loader bucket is `normal` (0.30, only a hard crash tears it off); the lorry cargo box is
+  `difficult` (0.60). The lightest car (1.2 t, softness and snappability
   1) splits at impulse 1.2, above all of those. A `.WAM` "bendability factor" of 0 turns crushing off
   completely, because `CrushBendFlapRend` multiplies every crush by it.
 - **Pedestrians.** `gen_ped_character` writes the form (`PEDS/FORMS/TESTFORM.TXT`: bones and moves),
@@ -320,8 +326,9 @@ What the generator produces for vehicles:
 - **Blender bodies.** Each stem's body actor (the shell, pillars, roof, interior, engine bay, lights,
   grille, mirrors, flares, bars and the tyres with five-spoke rims) is modelled in Blender, not built from
   boxes: `blender/build_vehicles.py` writes `assets/vehicles/<design>/` (`.blend` source, `.obj` export
-  in game units, `.png` preview) for five designs, `coupe` (`TESTCAR`, `COUPE`), `hatchback`, `pickup`
-  (`PICKUP`, `FLATBED`), `offroad` and `lorry`. `vehicles/body_asset.py` reads the OBJ with plain Python,
+  in game units, `.png` preview) for six designs, `coupe` (`TESTCAR`, `COUPE`), `hatchback`, `pickup`
+  (`PICKUP`, `FLATBED`), `offroad`, `lorry` and `loader`. The loader's bucket is a second Blender actor
+  in its own OBJ (`loader_bckt.obj`, its own vertex budget). `vehicles/body_asset.py` reads the OBJ with plain Python,
   so generating DATA needs no Blender. The flaps, bumpers, panes and lorry freight above stay procedural
   (they are crush data); the shell is cut round them, and both the Blender script and
   `test_body_assets.py` refuse a body that pokes into one, leaves the collision box, loses a hinge post,
@@ -339,16 +346,17 @@ What the generator produces for vehicles:
   change-car menu can tell them apart. `PICKUP` and `FLATBED` share the pickup mesh
   and use blue vs yellow paint. `HATCHBACK` is the taller car with an upright rear
   panel; `OFFROAD` is the high cabin with roof bars and a spare on the tailgate;
-  `LORRY` is the cab plus the white cargo box. The lorry has no cab-door actor; the
-  ajar/detached previews cut a door into the cab side, sized to the side glass, and
-  that opening is not part of the intact outline. Those previews are
+  `LORRY` is the cab plus the white cargo box; `LOADER` is the wheel loader with its
+  bucket. The lorry and loader have no cab-door actor; the ajar/detached previews cut
+  a door into the cab side under the side glass (`MENU_DOOR_SILL`), and that opening
+  is not part of the intact outline. Those previews are
   `python3 scripts/testdata/carart.py sheet.png`. The front end only shows the intact
   picture. Nothing in the picture is taken from retail art.
 - **Crush tuning.** `crush_settings.txt` is spliced into `GENERAL.TXT` and read by the damage tests.
   It uses the synthetic race force scale (wall hit ≈ 0.16–0.26; min crush 0.05; normal force to detach
   0.30). Ease multiplies that force: bumpers and glass are `easy` (0.15, off on a wall hit), every flap
-  (bonnet, doors, tail, lorry barn doors) is `normal` (0.30, a wall hit swings it and leaves it on), and
-  the lorry cargo box is `difficult` (0.60). The lightest car splits at impulse 1.2. The two *chance*
+  (bonnet, doors, tail, lorry barn doors) and the loader bucket are `normal` (0.30, a wall hit swings a
+  flap and leaves it on), and the lorry cargo box is `difficult` (0.60). The lightest car splits at impulse 1.2. The two *chance*
   fields are whole percentages (25 and 35): they go through `PercentageChance((int)x)`, and the old
   `0.5` truncated to 0%. `GetALineAndInterpretCommand` splits ease words on spaces, so `very easy`
   would not match and would fall through to normal.

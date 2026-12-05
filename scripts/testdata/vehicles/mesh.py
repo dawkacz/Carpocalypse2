@@ -25,11 +25,17 @@ def vehicle_cabin(spec):
         "pickup": ((-0.11, 0.11, -0.17), (0.11, 0.21, 0.02)),
         "offroad": ((-0.12, 0.16, -0.1), (0.12, 0.255, z1 - 0.02)),
         "lorry": ((-bx + 0.01, 0.24, z0 + 0.01), (bx - 0.01, 0.34, z0 + 0.24)),
+        # Loader cab: a glass box over the articulation joint.
+        "loader": ((-0.085, 0.23, -0.09), (0.085, 0.385, 0.11)),
     }[spec["kind"]]
 
 
+# Kinds without hinged bonnet / door / rear flap panels.
+NO_FLAP_KINDS = ("lorry", "loader")
+
+
 def flap_panels(spec):
-    """Flap panels for car, pickup and off-road. Empty for a lorry.
+    """Flap panels for car, pickup and off-road. Empty for a lorry or loader.
 
     Each dict is one child actor. ``suffix`` is appended to the lower-case
     car name (``doorl`` / ``doorr`` contain ``door``, which is how
@@ -47,7 +53,7 @@ def flap_panels(spec):
     upright hatch or off-road tailgate hinges along its top; a pickup
     tailgate hinges along its bottom.
     """
-    if spec["kind"] == "lorry":
+    if spec["kind"] in NO_FLAP_KINDS:
         return []
     n = spec["name"]
     body, dark = n + ".MAT", n + "TYRE.MAT"
@@ -337,6 +343,6 @@ def procedural_vehicle_mesh(spec):
         for side in (-1, 1):
             mesh.cylinder_x((side * (bx + half_w), r, z), r, half_w, dark)
             mesh.cylinder_x((side * (bx + 2 * half_w), r, z), r * 0.45, 0.006, n + "HUB.MAT")
-    if kind != "lorry":
+    if kind not in NO_FLAP_KINDS:
         _add_hinge_posts(mesh, spec, body)
     return mesh

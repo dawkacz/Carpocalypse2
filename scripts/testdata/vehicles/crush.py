@@ -1,6 +1,7 @@
 """Crush (.WAM) text for synthetic vehicles."""
 from datatree import v
 
+from vehicles.loader import loader_parts
 from vehicles.lorry_cargo import lorry_cargo_parts
 from vehicles.mesh import flap_mesh_and_hinges, flap_panels
 from vehicles.specs import VEHICLE_PARTS
@@ -14,7 +15,8 @@ def crush_text(spec):
     smashable materials.
 
     A lorry appends the cargo-box and barn-door records from
-    ``lorry_cargo_parts``. Car, pickup and off-road stems append one "flap"
+    ``lorry_cargo_parts``; a loader appends its bucket from ``loader_parts``.
+    Car, pickup and off-road stems append one "flap"
     entry per bonnet, trunk or tailgate and side door. Other kinds do not
     get the other set. LoadCarCrushDataEntry reads a flap as::
 
@@ -34,7 +36,8 @@ def crush_text(spec):
     can tear the panel off after it has hinged.
     """
     (_, _, z0), (_, y1, z1) = spec["min"], spec["max"]
-    cargo = lorry_cargo_parts(spec)
+    # Kind-specific detach actors with their own records: lorry freight, loader bucket.
+    cargo = lorry_cargo_parts(spec) + loader_parts(spec)
     panels = flap_panels(spec)
     lines = ["VERSION 4"]
     for axis in "XYZ":

@@ -222,7 +222,16 @@ class VehicleStyleTests(unittest.TestCase):
                 below = int(round(cy + radius)) + 2
                 self.assertLess(below, 128, spec["name"])
                 self.assertFalse(art.mask[below * 192 + int(cx)], spec["name"])
-            if spec["kind"] != "lorry":
+            if spec["kind"] == "loader":
+                # No bonnet or freight; the bucket reaches past the front
+                # wheel, and the cab door (platform under the glass) is lower
+                # than the roof.
+                self.assertIsNone(mark["bonnet"], spec["name"])
+                self.assertIsNone(mark["cargo"], spec["name"])
+                self.assertGreater(mark["nose_x"], max(cx + radius for cx, _cy, radius in mark["wheels"]) + 5,
+                                   spec["name"])
+                self.assertGreater(mark["door"][1], mark["roof_y"] + 2, spec["name"])
+            elif spec["kind"] != "lorry":
                 self.assertIsNotNone(mark["bonnet"], spec["name"])
                 self.assertIsNotNone(mark["rear"], spec["name"])
                 # The nose panel is lower than the cabin roof.
@@ -315,6 +324,15 @@ class FlapPartTests(unittest.TestCase):
             for key in parts:
                 # actor_name[16] includes the NUL; GetAString strcpy's into it.
                 self.assertLessEqual(len(key), 15, key)
+            if spec["kind"] == "loader":
+                # No flaps: the bucket is the one extra detach record.
+                n = spec["name"].lower()
+                self.assertEqual(panels, [])
+                self.assertIn(n + "bckt", parts)
+                self.assertEqual(bare.count("flap"), 0)
+                self.assertEqual(bare.count("detach"), len(VEHICLE_PARTS) + 1)
+                self.assertEqual(bare[bare.index(n + "bckt") + 1], "hard")
+                continue
             if spec["kind"] == "lorry":
                 n = spec["name"].lower()
                 self.assertEqual(panels, [])
@@ -404,7 +422,8 @@ class FlapPartTests(unittest.TestCase):
                     for k in range(3):
                         self.assertGreaterEqual(p[k], spec["min"][k] - 0.01, (spec["name"], name, p))
                         self.assertLessEqual(p[k], spec["max"][k] + 0.01, (spec["name"], name, p))
-            if spec["kind"] == "lorry":
+            if spec["kind"] in ("lorry", "loader"):
+                # Closed glass cab instead of an open cabin with seats.
                 self.assertIn(spec["name"] + "GLASS.MAT", meshes[spec["name"]].materials)
                 continue
             (cx0, cy0, cz0), (cx1, cy1, cz1) = vehicle_cabin(spec)

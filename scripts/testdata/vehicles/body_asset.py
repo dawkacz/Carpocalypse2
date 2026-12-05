@@ -9,7 +9,9 @@ saves one design per folder under ``assets/vehicles/<design>/``:
   bevel / boolean modifiers, plus the procedural gameplay parts as a
   reference collection that is not exported);
 - ``<design>.obj``: the evaluated body, triangulated, in game model units;
-- ``<design>.png``: a preview render of the whole car.
+- ``<design>.png``: a preview render of the whole car;
+- ``<design>_<suffix>.obj``: optional extra actors a design also models in
+  Blender (the loader's bucket, ``vehicles/loader.py``), one OBJ per actor.
 
 The OBJ is the hand-off: this module reads it with plain Python, so
 ``make_boot_data.py`` and the tests never need Blender. Ownership is one
@@ -75,6 +77,16 @@ def asset_paths(design):
     """``{"blend", "obj", "png"}`` absolute paths of one design's files."""
     folder = os.path.join(ASSET_ROOT, design)
     return {ext: os.path.join(folder, "%s.%s" % (design, ext)) for ext in ("blend", "obj", "png")}
+
+
+def actor_obj_path(design, suffix):
+    """Absolute path of a design's extra Blender actor (``<design>_<suffix>.obj``).
+
+    Some designs model a detachable part in Blender as well (the loader's
+    bucket). Each such actor is its own crushable model, so it has its own
+    ``VERTEX_BUDGET`` and its own OBJ next to the body's.
+    """
+    return os.path.join(ASSET_ROOT, design, "%s_%s.obj" % (design, suffix))
 
 
 def read_body_obj(path):
@@ -152,6 +164,24 @@ def role_material(spec, role):
     return "%s%s.MAT" % (spec["name"], role)
 
 
+def _checked_mesh(spec, path, design):
+    """``brfile.Mesh`` of one design OBJ, after checking its ``# spec`` header.
+
+    Raises ``ValueError`` when the OBJ was built for different spec numbers.
+    Every OBJ group becomes one ``("tris", ...)`` mesh part (the menu side
+    view in ``carart`` draws those).
+    """
+    header, groups = read_body_obj(path)
+    expected = spec_fingerprint(spec)
+    if header.get("spec") != expected:
+        raise ValueError("%s was built for %r, but %s is %r; re-run scripts/testdata/blender/build_vehicles.py %s"
+                         % (path, header.get("spec"), spec["name"], expected, design))
+    mesh = brfile.Mesh()
+    for _name, verts, tris, roles, smoothing in groups:
+        mesh.triangles(verts, tris, [role_material(spec, role) for role in roles], smoothing)
+    return mesh
+
+
 def body_asset_mesh(spec):
     """The Blender body of ``spec`` as a ``brfile.Mesh``.
 
@@ -165,15 +195,7 @@ def body_asset_mesh(spec):
     to draw the wheels.
     """
     design = spec["body_asset"]
-    path = asset_paths(design)["obj"]
-    header, groups = read_body_obj(path)
-    expected = spec_fingerprint(spec)
-    if header.get("spec") != expected:
-        raise ValueError("%s was built for %r, but %s is %r; re-run scripts/testdata/blender/build_vehicles.py %s"
-                         % (path, header.get("spec"), spec["name"], expected, design))
-    mesh = brfile.Mesh()
-    for _name, verts, tris, roles, smoothing in groups:
-        mesh.triangles(verts, tris, [role_material(spec, role) for role in roles], smoothing)
+    mesh = _checked_mesh(spec, asset_paths(design)["obj"], design)
     # Wheel records for the menu picture; the geometry is already in the OBJ.
     r, bx = spec["radius"], spec["body_x"]
     half_w = r * 0.45
@@ -182,3 +204,13 @@ def body_asset_mesh(spec):
             mesh.parts.append(("cylinder_x", (float(side * (bx + half_w)), float(r), float(z)),
                                float(r), float(half_w), role_material(spec, "TYRE")))
     return mesh
+
+
+def actor_asset_mesh(spec, suffix):
+    """A Blender-authored detachable actor of ``spec`` (``actor_obj_path``) as a ``brfile.Mesh``.
+
+    Same contract as the body (game units, roles, smoothing, ``# spec``
+    fingerprint); raises ``ValueError`` on a stale OBJ.
+    """
+    design = spec["body_asset"]
+    return _checked_mesh(spec, actor_obj_path(design, suffix), design)

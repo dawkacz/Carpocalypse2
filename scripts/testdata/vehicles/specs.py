@@ -18,6 +18,7 @@ OPPONENTS = [
     ("Test Driver Four", "FOUR", "Test Coupe", "COUPE.TXT"),
     ("Test Driver Five", "FIVE", "Test Hatchback", "HATCHBACK.TXT"),
     ("Test Driver Six", "SIX", "Test Flatbed", "FLATBED.TXT"),
+    ("Test Driver Seven", "SEVEN", "Test Loader", "LOADER.TXT"),
 ]
 # ChooseOpponent loops forever when a race asks for more opponents than
 # there are entries besides the player's.
@@ -83,6 +84,15 @@ VEHICLES = [
          min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), body_x=0.125, radius=0.05,
          axles=(-0.25, 0.25), wheels=[(-0.13, -0.25, 1), (0.13, -0.25, 1), (-0.13, 0.25, 0), (0.13, 0.25, 0)],
          mass=1.8, speed=140, accel=7.0, turn=7.0),
+    # Wheel loader: about 6 m long with the bucket, 1.45 m tyres. No flap
+    # panels (like the lorry); the bucket is its own Blender-authored detach
+    # actor (vehicles/loader.py) in front of the front bumper, which sits on
+    # the front frame (front_bumper_z) instead of at min z.
+    dict(name="LOADER", body_asset="loader", kind="loader", colour=0xF0A818, extra={},
+         menu_style="loader", menu_paint="amber", front_bumper_z=-0.31,
+         min=(-0.21, 0.0, -0.47), max=(0.21, 0.47, 0.42), body_x=0.105, radius=0.105,
+         axles=(-0.17, 0.19), wheels=[(-0.15, -0.17, 1), (0.15, -0.17, 1), (-0.15, 0.19, 0), (0.15, 0.19, 0)],
+         mass=7.0, speed=80, accel=4.0, turn=9.0),
 ]
 PLAYER_VEHICLE = VEHICLES[0]
 assert OPPONENTS[0][3] == PLAYER_VEHICLE["name"] + ".TXT", "opponent 0 must drive the player's car"
@@ -103,7 +113,7 @@ def vehicle_colours(spec):
 
 
 # Height of the headlights' bottom edge, by kind; the bumpers sit below it.
-LIGHT_Y = {"car": 0.05, "pickup": 0.075, "offroad": 0.1, "lorry": 0.11}
+LIGHT_Y = {"car": 0.05, "pickup": 0.075, "offroad": 0.1, "lorry": 0.11, "loader": 0.1}
 # Detachable sub-parts of every vehicle: (identifier suffix, ease of
 # detachment, detach type). Each becomes its own model and model
 # actor (child of the car actor) and one "detach" entry in the .WAM file.

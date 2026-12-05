@@ -1,6 +1,7 @@
 """Detachable bumper, window, flap and lorry-freight part meshes."""
 import brfile
 
+from vehicles.loader import loader_parts
 from vehicles.lorry_cargo import lorry_cargo_parts
 from vehicles.mesh import flap_mesh_and_hinges, flap_panels, vehicle_cabin
 from vehicles.specs import LIGHT_Y, VEHICLE_PARTS
@@ -12,6 +13,9 @@ def _classic_boxes(spec):
     standing 5 mm proud of it."""
     n = spec["name"]
     (_, _, z0), (_, _, z1) = spec["min"], spec["max"]
+    # A loader's bucket fills the front of its box, so its bumper is on the
+    # front frame behind the bucket instead of at min z.
+    z0 = spec.get("front_bumper_z", z0)
     bx, ly = spec["body_x"], LIGHT_Y[spec["kind"]]
     (cx0, cy0, cz0), (cx1, cy1, cz1) = vehicle_cabin(spec)
     bump, pane, t, m = n + "HUB.MAT", n + "WINDOW.MAT", 0.005, 0.012
@@ -57,7 +61,8 @@ def vehicle_parts(spec):
     Every vehicle gets the ``VEHICLE_PARTS`` bumpers and windows. Car, pickup
     and off-road stems also get the ``flap_panels`` actors (bonnet, trunk or
     tailgate, ``doorl`` and ``doorr``). A lorry also gets the cargo box and
-    barn doors from ``lorry_cargo_parts``, and does not get those flap panels.
+    barn doors from ``lorry_cargo_parts``, and does not get those flap panels;
+    a loader gets its Blender bucket from ``loader_parts`` and no flap panels.
     Identifiers are the lower-case car name plus the suffix, so cars sharing
     the opponents' model storage never clash. ``LoadCarCrushDataEntry``
     requires at least 4 characters and copies the name into
@@ -82,7 +87,7 @@ def vehicle_parts(spec):
         mesh = brfile.Mesh()
         mesh.box(*boxes[suffix])
         meshes[n.lower() + suffix] = mesh
-    for ident, mesh, _lines in lorry_cargo_parts(spec):
+    for ident, mesh, _lines in lorry_cargo_parts(spec) + loader_parts(spec):
         meshes[ident] = mesh
     for panel in panels:
         mesh, _hinges = flap_mesh_and_hinges(panel)

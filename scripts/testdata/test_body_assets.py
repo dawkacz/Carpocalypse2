@@ -10,7 +10,9 @@ contract the Blender script validates, without needing Blender:
 - clear of every flap, bumper and pane the procedural actors occupy;
 - closed, outward-facing parts (the coordinate change kept the winding);
 - built for the current spec numbers, with stems sharing a design agreeing;
-- the menu side view rasterises the triangles.
+- the menu side view rasterises the triangles;
+- extra Blender actors (the loader's bucket) meet the same contract and
+  line up with the body they hang on.
 
 Run: ``python3 scripts/testdata/test_body_assets.py`` (also a CTest test,
 ``vehicle_asset_tests``).
@@ -26,7 +28,11 @@ sys.path.insert(0, HERE)
 import brfile  # noqa: E402
 import carart  # noqa: E402
 from vehicles.body_asset import (  # noqa: E402
-    MAX_CRUSH_VERTICES, ROLES, VERTEX_BUDGET, asset_paths, body_asset_mesh, read_body_obj, spec_fingerprint)
+    MAX_CRUSH_VERTICES, ROLES, VERTEX_BUDGET, actor_asset_mesh, actor_obj_path, asset_paths, body_asset_mesh,
+    read_body_obj, spec_fingerprint)
+from vehicles.carfile import car_actor_children  # noqa: E402
+from vehicles.crush import crush_text  # noqa: E402
+from vehicles.loader import BUCKET_SUFFIX, loader_parts  # noqa: E402
 from vehicles.mesh import flap_panels, vehicle_mesh  # noqa: E402
 from vehicles.parts import vehicle_parts  # noqa: E402
 from vehicles.specs import VEHICLES, vehicle_colours  # noqa: E402
@@ -62,7 +68,7 @@ def _signed_volume(verts, tris):
 
 class BodyAssetTests(unittest.TestCase):
     def test_every_stem_uses_a_committed_design(self):
-        """All seven stems have a Blender body; each design ships .blend, .obj and a preview."""
+        """Every stem has a Blender body; each design ships .blend, .obj and a preview."""
         self.assertEqual(len(DESIGN_SPECS), len(VEHICLES))
         for spec in DESIGN_SPECS:
             for kind, path in asset_paths(spec["body_asset"]).items():
@@ -163,6 +169,96 @@ class BodyAssetTests(unittest.TestCase):
         spec["radius"] = spec["radius"] + 0.01
         with self.assertRaises(ValueError):
             body_asset_mesh(spec)
+
+
+LOADER = [spec for spec in VEHICLES if spec["kind"] == "loader"][0]
+
+
+def _bucket_groups():
+    """``read_body_obj`` header and groups of the loader's bucket actor."""
+    return read_body_obj(actor_obj_path(LOADER["body_asset"], BUCKET_SUFFIX))
+
+
+def _bbox(points):
+    """((min x, y, z), (max x, y, z)) of a point list."""
+    return (tuple(min(p[k] for p in points) for k in range(3)), tuple(max(p[k] for p in points) for k in range(3)))
+
+
+class LoaderBucketTests(unittest.TestCase):
+    """The wheel loader's bucket: a Blender-authored detach actor in its own OBJ."""
+
+    def test_bucket_obj_meets_the_body_contract(self):
+        """Committed, built for the current spec, within budget, closed, outward, in the box, above ground."""
+        header, groups = _bucket_groups()
+        self.assertEqual(header["spec"], spec_fingerprint(LOADER))
+        self.assertLessEqual(sum(len(g[1]) for g in groups), VERTEX_BUDGET)
+        for name, verts, tris, *_rest in groups:
+            edges = {}
+            for a, b, c in tris:
+                for e in ((a, b), (b, c), (c, a)):
+                    edges[e] = edges.get(e, 0) + 1
+            self.assertEqual([e for e in edges if (e[1], e[0]) not in edges], [], name)
+            self.assertGreater(_signed_volume(verts, tris), 0.0, name)
+            for p in verts:
+                self.assertGreaterEqual(p[1], -1e-6, (name, p))
+                for k in range(3):
+                    self.assertGreaterEqual(p[k], LOADER["min"][k] - 0.01, (name, p))
+                    self.assertLessEqual(p[k], LOADER["max"][k] + 0.01, (name, p))
+
+    def test_bucket_is_its_own_detach_actor(self):
+        """loader_parts gives one 'loaderbckt' model; it is a car child actor with a hard detach record."""
+        parts = loader_parts(LOADER)
+        self.assertEqual([ident for ident, _m, _l in parts], [LOADER["name"].lower() + BUCKET_SUFFIX])
+        ident, mesh, lines = parts[0]
+        self.assertLessEqual(len(ident), 15)  # tCar_crush_buffer_entry.actor_name[16]
+        self.assertLessEqual(len(mesh.vertices), MAX_CRUSH_VERTICES)
+        self.assertEqual([str(x).split("//")[0].strip() for x in lines[:6]],
+                         [ident, "hard", "detach", "normal", "fully_detach", "box"])
+        self.assertIn(ident, [str(x).split("//")[0].strip() for x in crush_text(LOADER)])
+        meshes = {LOADER["name"]: vehicle_mesh(LOADER), **vehicle_parts(LOADER)}
+        self.assertIn(ident, [child["name"] for child in car_actor_children(LOADER, meshes)])
+        # Other kinds never get a bucket.
+        for spec in VEHICLES:
+            if spec["kind"] != "loader":
+                self.assertEqual(loader_parts(spec), [], spec["name"])
+
+    def test_bucket_sits_in_front_of_the_wheels_and_bumper(self):
+        """Wider than the tyres, ahead of the front tyres and the front guard (fbmp), touching neither."""
+        _header, groups = _bucket_groups()
+        (bx0, _by0, bz0), (bx1, _by1, bz1) = _bbox([p for g in groups for p in g[1]])
+        r = LOADER["radius"]
+        self.assertLess(bz1, LOADER["axles"][0] - r)  # behind the bucket: front tyre's leading edge
+        fbmp = vehicle_parts(LOADER)[LOADER["name"].lower() + "fbmp"]
+        self.assertLess(bz1, min(p[2] for p in fbmp.vertices))
+        self.assertAlmostEqual(bz0, LOADER["min"][2], delta=0.01)  # the teeth are the nose
+        self.assertGreaterEqual(bx1 - bx0, 2 * (LOADER["body_x"] + 0.9 * r) - 1e-6)
+
+    def test_lift_arms_meet_the_bucket_hinge(self):
+        """Each lift arm's tip ends at the bucket's hinge pin on its side (within 1.5 cm in y and z)."""
+        _header, groups = _bucket_groups()
+        pins = {name: verts for name, verts, *_rest in groups if name.startswith("hinge_pin")}
+        self.assertEqual(sorted(pins), ["hinge_pin_L", "hinge_pin_R"])
+        arms = {name: verts for name, verts, *_rest in _groups(LOADER) if name.startswith("lift_arm")}
+        self.assertEqual(sorted(arms), ["lift_arm_L", "lift_arm_R"])
+        for tag in "LR":
+            pin = pins["hinge_pin_" + tag]
+            centre = [sum(p[k] for p in pin) / len(pin) for k in range(3)]
+            tip_z = min(p[2] for p in arms["lift_arm_" + tag])
+            tip = [p for p in arms["lift_arm_" + tag] if p[2] < tip_z + 1e-4]
+            tip_y = sum(p[1] for p in tip) / len(tip)
+            self.assertLess(abs(tip_z - centre[2]), 0.015, tag)
+            self.assertLess(abs(tip_y - centre[1]), 0.015, tag)
+            # Same side of the car, and the pin spans the arm's width.
+            self.assertGreater(min(p[0] for p in tip) * centre[0], 0, tag)
+            self.assertLessEqual(min(abs(p[0]) for p in pin), min(abs(p[0]) for p in tip))
+            self.assertGreaterEqual(max(abs(p[0]) for p in pin), max(abs(p[0]) for p in tip))
+
+    def test_stale_bucket_is_refused(self):
+        """A loader spec change without re-running Blender fails on the bucket as well as the body."""
+        spec = dict(LOADER)
+        spec["max"] = (spec["max"][0], spec["max"][1] + 0.01, spec["max"][2])
+        with self.assertRaises(ValueError):
+            actor_asset_mesh(spec, BUCKET_SUFFIX)
 
 
 class ObjReaderTests(unittest.TestCase):

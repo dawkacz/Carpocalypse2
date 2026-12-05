@@ -17,6 +17,11 @@ With no design names every design in ``DESIGNS`` is built. Each one writes
 whole car). The Cursor / MCP Blender servers can open the ``.blend`` and keep
 iterating; re-run this script (or export the same way) to refresh the OBJ.
 
+A design may also model extra detachable actors (the loader's bucket): each
+goes in its own ``ACTOR <suffix> (exported)`` collection and is written to
+``<design>_<suffix>.obj`` (``body_asset.actor_obj_path``), with the same
+conventions and its own vertex budget.
+
 What Blender owns here is the *body actor*: the painted shell with wheel
 arches and openings, pillars, roof, interior, engine bay, lights, grille,
 mirrors, exhaust, flares, bars and the tyres with rims. The hinged and
@@ -46,7 +51,9 @@ if TESTDATA not in sys.path:
     sys.path.insert(0, TESTDATA)
 
 import brfile  # noqa: E402
-from vehicles.body_asset import ROLES, VERTEX_BUDGET, WORLD_SCALE, asset_paths, spec_fingerprint  # noqa: E402
+from vehicles.body_asset import (ROLES, VERTEX_BUDGET, WORLD_SCALE, actor_obj_path, asset_paths,  # noqa: E402
+                                 spec_fingerprint)
+from vehicles.loader import BUCKET_SUFFIX  # noqa: E402
 from vehicles.mesh import LORRY_CAB_LENGTH, _add_hinge_posts, flap_panels, vehicle_cabin  # noqa: E402
 from vehicles.parts import vehicle_parts  # noqa: E402
 from vehicles.specs import LIGHT_Y, VEHICLES, vehicle_colours  # noqa: E402
@@ -59,6 +66,7 @@ DESIGNS = {
     "pickup": "PICKUP",
     "offroad": "OFFROAD",
     "lorry": "LORRY",
+    "loader": "LOADER",
 }
 
 S = WORLD_SCALE  # metres per model unit
@@ -157,6 +165,19 @@ class Builder:
         self.cutters.hide_viewport = True
         self.reference = self._collection("GAMEPLAY PARTS (procedural reference)", scene.collection)
         self.cutter_sets = {}
+        # Extra exported actors: suffix -> collection (see ``actor``).
+        self.actors = {}
+
+    def actor(self, suffix):
+        """Start modelling the detachable actor ``suffix``; returns the body collection.
+
+        Objects created after this call go into ``ACTOR <suffix> (exported)``
+        until the caller restores ``b.body`` to the returned collection.
+        """
+        col = self._collection("ACTOR %s (exported)" % suffix, bpy.context.scene.collection)
+        self.actors[suffix] = col
+        body, self.body = self.body, col
+        return body
 
     @staticmethod
     def _collection(name, parent):
@@ -245,12 +266,47 @@ class Builder:
             bm.faces.new([verts[i] for i in tri])
         return self._object(name, bm, role)
 
-    def lathe_x(self, name, centre_yz, profile, bands, cap_roles, segments):
+    def prism_x(self, name, poly_zy, x0, x1, roles, cap_role=None):
+        """A side-view polygon extruded across x from ``x0`` to ``x1``.
+
+        ``poly_zy`` is a simple polygon of game ``(z, y)`` points (either
+        direction; concave is fine, the exporter triangulates the caps).
+        ``roles`` is one role for every side face, or a list with the role
+        of the face from point i to point i+1. ``cap_role`` fills both ends
+        (default: the first side role). Used for the bucket shell, side
+        plates and teeth, whose shapes are not boxes.
+        """
+        n = len(poly_zy)
+        side_roles = [roles] * n if isinstance(roles, str) else list(roles)
+        cap_role = cap_role or side_roles[0]
+        used = []
+        for role in side_roles + [cap_role]:
+            if role not in used:
+                used.append(role)
+        bm = bmesh.new()
+        ends = [[bm.verts.new(to_blender((x, y, z))) for z, y in poly_zy] for x in (x0, x1)]
+        for i in range(n):
+            j = (i + 1) % n
+            face = bm.faces.new((ends[0][i], ends[0][j], ends[1][j], ends[1][i]))
+            face.material_index = used.index(side_roles[i])
+        for ring in (ends[0], list(reversed(ends[1]))):
+            face = bm.faces.new(ring)
+            face.material_index = used.index(cap_role)
+        obj = self._object(name, bm, None)
+        for role in used:
+            obj.data.materials.append(self.mats[role])
+        return obj
+
+    def lathe_x(self, name, centre_yz, profile, bands, cap_roles, segments, lugs=None):
         """Solid of revolution about the x axis through (y, z) = ``centre_yz``.
 
         ``profile`` is ``[(x, radius), ...]``; ``bands[i]`` is the role of the
         faces between profile points i and i+1 (``"SPOKES"`` alternates HUB
         and TYRE round the ring); ``cap_roles`` fill the first and last ring.
+        ``lugs`` optionally gives each ring ``(depth, parity)`` or ``None``:
+        ring vertices with ``k % 2 == parity`` sit ``depth`` (a fraction of
+        the radius) lower, so alternating parities on neighbouring rings make
+        a zig-zag tread without extra vertices.
         The object gets one material slot per role used.
         """
         cy, cz = centre_yz
@@ -261,10 +317,14 @@ class Builder:
                     roles.append(r)
         bm = bmesh.new()
         rings = []
-        for x, rad in profile:
-            rings.append([bm.verts.new(to_blender((x, cy + rad * math.sin(2 * math.pi * k / segments),
-                                                    cz + rad * math.cos(2 * math.pi * k / segments))))
-                          for k in range(segments)])
+        for i, (x, rad) in enumerate(profile):
+            lug = lugs[i] if lugs else None
+            ring = []
+            for k in range(segments):
+                rk = rad * (1.0 - lug[0]) if lug and k % 2 == lug[1] else rad
+                ang = 2 * math.pi * k / segments
+                ring.append(bm.verts.new(to_blender((x, cy + rk * math.sin(ang), cz + rk * math.cos(ang)))))
+            rings.append(ring)
         for band, (a, c) in zip(bands, zip(rings, rings[1:])):
             for k in range(segments):
                 j = (k + 1) % segments
@@ -852,12 +912,269 @@ def design_lorry(b, spec):
     wheels(b, spec)
 
 
+def _offset_chain(points, thickness):
+    """Offset an open (z, y) polyline by ``thickness`` to its right-hand side.
+
+    Walking the chain from the bucket's cutting edge to its top lip, the
+    right-hand side is the outside (below the floor, behind the back), so
+    this gives the outer skin of a plate whose inner face is ``points``.
+    Each vertex moves along the average of its neighbouring edge normals,
+    scaled so the plate keeps its thickness through the bends.
+    """
+    out = []
+    n = len(points)
+    normals = []
+    for i in range(n - 1):
+        (z0, y0), (z1, y1) = points[i], points[i + 1]
+        length = math.hypot(z1 - z0, y1 - y0)
+        # Right-hand normal of the edge direction (dz, dy) in the (z, y) plane.
+        normals.append(((y1 - y0) / length, -(z1 - z0) / length))
+    for i, (z, y) in enumerate(points):
+        if i == 0:
+            nz, ny = normals[0]
+        elif i == n - 1:
+            nz, ny = normals[-1]
+        else:
+            az, ay = normals[i - 1]
+            bz, by = normals[i]
+            nz, ny = az + bz, ay + by
+            scale = math.hypot(nz, ny)
+            nz, ny = nz / scale, ny / scale
+            # Mitre: keep the offset distance along each edge normal.
+            mitre = max(0.5, nz * az + ny * ay)
+            nz, ny = nz / mitre, ny / mitre
+        out.append((z + nz * thickness, y + ny * thickness))
+    return out
+
+
+# Loader layout, model units (1 = 6.9 m). The bucket hinge (on the lift arm
+# tips) and the boom pivot (on the front-frame towers) are shared by the body
+# and the bucket actor, so the arms meet the bucket's lugs.
+LOADER_BUCKET_PIVOT = (-0.338, 0.075)  # (z, y), just behind the bucket's back plate
+LOADER_BOOM_PIVOT = (-0.125, 0.255)
+LOADER_ARM_ELBOW = (-0.27, 0.2)
+LOADER_ARM_X = (0.058, 0.082)          # |x| of each lift arm's faces
+LOADER_LINK_END = (-0.342, 0.14)        # bucket top bracket, where the tilt link pins
+LOADER_BUCKET_HALF_X = 0.205
+
+
+def loader_bucket(b, spec):
+    """The bucket actor: curved shell, side plates, cutting edge, teeth and lugs.
+
+    Modelled in its own collection (``b.actor``) so it exports to
+    ``loader_bckt.obj``. Inner face (worn steel) is ``HUB``, the outside is
+    paint (``BODY``), the cutting edge and the hinge pins are dark (``TYRE``).
+    It spans the whole front of the collision box, a little wider than the
+    tyres, and sits clear of the ground (y > 0) so it never drags.
+    """
+    hx = LOADER_BUCKET_HALF_X
+    # Inner face from the cutting edge, back along the floor, up the back and
+    # forward into the spill guard, as (z, y).
+    inner = [(-0.456, 0.011), (-0.41, 0.012), (-0.38, 0.018), (-0.362, 0.036), (-0.354, 0.062),
+             (-0.355, 0.095), (-0.362, 0.125), (-0.376, 0.146), (-0.398, 0.158)]
+    outer = _offset_chain(inner, 0.009)
+    shell = inner + list(reversed(outer))
+    roles = ["HUB"] * (len(inner) - 1) + ["BODY"] + ["BODY"] * (len(outer) - 1) + ["BODY"]
+    b.prism_x("bucket shell", shell, -hx + 0.007, hx - 0.007, roles, cap_role="BODY")
+    # Side plates: the outer profile closed by the sloping front edge.
+    plate = [(-0.462, 0.003)] + outer[1:] + [(-0.404, 0.166)]
+    for side in (-1, 1):
+        x0, x1 = sorted((side * hx, side * (hx - 0.008)))
+        b.prism_x("side plate " + "LR"[side > 0], plate, x0, x1, "BODY")
+    # Bolt-on cutting edge and seven teeth (dark steel).
+    b.prism_x("cutting edge", [(-0.464, 0.002), (-0.43, 0.002), (-0.43, 0.012), (-0.458, 0.012)],
+              -hx + 0.004, hx - 0.004, "TYRE")
+    for k in range(7):
+        x = -0.165 + k * 0.055
+        b.prism_x("tooth %d" % k, [(-0.476, 0.006), (-0.452, 0.002), (-0.44, 0.008), (-0.452, 0.014)],
+                  x - 0.009, x + 0.009, "HUB")
+    # Wear strips under the floor.
+    for side in (-1, 1):
+        x0, x1 = sorted((side * 0.06, side * 0.1))
+        b.box("wear strip " + "LR"[side > 0], (x0, 0.004, -0.42), (x1, 0.009, -0.37), "TYRE")
+    # Hinge lugs either side of each lift arm, and the tilt-link bracket on top.
+    pz, py = LOADER_BUCKET_PIVOT
+    ax0, ax1 = LOADER_ARM_X
+    for side in (-1, 1):
+        for tag, (x0, x1) in (("in", (ax0 - 0.007, ax0 - 0.001)), ("out", (ax1 + 0.001, ax1 + 0.007))):
+            xa, xb = sorted((side * x0, side * x1))
+            b.box("lug %s %s" % (tag, "LR"[side > 0]), (xa, py - 0.024, pz - 0.014), (xb, py + 0.02, pz + 0.01), "BODY")
+        b.cylinder("hinge pin " + "LR"[side > 0], (side * (ax0 - 0.009), py, pz), (side * (ax1 + 0.009), py, pz),
+                   0.0065, "TYRE", segments=6)
+    lz, ly = LOADER_LINK_END
+    for k, x in enumerate((-0.016, 0.01)):
+        b.box("link bracket %d" % k, (x, ly - 0.018, lz - 0.01), (x + 0.006, ly + 0.014, lz + 0.008), "BODY")
+    b.cylinder("link pin", (-0.019, ly, lz), (0.019, ly, lz), 0.005, "TYRE", segments=6)
+
+
+def loader_wheels(b, spec, segments=12):
+    """Big earth-mover tyres: zig-zag tread lugs, deep sidewalls, painted rims.
+
+    Like ``wheels`` but with a lug pattern from ``lathe_x(lugs=...)``: the
+    shoulder rings drop every other vertex and the centre ring the others,
+    which reads as a chevron tread. The rim is recessed into the tyre and
+    painted (``BODY``), with a chrome hub (``HUB``). Same x span as the
+    collision wheels (body_x .. body_x + 0.9 r).
+    """
+    r, bx = spec["radius"], spec["body_x"]
+    w = r * 0.9
+    profile = [(0.0, 0.74 * r), (0.08 * w, 0.96 * r), (0.5 * w, r), (0.92 * w, 0.96 * r), (w, 0.74 * r),
+               (w - 0.006, 0.6 * r), (w - 0.012, 0.3 * r)]
+    lugs = [None, (0.07, 0), (0.07, 1), (0.07, 0), None, None, None]
+    bands = ["TYRE", "TYRE", "TYRE", "TYRE", "TYRE", "BODY"]
+    for i, z in enumerate(spec["axles"]):
+        for side in (-1, 1):
+            tag = "%d%s" % (i, "LR"[side > 0])
+            b.lathe_x("wheel " + tag, (r, z), [(side * (bx + dx), rad) for dx, rad in profile], bands,
+                      cap_roles=("TYRE", "HUB"), segments=segments, lugs=lugs)
+
+
+def _bar(b, name, a, c, half, role):
+    """A square-section bar (four-sided cylinder) between game points ``a`` and ``c``."""
+    return b.cylinder(name, a, c, half * math.sqrt(2), role, segments=4, phase=math.pi / 4)
+
+
+def design_loader(b, spec):
+    """LOADER: articulated wheel loader with a big bucket, lift arms and a ROPS cab.
+
+    Front frame (between the front wheels) carries the boom towers, the two
+    lift arms with their lift rams, and a Z-bar tilt linkage (tilt ram, bell
+    crank, link) down to the bucket. The bucket itself is a separate actor
+    (``loader_bucket``). The rear frame carries the cab on its platform, the
+    engine hood with exhaust and pre-cleaner, and a heavy counterweight with
+    the radiator grille and tail lamps. The procedural bumpers stay: the
+    front one is a guard on the front frame (``front_bumper_z``), the rear
+    one a tow hitch under the counterweight.
+    """
+    (_x0, _y0, z0), (_x1, y1, z1) = spec["min"], spec["max"]
+    bx, r = spec["body_x"], spec["radius"]
+    (cx0, cy0, cz0), (cx1, cy1, cz1) = vehicle_cabin(spec)
+    fz = spec["front_bumper_z"] + 0.02  # front frame face, just behind the guard
+    # ---- frames, articulation, axles
+    b.box("front frame", (-0.062, 0.075, fz), (0.062, 0.15, -0.025), "BODY")
+    b.box("rear frame", (-0.085, 0.065, 0.02), (0.085, 0.15, z1 - 0.02), "BODY")
+    b.box("articulation", (-0.045, 0.08, -0.03), (0.045, 0.14, 0.03), "TYRE")
+    b.cylinder("articulation pin", (0.0, 0.07, 0.0), (0.0, 0.152, 0.0), 0.012, "HUB", segments=6)
+    for i, z in enumerate(spec["axles"]):
+        b.cylinder("axle %d" % i, (-bx, r, z), (bx, r, z), 0.022, "TYRE", segments=6)
+    # ---- boom towers and the lift arms
+    pz, py = LOADER_BOOM_PIVOT
+    ax0, ax1 = LOADER_ARM_X
+    for side in (-1, 1):
+        xa, xb = sorted((side * 0.04, side * ax0))
+        b.box("tower " + "LR"[side > 0], (xa, 0.1, pz - 0.03), (xb, py + 0.018, pz + 0.025), "BODY")
+    b.box("tower beam", (-0.04, 0.17, pz - 0.024), (0.04, 0.205, pz + 0.02), "BODY")
+    for side in (-1, 1):
+        xa, xb = sorted((side * 0.03, side * 0.056))
+        b.box("headlight " + "LR"[side > 0], (xa, py + 0.004, pz - 0.034), (xb, py + 0.016, pz - 0.03), "LIGHTS")
+    tz, ty = LOADER_BUCKET_PIVOT
+    ez, ey = LOADER_ARM_ELBOW
+
+    def arm_section(z, y, h):
+        # Rectangle at depth z around height y (half height h), wound the same way every time.
+        return (z, [(ax0, y - h), (ax1, y - h), (ax1, y + h), (ax0, y + h)])
+
+    for side in (-1, 1):
+        sections = [arm_section(tz + 0.002, ty, 0.016), arm_section(ez, ey, 0.022),
+                    arm_section(pz, py, 0.018), arm_section(pz + 0.014, py, 0.014)]
+        if side < 0:
+            sections = [(z, [(-x, y) for x, y in reversed(o)]) for z, o in sections]
+        b.loft("lift arm " + "LR"[side > 0], sections, "BODY")
+        b.cylinder("boom pin " + "LR"[side > 0], (side * 0.036, py, pz), (side * (ax1 + 0.006), py, pz), 0.008,
+                   "HUB", segments=6)
+    # Cross tube between the arms, carrying the bell crank.
+    cz_, cy_ = -0.235, 0.216
+    b.cylinder("cross tube", (-ax0, cy_, cz_), (ax0, cy_, cz_), 0.011, "BODY", segments=6)
+    # Lift rams: frame low behind the towers -> under the arms.
+    for side in (-1, 1):
+        x = side * (ax0 + ax1) / 2
+        b.cylinder("lift ram " + "LR"[side > 0], (x, 0.115, pz + 0.01), (x, 0.168, -0.19), 0.011, "BODY", segments=6)
+        b.cylinder("lift rod " + "LR"[side > 0], (x, 0.168, -0.19), (x, 0.19, -0.222), 0.0055, "HUB", segments=6)
+    # Z-bar tilt linkage: ram from the tower beam up to the bell crank's top,
+    # crank through the cross tube, link down to the bucket's top bracket.
+    crank_top = (-0.222, 0.275)
+    crank_low = (-0.25, 0.175)
+    lz, ly = LOADER_LINK_END
+    b.cylinder("tilt ram", (0.0, 0.205, pz - 0.01), (0.0, 0.24, -0.18), 0.013, "BODY", segments=6)
+    b.cylinder("tilt rod", (0.0, 0.24, -0.18), (0.0, crank_top[1], crank_top[0]), 0.006, "HUB", segments=6)
+    for k, x in enumerate((-0.012, 0.012)):
+        _bar(b, "bell crank %d" % k, (x, crank_top[1], crank_top[0]), (x, crank_low[1], crank_low[0]), 0.006, "BODY")
+    _bar(b, "tilt link", (0.0, crank_low[1], crank_low[0]), (0.0, ly, lz + 0.006), 0.0065, "BODY")
+    # ---- fenders
+    for i, (z, a0, a1) in enumerate(((spec["axles"][0], 25, 160), (spec["axles"][1], 20, 160))):
+        for side in (-1, 1):
+            b.arc_band("fender %d%s" % (i, "LR"[side > 0]), (r, z), side * 0.098, side * (bx + 0.1),
+                       r + 0.008, r + 0.015, a0, a1, "BODY", steps=3)
+    # ---- cab: platform, glass core, frame bands, corner posts, ROPS roof
+    b.box("cab platform", (-0.098, 0.15, cz0 - 0.012), (0.098, cy0, cz1 + 0.012), "BODY")
+    b.box("cab glass", (cx0, cy0, cz0), (cx1, cy1, cz1), "GLASS")
+    m = 0.012  # pane margin (parts._classic_boxes)
+    b.box("cab sill", (cx0 - 0.004, cy0, cz0 - 0.004), (cx1 + 0.004, cy0 + m, cz1 + 0.004), "BODY")
+    b.box("cab header", (cx0 - 0.004, cy1 - m, cz0 - 0.004), (cx1 + 0.004, cy1, cz1 + 0.004), "BODY")
+    for zt, (za, zb) in (("front", (cz0 - 0.004, cz0 + m - 0.001)), ("back", (cz1 - m + 0.001, cz1 + 0.004))):
+        for side in (-1, 1):
+            xa, xb = sorted((side * (cx1 - m + 0.001), side * (cx1 + 0.004)))
+            b.box("post %s %s" % (zt, "LR"[side > 0]), (xa, cy0 + m, za), (xb, cy1 - m, zb), "TYRE")
+    b.loft("roof", [
+        (cz0 - 0.016, outline(cx1 + 0.008, cx1 + 0.002, cy1, cy1 + 0.014, 0.004, 0.0)),
+        (cz0 - 0.008, outline(cx1 + 0.014, cx1 + 0.008, cy1, cy1 + 0.022, 0.008, 0.0)),
+        (cz1 + 0.01, outline(cx1 + 0.014, cx1 + 0.008, cy1, cy1 + 0.022, 0.008, 0.0)),
+        (cz1 + 0.016, outline(cx1 + 0.008, cx1 + 0.002, cy1, cy1 + 0.014, 0.004, 0.0)),
+    ], "BODY")
+    roof_top = cy1 + 0.022
+    for side in (-1, 1):
+        xa, xb = sorted((side * 0.05, side * 0.078))
+        b.box("work lamp " + "LR"[side > 0], (xa, roof_top - 0.016, cz0 - 0.022), (xb, roof_top - 0.004, cz0 - 0.014), "LIGHTS")
+    b.cylinder("beacon", (0.055, roof_top, cz1 - 0.02), (0.055, roof_top + 0.02, cz1 - 0.02), 0.009, "LIGHTS", segments=6)
+    for side in (-1, 1):
+        # Mirror head on the corner post; its top touches the post so no arm is needed.
+        xa, xb = sorted((side * (cx1 + 0.004), side * (cx1 + 0.03)))
+        b.box("mirror " + "LR"[side > 0], (xa, cy1 - 0.07, cz0 - 0.004), (xb, cy1 - 0.026, cz0 + 0.002), "TYRE")
+    # Ladder up the left side, in the gap between the wheels.
+    for k, z in enumerate((0.0, 0.044)):
+        b.box("ladder rail %d" % k, (-0.118, 0.06, z), (-0.112, cy0, z + 0.006), "TYRE")
+    for k, y in enumerate((0.115, 0.175)):
+        b.box("ladder rung %d" % k, (-0.118, y, 0.0), (-0.098, y + 0.005, 0.05), "HUB")
+    # ---- engine hood, counterweight
+    hood_front, cw_front = cz1 + 0.012, z1 - 0.055
+    b.loft("hood", [
+        (hood_front, outline(0.1, 0.086, 0.15, 0.255, 0.016, 0.0)),
+        (cw_front, outline(0.1, 0.086, 0.15, 0.245, 0.016, 0.0)),
+    ], "BODY")
+    b.box("hood grille", (-0.05, 0.25, 0.2), (0.05, 0.2535, 0.31), "TYRE")
+    for side in (-1, 1):
+        xa, xb = sorted((side * 0.0985, side * 0.1005))
+        b.box("side louvre " + "LR"[side > 0], (xa, 0.165, 0.24), (xb, 0.205, 0.34), "TYRE")
+    cw = outline(0.13, 0.118, 0.1, 0.25, 0.022, 0.012)
+    b.loft("counterweight", [
+        (cw_front, cw),
+        (z1 - 0.012, cw),
+        (z1, outline(0.122, 0.11, 0.106, 0.244, 0.018, 0.01)),
+    ], "BODY")
+    b.box("radiator grille", (-0.07, 0.14, z1 - 0.002), (0.07, 0.228, z1 + 0.003), "TYRE")
+    for k, gy in enumerate((0.16, 0.182, 0.204)):
+        b.box("grille bar %d" % k, (-0.066, gy, z1 + 0.003), (0.066, gy + 0.005, z1 + 0.005), "HUB")
+    for side in (-1, 1):
+        xa, xb = sorted((side * 0.085, side * 0.11))
+        b.box("tail light " + "LR"[side > 0], (xa, 0.2, z1 - 0.002), (xb, 0.222, z1 + 0.004), "TAIL")
+    b.cylinder("exhaust stack", (0.055, 0.24, 0.3), (0.055, y1 - 0.025, 0.3), 0.0065, "HUB", segments=6)
+    b.cylinder("stack cap", (0.055, y1 - 0.025, 0.3), (0.055, y1 - 0.018, 0.3), 0.0085, "TYRE", segments=6)
+    b.cylinder("pre-cleaner", (-0.055, 0.24, 0.17), (-0.055, 0.305, 0.17), 0.012, "TYRE", segments=6)
+    b.cylinder("pre-cleaner cap", (-0.055, 0.305, 0.17), (-0.055, 0.312, 0.17), 0.015, "HUB", segments=6)
+    loader_wheels(b, spec)
+    # ---- the bucket is its own actor
+    body = b.actor(BUCKET_SUFFIX)
+    loader_bucket(b, spec)
+    b.body = body
+
+
 DESIGN_BUILDERS = {
     "coupe": design_coupe,
     "hatchback": design_hatchback,
     "pickup": design_pickup,
     "offroad": design_offroad,
     "lorry": design_lorry,
+    "loader": design_loader,
 }
 
 
@@ -866,10 +1183,16 @@ DESIGN_BUILDERS = {
 # --------------------------------------------------------------------------
 
 def add_reference_parts(b, spec):
-    """The procedural actors (flaps, bumpers, panes, freight) as preview-only objects."""
+    """The procedural actors (flaps, bumpers, panes, freight) as preview-only objects.
+
+    Actors this scene models itself (``b.actors``) are skipped.
+    """
     colours = vehicle_colours(spec)
     meshes = dict(vehicle_parts(spec))
+    blender_actors = {spec["name"].lower() + suffix for suffix in b.actors}
     for ident, mesh in meshes.items():
+        if ident in blender_actors:
+            continue  # modelled in this scene already
         bm = bmesh.new()
         verts = [bm.verts.new(to_blender(p)) for p in mesh.vertices]
         for face in mesh.faces:
@@ -915,8 +1238,11 @@ def _smoothing_groups(bm):
     return bits
 
 
-def export_obj(b, path, spec, design):
-    """Write the evaluated ``BODY`` collection as a triangulated OBJ in game units.
+def export_obj(collection, path, spec, design, actor=None):
+    """Write the evaluated objects of ``collection`` as a triangulated OBJ in game units.
+
+    ``collection`` is ``b.body`` for the body actor, or one of ``b.actors``
+    with ``actor`` its suffix (only changes the header comments).
 
     Each object is one ``o`` block with its vertices stored once, then a
     ``usemtl`` run per role, so a wheel's tyre and rim share their seam
@@ -931,7 +1257,7 @@ def export_obj(b, path, spec, design):
     """
     depsgraph = bpy.context.evaluated_depsgraph_get()
     groups = []
-    for obj in sorted(b.body.objects, key=lambda o: o.name):
+    for obj in sorted(collection.objects, key=lambda o: o.name):
         evaluated = obj.evaluated_get(depsgraph)
         mesh = evaluated.to_mesh()
         bm = bmesh.new()
@@ -961,10 +1287,11 @@ def export_obj(b, path, spec, design):
                        [groups_of[k] for k in order]))
     vert_total = sum(len(g[1]) for g in groups)
     tri_total = sum(len(g[2]) for g in groups)
+    what = "body" if actor is None else "actor %s" % actor
     lines = [
-        "# Carpocalypse2 vehicle body: %s" % design,
+        "# Carpocalypse2 vehicle %s: %s" % (what, design),
         "# generator: scripts/testdata/blender/build_vehicles.py (Blender %s)" % bpy.app.version_string,
-        "# source: assets/vehicles/%s/%s.blend (collection 'BODY (exported)')" % (design, design),
+        "# source: assets/vehicles/%s/%s.blend (collection '%s')" % (design, design, collection.name),
         "# units: game model units (1 = %.1f m), y up, nose at -z, right at +x; CCW = outward" % S,
         "# spec: %s" % spec_fingerprint(spec),
         "# vertices: %d" % vert_total,
@@ -991,14 +1318,14 @@ def export_obj(b, path, spec, design):
 
 
 def keepout_boxes(spec):
-    """Boxes the body may not enter: every flap, bumper and pane (not the lorry freight).
+    """Boxes the body may not enter: every flap, bumper and pane (not the lorry freight or loader bucket).
 
     Each is shrunk by 0.5 mm so a vertex on the shared boundary of an
     opening (where the boolean cut sits) is allowed.
     """
     boxes = []
     for ident, mesh in vehicle_parts(spec).items():
-        if ident.endswith(("cargo", "ldor", "rdor")):
+        if ident.endswith(("cargo", "ldor", "rdor", BUCKET_SUFFIX)):
             continue
         for part in mesh.parts:
             if part[0] == "box":
@@ -1007,10 +1334,14 @@ def keepout_boxes(spec):
     return boxes
 
 
-def _validate(spec, groups):
-    """Raise ``ValueError`` if the exported body breaks a gameplay contract."""
+def _validate(spec, groups, keep=None, what="body"):
+    """Raise ``ValueError`` if an exported actor breaks a gameplay contract.
+
+    ``keep`` is the keep-out box list (default ``keepout_boxes(spec)``; an
+    extra actor passes ``[]``); ``what`` names the actor in the message.
+    """
     mn, mx = spec["min"], spec["max"]
-    keep = keepout_boxes(spec)
+    keep = keepout_boxes(spec) if keep is None else keep
     problems = []
     total = sum(len(g[1]) for g in groups)
     if total > VERTEX_BUDGET:
@@ -1030,7 +1361,12 @@ def _validate(spec, groups):
                     problems.append("%s pokes into %s: %s" % (name, ident, p))
                     break
     if problems:
-        raise ValueError("%s body:\n  %s" % (spec["name"], "\n  ".join(sorted(set(problems))[:40])))
+        raise ValueError("%s %s:\n  %s" % (spec["name"], what, "\n  ".join(sorted(set(problems))[:40])))
+
+
+# Camera distance in vehicle lengths, where the default 2.0 crops the design
+# (the loader's bucket is wide and right in front of the 3/4 camera).
+PREVIEW_DISTANCE = {"loader": 2.3}
 
 
 def setup_preview(b, spec, design):
@@ -1044,7 +1380,7 @@ def setup_preview(b, spec, design):
     cam = bpy.data.objects.new("preview camera", cam_data)
     scene.collection.objects.link(cam)
     direction = Vector((-1.05, -1.25, 0.55)).normalized()
-    cam.location = target + direction * length * 2.0
+    cam.location = target + direction * length * PREVIEW_DISTANCE.get(design, 2.0)
     cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
     scene.camera = cam
     sun_data = bpy.data.lights.new("sun", "SUN")
@@ -1080,16 +1416,21 @@ def setup_preview(b, spec, design):
 
 
 def build(design, render=True):
-    """Build, validate and save one design; returns the triangle count."""
+    """Build, validate and save one design; returns the body's ``(vertices, triangles)``."""
     stem = DESIGNS[design]
     spec = [s for s in VEHICLES if s["name"] == stem][0]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mats = make_materials(spec)
     b = Builder(spec, mats)
     DESIGN_BUILDERS[design](b, spec)
-    add_reference_parts(b, spec)
     paths = asset_paths(design)
-    groups = export_obj(b, paths["obj"], spec, design)
+    # Extra actors first: vehicle_parts (reference parts, keep-out boxes)
+    # reads their OBJs back through vehicles/loader.py.
+    for suffix, col in b.actors.items():
+        actor_groups = export_obj(col, actor_obj_path(design, suffix), spec, design, actor=suffix)
+        _validate(spec, actor_groups, keep=[], what=suffix)
+    add_reference_parts(b, spec)
+    groups = export_obj(b.body, paths["obj"], spec, design)
     _validate(spec, groups)
     setup_preview(b, spec, design)
     bpy.ops.wm.save_as_mainfile(filepath=paths["blend"], compress=True)

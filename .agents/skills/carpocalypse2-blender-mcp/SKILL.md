@@ -127,6 +127,11 @@ Vehicle body actors already go through Blender end to end:
   0x400); bodies are budgeted to 1000. Every bevel/boolean segment costs vertices — check the script's
   per-object report. `scripts/testdata/test_body_assets.py` (CTest `vehicle_asset_tests`) holds the
   committed assets to the contract.
+- **Extra actors:** a detachable part that is shaped art rather than crush data (the loader's bucket)
+  can be modelled in Blender too: the design calls `b.actor("<suffix>")`, the script exports that
+  collection to `<design>_<suffix>.obj`, and a small module (`vehicles/loader.py`) wraps it as a part
+  with its own `.WAM` record. Each actor is its own model, so each gets its own vertex budget — that is
+  the legitimate way to spend more detail without touching the engine's limits.
 
 ## What not to do with procedural generators
 

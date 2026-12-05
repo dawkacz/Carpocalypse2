@@ -93,8 +93,8 @@ class OtherVehiclesUnchangedTests(unittest.TestCase):
         barn doors, or nested children.
         """
         for spec in VEHICLES:
-            if spec["kind"] == "lorry":
-                continue
+            if spec["kind"] in ("lorry", "loader"):
+                continue  # no flap panels (the loader has its own tests)
             n = spec["name"].lower()
             mesh = vehicle_mesh(spec)
             parts = vehicle_parts(spec)
