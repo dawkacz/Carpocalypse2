@@ -5,10 +5,11 @@ deterministic noise function: no pixel, colour table or shape comes from the
 original game's art.
 
 ``car_picture_pixels`` is the side view the front end shows for each car
-(MenuSetCarImage in interface.c). There are three vehicle styles in ``STYLES``
-(a coupe, a hatchback and a pickup). Each is a two-door body with one long
-door, a different nose from its tail, and its own livery in ``PAINTS``, so the
-cars can be told apart in the Change Car and main menus.
+(MenuSetCarImage in interface.c). There are five vehicle styles in ``STYLES``
+(a coupe, a hatchback, a pickup, an off-roader and a lorry). Each is a
+two-door body with one long door, a different nose from its tail, and a
+livery in ``PAINTS``, so the cars can be told apart in the Change Car and
+main menus.
 
 The same drawing code can also show a crash: ``damage="ajar"`` swings the door
 open and ``damage="detached"`` removes it, drops it on the ground and exposes
@@ -28,6 +29,9 @@ PAINTS = {
     "red": ((206, 52, 46), (246, 120, 96), (122, 28, 30)),
     "blue": ((44, 104, 214), (120, 176, 250), (24, 56, 130)),
     "yellow": ((226, 184, 36), (255, 232, 120), (136, 104, 20)),
+    # Match the orange OFFROAD and purple LORRY body colours in VEHICLES.
+    "orange": ((230, 120, 28), (255, 178, 78), (140, 60, 16)),
+    "purple": ((142, 92, 217), (190, 150, 250), (70, 40, 120)),
 }
 
 GLASS_TOP = (176, 220, 244)
@@ -287,6 +291,75 @@ def _fx_pickup(a, c):
     a.rect(48, 70, 52, 74, c[2], 0.8)                           # tie-down
 
 
+def _fx_offroad(a, c):
+    """Off-roader ends. Front: high square nose with a mesh grille, round
+    headlight, snorkel and a tube brush guard. Rear: a high tailgate with a
+    spare tyre, jerry can, tall lamp and a step bumper."""
+    a.ellipse(174, 66, 10, 9, (255, 236, 150), 0.22, solid=False)
+    a.ellipse(174, 66, 6, 6, (255, 240, 170))
+    a.ellipse(174, 66, 2.8, 2.8, (255, 255, 240))
+    a.rect(178, 72, 187, 90, (18, 20, 26))                      # mesh grille
+    for gy in range(74, 90, 3):
+        a.line(179, gy, 186, gy, (90, 96, 110))
+    for gx in (180, 183, 186):
+        a.line(gx, 73, gx, 89, (70, 76, 90))
+    a.rect(184, 62, 190, 96, (120, 126, 140))                   # brush guard
+    a.rect(184, 62, 185, 96, CHROME)
+    a.line(186, 64, 189, 70, CHROME)
+    a.line(186, 88, 189, 96, CHROME)
+    a.rect(168, 94, 190, 98, SILL)
+    a.rect(160, 28, 166, 62, (40, 44, 54))                      # snorkel
+    a.ellipse(163, 26, 5, 4, (50, 54, 66))
+    a.ellipse(163, 26, 3, 2.5, (20, 22, 28))
+    a.rect(70, 24, 130, 30, c[2])                               # roof rack rails
+    a.rect(72, 22, 76, 32, (30, 32, 40))
+    a.rect(124, 22, 128, 32, (30, 32, 40))
+    a.rect(80, 20, 118, 24, (36, 38, 46))                       # roof box
+    a.ellipse(22, 78, 14, 14, (18, 18, 22))                     # spare tyre
+    a.ellipse(22, 78, 10, 10, (42, 42, 48))
+    a.ellipse(22, 78, 4, 4, CHROME)
+    a.ellipse(22, 78, 1.5, 1.5, (30, 30, 36))
+    a.rect(36, 70, 48, 90, (48, 52, 40))                        # jerry can
+    a.rect(38, 68, 46, 72, (70, 74, 58))
+    a.rect(6, 58, 12, 78, (255, 62, 56))                        # tall lamp
+    a.rect(6, 58, 12, 60, (255, 150, 140))
+    a.rect(6, 72, 12, 78, (140, 24, 28))
+    a.rect(2, 90, 18, 98, SILL)                                 # step bumper
+    a.rect(2, 90, 18, 92, SILL_HI)
+    a.line(8, 48, 8, 56, c[2], 0.8)                             # rear wiper stub
+
+
+def _fx_lorry(a, c):
+    """Lorry ends. Front: tall cab-forward face with a wide grille, stacked
+    headlamps and a chrome bumper bar. Rear: a tall cargo box with barn doors,
+    a vertical lamp cluster and an underrun bar."""
+    a.ellipse(176, 58, 8, 6, (255, 236, 150), 0.2, solid=False)
+    a.ellipse(176, 58, 4.5, 3.5, (255, 240, 170))
+    a.ellipse(176, 68, 4.5, 3.5, (255, 220, 140))               # stacked lamps
+    a.ellipse(176, 58, 2, 1.6, (255, 255, 240))
+    a.ellipse(176, 68, 2, 1.6, (255, 240, 180))
+    a.rect(178, 74, 187, 94, (16, 18, 24))                      # wide grille
+    for gy in (76, 80, 84, 88, 92):
+        a.line(179, gy, 186, gy, CHROME)
+    a.rect(168, 94, 190, 99, SILL)
+    a.rect(184, 92, 190, 98, CHROME)                            # bumper bar
+    a.rect(8, 22, 96, 86, (236, 236, 240))                      # cargo box face
+    a.line(52, 24, 52, 84, (180, 180, 188))                     # barn-door split
+    a.line(10, 54, 94, 54, (180, 180, 188))
+    a.ellipse(40, 52, 2.5, 2.5, CHROME)                         # door handles
+    a.ellipse(64, 52, 2.5, 2.5, CHROME)
+    a.rect(8, 22, 96, 26, (200, 200, 208))                      # roof rail
+    a.rect(4, 48, 10, 72, (255, 62, 56))                        # lamp cluster
+    a.rect(4, 48, 10, 50, (255, 150, 140))
+    a.rect(4, 58, 10, 62, (255, 190, 60))
+    a.rect(4, 66, 10, 72, (140, 24, 28))
+    a.rect(2, 88, 20, 96, (40, 42, 50))                         # underrun bar
+    a.rect(2, 88, 20, 90, SILL_HI)
+    a.rect(100, 70, 108, 78, c[2], 0.7)                         # fuel tank
+    a.ellipse(104, 74, 5, 5, (30, 32, 38))
+    a.rect(110, 34, 118, 42, (255, 200, 60))                    # cab marker lamp
+
+
 # Per-style geometry in the 192 x 128 picture, x to the right = front of the car.
 # door: the one door per side, hinged at its front (largest x) edge. window and
 # quarter: the door glass and the glass behind the door. Every polygon is a list
@@ -341,6 +414,42 @@ STYLES = {
         "windscreen": [(120, 45), (134, 64)],
         "nose_dent": [(166, 68), (184, 74), (187, 90), (186, 98), (174, 98), (170, 84)],
         "ends": _fx_pickup,
+    },
+    # Tall 4x4: high ride, short overhangs, cabin over the middle, chunky tyres.
+    "offroad": {
+        "doors": 1,
+        "paint": "orange",
+        "body": [(8, 98), (8, 58), (14, 52), (60, 50), (150, 52), (172, 56), (184, 64),
+                 (188, 76), (188, 98)],
+        "cabin": [(58, 52), (68, 28), (128, 28), (148, 54)],
+        "door": [(78, 52), (142, 52), (144, 90), (78, 90)],
+        "window": [(80, 50), (86, 32), (124, 32), (138, 50)],
+        "quarter": [[(60, 50), (68, 32), (78, 32), (78, 50)]],
+        "handle": (86, 56, 98, 58),
+        "mirror": [(140, 44), (150, 43), (151, 50), (142, 52)],
+        "wheels": [(40, 98, 18), (150, 98, 18)],
+        "roof": [(68, 28), (128, 28)],
+        "windscreen": [(128, 32), (138, 50)],
+        "nose_dent": [(164, 56), (184, 64), (188, 86), (186, 98), (172, 98), (168, 78)],
+        "ends": _fx_offroad,
+    },
+    # Cab-forward box lorry: short tall cab at the nose, long cargo body aft.
+    "lorry": {
+        "doors": 1,
+        "paint": "purple",
+        "body": [(6, 98), (6, 86), (8, 22), (96, 22), (98, 48), (118, 48), (130, 30),
+                 (168, 30), (182, 42), (188, 58), (188, 98)],
+        "cabin": [(118, 48), (130, 30), (168, 30), (180, 50), (118, 70)],
+        "door": [(122, 48), (172, 48), (174, 90), (122, 90)],
+        "window": [(124, 46), (132, 34), (164, 34), (170, 46)],
+        "quarter": [],
+        "handle": (128, 54, 140, 56),
+        "mirror": [(170, 40), (182, 38), (184, 48), (172, 50)],
+        "wheels": [(34, 98, 14), (78, 98, 14), (156, 98, 14)],
+        "roof": [(130, 30), (168, 30)],
+        "windscreen": [(164, 34), (170, 46)],
+        "nose_dent": [(168, 42), (182, 50), (188, 70), (186, 98), (174, 98), (170, 78)],
+        "ends": _fx_lorry,
     },
 }
 

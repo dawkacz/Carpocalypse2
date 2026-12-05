@@ -131,21 +131,39 @@ class VehicleStyleTests(unittest.TestCase):
         w, h = struct.unpack(">II", png[16:24])
         self.assertEqual((w, h), (192 * len(carart.DOOR_DAMAGE_STATES), 128 * len(carart.STYLES)))
 
-    def test_new_art_vehicles_use_distinct_carart_styles(self):
-        """COUPE / HATCHBACK / FLATBED are extra vehicles with menu_style set; the
-        older TESTCAR / PICKUP / OFFROAD / LORRY keep the flat menu drawing."""
+    def test_menu_art_vehicles_use_carart_styles(self):
+        """PICKUP / OFFROAD / LORRY and the extra COUPE / HATCHBACK / FLATBED
+        stems use carart menu pictures; only TESTCAR keeps the flat drawing.
+        Style+paint pairs must be unique so every menu car looks different.
+        COUPE / HATCHBACK / FLATBED stay as separate models (not replacements)."""
         styled = [v for v in make_boot_data.VEHICLES if v.get("menu_style")]
         plain = [v for v in make_boot_data.VEHICLES if not v.get("menu_style")]
-        self.assertEqual({v["name"] for v in plain}, {"TESTCAR", "PICKUP", "OFFROAD", "LORRY"})
-        self.assertEqual({v["name"] for v in styled}, {"COUPE", "HATCHBACK", "FLATBED"})
-        styles = [v["menu_style"] for v in styled]
-        self.assertEqual(len(set(styles)), len(styles))
+        self.assertEqual({v["name"] for v in plain}, {"TESTCAR"})
+        self.assertEqual(
+            {v["name"] for v in styled},
+            {"PICKUP", "OFFROAD", "LORRY", "COUPE", "HATCHBACK", "FLATBED"},
+        )
+        pairs = [(v["menu_style"], v["menu_paint"]) for v in styled]
+        self.assertEqual(len(set(pairs)), len(pairs))
         for v in styled:
             self.assertIn(v["menu_style"], carart.STYLES)
             self.assertIn(v["menu_paint"], carart.PAINTS)
-        stems = {car_file for _, _, _, car_file in make_boot_data.OPPONENTS}
+        # Older three keep their own stems; extras are additional, not renames.
+        stems = {v["name"] for v in make_boot_data.VEHICLES}
+        for name in ("PICKUP", "OFFROAD", "LORRY", "COUPE", "HATCHBACK", "FLATBED"):
+            self.assertIn(name, stems)
+        opponent_stems = {car_file for _, _, _, car_file in make_boot_data.OPPONENTS}
         for v in styled:
-            self.assertIn(v["name"] + ".TXT", stems)
+            self.assertIn(v["name"] + ".TXT", opponent_stems)
+
+    def test_older_vehicles_match_style_quality(self):
+        """PICKUP / OFFROAD / LORRY menu art is asymmetric and detailed like
+        the newer coupe / hatchback / flatbed styles (not flat placeholders)."""
+        for name in ("pickup", "offroad", "lorry"):
+            st = carart.STYLES[name]
+            art = carart.car_picture(192, 128, st["paint"], name)
+            self.assertGreater(carart.silhouette_asymmetry(art), 4.0, name)
+            self.assertGreater(len(set(art.px)), 400, name)
 
 
 class CrushSettingsTests(unittest.TestCase):
