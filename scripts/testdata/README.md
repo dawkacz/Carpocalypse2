@@ -45,7 +45,7 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 | --- | --- |
 | `datatree.py` | `DataTree`, text-line helpers (`v`, `bunch`, crush settings splice) |
 | `vehicles/` | `specs`, `mesh`, `parts`, `crush`, `carfile`, `images`, `lorry_cargo` (box + barn doors) |
-| `track/` | `layout.py` (centreline geometry), `constants`, `props`, `perimeter`, `mesh`, `write` |
+| `track/` | `layout.py` (centreline geometry), `surface.py` (arched road and pavement ribbons), `constants`, `props`, `perimeter`, `mesh`, `write` |
 | `generators/` | `core`, `races`, `world`, and the `GENERATORS` registry |
 | `geom.py` | Vectors, arc/fillet sampling, `sample_arc_road`, `height_at`, `seeded_rng` |
 | `meshkit.py` | `loft_strip`, `panel_box` (flap hinge indices), `loft_road_edges`, `extrude_quad_ring` |
@@ -67,8 +67,15 @@ kerbs, finish line, gates, opponent path graph and scenery) without starting the
   straight, a bottom straight and a corner back to the start. Radii run from 4 to 9. A second road, the
   shortcut, leaves the top straight after the barns, curves through the infield and rejoins the
   right-hand straight after the hairpin. It skips the esses and hairpin and is about 20% shorter than
-  that section. Ground tiles are half a unit and are textured by distance to the nearest road (road,
-  kerb stripes by distance along the road, checkered finish line).
+  that section. The drivable paint is a pair of mesh ribbons per road (`track/surface.py`): carriageway
+  out to `ROAD_HALF_WIDTH`, red/white kerb stripes out to `REACH`, and a checkered finish band at the
+  last gate. Samples follow the arc, so a bend is round rather than a stair of half-unit squares.
+  The grass grid keeps half-unit tiles for the field, the woods and the rock. A tile inside the
+  carriageway is left out so the racing line has one floor; pavement tiles stay, with the kerb ribbon
+  `SURFACE_LIFT` above them, so a square of the old paint cannot show past the arc. The lift is a
+  z-bias on top of `geom.height_at`, not a hill. The minimap and
+  `track_preview.py` still colour each pixel by distance to the centre line, which is the same edge
+  the ribbons use. Gates, the path graph, scenery and the perimeter are unchanged.
 - **Checkpoints.** Five gates (the engine's maximum: `tRace_info.checkpoints[5]` is not bounds checked):
   on the start straight past the grid, on the top straight before the shortcut junction, on the
   right-hand straight after the shortcut rejoins (so both routes cross every gate), on the bottom

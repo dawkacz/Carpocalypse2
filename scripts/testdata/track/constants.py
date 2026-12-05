@@ -11,7 +11,8 @@ from track import layout as track_layout
 # with each other.
 TRACK_NAME = "TESTTRK"
 TRACK_HALF = track_layout.TRACK_HALF
-# Half-unit tiles, so the curved road and kerbs have fairly crisp edges.
+# Half-unit grass tiles. Road and kerb edges are arched ribbons
+# (track/surface.py), not paint on this grid.
 TRACK_TILES = int(2 * TRACK_HALF * 2)
 SKY_SIZE = (128, 48)  # sky texture, wrapped twice around the horizon
 # Grid start on the left straight, cars facing -z along the road.
