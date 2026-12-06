@@ -65,17 +65,17 @@ VEHICLES = [
          menu_style="pickup", menu_paint="blue",
          min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), body_x=0.125, radius=0.05,
          axles=(-0.25, 0.25), wheels=[(-0.13, -0.25, 1), (0.13, -0.25, 1), (-0.13, 0.25, 0), (0.13, 0.25, 0)],
-         mass=1.8, speed=140, turn=1.0, handling="pickup"),
+         mass=1.8, speed=150, turn=1.0, handling="pickup"),
     dict(name="OFFROAD", body_asset="offroad", kind="offroad", colour=0xFF8A1E, extra={},
          menu_style="offroad", menu_paint="orange",
          min=(-0.19, 0.0, -0.33), max=(0.19, 0.29, 0.33), body_x=0.13, radius=0.068,
          axles=(-0.21, 0.21), wheels=[(-0.14, -0.21, 1), (0.14, -0.21, 1), (-0.14, 0.21, 0), (0.14, 0.21, 0)],
-         mass=2.0, speed=130, turn=0.84, handling="offroad"),
+         mass=2.0, speed=150, turn=0.84, handling="offroad"),
     dict(name="LORRY", body_asset="lorry", kind="lorry", colour=0x8E5CD9, extra={"CARGO": 0xF4F4F4, "BARN": 0xD8D8E0},
          menu_style="lorry", menu_paint="purple",
          min=(-0.225, 0.0, -0.58), max=(0.225, 0.5, 0.58), body_x=0.16, radius=0.07,
          axles=(-0.45, 0.3, 0.45), wheels=[(-0.16, -0.45, 1), (0.16, -0.45, 1), (-0.16, 0.38, 0), (0.16, 0.38, 0)],
-         mass=5.0, speed=110, turn=1.66, handling="lorry"),
+         mass=5.0, speed=125, turn=1.66, handling="lorry"),
     # Extra stems, kept as separate models from PICKUP / OFFROAD / LORRY.
     # COUPE matches TESTCAR's mesh; the shoulder band is menu-only.
     dict(name="COUPE", body_asset="coupe", kind="car", colour=0xFF4030, extra={},
@@ -92,7 +92,7 @@ VEHICLES = [
          menu_style="pickup", menu_paint="yellow",
          min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), body_x=0.125, radius=0.05,
          axles=(-0.25, 0.25), wheels=[(-0.13, -0.25, 1), (0.13, -0.25, 1), (-0.13, 0.25, 0), (0.13, 0.25, 0)],
-         mass=1.8, speed=140, turn=1.0, handling="pickup"),
+         mass=1.8, speed=150, turn=1.0, handling="pickup"),
     # Wheel loader: about 6 m long with the bucket, 1.45 m tyres. No flap
     # panels (like the lorry); the bucket is its own Blender-authored detach
     # actor (vehicles/loader.py) in front of the front bumper, which sits on
@@ -101,7 +101,7 @@ VEHICLES = [
          menu_style="loader", menu_paint="amber", front_bumper_z=-0.31,
          min=(-0.21, 0.0, -0.47), max=(0.21, 0.47, 0.42), body_x=0.105, radius=0.105,
          axles=(-0.17, 0.19), wheels=[(-0.15, -0.17, 1), (0.15, -0.17, 1), (-0.15, 0.19, 0), (0.15, 0.19, 0)],
-         mass=7.0, speed=80, turn=0.72, handling="loader"),
+         mass=7.0, speed=95, turn=0.72, handling="loader"),
 ]
 
 # Handling targets per class, measured on the real physics by
@@ -110,31 +110,50 @@ VEHICLES = [
 #              with the speed ramped up (circle manoeuvre). Sets the tyre
 #              friction angles (all four wheels; the rear gets rear_bias more).
 #   launch_g   mean acceleration (g) from 3 to 10 m/s at full throttle from the
-#              grid (launch manoeuvre). Sets the engine power (accel).
+#              grid (launch manoeuvre). Sets the engine power (accel). The
+#              classes are listed from the quickest launch to the slowest, and
+#              the tuned stems must launch in that order (test_handling.py).
+#   brake_g    mean deceleration (g) of a full-brake stop from the end of the
+#              launch (launch manoeuvre). Sets the brake multiplier, as long
+#              as no more than MAX_BRAKE_LOCK of the stop is spent with locked
+#              or sliding wheels.
 #   rear_bias  rear minus front friction angle (degrees): a little more grip at
 #              the back keeps the car understeering at the limit, which is
 #              forgiving on a keyboard.
 # The traction multiplier is not a target: the tuner sizes it so that first
 # gear's peak drive (accel * gears, CalcEngineForce) stays under the rear
-# tyres' grip. The engine's traction control never brings spinning wheels back
-# under their grip, and the gearbox does not change up while they spin, so a
-# stronger first gear keeps the car spinning its wheels in first (the old
-# values asked for up to 3.2 g against 0.6 g of rear grip and stalled the
-# cars at about 100 km/h). Top speed then follows from the power, rolling
-# resistance (0.05 g) and air drag (AddDrag: 0.0005 v^2 / mass); the tuner
-# prints it next to the red-line speed.
+# tyres' grip. A stronger first gear launches on the traction-control limit,
+# which hides the power. (Before issue #63 was fixed, the port's traction
+# control also left the wheels over their grip, which kept the car spinning in
+# first; the old values asked for up to 3.2 g against 0.6 g of rear grip and
+# stalled the cars at about 100 km/h.) Top speed then follows from the power,
+# rolling resistance (0.05 g) and air drag (AddDrag: 0.0005 v^2 / mass). The
+# engine has no hard rev limit (the torque just fades past the red line), so
+# each stem's red line (speed) is set at or above the top speed its launch
+# power gives (issue #67); test_handling.py checks it on the model.
 HANDLING_CLASSES = {
-    "sports": dict(lat_g=1.20, launch_g=0.80, rear_bias=1.0),
-    "car": dict(lat_g=1.15, launch_g=0.75, rear_bias=1.0),
-    "hatch": dict(lat_g=1.10, launch_g=0.70, rear_bias=1.0),
-    "pickup": dict(lat_g=1.00, launch_g=0.60, rear_bias=1.0),
-    "offroad": dict(lat_g=0.95, launch_g=0.65, rear_bias=1.0),
-    "lorry": dict(lat_g=0.80, launch_g=0.35, rear_bias=1.5),
-    "loader": dict(lat_g=0.75, launch_g=0.25, rear_bias=1.5),
+    "sports": dict(lat_g=1.20, launch_g=0.80, brake_g=1.25, rear_bias=1.0),
+    "car": dict(lat_g=1.15, launch_g=0.75, brake_g=1.20, rear_bias=1.0),
+    "hatch": dict(lat_g=1.10, launch_g=0.70, brake_g=1.15, rear_bias=1.0),
+    "pickup": dict(lat_g=1.00, launch_g=0.60, brake_g=1.05, rear_bias=1.0),
+    "offroad": dict(lat_g=0.95, launch_g=0.55, brake_g=1.00, rear_bias=1.0),
+    "lorry": dict(lat_g=0.80, launch_g=0.30, brake_g=0.75, rear_bias=1.5),
+    "loader": dict(lat_g=0.75, launch_g=0.20, brake_g=0.70, rear_bias=1.5),
 }
 
+# Share of a full-brake stop the wheels may spend locked or sliding (the
+# wheel_slip telemetry flags) before the brakes count as too strong for the
+# tyres: past it the stop is grip-limited and the car will not steer.
+MAX_BRAKE_LOCK = 0.35
+
+# Braking strength multiplier as a share of the brake multiplier (car_text):
+# full brakes ramp from brake to brake * (1 + BRAKE_RAMP) over one second.
+BRAKE_RAMP = 0.5
+
 # Tuned mechanics: accel (m/s^2 in top gear), grip (front, rear friction angles
-# in degrees) and traction (rear traction multiplier) per stem.
+# in degrees), traction (rear traction multiplier) and brake (brake multiplier)
+# per stem. MEASURED (also written by the tuner) holds what the game measured
+# with them; it is kept apart so it never reaches the car files.
 for _spec in VEHICLES:
     _spec.update(HANDLING[_spec["name"]])
 

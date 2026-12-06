@@ -746,6 +746,84 @@ static void test_portable_split_polyhedron_vertex_stride(void) {
     memset(gSplit_polyhedron_edge_map, 0, sizeof(gSplit_polyhedron_edge_map));
 }
 
+/* SplitPolyhedronByPlane (FUN_0042f5d0) on a model with more faces than retail's 1020-entry face_sides (issue
+ * #61: the synthetic cars have 1600 to 1750 faces, the overrun corrupted the vertex remap and BrModelAdd failed
+ * on a face pointing past the new model's vertices). Invariant: every face of both halves references a vertex
+ * of its own model, every face lands in a half (one face per uncut face, three per cut face), and each half
+ * gets one new vertex per cut edge. */
+static void test_portable_split_polyhedron_many_faces(void) {
+    enum { kCols = 34, kRows = 33 };
+    static int brender_ready;
+    br_model* source;
+    br_model* positive = NULL;
+    br_model* negative = NULL;
+    br_model* halves[2];
+    int r, c, f, v, h, bad;
+    int nfaces;
+
+    if (!brender_ready) {
+        BrV1dbBeginWrapper_Float();
+        brender_ready = 1;
+    }
+    /* A flat kCols x kRows grid in the XZ plane, two triangles per cell: 1122 vertices, 2112 faces. */
+    nfaces = 2 * (kCols - 1) * (kRows - 1);
+    source = BrModelAllocate("grid", kCols * kRows, nfaces);
+    for (r = 0; r < kRows; r++) {
+        for (c = 0; c < kCols; c++) {
+            BrVector3Set(&source->vertices[r * kCols + c].p, (float)c, 0.f, (float)r);
+        }
+    }
+    f = 0;
+    for (r = 0; r < kRows - 1; r++) {
+        for (c = 0; c < kCols - 1; c++) {
+            int i = r * kCols + c;
+            source->faces[f].vertices[0] = (br_uint_16)i;
+            source->faces[f].vertices[1] = (br_uint_16)(i + kCols);
+            source->faces[f].vertices[2] = (br_uint_16)(i + 1);
+            f++;
+            source->faces[f].vertices[0] = (br_uint_16)(i + 1);
+            source->faces[f].vertices[1] = (br_uint_16)(i + kCols);
+            source->faces[f].vertices[2] = (br_uint_16)(i + kCols + 1);
+            f++;
+        }
+    }
+    ExpectTrue("more faces than retail's face_sides holds", source->nfaces > 1020);
+
+    {
+        /* The plane x = 16.5: 17 columns on each side, cutting the 33 horizontal edges, the 32 diagonals
+         * and no vertex. */
+        float plane[4] = { 1.f, 0.f, 0.f, 16.5f };
+        FUN_0042f5d0(source, &positive, &negative, plane, 0);
+    }
+    ExpectTrue("both halves built", positive != NULL && negative != NULL);
+    if (positive == NULL || negative == NULL) {
+        return;
+    }
+    halves[0] = positive;
+    halves[1] = negative;
+    bad = 0;
+    for (h = 0; h < 2; h++) {
+        for (f = 0; f < halves[h]->nfaces; f++) {
+            for (v = 0; v < 3; v++) {
+                if (halves[h]->faces[f].vertices[v] >= halves[h]->nvertices) {
+                    bad++;
+                }
+            }
+        }
+    }
+    ExpectInt("no face references a vertex outside its half", bad, 0);
+    /* 32 rows of cells, each cut through one cell (2 faces -> 3 each): 2112 - 64 + 3 * 64 faces in all. */
+    ExpectInt("faces of both halves", positive->nfaces + negative->nfaces, nfaces - 64 + 3 * 64);
+    /* 33 horizontal edges + 32 diagonals are cut; each half gets a copy of every cut vertex. */
+    ExpectInt("positive vertices", positive->nvertices, (kCols - 17) * kRows + 33 + 32);
+    ExpectInt("negative vertices", negative->nvertices, 17 * kRows + 33 + 32);
+    BrModelRemove(positive);
+    BrModelFree(positive);
+    BrModelRemove(negative);
+    BrModelFree(negative);
+    BrModelFree(source);
+}
+
 /* A delayed smash keeps the impulse handed back to SmashEnvironment/BashObject as a float; storing a
  * pointer in that slot and converting it with (int)(uintptr_t) was wrong on both x86 and x64. */
 static void test_portable_delayed_smash_impulse_is_float(void) {
@@ -1107,6 +1185,7 @@ static const tC2_test gPortable_tests[] = {
     C2_TEST(portable_bend_point_typed_bounds),
     C2_TEST(portable_crush_link_callbacks_intptr),
     C2_TEST(portable_split_polyhedron_vertex_stride),
+    C2_TEST(portable_split_polyhedron_many_faces),
     C2_TEST(portable_delayed_smash_impulse_is_float),
     LEAF_PORTABLE_TESTS,
     C2_TEST(crush_helpers),

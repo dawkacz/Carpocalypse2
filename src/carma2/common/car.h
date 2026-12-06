@@ -75,6 +75,13 @@ extern void C2_HOOK_FASTCALL SwitchCarModels(tCar_spec* pCar, int pIndex);
 
 void C2_HOOK_FASTCALL CalcEngineForce(tCar_spec* pCar, br_scalar pDt);
 
+/* Traction control's drive cut inside CalcForce (port helper, retail 0x41a839..0x41a91d). Given the
+ * driven wheels' longitudinal demand pDrive, their lateral force magnitude pLateral (< pMax_force) and
+ * their grip pMax_force (max_force_rear), returns how much to subtract from pDrive so the combined force
+ * sits at 99% of the grip circle: the drive left is sign(pDrive) * sqrt((0.99 * pMax_force)^2 - pLateral^2).
+ * Returns pDrive itself (cut everything) when that would not reduce the drive. */
+br_scalar C2_HOOK_FASTCALL TractionControlDriveCut(br_scalar pDrive, br_scalar pLateral, br_scalar pMax_force);
+
 // PrepareCars
 
 // CalcGraphicalWheelStuff
@@ -315,6 +322,12 @@ void C2_HOOK_FASTCALL SetUpPanningCamera(tCar_spec* c);
 
 
 void C2_HOOK_FASTCALL PutOpponentsInNeutral(void);
+
+/* Pushes *pCam_pos out of the pCount track faces in pFace_list (found around the
+ * camera by FindFacesInBox) so it stays pHither world units in front of them;
+ * pDelta is the car-to-camera vector, used to orient two-sided faces (whose
+ * normals are flipped in place). Port helper split out of CollideCamera2. */
+void C2_HOOK_FASTCALL PushCameraOutOfNearbyFaces(br_vector3* pCam_pos, const br_vector3* pDelta, tFace_ref* pFace_list, int pCount, br_scalar pHither);
 
 int C2_HOOK_FASTCALL CollideCamera2(br_vector3* car_pos, br_vector3* cam_pos, br_vector3* old_camera_pos, int manual_move, tPhysics_object *collision_info);
 

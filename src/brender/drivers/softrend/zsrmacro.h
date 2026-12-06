@@ -37,17 +37,35 @@ enum {
         (ot)->table[0]=(prim);                              \
     } while(0)
 
+/* Order-table bucket for a primitive pDepth (view-space units) beyond the
+ * table's min_z, given the table's pScale (buckets per unit) and pSize
+ * (bucket count, > 0). Returns an index in [0, pSize - 1].
+ *
+ * Retail (OpHeapAddTriangleConvert and friends) sends a negative depth to
+ * bucket 0 and clamps a converted index >= size to size - 1. It converts with
+ * _ftol first, so a NaN depth, or one whose product with scale overflows an
+ * int, becomes INT_MIN and indexes far outside the table. This port-only
+ * version picks the same bucket for every depth retail handles and sends NaN
+ * to bucket 0 and huge depths to the last bucket instead (issue #62: a NaN
+ * camera position crashed the software renderer here). */
+static inline int SoftrendOrderTableBucket(br_scalar pDepth, br_scalar pScale, int pSize) {
+    br_scalar f;
+
+    if (!(pDepth >= 0.f)) {
+        return 0;
+    }
+    f = pScale * pDepth;
+    /* Compared as floats so the clamp happens before the int conversion. */
+    if (!(f < (br_scalar)pSize)) {
+        return pSize - 1;
+    }
+    return (int)f;
+}
+
 #define INSERT_PRIMITIVE_HEAD(ot, prim, depth) do {         \
         int bucket;                                         \
         (depth)=(depth)-(ot)->min_z;                        \
-        if ((depth) < 0.f) {                                \
-            bucket = 0;                                     \
-        } else {                                            \
-            bucket = (int)((ot)->scale * (depth));          \
-            if (bucket >= (ot)->size) {                     \
-                bucket = (ot)->size - 1;                    \
-            }                                               \
-        }                                                   \
+        bucket = SoftrendOrderTableBucket((depth), (ot)->scale, (ot)->size); \
         (prim)->next = (ot)->table[bucket];                 \
         (ot)->table[bucket] = (prim);                       \
     } while(0)

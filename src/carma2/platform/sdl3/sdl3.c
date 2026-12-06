@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "sdl3_debugger.h"
 #include "sdl3_input.h"
 #include "sdl3_touch.h"
 #include "sdl3_hwrend.h"
@@ -476,13 +477,43 @@ int PDGetMicroseconds(void) {
     return 0;
 }
 
+/* Whether a debugger is attached to the game. Windows asks the OS; Linux and Android read TracerPid from
+ * /proc/self/status. Elsewhere it answers no. C2_DEBUGBREAK=1 forces a yes (always trap), =0 a no. */
+static int C2DebuggerAttached(void) {
+    const char* force = SDL_getenv("C2_DEBUGBREAK");
+
+    if (force != NULL && force[0] != '\0') {
+        return force[0] != '0';
+    }
+#if defined(SDL_PLATFORM_WINDOWS)
+    return IsDebuggerPresent() ? 1 : 0;
+#elif defined(SDL_PLATFORM_LINUX) || defined(SDL_PLATFORM_ANDROID)
+    {
+        char status[4096];
+        size_t n;
+        FILE* f = fopen("/proc/self/status", "r");
+
+        if (f == NULL) {
+            return 0;
+        }
+        n = fread(status, 1, sizeof(status) - 1, f);
+        fclose(f);
+        status[n] = '\0';
+        return C2TracerPidInStatus(status) != 0;
+    }
+#else
+    return 0;
+#endif
+}
+
+/* Logs a "can't happen" condition and breaks into the debugger only when one is attached: the game carries on
+ * after these (retail only logs them), and a breakpoint trap with no debugger kills the process on Linux and
+ * Android (SIGILL from the opponent AI's "No path section near us" on the synthetic test track). */
 void PDEnterDebugger(const char *pStr) {
     dr_dprintf("PDEnterDebugger(): %s", pStr);
-#ifdef SDL_PLATFORM_WINDOWS
-    if (!IsDebuggerPresent()) {
+    if (!C2DebuggerAttached()) {
         return;
     }
-#endif
     SDL_ShowCursor();
     SDL_TriggerBreakpoint();
     SDL_HideCursor();

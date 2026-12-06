@@ -3488,12 +3488,27 @@ void C2_HOOK_FASTCALL FullyDetachBit(tCar_spec* pCar, tPhysics_object* pObject) 
     pCar->use_shell_model = 0;
 }
 
+/* Port-only limits for SplitPolyhedronByPlane's (FUN_0042f5d0) work arrays. Retail sizes them for its own
+ * low-poly cars: 1024 vertices (with a fatal check) and 1020 faces (unchecked). The synthetic test cars have
+ * about 1000 vertices and 1600 to 1750 faces, so face_sides overran into the neighbouring locals, a split face
+ * then pointed at a vertex the new model does not have, and BrModelAdd failed (issue #61). A body split once
+ * also gains a vertex per cut edge, so its next split could pass 1024 vertices. */
+#define C2_SPLIT_MAX_VERTICES 4096
+#define C2_SPLIT_MAX_FACES 4096
+/* gSplit_polyhedron_edge_map (a retail global, kept at its size) holds this many cut edges, 5 words each. */
+#define C2_SPLIT_MAX_EDGES ((int)(sizeof(gSplit_polyhedron_edge_map) / sizeof(gSplit_polyhedron_edge_map[0]) / 5))
+
 #define RECORD_SPLIT_EDGE(pVertex_a, pVertex_b) \
     do { \
         tU16* edge_slot = gSplit_polyhedron_edge_map; \
         while (edge_slot[2] != 0 && \
                 (edge_slot[0] != (pVertex_a) || edge_slot[1] != (pVertex_b))) { \
             edge_slot += 5; \
+        } \
+        /* Port-only: the retail loop has no end check; a cut through more edges than the map holds */ \
+        /* walks off the end of it. */ \
+        if (edge_slot >= gSplit_polyhedron_edge_map + 5 * (C2_SPLIT_MAX_EDGES - 1)) { \
+            PDFatalError("SplitPolyhedronByPlane: the cut crosses too many edges."); \
         } \
         if (edge_slot[2] == 0) { \
             edge_slot[0] = (pVertex_a); \
@@ -3547,13 +3562,18 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0042f5d0(br_model* pSource_model, br_model** 
     tU16 positive12;
     tU16 negative12;
     tU8 side;
-    tU8 vertex_sides[1024];
-    float distances[1024];
-    tS16 output_vertex_indices[1024];
-    tU8 face_sides[1020];
+    /* Retail: 1024 / 1020 entries; see C2_SPLIT_MAX_VERTICES. */
+    tU8 vertex_sides[C2_SPLIT_MAX_VERTICES];
+    float distances[C2_SPLIT_MAX_VERTICES];
+    tS16 output_vertex_indices[C2_SPLIT_MAX_VERTICES];
+    tU8 face_sides[C2_SPLIT_MAX_FACES];
 
-    if (pSource_model->nvertices > 0x400) {
+    if (pSource_model->nvertices > C2_SPLIT_MAX_VERTICES) {
         PDFatalError("By the death spanners of Mars, there's a lot of vertices on that model.");
+    }
+    /* Port-only: retail never checks the face count against its 1020-entry face_sides. */
+    if (pSource_model->nfaces > C2_SPLIT_MAX_FACES) {
+        PDFatalError("By the death spanners of Mars, there's a lot of faces on that model.");
     }
 
     source_vertices = pSource_model->vertices;

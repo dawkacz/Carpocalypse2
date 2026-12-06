@@ -329,17 +329,21 @@ MISC_STRINGS = {
 # Opponent status lines for DATA/STATUS.TXT, indexed by tOpponent_Status
 # (carpocalypse2_types.h / GetOpponentStatus). Each mood has a few short
 # variants; DoOpponentStatusHeadup picks one at random. "%" / "&" expand to
-# the HE/SHE and HIM/HER misc strings above.
+# the HE/SHE and HIM/HER misc strings above. No line may start with "%":
+# GetALineAndDontArgue treats a line that does not start with a letter, a
+# digit or one of *-+.!&}{~('"@ as a comment and skips it, which throws
+# ReadMoodMessages' counts out of step (and it then writes past
+# gOppo_status_messages).
 MOOD_MESSAGES = {
-    0: ("RACING", "HEADING FOR THE LINE", "% IS RACING"),          # Racing
-    1: ("HUNTING YOU", "COMING FOR YOU", "% IS AFTER YOU"),        # Trying_to_kill_you
-    2: ("FLEEING", "RUNNING AWAY", "% IS RUNNING"),                # Running_away
-    3: ("CLOSING IN", "HEADING YOUR WAY", "% IS APPROACHING"),     # Trying_to_get_to_you
-    4: ("FROZEN", "HELD FAST", "% IS FROZEN"),                     # Frozen
-    5: ("CONFUSED", "LOST", "% IS LOST"),                          # Confused
-    6: ("ON THE GRID", "WAITING TO START"),                        # On_grid
-    7: ("STUNNED", "DAZED", "% IS STUNNED"),                       # Stunned
-    8: ("WASTED", "WRECKED", "% IS WASTED"),                       # Wasted
+    0: ("RACING", "HEADING FOR THE LINE", "NOW % IS RACING"),           # Racing
+    1: ("HUNTING YOU", "COMING FOR YOU", "WATCH OUT, % IS AFTER YOU"),  # Trying_to_kill_you
+    2: ("FLEEING", "RUNNING AWAY", "LOOK, % IS RUNNING"),               # Running_away
+    3: ("CLOSING IN", "HEADING YOUR WAY", "NOW % IS APPROACHING"),      # Trying_to_get_to_you
+    4: ("FROZEN", "HELD FAST", "LOOKS LIKE % IS FROZEN"),               # Frozen
+    5: ("CONFUSED", "LOST", "LOOKS LIKE % IS LOST"),                    # Confused
+    6: ("ON THE GRID", "WAITING TO START"),                             # On_grid
+    7: ("STUNNED", "DAZED", "LOOKS LIKE % IS STUNNED"),                 # Stunned
+    8: ("WASTED", "WRECKED", "LOOKS LIKE % IS WASTED"),                 # Wasted
 }
 
 

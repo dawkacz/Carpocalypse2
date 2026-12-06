@@ -2,7 +2,8 @@
  * the nearest-pedestrian search used by the debug/edit keys, key polling, the headup text buffer and the
  * C2_TESTDRIVE autopilot's steering helpers (testdrive.c), plus Android SDL3 touch-pad / menu-pointer
  * helpers, native landscape fullscreen launch policy, menu-vs-race aspect rects, and APK DATA manifest
- * parsing (platform/sdl3/sdl3_touch_layout.h, sdl3_android_display.h, sdl3_android_data_layout.h).
+ * parsing (platform/sdl3/sdl3_touch_layout.h, sdl3_android_display.h, sdl3_android_data_layout.h) and
+ * PDEnterDebugger's debugger check (sdl3_debugger.h).
  * Runs without game data, a window, a renderer or an input device.
  *
  *   C2_CONTROLS_CASES=N   random cases per differential test (default 3000)
@@ -23,6 +24,7 @@
 #include "testdrive.h"
 #include "sdl3/sdl3_android_data_layout.h"
 #include "sdl3/sdl3_android_display.h"
+#include "sdl3/sdl3_debugger.h"
 #include "sdl3/sdl3_touch_layout.h"
 
 #include "test_harness.h"
@@ -518,6 +520,18 @@ static void test_testdrive_steering_helpers(void) {
     ExpectNear("wrap -pi to +pi", TestDrive_WrapAngle(-3.14159265f), 3.14159265f, 1e-4);
 }
 
+/* PDEnterDebugger's debugger check (sdl3_debugger.h). Invariant: TracerPid is read only from the start of a
+ * line, 0 means no tracer, a missing field or NULL text means none, and other fields that merely contain the
+ * text do not count. */
+static void test_tracer_pid_in_status(void) {
+    ExpectInt("traced", (int)C2TracerPidInStatus("Name:\tcarpocalypse2\nState:\tR\nTracerPid:\t4242\nUid:\t0\n"), 4242);
+    ExpectInt("not traced", (int)C2TracerPidInStatus("Name:\tc2\nTracerPid:\t0\n"), 0);
+    ExpectInt("first line", (int)C2TracerPidInStatus("TracerPid: 7\n"), 7);
+    ExpectInt("missing field", (int)C2TracerPidInStatus("Name:\tc2\nPid:\t12\n"), 0);
+    ExpectInt("mid-line text ignored", (int)C2TracerPidInStatus("Note: xTracerPid: 9\nTracerPid:\t0\n"), 0);
+    ExpectInt("null text", (int)C2TracerPidInStatus(NULL), 0);
+}
+
 /* Invariant: default landscape pads sit on the edges; the screen centre is free for menu taps. */
 static void test_touch_layout_hit_regions(void) {
     tC2_touch_layout layout;
@@ -904,6 +918,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(add_headup_text),
     C2_TEST(adjust_headup_text_buffer),
     C2_TEST(testdrive_steering_helpers),
+    C2_TEST(tracer_pid_in_status),
     C2_TEST(touch_layout_hit_regions),
     C2_TEST(touch_menu_pointer_policy),
     C2_TEST(touch_codes_for_pad),
