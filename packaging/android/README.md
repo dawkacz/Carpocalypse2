@@ -140,7 +140,7 @@ unreliable on real ES 3.0 contexts).
 
 `prepare-android-assets.sh` itself refuses to finish if `LOADSCRN.PIX` is missing from any `GRAF_DIRS` PIX8/PIX16 tree.
 
-**Still manual on device:** confirming menus respond to taps/drags, race pads feel right, LOADSCRN is *visible* when starting a race, landscape lock, and debug↔release uninstall. CI does not boot an emulator; PR jobs compile both ABIs, and tag/`workflow_dispatch` packaging embeds synthesised DATA.
+**Still manual on device:** confirming menus respond to taps/drags, race pads feel right, LOADSCRN is *visible* when starting a race, landscape lock, and debug↔release uninstall. CI does not boot an emulator; PR jobs compile both ABIs, and tag/`workflow_dispatch`/`main` packaging embeds synthesised DATA.
 
 ## Local bundle
 
@@ -161,5 +161,21 @@ packaging/bundle-android.sh \
 # optional: --no-bundled-data
 ```
 
-APK packaging in CI runs on version tags and `workflow_dispatch` only; every
-PR still compiles both ABIs without packaging.
+APK packaging in CI runs on version tags, `workflow_dispatch`, and every push
+to `main`; every PR still compiles both ABIs without packaging.
+
+## Development builds (`dev` pre-release)
+
+Each push to `main` republishes the rolling **`dev`** pre-release on the
+repository's Releases page (CI job `dev-release`): the per-ABI APKs of that
+commit plus their `.cert-sha256`, `.signing.txt` and README sidecars. The
+release and its `dev` tag are deleted and recreated each time, so only the
+newest `main` build is listed. `versionName` is `<last release>-<commits>-g<hash>`
+(the `dev` tag is excluded from `git describe`) and `versionCode` is the commit
+count, so a newer dev build always installs over an older one with the same key.
+
+Without the `ANDROID_KEYSTORE_*` secrets the dev APKs are debug-signed
+(`-debug` suffix) with a key unique to each CI runner: uninstall the previous
+build before installing the next one (wipes app storage). With the release
+secrets set they update in place like tag releases. Smoke a dev build with the
+checklist above, the same as a tag build.

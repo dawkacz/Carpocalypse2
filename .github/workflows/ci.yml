@@ -8,7 +8,9 @@ name: CI
 # tags add the release legs: zip packaging inside the build job (Windows and
 # macOS), the AppImage job, and APK packaging inside the Android job -- all
 # of which build only on tags and dispatch -- and the release job attaches
-# what they produced to the GitHub Release for the tag.
+# what they produced to the GitHub Release for the tag. Pushes to main also
+# package the APKs, and the dev-release job republishes them as the rolling
+# `dev` pre-release (development builds of the latest main).
 on:
   push:
     branches:
@@ -420,11 +422,12 @@ jobs:
   # host SDL3 the matrix legs share.
   #
   # The native build gates every PR -- it is the part that can break on a
-  # change to the game or BRender sources. On version tags and manual
-  # dispatch the job goes on to package a per-ABI APK (packaging/
+  # change to the game or BRender sources. On version tags, manual dispatch
+  # and pushes to main the job goes on to package a per-ABI APK (packaging/
   # bundle-android.sh; no Gradle: aapt, javac/d8, zipalign and apksigner
   # straight from the SDK) and upload it as the Android-<abi> artifact, which
-  # the release job attaches to the GitHub Release. There is no fat/universal
+  # the release job attaches to the tag's GitHub Release and the dev-release
+  # job to the rolling `dev` pre-release. There is no fat/universal
   # APK and no AAB in CI (see packaging/android/README.md). The bundler embeds
   # synthesised DATA from scripts/testdata (prepare-android-assets.sh) so
   # first launch can extract without adb push; platform extract glue is
@@ -435,6 +438,11 @@ jobs:
     name: "CI Android ${{ matrix.abi }}"
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      # Whether this run packages APKs: version tags and manual dispatch (as
+      # before), plus every push to main, which the dev-release job turns
+      # into the rolling `dev` pre-release. PRs only compile.
+      PACKAGE_APK: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     defaults:
       run:
         shell: sh
@@ -484,13 +492,13 @@ jobs:
         run: |
           cmake --build build
 
-      # -- APK packaging: tags and manual dispatch only -----------------------
+      # -- APK packaging: tags, manual dispatch and pushes to main ------------
       # javac and keytool come with the JDK; aapt, d8, zipalign and apksigner
       # come from the SDK's build-tools, and android.jar from platforms. The
       # NDK step above has already guaranteed the command-line tools (it
       # installs them when the runner has none), so sdkmanager is there.
       - name: Set up Java (APK)
-        if: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}
+        if: ${{ env.PACKAGE_APK == 'true' }}
         uses: actions/setup-java@v4
         with:
           java-version: '17'
@@ -501,7 +509,7 @@ jobs:
       # wall clock of its own, so without both it goes quiet until the job
       # timeout cancels the leg with nothing in the log.
       - name: Install Android SDK packaging tools
-        if: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}
+        if: ${{ env.PACKAGE_APK == 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -529,7 +537,7 @@ jobs:
           done
 
       - name: Bundle APK
-        if: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}
+        if: ${{ env.PACKAGE_APK == 'true' }}
         shell: bash
         env:
           # The certificate every published APK has to carry. Absent is a
@@ -572,8 +580,8 @@ jobs:
 
           # The checkout is shallow (depth 1), so `git rev-list --count` would
           # answer 1 for every release and Android would see every APK as the
-          # same build. Unshallow on the tag run: the repository is small and
-          # this only happens where an APK is being produced.
+          # same build. Unshallow where an APK is produced (tags, dispatch,
+          # main): the repository is small.
           if git rev-parse --is-shallow-repository | grep -q true; then
             git fetch --unshallow --tags || git fetch --tags
           fi
@@ -581,7 +589,10 @@ jobs:
           # versionCode: the commit count -- monotonic, unique per build, and
           # identical for both ABI legs of one run, which is exactly what
           # Android orders installs by (see bundle-android.sh).
-          VERSION="$(git describe --tags --always)"
+          # The rolling `dev` tag (dev-release job) sits on an older main
+          # commit; excluded so a dev build reads <release>-<n>-g<hash>, not
+          # dev-<n>-g<hash>.
+          VERSION="$(git describe --tags --always --exclude dev)"
           VERSION_CODE="$(git rev-list --count HEAD)"
           mkdir -p dist
 
@@ -625,7 +636,7 @@ jobs:
           } > "dist/Android-${ABI}-README.txt"
 
       - name: Upload APK artifact
-        if: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}
+        if: ${{ env.PACKAGE_APK == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: Android-${{ matrix.abi }}
@@ -772,3 +783,67 @@ jobs:
             artifacts/macos/**/*.zip
           tag_name: ${{ github.ref_name }}
           generate_release_notes: true
+
+  # Development APKs: every push to main republishes the rolling `dev`
+  # pre-release with that commit's per-ABI APKs (and their signing/ABI
+  # sidecars), so testers can sideload the latest main without a version
+  # tag. The release is deleted and recreated (tag included) rather than
+  # edited: that moves the `dev` tag to this commit and drops the previous
+  # build's assets in one step. `dev` matches neither tag trigger above, and
+  # tags pushed with GITHUB_TOKEN never start workflows anyway, so this
+  # cannot loop. The workflow's concurrency group cancels an older main run
+  # when a newer one starts, so the pre-release follows the newest main.
+  # Without the ANDROID_KEYSTORE_* secrets these are -debug APKs signed with
+  # a per-runner key: each one has to be uninstalled before the next.
+  dev-release:
+    name: Publish dev APKs (main)
+    needs: [android]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download Android artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: Android-*
+          path: artifacts/android
+          merge-multiple: true
+
+      - name: Publish rolling dev pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(artifacts/android/*.apk artifacts/android/*.cert-sha256 \
+                 artifacts/android/*.signing.txt artifacts/android/Android-*-README.txt)
+          if ! compgen -G "artifacts/android/*.apk" > /dev/null; then
+            echo "no APKs were downloaded; nothing to publish" >&2
+            exit 1
+          fi
+          short="${GITHUB_SHA::7}"
+          signing="release-signed"
+          if compgen -G "artifacts/android/*-debug.apk" > /dev/null; then
+            signing="debug-signed (no ANDROID_KEYSTORE_* secrets): uninstall the previous dev build before installing this one"
+          fi
+          notes="$(printf '%s\n' \
+            "Development build of main at ${GITHUB_SHA}." \
+            "" \
+            "Rebuilt on every push to main; not a release. Per-ABI APKs: arm64-v8a for virtually every current phone, armeabi-v7a only for old 32-bit ARM devices (adb shell getprop ro.product.cpu.abi)." \
+            "" \
+            "Signing: ${signing}." \
+            "" \
+            "Sideload smoke checklist: packaging/android/README.md")"
+          gh release delete dev --cleanup-tag --yes || true
+          # A `dev` tag left without its release (a run cancelled between the
+          # two calls) would make `create` reuse it and ignore --target.
+          gh api -X DELETE "repos/${GH_REPO}/git/refs/tags/dev" > /dev/null 2>&1 || true
+          gh release create dev "${files[@]}" \
+            --prerelease \
+            --target "${GITHUB_SHA}" \
+            --title "Development build (main @ ${short})" \
+            --notes "${notes}"
