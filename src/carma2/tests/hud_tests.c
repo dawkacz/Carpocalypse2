@@ -48,6 +48,8 @@
 #include "opponent.h"
 #include "platform.h"
 #include "timers.h"
+#include "tinted.h"
+#include "tintedpoly.h"
 
 #include "test_harness.h"
 
@@ -1686,6 +1688,56 @@ static void test_portable_pack_file_size_rejects_short_files(void) {
     }
 }
 
+/* --- Tinted polys (tintedpoly.c): widescreen classification --- */
+
+/* Fills tinted-poly slot pIndex with a quad model spanning x0..x1, screen y0..y1 (model y is -screen y,
+ * as BuildTintedPolyModel writes it), moved by (tx, ty). */
+static void SetTintedQuad(int pIndex, br_model* pModel, br_vertex pVerts[4], br_actor* pActor,
+        float x0, float x1, float y0, float y1, float tx, float ty) {
+    memset(pModel, 0, sizeof(*pModel));
+    memset(pActor, 0, sizeof(*pActor));
+    memset(pVerts, 0, 4 * sizeof(br_vertex));
+    BrVector3Set(&pVerts[0].p, x0, -y0, -1.02f);
+    BrVector3Set(&pVerts[1].p, x1, -y0, -1.02f);
+    BrVector3Set(&pVerts[2].p, x0, -y1, -1.02f);
+    BrVector3Set(&pVerts[3].p, x1, -y1, -1.02f);
+    pModel->vertices = pVerts;
+    pModel->nvertices = 4;
+    BrVector3Set(&pActor->t.t.translate.t, tx, ty, 0.f);
+    pActor->render_style = BR_RSTYLE_FACES;
+    gTintedPolys[pIndex].used = 1;
+    gTintedPolys[pIndex].model = pModel;
+    gTintedPolys[pIndex].actor = pActor;
+}
+
+/* Invariant: only a tint whose model (plus its actor's translation) covers the whole 640x480 screen is
+ * screen-wide; that is the underwater and pulse tint (CreateTintedPoly(0, 0, 640, 480, ...)), which the
+ * widescreen render stretches across the output. The map cursor's lines and squares, a moved full-size
+ * quad and an unused slot stay in the 4:3 HUD pass. */
+static void test_portable_tinted_poly_covers_screen(void) {
+    tTintedPoly saved[3];
+    br_model models[3];
+    br_vertex verts[3][4];
+    br_actor actors[3];
+
+    memcpy(saved, gTintedPolys, sizeof(saved));
+    memset(gTintedPolys, 0, sizeof(saved));
+
+    SetTintedQuad(0, &models[0], verts[0], &actors[0], 0.f, 640.f, 0.f, 480.f, 0.f, 0.f);
+    ExpectInt("full-screen tint", TintedPolyCoversScreen(0), 1);
+
+    SetTintedQuad(1, &models[1], verts[1], &actors[1], 0.f, 16.f, 0.f, 16.f, 300.f, -200.f);
+    ExpectInt("cursor square", TintedPolyCoversScreen(1), 0);
+
+    SetTintedQuad(2, &models[2], verts[2], &actors[2], 0.f, 640.f, 0.f, 480.f, 40.f, 0.f);
+    ExpectInt("full-size quad moved right", TintedPolyCoversScreen(2), 0);
+
+    gTintedPolys[0].used = 0;
+    ExpectInt("unused slot", TintedPolyCoversScreen(0), 0);
+
+    memcpy(gTintedPolys, saved, sizeof(saved));
+}
+
 /* --- DR fonts (font.c): LoadFont --- */
 
 /* Invariant: with no TWT archive and no TIFF, LoadFont loads the loose FONTS/<NAME>.PIX and .TXT. The failed
@@ -1774,6 +1826,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_pack_file_size_regular_file),
     C2_TEST(portable_pack_file_size_rejects_short_files),
     C2_TEST(portable_load_font_loose_pix),
+    C2_TEST(portable_tinted_poly_covers_screen),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */
