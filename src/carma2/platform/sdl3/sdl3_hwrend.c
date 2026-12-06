@@ -323,6 +323,19 @@ void carpocalypse2_WindowToGamePosition(float pWindow_x, float pWindow_y, int* p
     *pGame_y = (int)SDL_floorf((pWindow_y - (float)y) / (ry > 0.f ? ry : 1.f));
 }
 
+int carpocalypse2_ScreenSpriteAtlas(const void* bgra, int width, int height) {
+    if (!g_hardware_active || carpocalypse2_GetRenderer() != C2_RENDERER_SDL3GPU) {
+        return 0;
+    }
+    return SDL3GPUREND_SetScreenSpriteAtlas(bgra, width, height);
+}
+
+void carpocalypse2_ScreenSprite(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1) {
+    if (g_hardware_active && carpocalypse2_GetRenderer() == C2_RENDERER_SDL3GPU) {
+        SDL3GPUREND_QueueScreenSprite(x0, y0, x1, y1, u0, v0, u1, v1);
+    }
+}
+
 static void renderer_swap_done(void) {
     gGLFrameHasWorld = 0;
     gGLFrameHasWide = 0;

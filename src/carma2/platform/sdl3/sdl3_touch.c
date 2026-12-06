@@ -1,6 +1,7 @@
 #include "sdl3_touch.h"
 
 #include "sdl3.h"
+#include "sdl3_hwrend.h"
 
 #include "globvars.h"
 #include "graphics.h"
@@ -16,10 +17,14 @@
  * (recover) / camera / pause. PDSetKeyArray merges the virtual presses after
  * reading the real keyboard.
  *
- * Pad layout lives in the 4:3 UI presentation rect (pillarboxed under
- * C2_WIDESCREEN). SDL finger samples are window-normalised, so hit-testing
- * maps them through C2TouchWindowNormToUiNorm and compares circles in the
- * same pixel space the overlay draws.
+ * Edge mode (sdl3gpurend, default there): the pads sit at the physical
+ * screen edges (C2TouchEdgeLayout, window space) and are drawn as screen
+ * sprites over the whole window from a pad atlas built once here. Fallback
+ * (glrend / software, or C2_TOUCH_EDGE=0): the pads live in the 4:3 UI
+ * presentation rect (pillarboxed under C2_WIDESCREEN) and are drawn into the
+ * CPU back screen. Either way SDL finger samples are window-normalised and are
+ * mapped into the active layout's space before hit-testing, comparing circles
+ * in the same pixel space the pads are drawn in.
  *
  * Menus / front-end: fingers that are not on race pads map onto the existing
  * mouse position + left-button path (GetMousePosition / EitherMouseButtonDown
@@ -40,7 +45,10 @@ typedef struct tC2_touch_finger {
     int active;
 } tC2_touch_finger;
 
-static tC2_touch_layout gTouch_layout;
+static tC2_touch_layout gTouch_layout;      /* 4:3 UI-rect layout (CPU overlay fallback) */
+static tC2_touch_layout gTouch_edge_layout; /* window-space layout at the screen edges */
+/* Layout the finger samples and the drawn pads use: gTouch_layout or gTouch_edge_layout. */
+static const tC2_touch_layout* gTouch_active_layout = &gTouch_layout;
 static tC2_touch_finger gTouch_fingers[C2_TOUCH_MAX_FINGERS];
 static int gTouch_enabled = -1; /* -1 = decide lazily */
 static int gTouch_ui_w = 640;
@@ -66,6 +74,8 @@ extern float gPD_mouse_position_y;
 extern float gCursorPos_LastClick_x;
 extern float gCursorPos_LastClick_y;
 extern bool gCursorPos_LastClick_Valid;
+
+static int touch_edge_mode(void);
 
 int SDL3TouchControlsEnabled(void) {
     const char* env;
@@ -139,7 +149,8 @@ static void touch_release_finger(tC2_touch_finger* finger) {
     finger->pad = kC2_touch_pad_none;
 }
 
-/* Map a window-normalised finger into the 4:3 UI rect (overlay / hit space). */
+/* Map a window-normalised finger into the active layout's space (hit / draw space): the whole window in
+ * edge mode, else the 4:3 UI rect. Also selects gTouch_active_layout and its pixel size. */
 static void touch_finger_to_ui(float nx, float ny, float* out_ux, float* out_uy) {
     int win_w = 640;
     int win_h = 480;
@@ -151,7 +162,15 @@ static void touch_finger_to_ui(float nx, float ny, float* out_ux, float* out_uy)
     if (g_SDL_Window != NULL) {
         SDL_GetWindowSize(g_SDL_Window, &win_w, &win_h);
     }
-    C2TouchWindowNormToUiNorm(nx, ny, win_w, win_h, &ux, &uy, &ui_w, &ui_h);
+    if (touch_edge_mode()) {
+        C2TouchEdgeLayout(&gTouch_edge_layout, win_w, win_h);
+        gTouch_active_layout = &gTouch_edge_layout;
+        ui_w = win_w > 0 ? win_w : 1;
+        ui_h = win_h > 0 ? win_h : 1;
+    } else {
+        gTouch_active_layout = &gTouch_layout;
+        C2TouchWindowNormToUiNorm(nx, ny, win_w, win_h, &ux, &uy, &ui_w, &ui_h);
+    }
     gTouch_ui_w = ui_w;
     gTouch_ui_h = ui_h;
     if (out_ux != NULL) {
@@ -179,10 +198,13 @@ static void touch_recompute_state(void) {
         }
         switch (f->pad) {
         case kC2_touch_pad_steer: {
-            float dx = f->x - gTouch_layout.steer_cx;
-            float dy = f->y - gTouch_layout.steer_cy;
-            float r = gTouch_layout.steer_r;
-            C2TouchSteerFromOffset(dx, dy, r, gTouch_layout.steer_deadzone, &gTouch_left, &gTouch_right);
+            /* Pixels of the layout space, so the dead zone and the knob are round on any aspect (layout x
+             * is a fraction of the width, y of the height, radii of min(width, height)). */
+            int min_s = gTouch_ui_w < gTouch_ui_h ? gTouch_ui_w : gTouch_ui_h;
+            float dx = (f->x - gTouch_active_layout->steer_cx) * (float)gTouch_ui_w;
+            float dy = (f->y - gTouch_active_layout->steer_cy) * (float)gTouch_ui_h;
+            float r = gTouch_active_layout->steer_r * (float)min_s;
+            C2TouchSteerFromOffset(dx, dy, r, gTouch_active_layout->steer_deadzone, &gTouch_left, &gTouch_right);
             gTouch_steer_active = 1;
             if (r > 0.f) {
                 gTouch_steer_nx = dx / r;
@@ -278,7 +300,7 @@ int SDL3TouchHandleEvent(const SDL_Event* event) {
         y = event->tfinger.y;
         if (racing) {
             touch_finger_to_ui(x, y, &ux, &uy);
-            pad = C2TouchHitTestDrawn(&gTouch_layout, ux, uy, gTouch_ui_w, gTouch_ui_h);
+            pad = C2TouchHitTestDrawn(gTouch_active_layout, ux, uy, gTouch_ui_w, gTouch_ui_h);
         } else {
             ux = x;
             uy = y;
@@ -644,6 +666,195 @@ static void touch_draw_pad(br_pixelmap* pm, int cx, int cy, int radius, int pres
     touch_blit_icon(pm, cx, cy, icon_scale, icon, pressed ? ink : rim);
 }
 
+/*
+ * Edge mode: pad atlas + screen sprites.
+ *
+ * The atlas holds every pad look the race needs, drawn once with the same rim / fill / icon routines as
+ * the CPU overlay so both modes look alike: steering ring and knob (idle / active) plus each button pad
+ * (idle / pressed), one C2_TOUCH_TILE square tile each, the disc centred with radius C2_TOUCH_TILE_R.
+ * It becomes BGRA with straight alpha: the dithered fill turns into an even translucent fill (the GPU
+ * blends, no checkerboard needed), rims and icons are opaque, the rest transparent. Transparent texels
+ * carry the fill colour so linear filtering at the disc edge does not pull in a bright fringe.
+ */
+#define C2_TOUCH_TILE 128
+#define C2_TOUCH_TILE_R 60
+#define C2_TOUCH_ATLAS_COLS 6
+#define C2_TOUCH_ATLAS_ROWS 3
+#define C2_TOUCH_FILL_ALPHA 120
+
+enum {
+    kC2_touch_tile_steer = 0,     /* + active */
+    kC2_touch_tile_knob = 2,      /* + active */
+    kC2_touch_tile_first_pad = 4, /* tC2_touch_icon accel .. pause, two tiles (idle, pressed) each */
+    kC2_touch_tile_count = 18
+};
+
+static br_uint_8* gTouch_atlas;     /* BGRA, C2_TOUCH_ATLAS_COLS x C2_TOUCH_ATLAS_ROWS tiles */
+static int gTouch_atlas_failed;     /* allocation failed once: stay in the CPU overlay mode */
+
+static int touch_pad_tile(tC2_touch_icon icon, int pressed) {
+    return kC2_touch_tile_first_pad + 2 * ((int)icon - (int)kC2_touch_icon_accel) + (pressed ? 1 : 0);
+}
+
+static void touch_build_atlas(void) {
+    const br_uint_16 key = touch_rgb565(255, 0, 255);
+    const br_uint_16 rim = touch_rgb565(120, 220, 230);
+    const br_uint_16 fill = touch_rgb565(20, 35, 45);
+    const br_uint_16 ink = touch_rgb565(230, 250, 255);
+    const int aw = C2_TOUCH_ATLAS_COLS * C2_TOUCH_TILE;
+    const int ah = C2_TOUCH_ATLAS_ROWS * C2_TOUCH_TILE;
+    br_pixelmap pm;
+    br_uint_16* px;
+    int tile;
+    int i;
+
+    px = (br_uint_16*)SDL_malloc((size_t)aw * (size_t)ah * sizeof(br_uint_16));
+    gTouch_atlas = (br_uint_8*)SDL_malloc((size_t)aw * (size_t)ah * 4u);
+    if (px == NULL || gTouch_atlas == NULL) {
+        SDL_free(px);
+        SDL_free(gTouch_atlas);
+        gTouch_atlas = NULL;
+        gTouch_atlas_failed = 1;
+        return;
+    }
+    for (i = 0; i < aw * ah; i++) {
+        px[i] = key;
+    }
+    /* Only the fields touch_put reads. */
+    memset(&pm, 0, sizeof(pm));
+    pm.pixels = px;
+    pm.row_bytes = (br_int_16)(aw * (int)sizeof(br_uint_16));
+    pm.width = (br_uint_16)aw;
+    pm.height = (br_uint_16)ah;
+
+    for (tile = 0; tile < kC2_touch_tile_count; tile++) {
+        int cx = (tile % C2_TOUCH_ATLAS_COLS) * C2_TOUCH_TILE + C2_TOUCH_TILE / 2;
+        int cy = (tile / C2_TOUCH_ATLAS_COLS) * C2_TOUCH_TILE + C2_TOUCH_TILE / 2;
+        int active = tile & 1;
+        if (tile < kC2_touch_tile_knob) {
+            touch_fill_dither(&pm, cx, cy, C2_TOUCH_TILE_R - 1, fill);
+            touch_ring(&pm, cx, cy, C2_TOUCH_TILE_R, active ? 3 : 2, active ? ink : rim);
+            touch_blit_icon(&pm, cx, cy, 5, kC2_touch_icon_steer, rim);
+        } else if (tile < kC2_touch_tile_first_pad) {
+            touch_fill_dither(&pm, cx, cy, C2_TOUCH_TILE_R - 1, fill);
+            touch_ring(&pm, cx, cy, C2_TOUCH_TILE_R, active ? 4 : 3, active ? ink : rim);
+        } else {
+            tC2_touch_icon icon = (tC2_touch_icon)((int)kC2_touch_icon_accel + (tile - kC2_touch_tile_first_pad) / 2);
+            /* touch_draw_pad's look, with the icon at the CPU overlay's icon-to-pad ratio (it caps the
+             * icon scale for 480-line buffers, too small for this 120-pixel disc). */
+            touch_fill_dither(&pm, cx, cy, C2_TOUCH_TILE_R - 1, fill);
+            touch_ring(&pm, cx, cy, C2_TOUCH_TILE_R, active ? 4 : 3, active ? ink : rim);
+            touch_blit_icon(&pm, cx, cy, 6, icon, active ? ink : rim);
+        }
+    }
+
+    for (i = 0; i < aw * ah; i++) {
+        int x = i % aw;
+        int y = i / aw;
+        int dx = x % C2_TOUCH_TILE - C2_TOUCH_TILE / 2;
+        int dy = y % C2_TOUCH_TILE - C2_TOUCH_TILE / 2;
+        int inside = dx * dx + dy * dy <= (C2_TOUCH_TILE_R - 1) * (C2_TOUCH_TILE_R - 1);
+        br_uint_16 c = px[i];
+        br_uint_8 a = 255;
+        br_uint_8* out = &gTouch_atlas[(size_t)i * 4u];
+
+        if (c == key || (inside && c == fill)) {
+            a = inside ? C2_TOUCH_FILL_ALPHA : 0;
+            c = fill;
+        }
+        out[0] = (br_uint_8)(((c & 0x1F) << 3) | ((c & 0x1F) >> 2));           /* B */
+        out[1] = (br_uint_8)((((c >> 5) & 0x3F) << 2) | (((c >> 5) & 0x3F) >> 4)); /* G */
+        out[2] = (br_uint_8)(((c >> 11) << 3) | ((c >> 11) >> 2));              /* R */
+        out[3] = a;
+    }
+    SDL_free(px);
+}
+
+/* Non-zero while the pads are drawn as screen sprites at the window edges: touch on, C2_TOUCH_EDGE not 0,
+ * and the renderer accepted the atlas (sdl3gpurend). Cheap per call once the atlas is uploaded. */
+static int touch_edge_mode(void) {
+    static int env_on = -1;
+
+    if (env_on < 0) {
+        const char* e = SDL_getenv("C2_TOUCH_EDGE");
+        env_on = (e == NULL || e[0] == '\0') ? 1 : SDL_atoi(e) != 0;
+    }
+    if (!env_on || gTouch_atlas_failed || !SDL3TouchControlsEnabled()) {
+        return 0;
+    }
+    if (gTouch_atlas == NULL) {
+        touch_build_atlas();
+        if (gTouch_atlas == NULL) {
+            return 0;
+        }
+    }
+    return carpocalypse2_ScreenSpriteAtlas(gTouch_atlas, C2_TOUCH_ATLAS_COLS * C2_TOUCH_TILE,
+        C2_TOUCH_ATLAS_ROWS * C2_TOUCH_TILE);
+}
+
+/* Queues one atlas tile as a disc of radius r_px centred on (cx_px, cy_px) in a w x h pixel window. */
+static void touch_queue_tile(int tile, float cx_px, float cy_px, float r_px, int w, int h) {
+    /* The tile is wider than its disc (C2_TOUCH_TILE / 2 vs C2_TOUCH_TILE_R): scale the quad to match. */
+    float half = r_px * (float)(C2_TOUCH_TILE / 2) / (float)C2_TOUCH_TILE_R;
+    float u0 = (float)(tile % C2_TOUCH_ATLAS_COLS) / (float)C2_TOUCH_ATLAS_COLS;
+    float v0 = (float)(tile / C2_TOUCH_ATLAS_COLS) / (float)C2_TOUCH_ATLAS_ROWS;
+
+    carpocalypse2_ScreenSprite((cx_px - half) / (float)w, (cy_px - half) / (float)h,
+        (cx_px + half) / (float)w, (cy_px + half) / (float)h,
+        u0, v0, u0 + 1.f / (float)C2_TOUCH_ATLAS_COLS, v0 + 1.f / (float)C2_TOUCH_ATLAS_ROWS);
+}
+
+/* Edge-mode draw: every pad as a screen sprite, in window pixels from the edge layout. */
+static void touch_draw_edge(void) {
+    int w = 640;
+    int h = 480;
+    float min_s;
+    float steer_cx;
+    float steer_cy;
+    float steer_r;
+    float knob_r;
+
+    if (g_SDL_Window != NULL) {
+        SDL_GetWindowSize(g_SDL_Window, &w, &h);
+    }
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    C2TouchEdgeLayout(&gTouch_edge_layout, w, h);
+    min_s = (float)(w < h ? w : h);
+
+#define C2_TOUCH_QUEUE_PAD(icon, pressed, cx, cy, r) \
+    touch_queue_tile(touch_pad_tile((icon), (pressed)), (cx) * (float)w, (cy) * (float)h, (r) * min_s, w, h)
+
+    steer_cx = gTouch_edge_layout.steer_cx * (float)w;
+    steer_cy = gTouch_edge_layout.steer_cy * (float)h;
+    steer_r = gTouch_edge_layout.steer_r * min_s;
+    touch_queue_tile(kC2_touch_tile_steer + ((gTouch_steer_active || gTouch_left || gTouch_right) ? 1 : 0),
+        steer_cx, steer_cy, steer_r, w, h);
+    knob_r = steer_r / 4.f;
+    {
+        float knx = gTouch_steer_active ? gTouch_steer_nx : 0.f;
+        float kny = gTouch_steer_active ? gTouch_steer_ny : 0.f;
+        touch_queue_tile(kC2_touch_tile_knob + ((gTouch_left || gTouch_right) ? 1 : 0),
+            steer_cx + knx * (steer_r - knob_r - 2.f), steer_cy + kny * (steer_r - knob_r - 2.f), knob_r, w, h);
+    }
+    C2_TOUCH_QUEUE_PAD(kC2_touch_icon_accel, gTouch_accel,
+        gTouch_edge_layout.accel_cx, gTouch_edge_layout.accel_cy, gTouch_edge_layout.accel_r);
+    C2_TOUCH_QUEUE_PAD(kC2_touch_icon_brake, gTouch_brake,
+        gTouch_edge_layout.brake_cx, gTouch_edge_layout.brake_cy, gTouch_edge_layout.brake_r);
+    C2_TOUCH_QUEUE_PAD(kC2_touch_icon_reverse, gTouch_reverse,
+        gTouch_edge_layout.reverse_cx, gTouch_edge_layout.reverse_cy, gTouch_edge_layout.reverse_r);
+    C2_TOUCH_QUEUE_PAD(kC2_touch_icon_camera, gTouch_camera,
+        gTouch_edge_layout.camera_cx, gTouch_edge_layout.camera_cy, gTouch_edge_layout.camera_r);
+    C2_TOUCH_QUEUE_PAD(kC2_touch_icon_pause, gTouch_pause,
+        gTouch_edge_layout.pause_cx, gTouch_edge_layout.pause_cy, gTouch_edge_layout.pause_r);
+    C2_TOUCH_QUEUE_PAD(kC2_touch_icon_repair, gTouch_repair,
+        gTouch_edge_layout.repair_cx, gTouch_edge_layout.repair_cy, gTouch_edge_layout.repair_r);
+    C2_TOUCH_QUEUE_PAD(kC2_touch_icon_reset, gTouch_reset,
+        gTouch_edge_layout.reset_cx, gTouch_edge_layout.reset_cy, gTouch_edge_layout.reset_r);
+#undef C2_TOUCH_QUEUE_PAD
+}
+
 void SDL3TouchDrawOverlay(br_pixelmap* back_screen) {
     int w;
     int h;
@@ -661,6 +872,10 @@ void SDL3TouchDrawOverlay(br_pixelmap* back_screen) {
         return;
     }
     if (!gProgram_state.racing) {
+        return;
+    }
+    if (touch_edge_mode()) {
+        touch_draw_edge();
         return;
     }
     /* Only draw into 16-bit pixelmaps (software + GPU CPU overlay). */

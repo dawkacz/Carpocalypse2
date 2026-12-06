@@ -5,11 +5,13 @@
  * Pure layout / hit-test helpers for Android virtual controls.
  * No SDL or game globals: safe to include from unit tests.
  *
- * Pad centres/radii are fractions of the 4:3 UI presentation rect (the same
- * space the race overlay is drawn into). On wide / C2_WIDESCREEN windows the
- * world may fill the native aspect, but the CPU overlay stays pillarboxed —
- * finger samples must be mapped through that UI rect before hit-testing, and
- * radius checks use the same min(w,h) pixel rule as the overlay draw.
+ * Default layout: pad centres/radii are fractions of the 4:3 UI presentation
+ * rect (the space the CPU race overlay is drawn into). On wide /
+ * C2_WIDESCREEN windows the world may fill the native aspect, but the CPU
+ * overlay stays pillarboxed — finger samples must be mapped through that UI
+ * rect before hit-testing, and radius checks use the same min(w,h) pixel rule
+ * as the overlay draw. Edge layout (C2TouchEdgeLayout): the same pads in
+ * window space at the screen edges, for renderers that draw over the window.
  */
 
 #include "sdl3_android_display.h"
@@ -92,6 +94,46 @@ static inline void C2TouchDefaultLayout(tC2_touch_layout* out) {
     out->reset_cy = 0.10f;
     out->reset_r = 0.055f;
     out->steer_deadzone = 0.28f;
+}
+
+/*
+ * Edge layout: the same pads, but in WINDOW-normalised space and pinned to
+ * the physical screen edges. Used when the renderer can draw over the whole
+ * window (sdl3gpurend screen sprites): on a wide phone panel the 4:3 layout
+ * above leaves the thumbs' pads stranded inside the pillarboxed HUD rect,
+ * a long reach in from the screen sides.
+ *
+ * Offsets below are measured from the left / right window edge in units of
+ * min(win_w, win_h), the unit the radii already use, so pads keep their size
+ * and their distance from the edge on any aspect ratio. Vertical positions,
+ * radii and the dead zone are the default layout's (heights are the same in
+ * both spaces: the UI rect spans the full window height on wide panels).
+ * A window size that is not positive gives the default layout.
+ */
+#define C2_TOUCH_EDGE_STEER 0.20f   /* r 0.14: 0.06 margin to the left edge */
+#define C2_TOUCH_EDGE_STACK 0.14f   /* accel / brake, r 0.09: 0.05 margin to the right edge */
+#define C2_TOUCH_EDGE_REVERSE 0.36f /* left of the brake: 0.06 gap between the rims */
+#define C2_TOUCH_EDGE_PAUSE 0.08f
+#define C2_TOUCH_EDGE_REPAIR 0.20f
+#define C2_TOUCH_EDGE_RESET 0.32f
+#define C2_TOUCH_EDGE_CAMERA 0.08f
+
+static inline void C2TouchEdgeLayout(tC2_touch_layout* out, int win_w, int win_h) {
+    float unit; /* one min(w,h) as a fraction of the window width */
+
+    C2TouchDefaultLayout(out);
+    if (out == 0 || win_w <= 0 || win_h <= 0) {
+        return;
+    }
+    unit = (float)((win_w < win_h) ? win_w : win_h) / (float)win_w;
+    out->steer_cx = C2_TOUCH_EDGE_STEER * unit;
+    out->pause_cx = C2_TOUCH_EDGE_PAUSE * unit;
+    out->repair_cx = C2_TOUCH_EDGE_REPAIR * unit;
+    out->reset_cx = C2_TOUCH_EDGE_RESET * unit;
+    out->accel_cx = 1.f - C2_TOUCH_EDGE_STACK * unit;
+    out->brake_cx = 1.f - C2_TOUCH_EDGE_STACK * unit;
+    out->reverse_cx = 1.f - C2_TOUCH_EDGE_REVERSE * unit;
+    out->camera_cx = 1.f - C2_TOUCH_EDGE_CAMERA * unit;
 }
 
 static inline float C2TouchDist2(float ax, float ay, float bx, float by) {

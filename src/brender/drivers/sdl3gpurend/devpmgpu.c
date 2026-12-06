@@ -99,6 +99,8 @@ static br_error BR_CMETHOD_DECL(br_device_pixelmap_sdl3gpurendf, doubleBuffer)(b
         SDL3GPUREND_OverlayDraw(hVideo);
     /* 3D draws the game asked to have on top of the 2D (replay mouse cursor). */
     SDL3GPUREND_FlushPostOverlay(hVideo);
+    /* Platform screen sprites (touch pads at the physical screen edges) over everything. */
+    SDL3GPUREND_DrawScreenSprites(hVideo);
 
     SDL3GPUREND_EndRenderPass(hVideo);
     SDL3GPUREND_Present(hVideo);

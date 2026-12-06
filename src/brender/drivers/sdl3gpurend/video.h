@@ -25,6 +25,8 @@ struct br_font;
  * buffer executes at present — a single texture would be clobbered by the
  * next scene's upload before the earlier scene's draws sample it. */
 #define SDL3GPUREND_BG_POOL 4
+/* Most screen sprites one frame can queue (touch pads: 8 pads + the steering knob). */
+#define SDL3GPUREND_MAX_SCREEN_SPRITES 32
 
 /* Uniform slot / sampler slot mapping (matches the shared GLSL bindings). */
 #define SDL3GPUREND_MODEL_UNIFORM_SLOT     0
@@ -215,6 +217,16 @@ typedef struct _VIDEO {
      * one; see SDL3GPUREND_DrawSceneBackground. */
     SDL_GPUTexture* bgTexture[SDL3GPUREND_BG_POOL];
     int bgSceneIndex;
+    /* Screen sprites (SDL3GPUREND_SetScreenSpriteAtlas / SDL3GPUREND_QueueScreenSprite):
+     * a platform-supplied BGRA atlas and this frame's quads from it, drawn over the whole render
+     * target after the 4:3 overlay. spriteAtlasSource is the host pixels last uploaded (the
+     * platform keeps them alive), so a re-created device re-uploads on the next Set call. */
+    SDL_GPUTexture* spriteAtlas;
+    const void* spriteAtlasSource;
+    int spriteAtlasW;
+    int spriteAtlasH;
+    int spriteCount;
+    float sprites[SDL3GPUREND_MAX_SCREEN_SPRITES][8]; /* x0 y0 x1 y1 u0 v0 u1 v1, see QueueScreenSprite */
     int clearAreaCount;
     br_rectangle clearAreas[4];
     int pratcamAreaCount;
@@ -410,6 +422,10 @@ void SDL3GPUREND_ViewportTransform(HVIDEO hVideo, int win_w, int win_h,
  * same rect from the 2D composite, so the content only appears behind the 3D.
  * No-op when there is nothing to draw or the pool is exhausted. */
 void SDL3GPUREND_DrawSceneBackground(HVIDEO hVideo, int gx, int gy, int gw, int gh);
+
+/* Draws and clears this frame's screen sprites (SDL3GPUREND_QueueScreenSprite) over the whole render
+ * target, inside the active render pass. Called at the frame end after the 2D overlay. */
+void SDL3GPUREND_DrawScreenSprites(HVIDEO hVideo);
 
 /* Uploads `hostDataSize` bytes of host memory into `texture` (width x height
  * at dstX,dstY) through the current frame slot's staging transfer buffer. The

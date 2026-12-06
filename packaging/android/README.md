@@ -100,8 +100,13 @@ unreliable on real ES 3.0 contexts).
 6. Relaunch: menus map touch onto the mouse/click path (tap to activate,
    drag for sliders). During a race, on-screen virtual pads (SDL3 glue under
    `platform/sdl3/`) map steer/accel/brake/reverse/repair/reset (recover)
-   plus camera/pause onto `KEYMAP_*.TXT` slots; hitboxes match the drawn
-   4:3 overlay circles (not raw window coords under `C2_WIDESCREEN`).
+   plus camera/pause onto `KEYMAP_*.TXT` slots. With the default SDL3 GPU
+   renderer the pads sit at the physical screen edges (steering at the left
+   edge, gas/brake/reverse at the right, pause/repair/reset and camera in the
+   top corners), drawn over the whole window as screen sprites, and hit-test
+   in window space. `C2_TOUCH_EDGE=0`, `C2_RENDERER=gl` and the software
+   renderer keep them inside the 4:3 HUD rect, hit-testing the drawn 4:3
+   overlay circles (not raw window coords under `C2_WIDESCREEN`).
    Centre taps still drive the pointer. Disable with `C2_TOUCH_CONTROLS=0`.
    A physical gamepad still works.
 7. Confirm landscape lock at the device native resolution (immersive
