@@ -949,6 +949,20 @@ void PDAllocateScreenAndBack(void) {
 
     BrPixelmapDoubleBuffer(gScreen, gBack_screen);
 
+    /* Boot splash. Retail shows nothing between creating the screen and the
+     * intro movies / main menu: the rest of InitialiseApplication (fonts,
+     * cars, races, sounds, headups) runs against a black window, which on a
+     * phone is several seconds and looks like a hang. Put the race loading
+     * screen up now; the menu's first frame replaces it. SplashScreenWith
+     * loads, draws and frees it in one go (nothing stays resident) and
+     * draws nothing when the image is missing. C2_BOOT_SPLASH=0 skips it. */
+    {
+        const char* e = SDL_getenv("C2_BOOT_SPLASH");
+        if (e == NULL || SDL_atoi(e) != 0) {
+            SplashScreenWith("LOADSCRN.PIX");
+        }
+    }
+
     dr_dprintf("PDAllocateScreenAndBack() - END.");
 }
 

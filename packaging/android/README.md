@@ -90,7 +90,9 @@ unreliable on real ES 3.0 contexts).
 4. Launch once: Android creates the app files directory and extracts
    synthesised `DATA/` when none is present (no `adb push` required for smoke).
    Confirm `DATA/64X48X8/PIXELMAP/PIX16/LOADSCRN.PIX` (and PIX8 twin) exist after
-   extract — `StartLoadingScreen` blits that splash when starting a race.
+   extract — `StartLoadingScreen` blits that splash when starting a race, and
+   the SDL3 glue shows it at boot too, from screen creation until just before
+   the main menu (`C2_BOOT_SPLASH=0` turns that off).
    Menus should appear after extract (not a permanent black SurfaceView).
 5. Optional — push BYO Carmageddon II data over the synthesised tree:
    `adb push /path/to/C2/DATA /sdcard/Android/data/com.carpocalypse2.game/files/DATA`
@@ -113,13 +115,14 @@ unreliable on real ES 3.0 contexts).
    `CARPOCALYPSE2_CASEFIX=1`), default present cap 60fps (`C2_TEST_FPS`),
    MAILBOX swapchain when supported. First-run extract I/O is still heavy
    once; mid-race freezes that recover are the regression to watch.
-   Frame rate: the 3D view renders into a target of at most 720 lines and is
-   stretched to the panel (logcat: `sdl3gpurend: 3D render target 1600x720
-   for a 2400x1080 window`). Phones have a desktop-like pixel count with a
-   fraction of the fill rate, so native-resolution rendering was GPU-bound;
-   `C2_RENDER_SCALE` (`0.25`–`1`, never below 480 lines) overrides the cap
-   where an environment can be set. The race HUD must stay crisp (it is
-   composited at 720 lines, above its 480-line source).
+   Frame rate: the 3D view renders into a target of at most 600 lines (an
+   800x600-style target widened to the panel) and is stretched to the panel
+   (logcat: `sdl3gpurend: 3D render target 1333x600 for a 2400x1080
+   window`). Phones have a desktop-like pixel count with a fraction of the
+   fill rate, so native-resolution rendering was GPU-bound.
+   `C2_RENDER_HEIGHT` (lines) or `C2_RENDER_SCALE` (`0.25`–`1`; never below
+   480 lines) override the cap where an environment can be set. The race HUD
+   must stay crisp (it is composited at 600 lines, above its 480-line source).
 
 ### Automated checks (no retail data)
 

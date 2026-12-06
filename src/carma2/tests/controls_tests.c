@@ -843,8 +843,9 @@ static void test_android_launch_window_policy(void) {
 }
 
 /* Invariant: menus keep designed 4:3 (pillar/letterbox); race may fill wide aspect. */
-/* Invariant: C2_RENDER_SCALE parses as a factor in [C2_RENDER_SCALE_MIN, 1] (0 = automatic); the
- * automatic Android cap renders phones at 720 lines with the window's aspect; an explicit scale wins;
+/* Invariant: C2_RENDER_SCALE parses as a factor in [C2_RENDER_SCALE_MIN, 1] (0 = automatic) and
+ * C2_RENDER_HEIGHT as whole lines (0 = automatic); the automatic Android cap renders phones at 600
+ * lines with the window's aspect; C2_RENDER_HEIGHT replaces the cap; an explicit scale wins over both;
  * no scale drops the target below the 640x480 2D layer's 480 lines; desktop (cap 0) keeps the window. */
 static void test_render_target_scale(void) {
     int w = 0, h = 0;
@@ -858,16 +859,27 @@ static void test_render_target_scale(void) {
     ExpectTrue(".75 parses", C2ParseRenderScale(".75") > 0.749f && C2ParseRenderScale(".75") < 0.751f);
     ExpectTrue("above 1 clamps to 1", C2ParseRenderScale("2") == 1.f);
     ExpectTrue("tiny clamps to minimum", C2ParseRenderScale("0.01") == C2_RENDER_SCALE_MIN);
+    ExpectInt("render height parses", C2ParseRenderHeight("600"), 600);
+    ExpectInt("render height unset", C2ParseRenderHeight(NULL), 0);
+    ExpectInt("render height empty", C2ParseRenderHeight(""), 0);
+    ExpectInt("render height garbage", C2ParseRenderHeight("600p"), 0);
+    ExpectInt("render height huge", C2ParseRenderHeight("99999999999"), 0);
 
+    ExpectInt("Android auto cap is 600 lines", C2_RENDER_SCALE_AUTO_MAX_HEIGHT, 600);
     C2RenderTargetSize(2400, 1080, NULL, C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
-    ExpectInt("Android 2400x1080 auto width", w, 1600);
-    ExpectInt("Android 2400x1080 auto height", h, 720);
+    ExpectInt("Android 2400x1080 auto width", w, 1333);
+    ExpectInt("Android 2400x1080 auto height", h, 600);
     C2RenderTargetSize(3200, 1440, NULL, C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
-    ExpectInt("Android 3200x1440 auto width", w, 1600);
-    ExpectInt("Android 3200x1440 auto height", h, 720);
-    C2RenderTargetSize(1280, 720, NULL, C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
-    ExpectInt("720p panel stays native width", w, 1280);
-    ExpectInt("720p panel stays native height", h, 720);
+    ExpectInt("Android 3200x1440 auto width", w, 1333);
+    ExpectInt("Android 3200x1440 auto height", h, 600);
+    C2RenderTargetSize(1067, 600, NULL, C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
+    ExpectInt("600-line panel stays native width", w, 1067);
+    ExpectInt("600-line panel stays native height", h, 600);
+    C2RenderTargetSize(1920, 1080, NULL, C2ParseRenderHeight("720"), &w, &h);
+    ExpectInt("C2_RENDER_HEIGHT=720 width", w, 1280);
+    ExpectInt("C2_RENDER_HEIGHT=720 height", h, 720);
+    C2RenderTargetSize(1920, 1080, "1", C2ParseRenderHeight("600"), &w, &h);
+    ExpectInt("explicit scale beats C2_RENDER_HEIGHT", h, 1080);
     C2RenderTargetSize(2400, 1080, "1", C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
     ExpectInt("explicit 1 keeps native width", w, 2400);
     ExpectInt("explicit 1 keeps native height", h, 1080);
