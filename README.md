@@ -45,9 +45,11 @@ debug-signed and are not publishable.
 
 **Dev builds:** every push to `main` refreshes the **`dev` pre-release** on
 the Releases page with that commit's per-ABI APKs (development builds, not
-releases). Without the release keystore secrets they are `-debug` APKs with a
-per-runner key, so uninstall the previous dev build before installing a newer
-one. Details: [Development builds](packaging/android/README.md#development-builds-dev-pre-release).
+releases). Pick the `arm64-v8a` APK; the `armeabi-v7a` one does not install
+on most current phones. Without the release keystore secrets they are `-debug`
+APKs signed with the fixed CI debug key (`packaging/android/ci-debug.keystore`),
+so each dev build installs over the previous one; a build signed with another
+key has to be uninstalled once first. Details: [Development builds](packaging/android/README.md#development-builds-dev-pre-release).
 
 Release/sideload APKs embed a **synthesised** `DATA/` tree from
 `scripts/testdata` (copyright-free smoke content, not retail Carmageddon II)

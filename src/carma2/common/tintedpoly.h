@@ -25,6 +25,13 @@ extern int C2_HOOK_FASTCALL CreateTintedPoly(int x0, int y0, int width, int heig
 
 // RenderTintedPolys
 
+#ifndef CARPOCALYPSE2_MATCHING
+/* port: widescreen. Non-zero when tinted poly pIndex (a gTintedPolys slot) is in use and its model,
+ * moved by its actor's translation, covers the whole 640x480 game screen. RenderTintedPolys draws those
+ * across the full widescreen output instead of the 4:3 HUD area. */
+int C2_HOOK_FASTCALL TintedPolyCoversScreen(int pIndex);
+#endif
+
 // SetTintedPolyColour
 
 // SetTintedPolyRefMaterial

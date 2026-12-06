@@ -24,6 +24,18 @@ from datatree import (
 from track.constants import COLLECTIBLE_CASH, COLLECTIBLE_REPAIR
 from vehicles.specs import GRAF_DIRS, PLAYER_VEHICLE
 
+# Camera hithers (model units) as GENERAL.TXT gives them. GetHithers
+# (loading2.c) doubles both, and CollideCamera2 (car.c) keeps the chase
+# camera 3 x the doubled hither in front of the nearest track face, so the
+# camera rides at least CAMERA_PUSH above the ground under it. At the old
+# 0.1 that was 0.6 units (4 m): on the bed of the underwater shortcut that
+# lifted the camera out through the water sheet, the "view from the water
+# surface". track.river keeps the water deeper than CAMERA_PUSH.
+CAMERA_HITHER = 0.06
+COCKPIT_HITHER = 0.05
+CAMERA_PUSH = 3 * 2 * CAMERA_HITHER
+
+
 def gen_general(t):
     """DATA/GENERAL.TXT: LoadGeneralParameters (loading2.c) reads everything
     up to the mine mass; the file stays open until FinishLoadGeneralParameters
@@ -32,7 +44,7 @@ def gen_general(t):
     lines = [
         "// Synthetic general settings for engine smoke tests.",
         v(1, "disable TIFF conversion: load .PIX files directly"),
-        v("0.1,0.05", "camera hither, cockpit hither"),
+        v("%s,%s" % (CAMERA_HITHER, COCKPIT_HITHER), "camera hither, cockpit hither"),
         v(150, "yon"),
         v(70, "camera angle"),
         v(10, "headup background brightness"),

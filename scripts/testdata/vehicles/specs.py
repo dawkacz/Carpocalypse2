@@ -26,8 +26,10 @@ OPPONENTS = [
 RACE_OPPONENTS = len(OPPONENTS) - 1
 
 
-# The synthetic vehicles, real-size in model units (WORLD_SCALE: 1 unit = 6.9 m),
-# so physics and the chase camera behave as with ordinary cars. Each faces -z.
+# The synthetic vehicles, in design units: model units (WORLD_SCALE: 1 unit =
+# 6.9 m) before VEHICLE_SCALE (below), which the car files and models are
+# written with. Every size here, in the part builders (vehicles/mesh.py,
+# parts.py, lorry_cargo.py) and in the Blender OBJs is a design size. Each faces -z.
 # Its collision box starts at y = 0: SetInitialPosition puts the actor origin
 # on the ground, so anything below it starts inside the ground and the car sticks.
 #   name      vehicle directory, model, actor and body material (<name>.MAT)
@@ -103,6 +105,45 @@ VEHICLES = [
          axles=(-0.17, 0.19), wheels=[(-0.15, -0.17, 1), (0.15, -0.17, 1), (-0.15, 0.19, 0), (0.15, 0.19, 0)],
          mass=7.0, speed=95, turn=0.72, handling="loader"),
 ]
+
+# Design units -> game model units for every synthetic vehicle. Next to the
+# retail cars the real-size designs looked small: the chase camera's distance
+# and height are fixed in the engine (gCamera_zoom, gMin_camera_car_distance),
+# so a car's size is the only thing that sets how much of the screen it fills.
+# The scale lives here, in the DATA the generator writes (car file, crush file,
+# models), not in the engine, so the retail cars still load at their own size.
+# 1.3 makes the default car a 5.5 m long, 2.3 m wide coupe.
+VEHICLE_SCALE = 1.3
+# Spec fields that are lengths (scalars, tuples of scalars, or for "wheels"
+# (x, z, steerable) triples whose x and z are lengths).
+LENGTH_KEYS = ("min", "max", "body_x", "radius", "axles", "turn", "front_bumper_z")
+
+
+def game_spec(spec):
+    """A copy of the design ``spec`` with its lengths in game model units.
+
+    Multiplies every ``LENGTH_KEYS`` field and the wheel positions by
+    ``VEHICLE_SCALE``; mass, speed, handling and the rest are kept. The car
+    file (``carfile.car_text``) and crush file (``crush.crush_text``) write
+    these values, and ``carfile.gen_car`` scales the models the same way,
+    so collision box, wheels and visible mesh stay in step. The copy carries
+    ``"scale"`` so it cannot be scaled twice.
+    """
+    if "scale" in spec:
+        raise ValueError("%s is already in game units" % spec["name"])
+
+    def scale(c):
+        # Rounded to 1e-6 units (7 microns) so the text files read 0.208,
+        # not 0.20800000000000002.
+        return round(VEHICLE_SCALE * c, 6)
+    out = dict(spec, scale=VEHICLE_SCALE)
+    for key in LENGTH_KEYS:
+        if key in spec:
+            value = spec[key]
+            out[key] = tuple(scale(c) for c in value) if isinstance(value, (tuple, list)) else scale(value)
+    out["wheels"] = [(scale(x), scale(z), steer) for x, z, steer in spec["wheels"]]
+    return out
+
 
 # Handling targets per class, measured on the real physics by
 # scripts/testdata/tools/autotune_handling.py (C2_TESTDRIVE manoeuvres):

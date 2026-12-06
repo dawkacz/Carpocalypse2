@@ -543,8 +543,9 @@ jobs:
           # The certificate every published APK has to carry. Absent is a
           # normal outcome (nobody has generated a key for this project yet),
           # and the bundler then debug-signs, names the APK with a -debug
-          # suffix, and writes .signing.txt -- that APK can update nothing
-          # across CI runners and nothing release-signed can update it. Add
+          # suffix, and writes .signing.txt. Debug builds share the fixed
+          # packaging/android/ci-debug.keystore, so they update each other,
+          # but nothing release-signed can update them or be updated by them. Add
           # the four ANDROID_KEYSTORE* secrets and, once the first release
           # key exists, the ANDROID_EXPECT_CERT variable, to make releases
           # update in place.
@@ -589,10 +590,11 @@ jobs:
           # versionCode: the commit count -- monotonic, unique per build, and
           # identical for both ABI legs of one run, which is exactly what
           # Android orders installs by (see bundle-android.sh).
-          # The rolling `dev` tag (dev-release job) sits on an older main
-          # commit; excluded so a dev build reads <release>-<n>-g<hash>, not
-          # dev-<n>-g<hash>.
-          VERSION="$(git describe --tags --always --exclude dev)"
+          # Only version tags (0.58, v1.0, ...) name a build: the rolling
+          # `dev` tag and ad-hoc ones such as android-sideload-debug would
+          # otherwise win `git describe` and name every dev build after
+          # themselves. With no version tag yet this is the short hash.
+          VERSION="$(git describe --tags --always --match '[0-9]*' --match 'v[0-9]*')"
           VERSION_CODE="$(git rev-list --count HEAD)"
           mkdir -p dist
 
@@ -602,6 +604,14 @@ jobs:
           if [ -n "${CARPOCALYPSE2_ANDROID_KEYSTORE_BASE64:-}" ]; then
             printf '%s' "${CARPOCALYPSE2_ANDROID_KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/release.jks"
             export CARPOCALYPSE2_ANDROID_KEYSTORE="${RUNNER_TEMP}/release.jks"
+          else
+            # No release key: debug-sign with the repository's fixed CI debug
+            # keystore rather than a key generated on this runner, so dev
+            # builds from main update each other in place (a per-runner key
+            # made every build a different app to Android, refused as an
+            # update). It is a debug key with a public password -- the APK is
+            # still -debug and not publishable.
+            export CARPOCALYPSE2_ANDROID_DEBUG_KEYSTORE="${GITHUB_WORKSPACE}/packaging/android/ci-debug.keystore"
           fi
 
           bash packaging/bundle-android.sh \
@@ -794,7 +804,8 @@ jobs:
   # cannot loop. The workflow's concurrency group cancels an older main run
   # when a newer one starts, so the pre-release follows the newest main.
   # Without the ANDROID_KEYSTORE_* secrets these are -debug APKs signed with
-  # a per-runner key: each one has to be uninstalled before the next.
+  # the fixed CI debug key (packaging/android/ci-debug.keystore), so each dev
+  # build installs over the previous one.
   dev-release:
     name: Publish dev APKs (main)
     needs: [android]
@@ -826,14 +837,18 @@ jobs:
             exit 1
           fi
           short="${GITHUB_SHA::7}"
-          signing="release-signed"
+          signing="release-signed: installs over earlier release-signed builds"
           if compgen -G "artifacts/android/*-debug.apk" > /dev/null; then
-            signing="debug-signed (no ANDROID_KEYSTORE_* secrets): uninstall the previous dev build before installing this one"
+            signing="debug-signed with the fixed CI debug key: installs over earlier dev builds; a build signed with any other key (an older dev build, a local build) has to be uninstalled first"
           fi
+          arm64="$(basename artifacts/android/*arm64-v8a*.apk)"
+          v7a="$(basename artifacts/android/*armeabi-v7a*.apk)"
           notes="$(printf '%s\n' \
             "Development build of main at ${GITHUB_SHA}." \
             "" \
-            "Rebuilt on every push to main; not a release. Per-ABI APKs: arm64-v8a for virtually every current phone, armeabi-v7a only for old 32-bit ARM devices (adb shell getprop ro.product.cpu.abi)." \
+            "Rebuilt on every push to main; not a release." \
+            "" \
+            "Which APK: **${arm64}** for virtually every phone and tablet. ${v7a} is only for old 32-bit ARM devices and will not install on most current phones (check with adb shell getprop ro.product.cpu.abi)." \
             "" \
             "Signing: ${signing}." \
             "" \

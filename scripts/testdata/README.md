@@ -50,7 +50,7 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 | --- | --- |
 | `datatree.py` | `DataTree`, text-line helpers (`v`, `bunch`, crush settings splice) |
 | `vehicles/` | `specs`, `handling` (tuned grip and power, written by `tools/autotune_handling.py`), `mesh`, `parts`, `crush`, `carfile`, `images`, `lorry_cargo` (box + barn doors), `loader` (bucket actor), `body_asset` (Blender OBJ reader) |
-| `track/` | `layout.py` (centreline geometry), `surface.py` (arched road and pavement ribbons), `elevation.py` (hills, camber, verge ripple), `river.py` (river bed, water sheet, bridges), `constants`, `props`, `perimeter`, `mesh`, `write` |
+| `track/` | `layout.py` (centreline geometry), `surface.py` (arched road and pavement ribbons), `elevation.py` (hills, camber, verge ripple), `river.py` (river bed, water sheet, bridges), `water.py` (water texture, FUNK drift, underwater volumes), `constants`, `props`, `perimeter`, `mesh`, `write` |
 | `generators/` | `core`, `races`, `world`, and the `GENERATORS` registry |
 | `blender/` | `build_vehicles.py`: models the vehicle bodies in Blender (bpy) and exports `assets/vehicles/` |
 | `geom.py` | Vectors, arc/fillet sampling, `sample_arc_road`, `height_at`, `seeded_rng` |
@@ -86,13 +86,21 @@ kerbs, finish line, gates, opponent path graph and scenery) without starting the
   past the kerb. The start grid is exactly flat. The field is exactly zero from ring 26.2 out, so the
   cliff still rises from y = 0. Props, gate feet, path nodes and scenery bases use the same height.
   `track/river.py` cuts a river into that field. The shortcut is the underwater road: its middle
-  drops to about −0.34, under a non-solid `!WATER.MAT` sheet, and climbs back out before either
+  drops to −0.48, 0.54 under a non-solid `!WATER.MAT` sheet at 0.06, and climbs back out before either
   junction. The main loop stays dry and crosses the same river on two bridges (the carriageway held
   up, with rails). A short infield span also crosses above the underwater stretch; the rest of that
   stretch has only the water overhead, so a car on the shortcut drives under the sheet instead of
-  being limited to the bridges. A DEFAULT special volume (gravity 0.85, viscosity 4) is what the car
-  gets while it is under that sheet. The second character of the material name is not `!`, so the
+  being limited to the bridges. The second character of the material name is not `!`, so the
   driver is not drowned.
+  `track/water.py` dresses the river. The sheet maps a tileable 64×64 caustic-ripple texture
+  (`WATERTEX`) in world space, two-sided and translucent, and a FUNK "roll" entry drifts it slowly.
+  BOX special volumes fill the river under the sheet (gravity 0.85, viscosity 4, camera effect 0), so a
+  car on the bed is in water: a car only finds the water plane through a `!` face around it, and one
+  wholly under the sheet found none. Inside them the camera gets the underwater tint and wobble.
+  The DEFAULT volume, with the same physics, is what a car touching the sheet gets.
+  The chase camera rides at least `CAMERA_PUSH` (3 × 2 × the GENERAL.TXT camera hither, now 0.06)
+  above the nearest track face. At the old 0.1 hither that was 0.6, which lifted the camera from the
+  old 0.34-deep bed through the water sheet; the bed is now deeper than the push.
   The minimap and `track_preview.py` still colour each pixel by distance to the centre line, which is
   the same edge the ribbons use. The perimeter walls themselves are unchanged.
 - **Checkpoints.** Five gates (the engine's maximum: `tRace_info.checkpoints[5]` is not bounds checked):
@@ -371,7 +379,7 @@ How the engine reads them (`ReadMechanics`, `CalcEngineForce`, `CalcForce`):
   wheels locked for at most `MAX_BRAKE_LOCK` (35%) of it.
 - **Turning.** `turn` is a radius in model units: full lock is the path curvature `1 / (turn * 6.9 m)`.
   It used to be 6 (a 41 m radius, wider than the 27.6 m hairpin); it is now `2 * wheelbase`, a 30 degree
-  lock (6.1 m for a car, 11.5 m for the lorry).
+  lock (7.9 m for a car, 14.9 m for the lorry at `VEHICLE_SCALE`; the specs hold the design sizes).
 
 The autotuner (`tools/autotune_handling.py`) measures each stem in the running game. It generates the
 DATA tree with no opponents, puts the stem's mechanics into the player's car file, and lets the port's
@@ -413,16 +421,30 @@ What the generator produces for vehicles:
   there. The lorry's white cargo volume is a separate actor: an open-backed box that detaches as a unit,
   with two barn doors that flap open first (`vehicles/lorry_cargo.py`). The cab, chassis and windscreen
   stay on the body mesh and its `boring` crush entry.
+- **Vehicle scale.** The specs, part builders and Blender OBJs are in *design units*. `gen_car` writes
+  every car `VEHICLE_SCALE` (1.3) times bigger: models, collision box, wheel positions and diameters,
+  turning radius and the crush file's bend and split positions (`specs.game_spec`). The engine's chase
+  camera sits at a fixed distance, so the real-size designs (a 4.2 m coupe) looked small next to the
+  retail cars; the default car is now 5.5 m by 2.3 m, the lorry 10.4 m. Keeping the scale in the DATA
+  rather than the engine leaves the retail cars at their own size. Mass and handling targets are
+  unchanged; the tuned mechanics are measured on the scaled cars.
 - **Blender bodies.** Each stem's body actor (the shell, pillars, roof, interior, engine bay, lights,
   grille, mirrors, flares, bars and the tyres with five-spoke rims) is modelled in Blender, not built from
   boxes: `blender/build_vehicles.py` writes `assets/vehicles/<design>/` (`.blend` source, `.obj` export
-  in game units, `.png` preview) for six designs, `coupe` (`TESTCAR`, `COUPE`), `hatchback`, `pickup`
+  in design units, `.png` preview) for six designs, `coupe` (`TESTCAR`, `COUPE`), `hatchback`, `pickup`
   (`PICKUP`, `FLATBED`), `offroad`, `lorry` and `loader`. The loader's bucket is a second Blender actor
   in its own OBJ (`loader_bckt.obj`, its own vertex budget). `vehicles/body_asset.py` reads the OBJ with plain Python,
   so generating DATA needs no Blender. The flaps, bumpers, panes and lorry freight above stay procedural
   (they are crush data); the shell is cut round them, and both the Blender script and
   `test_body_assets.py` refuse a body that pokes into one, leaves the collision box, loses a hinge post,
   is wound inside out, or goes over the crush code's 1024-vertex limit (bodies are kept under 1000).
+  The tyres are modelled with the body but exported as their own objects (`wheel_<axle><side>`), and
+  `vehicles/wheels.py` splits them out of the body into the actors the engine animates:
+  `FLWHEEL.ACT`/`FRWHEEL.ACT` under `FLPIVOT.ACT`/`FRPIVOT.ACT`, `RLWHEEL.ACT`/`RRWHEEL.ACT` (and the
+  lorry's `IRLWHEEL.ACT`/`IRRWHEEL.ACT`). The car file gives each pivot a "rock" groove about y bound to
+  a steering ref and each wheel a "spin" groove about x bound to a spin ref, which `MungeCarGraphics`
+  feeds every frame, so the front wheels steer and every wheel rolls. Each of those actors needs an
+  explicit matrix transform: one loaded without a transform chunk is drawn at its parent's origin.
   The OBJ header records the spec numbers it was built for: change a stem's size, wheels or axles and
   `vehicle_mesh` raises until the script is re-run. Every stem needs a `body_asset`: the old
   box-built bodies are gone, and `vehicle_mesh` refuses a stem without one. To rebuild (Blender 4.2+ or

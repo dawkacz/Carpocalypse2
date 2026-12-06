@@ -1,7 +1,7 @@
 # Carpocalypse2 vehicle body: offroad
 # generator: scripts/testdata/blender/build_vehicles.py (Blender 5.3.0)
 # source: assets/vehicles/offroad/offroad.blend (collection 'BODY (exported)')
-# units: game model units (1 = 6.9 m), y up, nose at -z, right at +x; CCW = outward
+# units: design units (model units before VEHICLE_SCALE, 1 = 6.9 m), y up, nose at -z, right at +x; CCW = outward
 # spec: kind=offroad min=(-0.1900,0.0000,-0.3300) max=(0.1900,0.2900,0.3300) body_x=0.1300 radius=0.0680 axles=(-0.2100,0.2100)
 # vertices: 986
 # triangles: 1720

@@ -12,7 +12,9 @@ contract the Blender script validates, without needing Blender:
 - built for the current spec numbers, with stems sharing a design agreeing;
 - the menu side view rasterises the triangles;
 - extra Blender actors (the loader's bucket) meet the same contract and
-  line up with the body they hang on.
+  line up with the body they hang on;
+- the road wheels are separate, correctly named and transformed actors with
+  steering and spin grooves, so the engine can turn and roll them.
 
 Run: ``python3 scripts/testdata/test_body_assets.py`` (also a CTest test,
 ``vehicle_asset_tests``).
@@ -36,6 +38,9 @@ from vehicles.loader import BUCKET_SUFFIX, loader_parts  # noqa: E402
 from vehicles.mesh import flap_panels, vehicle_mesh  # noqa: E402
 from vehicles.parts import vehicle_parts  # noqa: E402
 from vehicles.specs import VEHICLES, vehicle_colours  # noqa: E402
+from vehicles.carfile import car_text  # noqa: E402
+from vehicles.wheels import (  # noqa: E402
+    groove_text, vehicle_wheels, wheel_actors, wheel_layout, wheel_refs)
 
 DESIGN_SPECS = [spec for spec in VEHICLES if spec.get("body_asset")]
 
@@ -90,7 +95,7 @@ class BodyAssetTests(unittest.TestCase):
         for spec in VEHICLES:
             body = vehicle_mesh(spec)
             self.assertLessEqual(len(body.vertices), VERTEX_BUDGET, spec["name"])
-            for ident, mesh in vehicle_parts(spec).items():
+            for ident, mesh in {**vehicle_parts(spec), **vehicle_wheels(spec)}.items():
                 self.assertLessEqual(len(mesh.vertices), MAX_CRUSH_VERTICES, ident)
             # brfile writes u16 face indices.
             self.assertLess(len(body.vertices), 0x10000)
@@ -266,6 +271,198 @@ class LoaderBucketTests(unittest.TestCase):
         spec["max"] = (spec["max"][0], spec["max"][1] + 0.01, spec["max"][2])
         with self.assertRaises(ValueError):
             actor_asset_mesh(spec, BUCKET_SUFFIX)
+
+
+# loading.c gWheel_actor_names / gPivot_actor_names: the only actor names the
+# engine looks up for a car's wheels.
+ENGINE_WHEEL_ACTORS = ("FLWHEEL.ACT", "FRWHEEL.ACT", "RLWHEEL.ACT", "RRWHEEL.ACT", "IRLWHEEL.ACT", "IRRWHEEL.ACT")
+ENGINE_PIVOT_ACTORS = ("FLPIVOT.ACT", "FRPIVOT.ACT", "RLPIVOT.ACT", "RRPIVOT.ACT", "IRLPIVOT.ACT", "IRRPIVOT.ACT")
+
+
+def _walk(actors, parent=None):
+    """(actor dict, parent dict) for every actor in a ``wheel_actors`` / child list."""
+    for actor in actors:
+        yield actor, parent
+        yield from _walk(actor.get("children", ()), actor)
+
+
+def _parse_grooves(lines):
+    """Groove entries as AddGroovidelics (world.c) reads the subset the car files use.
+
+    Returns one dict per entry: actor, object type, controlled ref, axis and
+    (rock only) the angle scale. Fails on anything the generator should not
+    write (a path, a lollipop, an uncontrolled mode).
+    """
+    entries, i = [], 0
+    while i < len(lines):
+        if entries:
+            assert lines[i] == "NEXT GROOVE", lines[i]
+            i += 1
+        actor, lollipop, nature, path, obj, mode, ref, centre, axis = lines[i:i + 9]
+        i += 9
+        assert (lollipop, nature, path, mode, centre) == ("not a lollipop", "constant", "no path", "controlled", "0,0,0")
+        entry = dict(actor=actor, object=obj, ref=int(ref), axis=axis)
+        if obj == "rock":
+            entry["scale"] = float(lines[i])
+            i += 1
+        entries.append(entry)
+    return entries
+
+
+class WheelActorTests(unittest.TestCase):
+    """The tyres used to be part of the body mesh, so they neither steered nor
+    rolled. Invariant: every road wheel is its own engine-named actor with an
+    explicit matrix transform and a controlled groove bound to a ref the car
+    file feeds (steering angle or spin)."""
+
+    def test_body_mesh_has_no_road_wheels(self):
+        """The body keeps every OBJ group except the wheel_<axle><side> ones (steering_wheel, tubs stay)."""
+        for spec in DESIGN_SPECS:
+            names = [name for name, *_rest in _groups(spec)]
+            wheels = [n for n in names if n.startswith("wheel_") and not n.startswith("wheel_tub")]
+            self.assertEqual(len(wheels), 2 * len(spec["axles"]), spec["name"])
+            body_tris = [part for part in body_asset_mesh(spec).parts if part[0] == "tris"]
+            self.assertEqual(len(body_tris), len(names) - len(wheels), spec["name"])
+
+    def test_wheel_models_are_named_like_the_engine_actors(self):
+        """LinkCrushModel pairs actor and model by name up to the extension."""
+        for spec in VEHICLES:
+            models = vehicle_wheels(spec)
+            self.assertEqual(len(models), 2 * len(spec["axles"]), spec["name"])
+            for name in models:
+                self.assertIn(name + ".ACT", ENGINE_WHEEL_ACTORS)
+
+    def test_wheels_sit_on_their_axles(self):
+        """Each wheel model is centred on its axle's z and on the side its name says."""
+        for spec in VEHICLES:
+            models = vehicle_wheels(spec)
+            for w in wheel_layout(spec):
+                verts = models[w["corner"] + "WHEEL"].vertices
+                cx = (min(p[0] for p in verts) + max(p[0] for p in verts)) / 2
+                cz = (min(p[2] for p in verts) + max(p[2] for p in verts)) / 2
+                self.assertAlmostEqual(cz, spec["axles"][w["axle"]], places=3, msg=(spec["name"], w["corner"]))
+                self.assertEqual(cx < 0, w["side"] == "L", (spec["name"], w["corner"]))
+
+    def test_front_axle_steers_and_the_rest_drive(self):
+        """Matches the physics wheels in car_text: steered front, driven rear (the lorry's two rear axles too)."""
+        for spec in VEHICLES:
+            layout = wheel_layout(spec)
+            self.assertEqual([w["corner"] for w in layout if w["steer"]], ["FL", "FR"], spec["name"])
+            self.assertTrue(all(w["driven"] != w["steer"] for w in layout))
+        lorry = next(spec for spec in VEHICLES if len(spec["axles"]) == 3)
+        self.assertEqual([w["corner"] for w in wheel_layout(lorry)], ["FL", "FR", "RL", "RR", "IRL", "IRR"])
+
+    def test_actors_have_matrix_transforms_and_pivots(self):
+        """No TRANSFORM chunk means BR_TRANSFORM_IDENTITY, which the renderer draws
+        at the parent's origin whatever the grooves write into the matrix."""
+        for spec in VEHICLES:
+            actors = list(_walk(wheel_actors(spec)))
+            for actor, parent in actors:
+                self.assertEqual(actor.get("translation"), (0.0, 0.0, 0.0), actor["name"])
+                if actor["name"] in ENGINE_WHEEL_ACTORS and actor["name"][:2] in ("FL", "FR"):
+                    self.assertIsNotNone(parent, actor["name"])
+                    self.assertEqual(parent["name"], actor["name"][:2] + "PIVOT.ACT")
+                    self.assertIsNone(parent.get("model"))
+            names = {a["name"] for a, _p in actors}
+            self.assertTrue(names <= set(ENGINE_WHEEL_ACTORS) | set(ENGINE_PIVOT_ACTORS), names)
+            # The body actor's children carry them (car_actor_children).
+            meshes = {spec["name"]: None, **vehicle_parts(spec), **vehicle_wheels(spec)}
+            top = {c["name"] for c in car_actor_children(spec, meshes)}
+            # The wheel models are not listed again as plain model actors.
+            self.assertFalse(top & set(vehicle_wheels(spec)))
+            self.assertTrue({a["name"] for a in wheel_actors(spec)} <= top)
+
+    def test_grooves_bind_every_ref_once(self):
+        """Steering refs drive rock grooves about y on the pivots; spin refs drive
+        spin grooves about x on the wheels. One groove per ref: the binding
+        table keeps a single value pointer per slot."""
+        for spec in VEHICLES:
+            steering, driven, non_driven = wheel_refs(spec)
+            entries = _parse_grooves(groove_text(spec))
+            by_ref = {}
+            for e in entries:
+                self.assertNotIn(e["ref"], by_ref, spec["name"])
+                by_ref[e["ref"]] = e
+            for ref in steering:
+                self.assertEqual((by_ref[ref]["object"], by_ref[ref]["axis"], by_ref[ref]["scale"]), ("rock", "y", 1.0))
+                self.assertIn(by_ref[ref]["actor"], ENGINE_PIVOT_ACTORS)
+            spins = [r for r in driven + non_driven if r >= 0]
+            self.assertEqual(sorted(spins + steering), sorted(by_ref), spec["name"])
+            for ref in spins:
+                self.assertEqual((by_ref[ref]["object"], by_ref[ref]["axis"]), ("spin", "x"))
+                self.assertIn(by_ref[ref]["actor"], ENGINE_WHEEL_ACTORS)
+            self.assertEqual(len(driven), 4)
+            self.assertEqual(len(non_driven), 4)
+
+    def test_car_file_carries_the_refs_and_grooves(self):
+        """car_text writes the steering count and refs, both spin ref lines and the groove block in LoadCar order."""
+        for spec in VEHICLES:
+            lines = [line.split("\t")[0] for line in car_text(spec)]
+            steering, driven, non_driven = wheel_refs(spec)
+            i = lines.index("START OF GROOVE")
+            j = lines.index("END OF GROOVE")
+            self.assertEqual(lines[i + 1:j], groove_text(spec))
+            k = lines.index(str(len(steering)), lines.index("none") + 1)
+            self.assertEqual(lines[k + 1:k + 1 + len(steering)], [str(r) for r in steering])
+            self.assertIn(",".join(map(str, driven)), lines)
+            self.assertIn(",".join(map(str, non_driven)), lines)
+
+
+class VehicleScaleTests(unittest.TestCase):
+    """The designs (specs, part builders, OBJs) are in design units and the
+    DATA is written ``VEHICLE_SCALE`` times bigger, so box, wheels, crush
+    positions and models stay in step without touching the engine."""
+
+    def test_game_spec_scales_lengths_only(self):
+        """Every length is multiplied; mass, power and grip are kept; a game
+        spec cannot be scaled a second time."""
+        from vehicles.specs import VEHICLE_SCALE, game_spec
+        for spec in VEHICLES:
+            game = game_spec(spec)
+            for key in ("body_x", "radius", "turn"):
+                self.assertAlmostEqual(game[key], VEHICLE_SCALE * spec[key], places=5, msg=spec["name"])
+            for key in ("min", "max", "axles"):
+                for a, b in zip(game[key], spec[key]):
+                    self.assertAlmostEqual(a, VEHICLE_SCALE * b, places=5, msg=spec["name"])
+            for (gx, gz, gs), (x, z, s) in zip(game["wheels"], spec["wheels"]):
+                self.assertEqual((gs,), (s,))
+                self.assertAlmostEqual(gx, VEHICLE_SCALE * x, places=5)
+                self.assertAlmostEqual(gz, VEHICLE_SCALE * z, places=5)
+            for key in ("mass", "speed", "accel", "grip", "traction", "brake"):
+                self.assertEqual(game[key], spec[key], spec["name"])
+            self.assertEqual(spec.get("scale"), None, "game_spec must not change the design spec")
+            with self.assertRaises(ValueError):
+                game_spec(game)
+
+    def test_car_and_crush_files_are_in_game_units(self):
+        """car_text's collision corners and wheel diameter, and crush_text's
+        bend points, are the scaled design values."""
+        from vehicles.specs import game_spec
+        for spec in VEHICLES:
+            game = game_spec(spec)
+            values = [line.split("\t")[0] for line in car_text(spec)]
+            for x in (game["min"][0], game["max"][0]):
+                for y in (game["min"][1], game["max"][1]):
+                    for z in (game["min"][2], game["max"][2]):
+                        self.assertIn("%s,%s,%s" % (x, y, z), values, spec["name"])
+            self.assertIn(str(2 * game["radius"]), values, spec["name"])
+            crush = [str(line).split("\t")[0] for line in crush_text(spec)]
+            self.assertIn(str(game["min"][2]), crush, spec["name"])
+            self.assertIn(str(game["max"][2]), crush, spec["name"])
+
+    def test_mesh_scaled_keeps_topology(self):
+        """Mesh.scaled multiplies the vertices about the origin and keeps
+        faces, materials and smoothing, so hinge indices stay valid."""
+        from vehicles.specs import VEHICLE_SCALE
+        mesh = vehicle_mesh(VEHICLES[0])
+        big = mesh.scaled(VEHICLE_SCALE)
+        self.assertEqual(big.faces, mesh.faces)
+        self.assertEqual(big.face_materials, mesh.face_materials)
+        self.assertEqual(big.materials, mesh.materials)
+        self.assertEqual(big.face_smoothing, mesh.face_smoothing)
+        for p, q in zip(mesh.vertices, big.vertices):
+            for k in range(3):
+                self.assertAlmostEqual(q[k], VEHICLE_SCALE * p[k])
 
 
 class ObjReaderTests(unittest.TestCase):

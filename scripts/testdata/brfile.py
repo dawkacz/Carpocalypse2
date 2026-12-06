@@ -206,6 +206,11 @@ class Mesh:
         # default group 1 (``triangles``). Kept sparse because the track
         # builders append to ``faces`` directly.
         self.face_smoothing = {}
+        # Texture coordinates by vertex index, only for vertices that carry a
+        # texture (the river's water sheet). Sparse for the same reason as
+        # ``face_smoothing``; every other vertex is written as (0, 0), which
+        # the flat-colour materials never sample.
+        self.vertex_uvs = {}
         # (kind, ...) in build order. ``box`` is (mn, mx, material); ``cylinder_x``
         # is (centre, radius, half_width, material). The menu side view reads this
         # instead of reconstructing panels from the triangle list. roof/diamond
@@ -303,9 +308,28 @@ class Mesh:
                  (cx, cy + height, cz), (cx, cy - height, cz)]
         self.convex(verts, [(k, (k + 1) % 4, apex) for apex in (4, 5) for k in range(4)], material)
 
+    def scaled(self, factor):
+        """A copy of this mesh with every vertex multiplied by ``factor``
+        about the model origin.
+
+        Faces, materials, smoothing groups and texture coordinates are
+        copied as they are. ``parts`` is left empty: it records the
+        unscaled build steps (the menu side view and the Blender reference
+        collection read it), not the vertices written to the model file.
+        """
+        out = Mesh()
+        out.vertices = [tuple(c * factor for c in p) for p in self.vertices]
+        out.faces = list(self.faces)
+        out.face_materials = list(self.face_materials)
+        out.materials = list(self.materials)
+        out.face_smoothing = dict(self.face_smoothing)
+        out.vertex_uvs = dict(self.vertex_uvs)
+        return out
+
     def chunks(self, name, flags=0):
         """Model chunks for everything added so far (see ``model_chunks``)."""
-        return model_chunks(name, self.vertices, self.faces, uvs=[(0.0, 0.0)] * len(self.vertices),
+        uvs = [self.vertex_uvs.get(i, (0.0, 0.0)) for i in range(len(self.vertices))]
+        return model_chunks(name, self.vertices, self.faces, uvs=uvs,
                             materials=self.materials, face_materials=self.face_materials, flags=flags,
                             smoothing=[self.face_smoothing.get(i, 1) for i in range(len(self.faces))])
 

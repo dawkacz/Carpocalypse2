@@ -15,8 +15,9 @@ Only the vehicle data is tuned; the engine is used as it is. What it does:
 2. For each vehicle in ``vehicles/specs.py`` (and each candidate tuning) it
    rewrites the player's car file ``CARS/TESTCAR/TESTCAR.TXT`` with that
    vehicle's mechanics (``car_text``): its mass, collision box, wheels, power,
-   grip and turning circle. The body mesh stays the test car's, which only
-   changes the looks.
+   grip and turning circle. The body mesh and its wheel actors stay the test
+   car's (so the grooves name the test car's wheels), which only changes the
+   looks. Sizes are written at the vehicles' game scale (``VEHICLE_SCALE``).
 3. Starts the game on the test track (``C2_RACE=TESTTRK.TXT``) under Xvfb with
    the GL renderer, and lets the port's test-drive autopilot drive it
    (``C2_TESTDRIVE``, ``src/carma2/common/testdrive.c``) while it logs
@@ -26,7 +27,8 @@ Only the vehicle data is tuned; the engine is used as it is. What it does:
      then full brakes. Gives the launch acceleration (3 to 10 m/s), the rear
      tyres' static grip, wheelspin, the gear reached, the 0-20 m/s time,
      the braking deceleration and how much of the stop the wheels lock.
-   * ``circle``: full left lock from the right-hand kerb with the speed
+   * ``circle``: full left lock (the turning radius capped at
+     ``CIRCLE_MAX_TURN`` so the circle fits the pad) from the right-hand kerb with the speed
      ramped up until the car slides off its circle. Gives the peak steady
      lateral acceleration and whether the car understeers or spins. It is
      run ``CIRCLE_RUNS`` times and the median run counts: the skid pad reads
@@ -155,15 +157,19 @@ def generate_base(work):
 
 
 def car_file_for(spec):
-    """Lines of the player's car file carrying ``spec``'s mechanics."""
-    return car_text(dict(spec, name=PLAYER_CAR))
+    """Lines of the player's car file carrying ``spec``'s mechanics.
+
+    The wheel actors and their grooves stay the player's car's own, because
+    the car is loaded with the player's body and wheel models.
+    """
+    return car_text(dict(spec, name=PLAYER_CAR), body_spec=specs.PLAYER_VEHICLE)
 
 
 def run_manoeuvre(game, job_dir, display, spec, manoeuvre, timeout=150, attempts=3):
     """Runs one manoeuvre with ``spec`` as the player's car; returns the
     telemetry rows (dicts of floats)."""
     t = DataTree(job_dir)
-    t.text("CARS/%s/%s.TXT" % (PLAYER_CAR, PLAYER_CAR), car_file_for(spec))
+    t.text("CARS/%s/%s.TXT" % (PLAYER_CAR, PLAYER_CAR), car_file_for(manoeuvre_spec(spec, manoeuvre)))
     set_grid_start(job_dir, CIRCLE_START_X if manoeuvre == "circle" else None)
     log = os.path.join(job_dir, "tel_%s.csv" % manoeuvre)
     env = dict(os.environ, C2_RACE="TESTTRK.TXT", C2_RENDERER="gl", C2_RESOLUTION="320x240",
@@ -194,10 +200,25 @@ def run_manoeuvre(game, job_dir, display, spec, manoeuvre, timeout=150, attempts
 
 
 # The circle turns left from the grid. Starting it on the right-hand kerb
-# (road centre x = -22, carriageway +-1, kerbs out to +-2) keeps even the
-# lorry's 11.5 m circle on the flat road and kerbs; the verge past the kerbs
-# ripples, and the box-bottomed cars catch on it.
+# (road centre x = -22, carriageway +-1, kerbs out to +-2) keeps the circle
+# on the flat road and kerbs; the verge past the kerbs ripples, and the
+# box-bottomed cars catch on it.
 CIRCLE_START_X = -20.4
+# Largest full-lock radius (game model units) the skid pad holds: a 1.7 unit
+# (11.7 m) circle from CIRCLE_START_X stays inside the left kerb. The lorry's
+# own turning circle at VEHICLE_SCALE (2.16 units, 14.9 m) ran onto the verge
+# and measured 0.29 g. The circle only steers tighter for that run: at the
+# limit the lateral g is the tyres' grip, whatever the radius.
+CIRCLE_MAX_TURN = 1.7
+
+
+def manoeuvre_spec(spec, manoeuvre):
+    """``spec`` as driven in ``manoeuvre``: the circle caps the turning
+    radius at ``CIRCLE_MAX_TURN`` (design units in, so divided by the scale)."""
+    if manoeuvre != "circle":
+        return spec
+    # Rounded down, so the scaled radius never comes out over the cap.
+    return dict(spec, turn=min(spec["turn"], math.floor(CIRCLE_MAX_TURN / specs.VEHICLE_SCALE * 1e4) / 1e4))
 
 
 def set_grid_start(job_dir, x):

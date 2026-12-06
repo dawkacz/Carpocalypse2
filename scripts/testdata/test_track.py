@@ -16,12 +16,15 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import brfile  # noqa: E402
 import geom  # noqa: E402
 import make_boot_data  # noqa: E402
 import track  # noqa: E402
 import track.elevation as elevation  # noqa: E402
 import track.river as river  # noqa: E402
 import track.surface as surface  # noqa: E402
+import track.water as water  # noqa: E402
+from generators import core  # noqa: E402
 
 elevation.install()
 
@@ -765,6 +768,125 @@ class RiverTests(unittest.TestCase):
         self.assertIn(river.BED_MATERIAL, names)
 
 
+class WaterTests(unittest.TestCase):
+    """The river reads as water, and a car (and its camera) under it is under water."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.mesh = make_boot_data.track_mesh()
+        cls.boxes = water.underwater_volumes()
+
+    def test_camera_stays_under_the_sheet_on_the_bed(self):
+        """CollideCamera2 keeps the chase camera CAMERA_PUSH above the nearest
+        face. On the bed that must still be below the water plane, or the
+        camera pops out through the sheet (the "view from the water surface")."""
+        self.assertLess(river.BED_Y + core.CAMERA_PUSH, river.WATER_Y - 0.1)
+        for s in (river.FULL0 + 1.0, river.INFIELD_S, river.FULL1 - 1.0):
+            y = geom.height_at(*track.BYPASS.point_at(s))
+            self.assertLess(y + core.CAMERA_PUSH, river.WATER_Y - 0.1, s)
+
+    def test_texture_tiles_without_a_seam(self):
+        """Opposite edges of the ripple texture differ no more than neighbouring texels do."""
+        n = water.TEXTURE_SIZE
+        px = water.texture_pixels()
+        self.assertEqual(len(px), n * n)
+
+        def diff(a, b):
+            return max(abs(a[k] - b[k]) for k in range(3))
+        inner = max(max(diff(px[j * n + i], px[j * n + i + 1]) for i in range(n - 1)) for j in range(n))
+        wrap_u = max(diff(px[j * n + n - 1], px[j * n]) for j in range(n))
+        wrap_v = max(diff(px[(n - 1) * n + i], px[i]) for i in range(n))
+        self.assertLessEqual(wrap_u, inner)
+        self.assertLessEqual(wrap_v, inner * 1.5)
+        # Water, not a flat fill: some texels are highlights, most are blue.
+        blue = sum(1 for r, g, b in px if b > r + 40)
+        bright = sum(1 for r, g, b in px if r > 120)
+        self.assertGreater(blue, n * n // 2)
+        self.assertGreater(bright, n * n // 50)
+
+    def test_sheet_is_textured_in_world_space(self):
+        """Every water-sheet vertex maps (x, z) / TEXTURE_TILE; other vertices keep (0, 0)."""
+        wet = 1 + self.mesh.materials.index(river.WATER_MATERIAL)
+        sheet = {i for fi, face in enumerate(self.mesh.faces) if self.mesh.face_materials[fi] == wet for i in face}
+        self.assertGreater(len(sheet), 100)
+        for i in sheet:
+            x, _y, z = self.mesh.vertices[i]
+            u, v = self.mesh.vertex_uvs[i]
+            self.assertAlmostEqual(u, x / water.TEXTURE_TILE, places=6)
+            self.assertAlmostEqual(v, z / water.TEXTURE_TILE, places=6)
+        self.assertEqual(set(self.mesh.vertex_uvs), sheet)
+
+    def test_material_maps_the_texture(self):
+        mat = [m for m in make_boot_data.track_materials() if m["name"] == river.WATER_MATERIAL][0]
+        self.assertEqual(mat["colour_map"], water.TEXTURE)
+        self.assertTrue(mat["flags"] & brfile.BR_MATF_TWO_SIDED)
+        self.assertLess(mat["opacity"], 255)
+
+    def test_funk_rolls_the_water_texture(self):
+        """AddFunkotronics' read order: material, nature, matrix type, movement, speeds, two "none"s."""
+        lines = [re.split(r"\s*//", ln)[0].strip() for ln in water.funk_lines()]
+        self.assertEqual(lines[0], river.WATER_MATERIAL)
+        self.assertEqual(lines[1:4], ["constant", "roll", "linear"])
+        speeds = [float(x) for x in lines[4].split(",")]
+        self.assertEqual(len(speeds), 2)
+        self.assertTrue(all(0.0 < sp < 0.2 for sp in speeds), "a slow drift, not a torrent")
+        self.assertEqual(lines[5:], ["none", "none"])
+
+    @staticmethod
+    def _inside(box, p):
+        """True when ``p`` is inside the unit-cube image ``box`` (ReadSpecialVolumes' matrix)."""
+        rows, centre = box[:3], box[3]
+        d = [p[k] - centre[k] for k in range(3)]
+        for row in rows:
+            # Rows are orthogonal, so the coordinate along each is a projection.
+            length2 = sum(c * c for c in row)
+            t = sum(d[k] * row[k] for k in range(3)) / length2
+            if abs(t) > 1.0:
+                return False
+        return True
+
+    def test_volumes_cover_the_underwater_road(self):
+        """A car on the deep part of the shortcut is inside an underwater volume."""
+        self.assertGreater(len(self.boxes), 5)
+        s = river.FULL0
+        while s <= river.FULL1:
+            x, z = track.BYPASS.point_at(s)
+            car = (x, geom.height_at(x, z) + 0.1, z)
+            self.assertTrue(any(self._inside(b, car) for b in self.boxes), s)
+            s += 0.5
+
+    def test_volumes_stay_under_the_water_plane(self):
+        """Box tops are the water plane, so a car on a deck or a bank above it is not in water."""
+        for box in self.boxes:
+            top = box[3][1] + box[1][1]
+            self.assertAlmostEqual(top, river.WATER_Y, places=6)
+            self.assertEqual(box[1][0], 0.0)
+            self.assertEqual(box[1][2], 0.0)
+        for _s, x, z in river.main_crossings():
+            deck = (x, geom.height_at(x, z) + 0.05, z)
+            self.assertFalse(any(self._inside(b, deck) for b in self.boxes), (x, z))
+
+
+class VehicleFitTests(unittest.TestCase):
+    """The vehicles at their game size (``VEHICLE_SCALE``) still fit the track."""
+
+    def test_vehicles_fit_the_start_grid(self):
+        """SetInitialPosition puts the columns 1 unit apart and the rows 2
+        units apart: every car's collision box leaves a gap to its neighbours."""
+        from vehicles.specs import VEHICLES, game_spec
+        for spec in VEHICLES:
+            (x0, _y0, z0), (x1, _y1, z1) = game_spec(spec)["min"], game_spec(spec)["max"]
+            self.assertLess(x1 - x0, 0.9, spec["name"])
+            self.assertLess(z1 - z0, 1.9, spec["name"])
+
+    def test_vehicles_pass_under_the_infield_bridge(self):
+        """The underwater shortcut runs on the bed under the infield deck:
+        the tallest car, on the bed, stays under the deck surface."""
+        from vehicles.specs import VEHICLES, game_spec
+        for spec in VEHICLES:
+            self.assertLess(river.BED_Y + game_spec(spec)["max"][1], river.DECK_Y - 0.02, spec["name"])
+
+
 class GeneratedFilesTests(unittest.TestCase):
     """The generated TESTTRK.TXT agrees with the layout."""
 
@@ -831,6 +953,33 @@ class GeneratedFilesTests(unittest.TestCase):
         self.assertGreater(float(self.lines[i + 2]), 2.0)
         self.assertNotEqual(float(self.lines[i + 1]), 1.0)  # gravity, so the volume is used
 
+
+    def test_underwater_box_volumes(self):
+        """ReadSpecialVolumes: the count covers every BOX plus DEFAULT; each BOX is 4 matrix rows,
+        the ParseSpecialVolume fields and a sound-effect line."""
+        i = next(k for k, ln in enumerate(self.lines) if ln == "DEFAULT")
+        boxes = [k for k, ln in enumerate(self.lines) if ln == "BOX"]
+        self.assertEqual(len(boxes), len(water.underwater_volumes()))
+        count_at = boxes[0] - 1
+        self.assertEqual(int(self.lines[count_at]), len(boxes) + 1)
+        for k in boxes:
+            for r in range(4):
+                self.assertEqual(len(self.lines[k + 1 + r].split(",")), 3)
+            self.assertLess(float(self.lines[k + 5]), 1.0)     # gravity: tints the camera
+            self.assertGreater(float(self.lines[k + 6]), 2.0)  # viscosity: deep water
+            self.assertEqual(self.lines[k + 16].strip(), "none")
+        self.assertLess(boxes[-1], i)
+
+    def test_funk_block_scrolls_the_water(self):
+        a = self.lines.index("START OF FUNK")
+        b = self.lines.index("END OF FUNK")
+        self.assertEqual(self.lines[a + 1].strip(), river.WATER_MATERIAL)
+        self.assertEqual(b - a - 1, len(water.funk_lines()))
+
+    def test_water_texture_is_written(self):
+        for depth in ("PIX8", "PIX16"):
+            path = os.path.join(self.tmp.name, "DATA", "RACES", "TESTTRK", depth, water.TEXTURE + ".PIX")
+            self.assertTrue(os.path.exists(path), path)
 
 if __name__ == "__main__":
     unittest.main()

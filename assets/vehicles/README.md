@@ -17,7 +17,9 @@ Files in each folder:
   shell keeps live Bevel/Boolean modifiers (cutters in the hidden **CUTTERS** collection).
   **GAMEPLAY PARTS (procedural reference)** holds the bonnet, doors, lids, bumpers, panes and lorry
   freight as the game builds them, for context only: they are not exported.
-- `<design>.obj` — the evaluated body, triangulated, in game model units (1 unit = 6.9 m, y up, nose
+- `<design>.obj` — the evaluated body, triangulated, in design units (model units, 1 unit = 6.9 m,
+  before `VEHICLE_SCALE` in `scripts/testdata/vehicles/specs.py`; the DATA generator writes every car
+  model that much bigger, so the engine and the retail cars keep their own size), y up, nose
   at -z, right at +x, counter-clockwise = outward). `usemtl` names a role (`BODY`, `TYRE`, `HUB`,
   `GLASS`, `WINDOW`, `LIGHTS`, `TAIL`) that becomes that car's own material. The `# spec:` header
   is the spec it was built for.

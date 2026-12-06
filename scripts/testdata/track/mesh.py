@@ -2,7 +2,7 @@
 import brfile
 import geom
 
-from track import elevation, river, surface
+from track import elevation, river, surface, water
 from track.constants import (
     PROP_COLOURS,
     SHED_HALF,
@@ -113,13 +113,9 @@ def track_materials():
     lit = dict(TRACK_COLOURS, **{"WALL%06X.MAT" % c: c for _, _, c in TRACK_HOUSES}, **PROP_COLOURS)
     mats += [dict(name=k, colour=c, flags=brfile.BR_MATF_LIGHT, ka=0.7, kd=0.5)
              for k, c in lit.items() if not k.startswith(UNLIT_GROUND)]
-    # `!` as the first character is the engine's non-solid water. The second
-    # character is not `!`, so a car under the sheet is not drowned.
-    # Two-sided so the sheet is visible from the bed. The bed and the bridge
-    # decks are ordinary solid faces.
-    mats.append(dict(name=river.WATER_MATERIAL, colour=0x2E86C1,
-                      flags=brfile.BR_MATF_LIGHT | brfile.BR_MATF_TWO_SIDED,
-                      opacity=170, ka=0.6, kd=0.4))
+    # The textured, two-sided `!` water sheet (see track.water). The bed and
+    # the bridge decks are ordinary solid faces.
+    mats.append(water.material())
     mats.append(dict(name=river.BED_MATERIAL, colour=0x6B5344, flags=0))
     mats.append(dict(name=river.BRIDGE_MATERIAL, colour=0xB7B1A8, flags=0))
     return mats

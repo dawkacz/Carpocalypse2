@@ -1901,9 +1901,98 @@ void C2_HOOK_FASTCALL TurnTintedPolyOff(int pTintedIndex) {
     }
 }
 
+#ifndef CARPOCALYPSE2_MATCHING
+/* port: widescreen. True when tinted poly pIndex covers the whole 640x480 game screen (the underwater
+ * and pulse tints, created as CreateTintedPoly(0, 0, 640, 480, ...)). Judged from the model's vertices
+ * plus the actor's translation, in the tinted-poly camera's space: x right, y = -(screen y). */
+int C2_HOOK_FASTCALL TintedPolyCoversScreen(int pIndex) {
+    const tTintedPoly* poly = &gTintedPolys[pIndex];
+    br_scalar min_x = 1e9f, max_x = -1e9f, min_y = 1e9f, max_y = -1e9f;
+    int i;
+
+    if (!poly->used || poly->actor == NULL || poly->model == NULL || poly->model->nvertices == 0) {
+        return 0;
+    }
+    for (i = 0; i < poly->model->nvertices; i++) {
+        const br_vector3* p = &poly->model->vertices[i].p;
+
+        min_x = p->v[0] < min_x ? p->v[0] : min_x;
+        max_x = p->v[0] > max_x ? p->v[0] : max_x;
+        min_y = p->v[1] < min_y ? p->v[1] : min_y;
+        max_y = p->v[1] > max_y ? p->v[1] : max_y;
+    }
+    min_x += poly->actor->t.t.translate.t.v[0];
+    max_x += poly->actor->t.t.translate.t.v[0];
+    min_y += poly->actor->t.t.translate.t.v[1];
+    max_y += poly->actor->t.t.translate.t.v[1];
+    return min_x <= 0.f && max_x >= 640.f && max_y >= 0.f && min_y <= -480.f;
+}
+
+/* port: widescreen. The tinted-poly scene is drawn in the 4:3 HUD area, so a screen-wide tint (the
+ * underwater colour, the pulse flash) left the pillarbox sides of a widescreen view untinted. Those
+ * are drawn in a widescreen world pass (PDSetWidescreenWorld: the 640-wide parallel camera then spans
+ * the whole output) and every other tinted poly (map cursor, fire) in the usual HUD pass. Without
+ * widescreen, or with no screen-wide tint showing, this is the single retail render. */
+static void RenderTintedPolysWidescreen(void) {
+    br_uint_8 styles[CARPOCALYPSE2_ASIZE(gTintedPolys)];
+    int wide[CARPOCALYPSE2_ASIZE(gTintedPolys)];
+    int wide_count = 0;
+    int other_count = 0;
+    int i;
+
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gTintedPolys); i++) {
+        wide[i] = 0;
+        if (!gTintedPolys[i].used || gTintedPolys[i].actor == NULL) {
+            continue;
+        }
+        styles[i] = gTintedPolys[i].actor->render_style;
+        if (styles[i] == BR_RSTYLE_NONE) {
+            continue;
+        }
+        wide[i] = TintedPolyCoversScreen(i);
+        if (wide[i]) {
+            wide_count++;
+        } else {
+            other_count++;
+        }
+    }
+    if (wide_count == 0 || PDSetWidescreenWorld(1) <= 1.f) {
+        PDSetWidescreenWorld(0);
+        BrZbsSceneRender(gTintedPolyCamera, gTintedPolyCamera, gBack_screen, gDepth_buffer);
+        return;
+    }
+    /* Screen-wide pass: hide the others. */
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gTintedPolys); i++) {
+        if (gTintedPolys[i].used && gTintedPolys[i].actor != NULL && !wide[i]) {
+            gTintedPolys[i].actor->render_style = BR_RSTYLE_NONE;
+        }
+    }
+    BrZbsSceneRender(gTintedPolyCamera, gTintedPolyCamera, gBack_screen, gDepth_buffer);
+    PDSetWidescreenWorld(0);
+    /* HUD pass: the others only, then every style back as it was. */
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gTintedPolys); i++) {
+        if (gTintedPolys[i].used && gTintedPolys[i].actor != NULL) {
+            gTintedPolys[i].actor->render_style = wide[i] ? BR_RSTYLE_NONE : styles[i];
+        }
+    }
+    if (other_count != 0) {
+        BrZbsSceneRender(gTintedPolyCamera, gTintedPolyCamera, gBack_screen, gDepth_buffer);
+    }
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gTintedPolys); i++) {
+        if (gTintedPolys[i].used && gTintedPolys[i].actor != NULL) {
+            gTintedPolys[i].actor->render_style = styles[i];
+        }
+    }
+}
+#endif
+
 // FUNCTION: CARMA2_HW 0x004d8290
 void C2_HOOK_FASTCALL RenderTintedPolys(void) {
+#ifndef CARPOCALYPSE2_MATCHING
+    RenderTintedPolysWidescreen();
+#else
     BrZbsSceneRender(gTintedPolyCamera, gTintedPolyCamera, gBack_screen, gDepth_buffer);
+#endif
 }
 
 // FUNCTION: CARMA2_HW 0x004d82b0
