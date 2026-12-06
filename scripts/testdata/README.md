@@ -327,10 +327,11 @@ Things worth knowing when extending it:
 
 Each stem's mechanics come from two places. `vehicles/specs.py` holds the design inputs: mass, red-line
 speed (`speed`, mph), the full-lock turning radius (`turn`) and a handling class whose targets are in
-`HANDLING_CLASSES` (peak skid-pad lateral g, launch acceleration from 3 to 10 m/s, rear grip bias).
-`vehicles/handling.py` holds the tuned outputs (`accel`, the front and rear friction angles `grip`, the rear
-`traction` multiplier), written by the autotuner. Edit the targets, not the tuned numbers. Only the data is
-tuned; the engine is used as it is.
+`HANDLING_CLASSES` (peak skid-pad lateral g, launch acceleration from 3 to 10 m/s, full-brake deceleration,
+rear grip bias). `vehicles/handling.py` holds the tuned outputs (`accel`, the front and rear friction angles
+`grip`, the rear `traction` multiplier, the `brake` multiplier) and, in `MEASURED`, what the game measured
+with them; the autotuner writes both. Edit the targets, not the tuned numbers. Only the data is tuned; the
+engine is used as it is.
 
 How the engine reads them (`ReadMechanics`, `CalcEngineForce`, `CalcForce`):
 
@@ -355,9 +356,19 @@ How the engine reads them (`ReadMechanics`, `CalcEngineForce`, `CalcForce`):
   while they are not slipping (`wheel_slip & 2`). So every stem spun its wheels in first gear to about 100 km/h, and on paper top gear would have run far past the
   red line (194 to 313 km/h). The tuned power follows the launch target instead, and the traction
   multiplier keeps first gear's peak drive at 85% of the rear grip, so the box changes up and the power
-  shows. The model's top speed is now within 20% of the red line (the off-roader, lorry and loader, whose
-  launch targets are high for their red lines, run past it; the rev limit caps them in the game). The
-  multiplier also adds brake grip: the cars now stop at 1.4 to 1.9 g (the brakes were not tuned).
+  shows.
+- **Red line.** The engine has no hard rev limit: past 6000 revs the torque just fades, to nothing at
+  10000. A stem with more power than its red line needs runs its tacho past it, which the off-roader, lorry
+  and loader did (issue #67). Their launch targets came down a little and their red lines went up
+  (off-roader 130 to 150 mph, lorry 110 to 125, loader 80 to 95; the pickups 140 to 150), and
+  `test_handling.py` checks that every stem's model top speed stays under its red line.
+- **Brakes.** `ReadMechanics` scales the `brake multiplier` and `braking strength multiplier` by 12 times
+  the mass: full brakes ask for `brake * 1.2 g` at once and ramp up by `strength * 1.2 g` per second, for a
+  second. With both at 1.0 that is 2.4 g, far past the tyres, and the wheels locked for most of a stop (the
+  traction multiplier also lets the rear take more brake). Each class now has a `brake_g` target (1.0 to
+  1.25 g for the cars, 0.7 to 0.75 g for the lorry and the loader; issue #65), the strength is half the
+  brake multiplier (`BRAKE_RAMP`), and the tuner sets the multiplier so that a stop is on target with the
+  wheels locked for at most `MAX_BRAKE_LOCK` (35%) of it.
 - **Turning.** `turn` is a radius in model units: full lock is the path curvature `1 / (turn * 6.9 m)`.
   It used to be 6 (a 41 m radius, wider than the 27.6 m hairpin); it is now `2 * wheelbase`, a 30 degree
   lock (6.1 m for a car, 11.5 m for the lorry).
@@ -368,20 +379,24 @@ test-drive autopilot (`C2_TESTDRIVE`, `src/carma2/common/testdrive.c`, off unles
 while it logs telemetry (`C2_TELEMETRY`). `launch` is full throttle down the start straight holding the
 heading, then full brakes. `circle` is full left lock from the right-hand kerb with the speed ramped up
 until the car slides off its circle. Each round it scales tan(friction angle) by the lateral-g error (damped:
-`GRIP_GAIN`), scales the power by the launch error once the wheels no longer spin through the launch, and
-sizes the traction multiplier from the measured rear grip. The skid pad reads 5 to 15% differently from run
-to run (the front lets go at a slightly different speed), so it writes the measured round nearest the
-targets with first gear inside the grip, not the last one:
+`GRIP_GAIN`), scales the power by the launch error once the wheels no longer spin through the launch,
+sizes the traction multiplier from the measured rear grip and scales the brake multiplier by the braking
+error (only down while the wheels lock too much). The skid pad reads 5 to 15% differently from run to run:
+some runs wash the front out early (yaw ratio about 0.8), others hold full lock to a higher peak. So each
+measurement takes the median of three skid-pad runs, and the tuner writes the measured round nearest the
+targets with first gear inside the grip, not the last one. A stem whose launch, braking and skid pad are
+all within `TOLERANCE` (4 to 5%) stops early. A rejected trace is run again, and the tuner says why
+(a frame gap, no launch through 10 m/s, no cornering):
 
 ```sh
 python3 scripts/testdata/tools/autotune_handling.py --game build/carpocalypse2 --fresh --write
 ```
 
 It needs a built SDL3 binary, `xvfb-run` and Mesa (it uses the GL renderer at 320x240; llvmpipe is fine).
-A run takes about 30 s, mostly start-up, and the whole tuning (six rounds) about 50 minutes with the default three jobs
-(leave the machine otherwise idle: a stalled frame spoils a trace, which the tuner then runs again).
+A run takes about 30 s, mostly start-up; a measurement is one launch and three skid-pad runs. Leave the
+machine otherwise idle while it tunes: a stalled frame spoils a trace, which the tuner then runs again.
 `--measure-only` prints the current values' measurements, `--vehicles` limits it to some stems and
-`--fresh` starts the power from the model's guess. The printed `a20-25` column compares the measured 20
+`--fresh` starts the power and the brakes from the model's guesses. The printed `a20-25` column compares the measured 20
 to 25 m/s acceleration with the power model, the check on the top speeds it prints.
 
 ## Test vehicles: menu art and crush

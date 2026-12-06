@@ -13,6 +13,7 @@ from vehicles.specs import (
     GRAF_DIRS,
     HEADUP_SLOTS,
     HEADUP_TOP,
+    BRAKE_RAMP,
     VEHICLES,
     vehicle_colours,
 )
@@ -62,8 +63,13 @@ def car_text(spec):
         "END OF GROOVE",
         "START OF MECHANICS STUFF",
         v(spec["turn"], "minimum turning circle"),
-        v(1.0, "brake multiplier"),
-        v(1.0, "braking strength multiplier"),
+        # ReadMechanics scales both by 12 * mass: full brakes start at
+        # brake * 1.2 g of demand and ramp up by the strength per second to
+        # (brake + strength) * 1.2 g (CalcEngineForce). The tuned brake sets
+        # the stop (autotune_handling.py, brake_g target); the ramp adds half
+        # of it again so a held pedal bites harder without locking at once.
+        v(spec["brake"], "brake multiplier"),
+        v(round(spec["brake"] * BRAKE_RAMP, 4), "braking strength multiplier"),
         v(4, "number of gears"),
         v(spec["speed"], "speed at red line in top gear"),
         v(spec["accel"], "acceleration in top gear"),

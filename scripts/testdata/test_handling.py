@@ -7,10 +7,11 @@ No game needed (CTest ``vehicle_handling_tests``). The tuned numbers in
 ``vehicles/handling.py`` come from ``tools/autotune_handling.py``, which
 measures them in the running game; these tests check what can be checked
 without it: every stem is tuned, first gear stays inside the rear tyres'
-traction-scaled grip (model), top speed is sensible, the grip split and
-turning circles follow the rules in ``vehicles/specs.py``, the car file
-carries the values to ReadMechanics, and the tuner's telemetry metrics and
-update step behave on known inputs.
+traction-scaled grip (model), top speed stays under the red line, what the
+game measured with the values (``MEASURED``) is on target and follows the
+class order, the grip split and turning circles follow the rules in
+``vehicles/specs.py``, the car file carries the values to ReadMechanics,
+and the tuner's telemetry metrics and update step behave on known inputs.
 """
 
 import math
@@ -26,7 +27,7 @@ import autotune_handling as at  # noqa: E402
 from track import layout  # noqa: E402
 from vehicles import specs  # noqa: E402
 from vehicles.carfile import car_text  # noqa: E402
-from vehicles.handling import HANDLING  # noqa: E402
+from vehicles.handling import HANDLING, MEASURED  # noqa: E402
 
 
 def wheelbase(spec):
@@ -40,9 +41,10 @@ class HandlingDataTests(unittest.TestCase):
         nothing is tuned that is not a stem."""
         names = {s["name"] for s in specs.VEHICLES}
         self.assertEqual(set(HANDLING), names)
+        self.assertEqual(set(MEASURED), names)
         for spec in specs.VEHICLES:
             self.assertIn(spec["handling"], specs.HANDLING_CLASSES, spec["name"])
-            for key in ("accel", "grip", "traction"):
+            for key in ("accel", "grip", "traction", "brake"):
                 self.assertIn(key, spec, spec["name"])
 
     def test_first_gear_stays_inside_the_rear_grip(self):
@@ -61,12 +63,15 @@ class HandlingDataTests(unittest.TestCase):
             self.assertLess(ratio, 0.95, spec["name"])
 
     def test_top_speed_is_sensible(self):
-        """With the launch setting the power, top speed (model) stays within
-        25% of the red-line speed: no stem runs far past its rev limit, and
-        none is too weak to reach most of it."""
+        """With the launch setting the power, top speed (model) stays under
+        the red-line speed (3% for the model's error): the engine has no hard
+        rev limit, so a stem with more power would run its tacho past the
+        red line (issue #67). None is so weak that it tops out below 75% of
+        the red line."""
         for spec in specs.VEHICLES:
-            top = at.top_speed(spec, spec["accel"])
-            self.assertLess(abs(top / at.redline_speed(spec) - 1.0), 0.25, spec["name"])
+            ratio = at.top_speed(spec, spec["accel"]) / at.redline_speed(spec)
+            self.assertLessEqual(ratio, 1.03, spec["name"])
+            self.assertGreater(ratio, 0.75, spec["name"])
 
     def test_heavier_stems_launch_slower(self):
         """Power per tonne follows the launch targets: the loader is the
@@ -74,6 +79,45 @@ class HandlingDataTests(unittest.TestCase):
         accel = {s["name"]: s["accel"] for s in specs.VEHICLES}
         self.assertEqual(min(accel, key=accel.get), "LOADER")
         self.assertIn(max(accel, key=accel.get), ("COUPE", "TESTCAR", "HATCHBACK"))
+
+    def test_class_targets(self):
+        """The classes are listed from the quickest launch to the slowest;
+        cars brake at 1.1 to 1.3 g, the lorry and the loader at 0.7 to 0.8 g
+        (issue #65); every class corners harder than it launches."""
+        classes = list(specs.HANDLING_CLASSES.values())
+        launches = [c["launch_g"] for c in classes]
+        self.assertEqual(launches, sorted(launches, reverse=True))
+        for name, c in specs.HANDLING_CLASSES.items():
+            low, high = (0.7, 0.8) if name in ("lorry", "loader") else (1.0, 1.3)
+            self.assertTrue(low <= c["brake_g"] <= high, name)
+            self.assertGreater(c["lat_g"], c["launch_g"], name)
+
+    def test_measured_values_are_on_target(self):
+        """What the game measured with the tuned values (MEASURED): launch and
+        braking within 6% and 8% of the targets (they read steadily), the
+        skid pad within 15% (it does not), first gear inside the rear grip
+        and the brakes locking the wheels for at most MAX_BRAKE_LOCK of a
+        stop."""
+        for spec in specs.VEHICLES:
+            t = specs.HANDLING_CLASSES[spec["handling"]]
+            m = MEASURED[spec["name"]]
+            self.assertLess(abs(m["launch_g"] / t["launch_g"] - 1.0), 0.06, spec["name"])
+            self.assertLess(abs(m["brake_g"] / t["brake_g"] - 1.0), 0.08, spec["name"])
+            self.assertLess(abs(m["lat_g"] / t["lat_g"] - 1.0), 0.15, spec["name"])
+            self.assertLessEqual(m["first_gear"], 0.95, spec["name"])
+            self.assertLessEqual(m["lock"], specs.MAX_BRAKE_LOCK, spec["name"])
+
+    def test_measured_launches_follow_the_class_order(self):
+        """A stem whose class aims for a launch at least 10% quicker than
+        another's also measured quicker (issue #67: the coupe, aiming for
+        0.80 g, launched below the hatchback aiming for 0.70 g)."""
+        for a in specs.VEHICLES:
+            for b in specs.VEHICLES:
+                ta = specs.HANDLING_CLASSES[a["handling"]]["launch_g"]
+                tb = specs.HANDLING_CLASSES[b["handling"]]["launch_g"]
+                if ta >= 1.1 * tb:
+                    self.assertGreater(MEASURED[a["name"]]["launch_g"], MEASURED[b["name"]]["launch_g"],
+                                       "%s vs %s" % (a["name"], b["name"]))
 
     def test_grip_split_and_range(self):
         """Rear friction angle = front + the class's rear_bias (understeer at
@@ -108,6 +152,10 @@ class HandlingDataTests(unittest.TestCase):
         self.assertEqual(angles, ["%s,%s" % ((front, front) if s else (rear, rear)) for s in steer])
         traction = [l.split("\t")[0] for l in lines if l.endswith("// traction multiplier")]
         self.assertEqual(traction, [str(spec["traction"])] * 4)
+        brake = [l.split("\t")[0] for l in lines if l.endswith("// brake multiplier")]
+        self.assertEqual(brake, [str(spec["brake"])])
+        strength = [l.split("\t")[0] for l in lines if l.endswith("// braking strength multiplier")]
+        self.assertEqual(strength, [str(round(spec["brake"] * specs.BRAKE_RAMP, 4))])
 
 
 class EngineModelTests(unittest.TestCase):
@@ -171,8 +219,8 @@ class MetricTests(unittest.TestCase):
         rear angle), never below 1."""
         spec = dict(specs.VEHICLES[0])
         target = specs.HANDLING_CLASSES[spec["handling"]]
-        h = dict(accel=2.0, grip=(70.0, 71.0), traction=1.0)
-        m = dict(lat_g=target["lat_g"] / 2, launch_g=0.45, rear_grip=6.0, spin=0.0)
+        h = dict(accel=2.0, grip=(70.0, 71.0), traction=1.0, brake=1.0)
+        m = dict(lat_g=target["lat_g"] / 2, launch_g=0.45, rear_grip=6.0, spin=0.0, brake_g=float("nan"), lock=0.0)
         new = at.step(spec, h, m)
         self.assertAlmostEqual(math.tan(math.radians(new["grip"][0])),
                                2 ** at.GRIP_GAIN * math.tan(math.radians(70.0)), delta=0.05)
@@ -197,14 +245,84 @@ class MetricTests(unittest.TestCase):
         wheels loses to a slightly worse one that does not."""
         spec = dict(specs.VEHICLES[0])
         t = specs.HANDLING_CLASSES[spec["handling"]]
-        h = dict(accel=2.0, grip=(80.0, 81.0), traction=2.0)
-        m = dict(lat_g=t["lat_g"], launch_g=t["launch_g"], rear_grip=6.0, spin=0.0)
+        h = dict(accel=2.0, grip=(80.0, 81.0), traction=2.0, brake=1.0)
+        m = dict(lat_g=t["lat_g"], launch_g=t["launch_g"], rear_grip=6.0, spin=0.0, brake_g=t["brake_g"], lock=0.1)
         exact = (h, m)
         off = (h, dict(m, lat_g=t["lat_g"] * 0.9))
         spinning = (dict(h, traction=1.0), m)  # 2.0 * 4 / 6.0 > 0.95
         missing = (h, dict(m, launch_g=float("nan")))
+        locking = (h, dict(m, lock=0.8))
         self.assertIs(at.best_iteration(spec, [off, exact, missing]), exact)
         self.assertIs(at.best_iteration(spec, [spinning, off]), off)
+        self.assertIs(at.best_iteration(spec, [locking, off]), off)
+        # The launch counts twice: 5% off the launch is worse than 5% off the skid pad.
+        slow = (h, dict(m, launch_g=(t["launch_g"] + 0.05) * 0.95 - 0.05))
+        wide = (h, dict(m, lat_g=t["lat_g"] * 0.95))
+        self.assertIs(at.best_iteration(spec, [slow, wide]), wide)
+
+    def test_step_tunes_the_brakes(self):
+        """The brake part of the stop (deceleration less the rolling
+        resistance) scales to the target; with the wheels locked for more
+        than MAX_BRAKE_LOCK of the stop the brake only comes down, by
+        BRAKE_BACKOFF; it stays inside MIN_BRAKE..MAX_BRAKE."""
+        spec = dict(specs.VEHICLES[0])
+        t = specs.HANDLING_CLASSES[spec["handling"]]
+        h = dict(accel=2.0, grip=(80.0, 81.0), traction=2.0, brake=0.8)
+        m = dict(lat_g=t["lat_g"], launch_g=float("nan"), rear_grip=0.0, spin=0.0, brake_g=0.65, lock=0.1)
+        self.assertAlmostEqual(at.step(spec, h, m)["brake"], round(0.8 * (t["brake_g"] - 0.05) / 0.6, 3))
+        # Too strong and locking: comes down.
+        m.update(brake_g=1.8, lock=0.6)
+        self.assertAlmostEqual(at.step(spec, h, m)["brake"], round(0.8 * (t["brake_g"] - 0.05) / 1.75, 3))
+        # Too weak but locking: the tyres are the limit, so it still comes down.
+        m.update(brake_g=0.9, lock=0.6)
+        self.assertAlmostEqual(at.step(spec, h, m)["brake"], round(0.8 * at.BRAKE_BACKOFF, 3))
+        # No reading: unchanged; a huge error is capped.
+        m.update(brake_g=float("nan"), lock=0.0)
+        self.assertEqual(at.step(spec, h, m)["brake"], 0.8)
+        m.update(brake_g=0.12)
+        self.assertEqual(at.step(spec, h, m)["brake"], at.MAX_BRAKE)
+
+    def test_brake_guess(self):
+        """The first brake guess: 1.2 g of demand per unit at first, ramping
+        by BRAKE_RAMP over a second, averages 1.2 * (1 + 0.75 * BRAKE_RAMP) g
+        over a two-second stop; that plus rolling resistance is the target."""
+        b = at.brake_guess(1.2)
+        self.assertAlmostEqual(b * 1.2 * (1.0 + 0.75 * specs.BRAKE_RAMP) + 0.05, 1.2, places=9)
+
+    def test_on_target(self):
+        """A vehicle stops tuning only when every target is within TOLERANCE
+        and nothing is past the grip."""
+        spec = dict(specs.VEHICLES[0])
+        t = specs.HANDLING_CLASSES[spec["handling"]]
+        h = dict(accel=1.0, grip=(80.0, 81.0), traction=1.0, brake=1.0)
+        m = dict(lat_g=t["lat_g"] * 1.03, launch_g=t["launch_g"] * 0.97, brake_g=t["brake_g"],
+                 rear_grip=6.0, spin=0.0, lock=0.1)
+        self.assertTrue(at.on_target(spec, h, m))
+        self.assertFalse(at.on_target(spec, h, dict(m, lat_g=t["lat_g"] * 1.06)))
+        self.assertFalse(at.on_target(spec, h, dict(m, brake_g=float("nan"))))
+        self.assertFalse(at.on_target(spec, h, dict(m, lock=0.5)))
+        self.assertFalse(at.on_target(spec, dict(h, accel=2.0), m))  # 8 / 6 > 0.95
+
+    def test_median_circle(self):
+        """The skid pad counts the run with the median lateral g, whole."""
+        runs = [dict(lat_g=1.3, yaw_ratio=1.0), dict(lat_g=0.95, yaw_ratio=0.8), dict(lat_g=1.0, yaw_ratio=0.9)]
+        self.assertIs(at.median_circle(runs), runs[2])
+        self.assertIs(at.median_circle(runs[:2]), runs[1])  # even count: the lower middle
+        self.assertIs(at.median_circle(runs[:1]), runs[0])
+
+    def test_retry_reasons(self):
+        """An unusable trace is reported with the actual reason (issue #66:
+        a missing launch was reported as a frame gap)."""
+        rows = [row(i * 0.05, 0.4 * i * 0.05) for i in range(40)]  # only reaches 0.8 m/s
+        m = at.launch_metrics(rows)
+        self.assertIn("no launch", at.launch_problem(rows, m))
+        gap = rows[:20] + [row(5.0, 30.0)]
+        self.assertIn("frame gap", at.launch_problem(gap, at.launch_metrics(gap)))
+        self.assertEqual(at.launch_problem([], {}), "no telemetry")
+        good = [row(i * 0.02, 5.0 * i * 0.02) for i in range(150)]
+        self.assertIsNone(at.launch_problem(good, at.launch_metrics(good)))
+        still = [row(i * 0.02, 10.0) for i in range(100)]
+        self.assertIn("no cornering", at.circle_problem(still, at.circle_metrics(still)))
 
     def test_launch_guess(self):
         """The model's first guess for the power gives the launch target:

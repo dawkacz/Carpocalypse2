@@ -24,11 +24,13 @@ Only the vehicle data is tuned; the engine is used as it is. What it does:
 
    * ``launch``: full throttle down the start straight holding the heading,
      then full brakes. Gives the launch acceleration (3 to 10 m/s), the rear
-     tyres' static grip, wheelspin, the gear reached, the 0-20 m/s time and
-     braking.
+     tyres' static grip, wheelspin, the gear reached, the 0-20 m/s time,
+     the braking deceleration and how much of the stop the wheels lock.
    * ``circle``: full left lock from the right-hand kerb with the speed
      ramped up until the car slides off its circle. Gives the peak steady
-     lateral acceleration and whether the car understeers or spins.
+     lateral acceleration and whether the car understeers or spins. It is
+     run ``CIRCLE_RUNS`` times and the median run counts: the skid pad reads
+     5 to 15% differently from run to run.
 
 4. Updates each vehicle toward its class targets (``HANDLING_CLASSES`` in
    ``specs.py``):
@@ -44,18 +46,23 @@ Only the vehicle data is tuned; the engine is used as it is. What it does:
      box does not change up while they slip. The multiplier puts that drive
      at ``TRACTION_MARGIN`` of the measured rear grip, so the launch is
      engine-limited and the power shows.
+   * brake multiplier: the stop's deceleration less the rolling resistance
+     scales to the braking target, unless the wheels locked for more than
+     ``MAX_BRAKE_LOCK`` of it (then the brake only comes down).
 
-   Repeats ``--iterations`` times, then measures the result once more, and
-   keeps the measured round nearest the targets (``best_iteration``): the
-   skid pad reads 5 to 15% differently from run to run.
-   ``--fresh`` starts the power from the model's guess for the launch target
-   instead of the stem's current value.
+   Repeats up to ``--iterations`` times, then measures the result once
+   more, and keeps the measured round nearest the targets
+   (``best_iteration``). A vehicle whose measurements are all within
+   ``TOLERANCE`` of the targets stops early.
+   ``--fresh`` starts the power and the brakes from the model's guesses for
+   the targets instead of the stem's current values.
 
 ``--write`` rewrites ``vehicles/handling.py`` with the tuned values. Without it
 the tool only prints the table. ``--measure-only`` measures the current values.
 
 Needs: a built ``carpocalypse2`` (SDL3 port), ``xvfb-run`` and Mesa (llvmpipe is
-fine). One run takes about 30 s, most of it start-up.
+fine). One run takes about 30 s, most of it start-up; a measurement is one
+launch and three skid-pad runs.
 """
 import argparse
 import concurrent.futures
@@ -362,11 +369,13 @@ def tuned_spec(spec, handling):
 
 def initial_handling(spec, fresh=False):
     """The stem's current mechanics, or (fresh) a model-based first guess:
-    the launch power and no extra traction."""
-    h = dict(accel=spec["accel"], grip=tuple(spec["grip"]), traction=spec["traction"])
+    the launch power, the brake for the braking target and no extra
+    traction."""
+    h = dict(accel=spec["accel"], grip=tuple(spec["grip"]), traction=spec["traction"], brake=spec["brake"])
     if fresh:
         target = specs.HANDLING_CLASSES[spec["handling"]]
         h["accel"] = round(launch_accel_guess(spec, target["launch_g"]), 3)
+        h["brake"] = round(brake_guess(target["brake_g"]), 3)
     return h
 
 
@@ -394,10 +403,10 @@ def step(spec, handling, m):
         k = (target["launch_g"] + roll) / (m["launch_g"] + roll)
         new["accel"] = round(handling["accel"] * k, 3)
     # Traction: the drive must stay inside the rear tyres' grip. A first gear
-    # stronger than the grip launches on CalcForce's traction-control limit
-    # with the wheels flagged as slipping, and the box does not change up
-    # while they slip. Size the multiplier so first gear's peak drive is
-    # TRACTION_MARGIN of the static rear grip.
+    # stronger than the grip launches on CalcForce's traction-control limit,
+    # where the launch shows the grip rather than the power. Size the
+    # multiplier so first gear's peak drive is TRACTION_MARGIN of the static
+    # rear grip.
     if m["rear_grip"] > 0.1:
         # rear_grip is the tyres' own grip, measured at the old rear angle:
         # it scales with tan(angle) to the new one. The multiplier divides
@@ -405,6 +414,17 @@ def step(spec, handling, m):
         grip = m["rear_grip"] * math.tan(math.radians(rear)) / math.tan(math.radians(handling["grip"][1]))
         need = first_gear_demand(new["accel"]) / (TRACTION_MARGIN * grip)
         new["traction"] = round(min(MAX_TRACTION, max(1.0, need)), 3)
+    # Brakes: below the tyres' grip the stop's deceleration is the brake
+    # demand plus the rolling resistance, so scale the brake part to the
+    # target. Wheels locked or sliding for more than MAX_BRAKE_LOCK of the
+    # stop mean the demand is past the grip: the deceleration then shows the
+    # sliding tyres, not the brakes, so the brake only comes down.
+    if m["brake_g"] == m["brake_g"] and m["brake_g"] > 0.1:
+        roll = ROLLING_RESISTANCE
+        k = (target["brake_g"] - roll) / max(0.05, m["brake_g"] - roll)
+        if m["lock"] > specs.MAX_BRAKE_LOCK:
+            k = min(k, BRAKE_BACKOFF)
+        new["brake"] = round(min(MAX_BRAKE, max(MIN_BRAKE, handling["brake"] * k)), 3)
     return new
 
 
@@ -423,6 +443,19 @@ GRIP_GAIN = 0.6
 TRACTION_MARGIN = 0.85
 MAX_TRACTION = 3.0
 
+# Brake multiplier step when the wheels lock too much, and its range.
+BRAKE_BACKOFF = 0.85
+MIN_BRAKE, MAX_BRAKE = 0.2, 2.0
+
+# Relative error from each target within which a vehicle counts as tuned
+# (on_target); tuning stops early there, which saves most of the run time.
+TOLERANCE = dict(lat_g=0.04, launch_g=0.04, brake_g=0.05)
+
+# Skid-pad runs per measurement. The reading comes in two modes (the front
+# washes out early, or holds full lock to a higher peak) and varies 5 to 15%
+# from run to run; the median of three is much steadier than one run.
+CIRCLE_RUNS = 3
+
 
 def first_gear_demand(accel):
     """Peak first-gear drive per tonne (m/s^2) at full keyboard throttle:
@@ -438,55 +471,127 @@ def launch_accel_guess(spec, target_g):
     return (target_g * G + ROLLING_RESISTANCE * G) / torque
 
 
-def measure(game, job, spec, attempts=3):
+def brake_guess(target_g):
+    """Starting brake multiplier for a brake_g target. ReadMechanics makes
+    the demand brake * 12 m/s^2 per tonne (1.2 g) at first, ramping up by
+    BRAKE_RAMP of that per second for one second (car_text). Over a stop of
+    about two seconds it averages 1.2 * (1 + 0.75 * BRAKE_RAMP) g per unit of
+    brake (1.65 g); the rolling resistance does the rest."""
+    return (target_g - ROLLING_RESISTANCE) / (1.2 * (1.0 + 0.75 * specs.BRAKE_RAMP))
+
+
+def launch_problem(rows, m):
+    """Why a launch trace cannot be used, or None: no samples, a stalled
+    frame (the physics then jumps over the window), or no launch to 10 m/s."""
+    if not rows:
+        return "no telemetry"
+    gap = frame_gap(rows)
+    if gap > MAX_FRAME_GAP:
+        return "a %.2f s frame gap" % gap
+    if m["launch_g"] != m["launch_g"]:
+        return "no launch through 3 -> 10 m/s (top %.1f m/s)" % m["v_end"]
+    return None
+
+
+def circle_problem(rows, m):
+    """Why a skid-pad trace cannot be used, or None."""
+    if not rows:
+        return "no telemetry"
+    gap = frame_gap(rows)
+    if gap > MAX_FRAME_GAP:
+        return "a %.2f s frame gap" % gap
+    if m["lat_g"] <= 0.2:
+        return "no cornering (peak %.2f g)" % m["lat_g"]
+    return None
+
+
+def median_circle(circles):
+    """The skid-pad metrics of the run with the median lateral g (all of one
+    run, so yaw ratio and slip shares stay consistent with it)."""
+    ordered = sorted(circles, key=lambda c: c["lat_g"])
+    return ordered[(len(ordered) - 1) // 2]
+
+
+def measure(game, job, spec, attempts=3, circles=CIRCLE_RUNS):
     """Launch and circle metrics for ``spec``. A run whose trace makes no
     sense (no launch to 10 m/s, no cornering at all: a pedestrian in the way,
-    a start-up hiccup) is run again."""
+    a start-up hiccup) is run again. The circle is the median of ``circles``
+    usable runs."""
     job_dir, display = job
     for _ in range(attempts):
         rows = run_manoeuvre(game, job_dir, display, spec, "launch")
         launch = launch_metrics(rows)
-        if launch["launch_g"] == launch["launch_g"] and frame_gap(rows) <= MAX_FRAME_GAP:
+        problem = launch_problem(rows, launch)
+        if problem is None:
             break
-        print("  %s: launch trace unusable (gap %.2fs), running it again" % (spec["name"], frame_gap(rows)), flush=True)
-    for _ in range(attempts):
+        print("  %s: launch trace unusable (%s), running it again" % (spec["name"], problem), flush=True)
+    found = []
+    for _ in range(circles + attempts - 1):
         rows = run_manoeuvre(game, job_dir, display, spec, "circle")
         circle = circle_metrics(rows)
-        if circle["lat_g"] > 0.2 and frame_gap(rows) <= MAX_FRAME_GAP:
-            break
-        print("  %s: circle trace unusable (gap %.2fs), running it again" % (spec["name"], frame_gap(rows)), flush=True)
-    return dict(launch, **circle)
+        problem = circle_problem(rows, circle)
+        if problem is None:
+            found.append(circle)
+            if len(found) == circles:
+                break
+        else:
+            print("  %s: circle trace unusable (%s), running it again" % (spec["name"], problem), flush=True)
+    if not found:
+        found.append(circle)
+    return dict(launch, **median_circle(found))
+
+
+def on_target(spec, h, m):
+    """True when every measured target is within TOLERANCE and the launch,
+    first gear and brakes stay inside the grip: nothing left to tune."""
+    t = specs.HANDLING_CLASSES[spec["handling"]]
+    for key, tol in TOLERANCE.items():
+        if not abs(m[key] / t[key] - 1.0) <= tol:
+            return False
+    return (m["spin"] <= MAX_LAUNCH_SPIN and m["lock"] <= specs.MAX_BRAKE_LOCK
+            and first_gear_ratio(h, m) <= 0.95)
 
 
 def tune_vehicle(game, job, spec, iterations, measure_only, fresh=False):
+    """Measures and steps one vehicle up to ``iterations`` times; stops early
+    once it is on target. Returns the (handling, metrics) history."""
     handling = initial_handling(spec, fresh and not measure_only)
     history = []
     for it in range(iterations + 1):
         m = measure(game, job, tuned_spec(spec, handling))
         history.append((dict(handling), m))
         print("  %-9s it%d %s" % (spec["name"], it, fmt_row(handling, m, spec)), flush=True)
-        if measure_only or it == iterations:
+        if measure_only or it == iterations or on_target(spec, handling, m):
             break
         handling = step(spec, handling, m)
     return history
 
 
+def first_gear_ratio(h, m):
+    """First gear's peak drive over the measured traction-scaled rear grip."""
+    return first_gear_demand(h["accel"]) / max(1e-6, h["traction"] * m["rear_grip"])
+
+
 def target_error(spec, h, m):
     """How far one measured iteration is from the class targets: the sum of
-    the log errors of lateral g and of the launch's drive part (launch plus
-    rolling resistance), plus a heavy penalty when first gear leaves the
-    rear grip (ratio over 0.95), the launch spins or a number is missing."""
+    the log errors of lateral g, of the launch's drive part (launch plus
+    rolling resistance) and of the braking, the last two counted twice as
+    they read much steadier than the skid pad. A heavy penalty when first
+    gear leaves the rear grip (ratio over 0.95), the launch spins or a
+    number is missing; a lighter one when the brakes lock too much."""
     t = specs.HANDLING_CLASSES[spec["handling"]]
     try:
         err = abs(math.log(m["lat_g"] / t["lat_g"]))
-        err += abs(math.log((m["launch_g"] + ROLLING_RESISTANCE) / (t["launch_g"] + ROLLING_RESISTANCE)))
+        err += 2.0 * abs(math.log((m["launch_g"] + ROLLING_RESISTANCE) / (t["launch_g"] + ROLLING_RESISTANCE)))
+        err += 2.0 * abs(math.log(m["brake_g"] / t["brake_g"]))
     except (ValueError, ZeroDivisionError):
         return float("inf")
     if err != err:
         return float("inf")
-    ratio = first_gear_demand(h["accel"]) / max(1e-6, h["traction"] * m["rear_grip"])
-    if ratio > 0.95 or m["spin"] > MAX_LAUNCH_SPIN:
+    if first_gear_ratio(h, m) > 0.95 or m["spin"] > MAX_LAUNCH_SPIN:
         err += 10.0
+    if m["lock"] > specs.MAX_BRAKE_LOCK:
+        err += 1.0
     return err
 
 
@@ -499,16 +604,20 @@ def best_iteration(spec, history):
 
 def fmt_row(h, m, spec):
     t = specs.HANDLING_CLASSES[spec["handling"]]
-    return ("accel %5.2f grip %5.2f/%5.2f trac %4.2f | lat %.2fg (%.2f) yaw %.2f slip f%.2f r%.2f%s | "
-            "launch %.2fg (%.2f) spin %.2f gear %d 1st/grip %.2f t20 %4.1fs a20-25 %.2f (model %.2f) | brake %.2fg lock %.2f | "
-            "top %3.0f km/h (red %3.0f)" % (
-                h["accel"], h["grip"][0], h["grip"][1], h["traction"], m["lat_g"], t["lat_g"], m["yaw_ratio"],
-                m["front_slip"], m["rear_slip"], " SPUN" if m["spun"] else "", m["launch_g"], t["launch_g"],
-                m["spin"], m["gear_end"], first_gear_demand(h["accel"]) / max(1e-6, h["traction"] * m["rear_grip"]), m["t20"], m["a20_25"], model_a20_25(spec, h["accel"]), m["brake_g"], m["lock"],
+    return ("accel %5.2f grip %5.2f/%5.2f trac %4.2f brake %4.2f | lat %.2fg (%.2f) yaw %.2f slip f%.2f r%.2f%s | "
+            "launch %.2fg (%.2f) spin %.2f gear %d 1st/grip %.2f t20 %4.1fs a20-25 %.2f (model %.2f) | "
+            "brake %.2fg (%.2f) lock %.2f | top %3.0f km/h (red %3.0f)" % (
+                h["accel"], h["grip"][0], h["grip"][1], h["traction"], h["brake"], m["lat_g"], t["lat_g"],
+                m["yaw_ratio"], m["front_slip"], m["rear_slip"], " SPUN" if m["spun"] else "", m["launch_g"],
+                t["launch_g"], m["spin"], m["gear_end"], first_gear_ratio(h, m), m["t20"], m["a20_25"],
+                model_a20_25(spec, h["accel"]), m["brake_g"], t["brake_g"], m["lock"],
                 top_speed(spec, h["accel"]) * 3.6, redline_speed(spec) * 3.6))
 
 
 def write_handling(results):
+    """Rewrites vehicles/handling.py: HANDLING (the tuned mechanics, merged
+    into the stems) and MEASURED (what the game measured with them, for the
+    data checks in test_handling.py)."""
     lines = [
         '"""Tuned vehicle mechanics, merged into VEHICLES by vehicles/specs.py.',
         "",
@@ -518,20 +627,28 @@ def write_handling(results):
         "  grip      friction angles (degrees), front (steered) and rear (driven) wheels",
         "  traction  rear traction multiplier (scales drive and brake grip only), sized",
         "            so first gear's drive stays under the rear tyres' grip",
-        "Measured on the game's physics: lat = skid-pad lateral g, launch = 3-10 m/s",
-        "acceleration (g), 1st/grip = first gear's peak drive over the traction-scaled",
-        "rear grip, top = model top speed.",
+        "  brake     brake multiplier (the braking strength is BRAKE_RAMP of it), set",
+        "            by the braking target",
+        "MEASURED holds what the game measured with these values: lat_g = skid-pad",
+        "lateral g (median of the skid-pad runs), launch_g = 3-10 m/s acceleration,",
+        "brake_g = full-brake deceleration, lock = share of the stop with locked or",
+        "sliding wheels, first_gear = first gear's peak drive over the traction-scaled",
+        "rear grip. Comments: model top speed and red line.",
         '"""',
         "",
         "HANDLING = {",
     ]
     for spec in specs.VEHICLES:
         h, m = results[spec["name"]]
-        lines.append('    "%s": dict(accel=%s, grip=(%s, %s), traction=%s),' % (
-            spec["name"], h["accel"], h["grip"][0], h["grip"][1], h["traction"]))
-        lines.append("    # lat %.2fg, launch %.2fg, 1st/grip %.2f, top %.0f km/h (red line %.0f)" % (
-            m["lat_g"], m["launch_g"], first_gear_demand(h["accel"]) / max(1e-6, h["traction"] * m["rear_grip"]),
+        lines.append('    "%s": dict(accel=%s, grip=(%s, %s), traction=%s, brake=%s),' % (
+            spec["name"], h["accel"], h["grip"][0], h["grip"][1], h["traction"], h["brake"]))
+        lines.append("    # top %.0f km/h (red line %.0f)" % (
             top_speed(spec, h["accel"]) * 3.6, redline_speed(spec) * 3.6))
+    lines += ["}", "", "MEASURED = {"]
+    for spec in specs.VEHICLES:
+        h, m = results[spec["name"]]
+        lines.append('    "%s": dict(lat_g=%.3f, launch_g=%.3f, brake_g=%.3f, lock=%.2f, first_gear=%.2f),' % (
+            spec["name"], m["lat_g"], m["launch_g"], m["brake_g"], m["lock"], first_gear_ratio(h, m)))
     lines.append("}")
     with open(HANDLING_PATH, "w") as f:
         f.write("\n".join(lines) + "\n")
