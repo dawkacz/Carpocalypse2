@@ -53,10 +53,16 @@ Alongside each APK the bundler writes:
 | **Debug** | No release keystore | Local `~/.android/debug.keystore`, or `CARPOCALYPSE2_ANDROID_DEBUG_KEYSTORE` (+ optional pass/alias env vars) |
 
 CI without `ANDROID_KEYSTORE_*` secrets **debug-signs** and names the APK
-with `-debug`. Fresh runners get a fresh debug key, so those APKs cannot
-update each other. For stable sideload rehearsals, point
-`CARPOCALYPSE2_ANDROID_DEBUG_KEYSTORE` at a checked-out or secret-backed
-keystore, or configure the release secrets + `ANDROID_EXPECT_CERT`.
+with `-debug`. It signs with the fixed, checked-in
+`packaging/android/ci-debug.keystore` (alias `androiddebugkey`, store and key
+password `android`) through `CARPOCALYPSE2_ANDROID_DEBUG_KEYSTORE`, so CI debug
+builds update each other in place. Before that keystore, every runner generated
+its own key and each build was a different app to Android
+(`INSTALL_FAILED_UPDATE_INCOMPATIBLE` / "App not installed"). Its password is
+public, like any debug key: anyone can sign an APK that updates a CI debug
+install, which is why these builds stay `-debug` and unpublishable. A local
+build without that variable uses `~/.android/debug.keystore`. For publishable
+builds configure the release secrets + `ANDROID_EXPECT_CERT`.
 
 `--expect-cert` / `CARPOCALYPSE2_ANDROID_EXPECT_CERT` is **refused** on the
 debug path so a misconfigured release expectation cannot silently ship a
@@ -170,12 +176,20 @@ Each push to `main` republishes the rolling **`dev`** pre-release on the
 repository's Releases page (CI job `dev-release`): the per-ABI APKs of that
 commit plus their `.cert-sha256`, `.signing.txt` and README sidecars. The
 release and its `dev` tag are deleted and recreated each time, so only the
-newest `main` build is listed. `versionName` is `<last release>-<commits>-g<hash>`
-(the `dev` tag is excluded from `git describe`) and `versionCode` is the commit
+newest `main` build is listed. `versionName` is `<last version tag>-<commits>-g<hash>`
+(only `0.58`/`v1.0`-style tags count, so `dev` and ad-hoc tags never name a
+build; the short hash until a version tag exists) and `versionCode` is the commit
 count, so a newer dev build always installs over an older one with the same key.
 
+Download the **`arm64-v8a`** APK for any current phone. The `armeabi-v7a` one
+is for old 32-bit ARM devices only. Many current phones run no 32-bit code at
+all and refuse it as incompatible. File managers truncate the long names, so
+the two can look alike: the 32-bit APK is the smaller file.
+
 Without the `ANDROID_KEYSTORE_*` secrets the dev APKs are debug-signed
-(`-debug` suffix) with a key unique to each CI runner: uninstall the previous
-build before installing the next one (wipes app storage). With the release
-secrets set they update in place like tag releases. Smoke a dev build with the
+(`-debug` suffix) with the fixed CI debug key, so each one installs over the
+previous dev build. A build signed with any other key (dev builds from before
+that key, a local build, the old `android-sideload-debug` pre-release) has to be
+uninstalled once first, which wipes app storage. With the release secrets set
+they update in place like tag releases. Smoke a dev build with the
 checklist above, the same as a tag build.

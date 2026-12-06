@@ -558,7 +558,7 @@ printf '%s\n' "$CERT_SHA" > "$ARTIFACT_CERT"
     if [[ "$SIGNING_MODE" = "debug" ]]; then
         echo "publishable=no"
         echo "note=Debug-signed; adb install -r only works against the same debug key."
-        echo "note=CI runners without ANDROID_KEYSTORE_* secrets produce a new debug key each run."
+        echo "note=CI without ANDROID_KEYSTORE_* secrets signs with the fixed packaging/android/ci-debug.keystore."
     else
         echo "publishable=sideload-ok"
         echo "note=Release-signed for the developer sideload/dev-store path (not a Play Store pipeline)."
