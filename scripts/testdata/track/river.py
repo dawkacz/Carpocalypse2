@@ -12,9 +12,11 @@ sheet, and the face sets the water plane (``water_d``) when its normal is
 nearly vertical. The second character is not ``!``, so a fully submerged car
 is not treated as drowned.
 
-Heights are model units (1 unit = 6.9 m). The bed is about 0.4 below the
-water, deep enough that a car on it is under the sheet, and the banks are
-wide enough that the grade stays under the 0.12 the rest of the track uses.
+Heights are model units (1 unit = 6.9 m). The bed is 0.54 below the
+water, deep enough that a car on it and its chase camera are both under the
+sheet, and the banks are wide enough that the grade stays under the 0.12 the
+rest of the track uses. ``track.water`` textures the sheet and fills the
+river under it with underwater special volumes.
 """
 import math
 
@@ -22,11 +24,13 @@ from . import layout
 
 # Water plane and the driving bed. The sheet sits above the bed and below
 # the bridge decks. BED_Y is inside the ±0.55 cap the rest of the field uses.
-# 0.34 below the sheet is about 2.3 m: a car on the bed is under the water.
-WATER_Y = 0.02
-BED_Y = -0.34
+# 0.54 below the sheet is about 3.7 m. The chase camera rides at least
+# generators.core.CAMERA_PUSH (0.36) above the bed, so it stays under the
+# sheet too; at the old 0.34 depth (and 0.6 push) it sat on the water plane.
+WATER_Y = 0.06
+BED_Y = -0.48
 # Deck surface where the dry road would sit in the channel. High enough that
-# a car on the bed clears the deck (~0.56, about 4 m).
+# a car on the bed clears the deck (~0.7, about 5 m).
 DECK_Y = 0.22
 # Full depth this close to a deep centre sample; gone by BANK_OUTER.
 BED_INNER = 1.55
@@ -37,10 +41,12 @@ WATER_HALF = 1.35
 # Shortcut stations. Depth is 0 at the outer ends of the ramps and 1 between
 # FULL0 and FULL1. The ramps are long so the grade along the shortcut stays
 # gentle; the river arms leave from the deep section, not from the junctions.
-RAMP0 = 7.0
+# 12 units of ramp keep the dip's curvature low enough that no half-unit grass
+# triangle pokes through the shortcut's kerb ribbon at the bottom.
+RAMP0 = 5.0
 FULL0 = 17.0
 FULL1 = 31.0
-RAMP1 = 43.0
+RAMP1 = 45.0
 # Where the arms meet the shortcut, and where they end (past the main loop).
 UP_JOIN_S = 18.0
 UP_FAR = (10.0, -22.8)    # outside the esses
@@ -385,19 +391,29 @@ def carve(x, z, base, mask=1.0):
     return base * (1.0 - dep) + bed * dep
 
 
-def _quad(mesh, corners, material):
-    """One upward quad. ``corners`` are CCW from above."""
+def _quad(mesh, corners, material, uv=None):
+    """One upward quad. ``corners`` are CCW from above.
+
+    ``uv`` maps a corner's world (x, z) to its texture coordinates; without
+    it the quad is untextured (flat colour).
+    """
     if material not in mesh.materials:
         mesh.materials.append(material)
     mat = mesh.materials.index(material) + 1
     base = len(mesh.vertices)
     mesh.vertices += [(x, y, z) for x, y, z in corners]
+    if uv is not None:
+        for k, (x, _y, z) in enumerate(corners):
+            mesh.vertex_uvs[base + k] = uv(x, z)
     mesh.faces += [(base, base + 1, base + 2), (base, base + 2, base + 3)]
     mesh.face_materials += [mat, mat]
 
 
-def _ribbon(mesh, samples, half, y, material):
-    """A horizontal strip of quads along ``samples`` (x, z), half-width ``half``."""
+def _ribbon(mesh, samples, half, y, material, uv=None):
+    """A horizontal strip of quads along ``samples`` (x, z), half-width ``half``.
+
+    ``uv`` is passed to ``_quad`` (texture coordinates from world x, z).
+    """
     frames = []
     for i, (x, z) in enumerate(samples):
         if i + 1 < len(samples):
@@ -417,7 +433,7 @@ def _ribbon(mesh, samples, half, y, material):
             (x0 + rx0 * half, y, z0 + rz0 * half),
             (x1 + rx1 * half, y, z1 + rz1 * half),
             (x1 - rx1 * half, y, z1 - rz1 * half),
-        ), material)
+        ), material, uv)
 
 
 def _wall(mesh, samples, y0, y1, material):
@@ -503,10 +519,13 @@ def add_river(mesh):
     are the banks and the underwater road. Carriageway tiles are omitted, so
     the bed under a main-road bridge is added here or the river would be a hole.
     """
+    # Imported here: track.water reads this module's heights and chains.
+    from . import water
     for chain in water_chains():
         if len(chain) < 2:
             continue
-        _ribbon(mesh, chain, WATER_HALF, WATER_Y, WATER_MATERIAL)
+        # World-planar UVs: the ripple texture runs on across the chains.
+        _ribbon(mesh, chain, WATER_HALF, WATER_Y, WATER_MATERIAL, uv=water.sheet_uv)
         # Carriageway tiles are omitted, so the bed under a bridge is a
         # ribbon or the river is a hole under the deck.
         bed = []

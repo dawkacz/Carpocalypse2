@@ -2,7 +2,7 @@
 import brfile
 import geom
 import sounds
-from track import elevation, layout as track_layout
+from track import elevation, layout as track_layout, water
 
 from datatree import v
 from track.constants import (
@@ -171,9 +171,10 @@ def gen_track(t):
     ExtractColumns scans them before LoadTrack prepares the track models.
     TESTTRK.TXT follows LoadTrack's read order. It lists the smashable specs
     (SMASHABLES) and the non-car files (NON_CARS, written to DATA/NONCARS);
-    the other optional lists (peds, funk, groove, sounds, material modifiers,
-    splashes) are empty. One DEFAULT special volume is the underwater
-    behaviour for the river (see track/river.py). PROPS.DAT holds the models of
+    the other optional lists (peds, groove, sounds, material modifiers,
+    splashes) are empty. FUNK scrolls the water texture; BOX special volumes
+    fill the river under the sheet and one DEFAULT special volume is the
+    behaviour at the water face (see track/river.py and track/water.py). PROPS.DAT holds the models of
     every placed prop: hittable non-cars, breakables and collectibles."""
     elevation.install()
     d = "RACES/" + TRACK_NAME
@@ -199,7 +200,10 @@ def gen_track(t):
         children=[dict(name="0 0", model="GROUND", children=track_prop_actors())])))
     t.image(d, "TESTMAP", MAP_W, MAP_H, rgb=map_pixels())
     t.image(d, "TESTSKY", SKY_SIZE[0], SKY_SIZE[1], rgb=sky_pixels(*SKY_SIZE))
+    # The water sheet's ripple texture (GROUND.MAT's water material maps it).
+    t.image(d, water.TEXTURE, water.TEXTURE_SIZE, water.TEXTURE_SIZE, rgb=water.texture_pixels())
 
+    water_boxes = water.underwater_volumes()
     quads = track_layout.checkpoint_quads()
     assert len(quads) <= track_layout.MAX_CHECKPOINTS
     path_nodes, path_sections = track_layout.path_graph()
@@ -242,15 +246,19 @@ def gen_track(t):
         v("7,0", "degree of depth cue"),
         v("0,0,0", "depth cue colour"),
         v(0, "default engine noise"),
-        # DEFAULT replaces the underwater volume used when a car is under a
-        # `!` water face. Viscosity above 2 is what the physics treats as
-        # deep water; gravity is not 1 so the volume is not a no-op. Engine
-        # noise index 2 is the muffled pitch. The loader then forces this
-        # volume's material modifier to the low-grip water slot.
-        v(1, "number of special volumes"),
+        # BOX volumes fill the river under the sheet (track.water): a car
+        # wholly under the water finds no `!` face, so without them it was
+        # not in water at all. DEFAULT replaces the underwater volume used
+        # when a car touches a `!` water face. Both share track.water's
+        # physics: viscosity above 2 is what the physics treats as deep
+        # water; gravity is not 1 so the volume is not a no-op. Engine noise
+        # index 2 is the muffled pitch. The loader then forces DEFAULT's
+        # material modifier to the low-grip water slot.
+        v(len(water_boxes) + 1, "number of special volumes"),
+    ] + water.special_volume_lines(water_boxes, sounds) + [
         "DEFAULT",
-        v(0.85, "gravity multiplier"),
-        v(4.0, "viscosity multiplier"),
+        v(water.GRAVITY, "gravity multiplier"),
+        v(water.VISCOSITY, "viscosity multiplier"),
         v(0.0, "car damage per millisecond"),
         v(0.0, "pedestrian damage per millisecond"),
         v(0, "camera effect index"),
@@ -258,7 +266,7 @@ def gen_track(t):
         "none",
         v(sounds.VOLUME_ENTRY, "entry noise"),
         v(sounds.VOLUME_EXIT, "exit noise"),
-        v(2, "engine noise index"),
+        v(water.ENGINE_NOISE, "engine noise index"),
         v(0, "material index"),
         v(2, "number of sound generators (ReadSoundGenerators, sound.c)"),
         "POINT", v("%.1f,1.0,%.1f" % (TRACK_START[0] + 2.0, TRACK_START[2] - 4.0), "generator 0: position"),
@@ -280,7 +288,9 @@ def gen_track(t):
         v("0,0,0", "map matrix row 1"),
         v("0,%d,0" % MAP_SCALE, "map matrix row 2"),
         v("%d,%d,0" % (MAP_W // 2, MAP_H // 2), "map matrix row 3"),
+        # The water sheet's texture drifts (track.water.funk_lines).
         "START OF FUNK",
+    ] + water.funk_lines() + [
         "END OF FUNK",
         "START OF GROOVE",
         "END OF GROOVE",

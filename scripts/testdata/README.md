@@ -50,7 +50,7 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 | --- | --- |
 | `datatree.py` | `DataTree`, text-line helpers (`v`, `bunch`, crush settings splice) |
 | `vehicles/` | `specs`, `handling` (tuned grip and power, written by `tools/autotune_handling.py`), `mesh`, `parts`, `crush`, `carfile`, `images`, `lorry_cargo` (box + barn doors), `loader` (bucket actor), `body_asset` (Blender OBJ reader) |
-| `track/` | `layout.py` (centreline geometry), `surface.py` (arched road and pavement ribbons), `elevation.py` (hills, camber, verge ripple), `river.py` (river bed, water sheet, bridges), `constants`, `props`, `perimeter`, `mesh`, `write` |
+| `track/` | `layout.py` (centreline geometry), `surface.py` (arched road and pavement ribbons), `elevation.py` (hills, camber, verge ripple), `river.py` (river bed, water sheet, bridges), `water.py` (water texture, FUNK drift, underwater volumes), `constants`, `props`, `perimeter`, `mesh`, `write` |
 | `generators/` | `core`, `races`, `world`, and the `GENERATORS` registry |
 | `blender/` | `build_vehicles.py`: models the vehicle bodies in Blender (bpy) and exports `assets/vehicles/` |
 | `geom.py` | Vectors, arc/fillet sampling, `sample_arc_road`, `height_at`, `seeded_rng` |
@@ -86,13 +86,21 @@ kerbs, finish line, gates, opponent path graph and scenery) without starting the
   past the kerb. The start grid is exactly flat. The field is exactly zero from ring 26.2 out, so the
   cliff still rises from y = 0. Props, gate feet, path nodes and scenery bases use the same height.
   `track/river.py` cuts a river into that field. The shortcut is the underwater road: its middle
-  drops to about −0.34, under a non-solid `!WATER.MAT` sheet, and climbs back out before either
+  drops to −0.48, 0.54 under a non-solid `!WATER.MAT` sheet at 0.06, and climbs back out before either
   junction. The main loop stays dry and crosses the same river on two bridges (the carriageway held
   up, with rails). A short infield span also crosses above the underwater stretch; the rest of that
   stretch has only the water overhead, so a car on the shortcut drives under the sheet instead of
-  being limited to the bridges. A DEFAULT special volume (gravity 0.85, viscosity 4) is what the car
-  gets while it is under that sheet. The second character of the material name is not `!`, so the
+  being limited to the bridges. The second character of the material name is not `!`, so the
   driver is not drowned.
+  `track/water.py` dresses the river. The sheet maps a tileable 64×64 caustic-ripple texture
+  (`WATERTEX`) in world space, two-sided and translucent, and a FUNK "roll" entry drifts it slowly.
+  BOX special volumes fill the river under the sheet (gravity 0.85, viscosity 4, camera effect 0), so a
+  car on the bed is in water: a car only finds the water plane through a `!` face around it, and one
+  wholly under the sheet found none. Inside them the camera gets the underwater tint and wobble.
+  The DEFAULT volume, with the same physics, is what a car touching the sheet gets.
+  The chase camera rides at least `CAMERA_PUSH` (3 × 2 × the GENERAL.TXT camera hither, now 0.06)
+  above the nearest track face. At the old 0.1 hither that was 0.6, which lifted the camera from the
+  old 0.34-deep bed through the water sheet; the bed is now deeper than the push.
   The minimap and `track_preview.py` still colour each pixel by distance to the centre line, which is
   the same edge the ribbons use. The perimeter walls themselves are unchanged.
 - **Checkpoints.** Five gates (the engine's maximum: `tRace_info.checkpoints[5]` is not bounds checked):
