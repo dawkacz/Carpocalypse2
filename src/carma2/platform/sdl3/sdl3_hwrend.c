@@ -220,8 +220,8 @@ static int widescreen_enabled(void) {
     return enabled;
 }
 
-/* Automatic render-target height cap for sdl3gpurend: Android renders at most 720 lines and upscales in the
- * present blit (see C2RenderTargetSize); desktop keeps the window size. */
+/* Automatic render-target height cap for sdl3gpurend: Android renders at most 600 lines and upscales in the
+ * present blit (see C2RenderTargetSize); desktop keeps the window size. C2_RENDER_HEIGHT overrides it. */
 #if defined(SDL_PLATFORM_ANDROID)
 #define RENDERER_AUTO_RENDER_MAX_HEIGHT C2_RENDER_SCALE_AUTO_MAX_HEIGHT
 #else
@@ -238,12 +238,16 @@ static void renderer_gpu_render_size(int* width, int* height) {
     if (g_SDL_Window != NULL) {
         SDL_GetWindowSizeInPixels(g_SDL_Window, &w, &h);
     }
-    C2RenderTargetSize(w, h, SDL_getenv("C2_RENDER_SCALE"), RENDERER_AUTO_RENDER_MAX_HEIGHT, width, height);
+    {
+        int max_h = C2ParseRenderHeight(SDL_getenv("C2_RENDER_HEIGHT"));
+        C2RenderTargetSize(w, h, SDL_getenv("C2_RENDER_SCALE"),
+            max_h > 0 ? max_h : RENDERER_AUTO_RENDER_MAX_HEIGHT, width, height);
+    }
     if (*width != logged_w || *height != logged_h) {
         /* Once per size change (start-up, rotation, window resize), not per frame. */
         logged_w = *width;
         logged_h = *height;
-        SDL_Log("sdl3gpurend: 3D render target %dx%d for a %dx%d window (C2_RENDER_SCALE)", *width, *height, w, h);
+        SDL_Log("sdl3gpurend: 3D render target %dx%d for a %dx%d window (C2_RENDER_SCALE / C2_RENDER_HEIGHT)", *width, *height, w, h);
     }
 }
 
@@ -317,6 +321,19 @@ void carpocalypse2_WindowToGamePosition(float pWindow_x, float pWindow_y, int* p
     gpu_viewport_in(pix_w, pix_h, &x, &y, &rx, &ry);
     *pGame_x = (int)SDL_floorf((pWindow_x - (float)x) / (rx > 0.f ? rx : 1.f));
     *pGame_y = (int)SDL_floorf((pWindow_y - (float)y) / (ry > 0.f ? ry : 1.f));
+}
+
+int carpocalypse2_ScreenSpriteAtlas(const void* bgra, int width, int height) {
+    if (!g_hardware_active || carpocalypse2_GetRenderer() != C2_RENDERER_SDL3GPU) {
+        return 0;
+    }
+    return SDL3GPUREND_SetScreenSpriteAtlas(bgra, width, height);
+}
+
+void carpocalypse2_ScreenSprite(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1) {
+    if (g_hardware_active && carpocalypse2_GetRenderer() == C2_RENDERER_SDL3GPU) {
+        SDL3GPUREND_QueueScreenSprite(x0, y0, x1, y1, u0, v0, u1, v1);
+    }
 }
 
 static void renderer_swap_done(void) {

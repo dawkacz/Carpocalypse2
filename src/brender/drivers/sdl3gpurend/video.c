@@ -841,6 +841,9 @@ void SDL3GPUREND_VideoClose(HVIDEO hVideo) {
     if (hVideo->brenderFragShader) { SDL3_ReleaseGPUShader(hVideo->device, hVideo->brenderFragShader); hVideo->brenderFragShader = NULL; }
     if (hVideo->brenderVertShader) { SDL3_ReleaseGPUShader(hVideo->device, hVideo->brenderVertShader); hVideo->brenderVertShader = NULL; }
     if (hVideo->overlayTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->overlayTexture); hVideo->overlayTexture = NULL; }
+    if (hVideo->spriteAtlas) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->spriteAtlas); hVideo->spriteAtlas = NULL; }
+    hVideo->spriteAtlasSource = NULL;
+    hVideo->spriteCount = 0;
     for (int i = 0; i < SDL3GPUREND_BG_POOL; i++) {
         if (hVideo->bgTexture[i]) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->bgTexture[i]); hVideo->bgTexture[i] = NULL; }
     }
@@ -1273,7 +1276,7 @@ int SDL3GPUREND_Present(HVIDEO hVideo) {
     /* 2. Blit the offscreen frame into the swapchain and submit the main
      * command buffer. The offscreen target is sized by the get_window_size
      * callback and may be smaller than the swapchain (the SDL3 platform's
-     * C2_RENDER_SCALE, capped to 720 lines on Android): the linear-filtered
+     * C2_RENDER_SCALE, capped to 600 lines on Android): the linear-filtered
      * blit stretches it over the whole swapchain image. */
     SDL_GPUTexture* swapchainTexture = NULL;
     Uint32 sw = 0, sh = 0;
@@ -1671,6 +1674,137 @@ void SDL3GPUREND_GetDeviceInfo(SDL3GPUREND_DeviceInfo* info) {
     info->gpu_device = g_sdl3gpurend_video->device;
     info->window = g_sdl3gpurend_video->window;
     info->swapchain_texture_format = (uint32_t)g_sdl3gpurend_video->swapchainTextureFormat;
+}
+
+int SDL3GPUREND_SetScreenSpriteAtlas(const void* bgra, int width, int height) {
+    HVIDEO hVideo = g_sdl3gpurend_video;
+
+    if (hVideo == NULL || hVideo->device == NULL || bgra == NULL || width <= 0 || height <= 0)
+        return 0;
+    if (hVideo->spriteAtlas != NULL && hVideo->spriteAtlasSource == bgra
+        && hVideo->spriteAtlasW == width && hVideo->spriteAtlasH == height)
+        return 1;
+    if (hVideo->spriteAtlas == NULL || hVideo->spriteAtlasW != width || hVideo->spriteAtlasH != height) {
+        SDL_GPUTextureCreateInfo ti = {0};
+        if (hVideo->spriteAtlas != NULL) {
+            SDL3_ReleaseGPUTexture(hVideo->device, hVideo->spriteAtlas);
+            hVideo->spriteAtlas = NULL;
+        }
+        ti.type = SDL_GPU_TEXTURETYPE_2D;
+        ti.format = SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+        ti.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        ti.width = (Uint32)width;
+        ti.height = (Uint32)height;
+        ti.layer_count_or_depth = 1;
+        ti.num_levels = 1;
+        ti.sample_count = SDL_GPU_SAMPLECOUNT_1;
+        hVideo->spriteAtlas = SDL3_CreateGPUTexture(hVideo->device, &ti);
+        if (hVideo->spriteAtlas == NULL)
+            return 0;
+    }
+    if (SDL3GPUREND_UploadBufferToImage(hVideo, hVideo->spriteAtlas, (uint32_t)width, (uint32_t)height,
+            0, 0, bgra, (size_t)width * (size_t)height * 4u) != 0) {
+        hVideo->spriteAtlasSource = NULL;
+        return 0;
+    }
+    hVideo->spriteAtlasSource = bgra;
+    hVideo->spriteAtlasW = width;
+    hVideo->spriteAtlasH = height;
+    return 1;
+}
+
+void SDL3GPUREND_QueueScreenSprite(float x0, float y0, float x1, float y1,
+    float u0, float v0, float u1, float v1) {
+    HVIDEO hVideo = g_sdl3gpurend_video;
+    float* q;
+
+    if (hVideo == NULL || hVideo->spriteCount >= SDL3GPUREND_MAX_SCREEN_SPRITES)
+        return;
+    q = hVideo->sprites[hVideo->spriteCount++];
+    q[0] = x0; q[1] = y0; q[2] = x1; q[3] = y1;
+    q[4] = u0; q[5] = v0; q[6] = u1; q[7] = v1;
+}
+
+void SDL3GPUREND_DrawScreenSprites(HVIDEO hVideo) {
+    int i;
+    int f;
+    SDL_GPURenderPass* pass;
+    SDL_GPUViewport viewport = {0};
+    SDL_Rect scissor;
+
+    if (hVideo->spriteCount == 0)
+        return;
+    if (!hVideo->renderPassActive || !hVideo->currentPass || hVideo->spriteAtlas == NULL
+        || !hVideo->overlayPipeline || !hVideo->isRecording) {
+        hVideo->spriteCount = 0;
+        return;
+    }
+    pass = hVideo->currentPass;
+    f = hVideo->currentFrame;
+
+    /* The whole render target, not the 4:3 UI rect: these sit at the physical screen edges. */
+    viewport.w = (float)hVideo->windowWidth;
+    viewport.h = (float)hVideo->windowHeight;
+    viewport.max_depth = 1.0f;
+    scissor.x = 0;
+    scissor.y = 0;
+    scissor.w = hVideo->windowWidth;
+    scissor.h = hVideo->windowHeight;
+    SDL3_SetGPUViewport(pass, &viewport);
+    SDL3_SetGPUScissor(pass, &scissor);
+
+    if (hVideo->lastPipeline != hVideo->overlayPipeline) {
+        SDL3_BindGPUGraphicsPipeline(pass, hVideo->overlayPipeline);
+        hVideo->lastPipeline = hVideo->overlayPipeline;
+    }
+    {
+        SDL_GPUBufferBinding ibo = { hVideo->overlayQuadIbo, 0 };
+        if (hVideo->lastIbo != hVideo->overlayQuadIbo || hVideo->lastIboOffset != 0) {
+            SDL3_BindGPUIndexBuffer(pass, &ibo, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+            hVideo->lastIbo = hVideo->overlayQuadIbo;
+            hVideo->lastIboOffset = 0;
+        }
+    }
+    if (hVideo->lastTexture != hVideo->spriteAtlas || hVideo->lastSampler != hVideo->overlaySampler) {
+        SDL_GPUTextureSamplerBinding tsb = { hVideo->spriteAtlas, hVideo->overlaySampler };
+        SDL3_BindGPUFragmentSamplers(pass, SDL3GPUREND_FRAGMENT_SAMPLER_SLOT, &tsb, 1);
+        hVideo->lastTexture = hVideo->spriteAtlas;
+        hVideo->lastSampler = hVideo->overlaySampler;
+    }
+
+    for (i = 0; i < hVideo->spriteCount; i++) {
+        const float* q = hVideo->sprites[i];
+        /* Screen y grows down; the present blit flips the target vertically, so screen row y lands
+         * at NDC 2y - 1 (screen bottom = NDC +1). overlay.vert samples v' = 1 - v, so a vertex
+         * showing atlas row t carries v = 1 - t. Vertex order matches the overlay quad IBO (see the
+         * scene background quad in SDL3GPUREND_DrawSceneBackground). */
+        float nx0 = q[0] * 2.0f - 1.0f;
+        float nx1 = q[2] * 2.0f - 1.0f;
+        float ny0 = q[1] * 2.0f - 1.0f; /* sprite top */
+        float ny1 = q[3] * 2.0f - 1.0f; /* sprite bottom */
+        float quad[4][4] = {
+            { nx0, ny1, q[4], 1.0f - q[7] },
+            { nx0, ny0, q[4], 1.0f - q[5] },
+            { nx1, ny0, q[6], 1.0f - q[5] },
+            { nx1, ny1, q[6], 1.0f - q[7] },
+        };
+        size_t size = sizeof(quad);
+        size_t offset = (hVideo->dynVboOffset[f] + 15) & ~(size_t)15;
+        SDL_GPUBufferBinding vbo;
+
+        if (hVideo->dynVboMapped[f] == NULL || offset + size > hVideo->dynVboCapacity)
+            break;
+        memcpy((char*)hVideo->dynVboMapped[f] + offset, quad, size);
+        hVideo->dynVboOffset[f] = offset + size;
+        hVideo->dynVboWritten[f] = hVideo->dynVboOffset[f];
+        vbo.buffer = hVideo->dynVbo[f];
+        vbo.offset = (Uint32)offset;
+        SDL3_BindGPUVertexBuffers(pass, 0, &vbo, 1);
+        hVideo->lastVbo = hVideo->dynVbo[f];
+        hVideo->lastVboOffset = offset;
+        SDL3_DrawGPUIndexedPrimitives(pass, SDL3GPUREND_OVERLAY_QUAD_INDICES, 1, 0, 0, 0);
+    }
+    hVideo->spriteCount = 0;
 }
 
 void SDL3GPUREND_SetExternalRenderCallback(void (*cb)(void* cmd, void* ud), void* ud) {

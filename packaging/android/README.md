@@ -90,7 +90,9 @@ unreliable on real ES 3.0 contexts).
 4. Launch once: Android creates the app files directory and extracts
    synthesised `DATA/` when none is present (no `adb push` required for smoke).
    Confirm `DATA/64X48X8/PIXELMAP/PIX16/LOADSCRN.PIX` (and PIX8 twin) exist after
-   extract — `StartLoadingScreen` blits that splash when starting a race.
+   extract — `StartLoadingScreen` blits that splash when starting a race, and
+   the SDL3 glue shows it at boot too, from screen creation until just before
+   the main menu (`C2_BOOT_SPLASH=0` turns that off).
    Menus should appear after extract (not a permanent black SurfaceView).
 5. Optional — push BYO Carmageddon II data over the synthesised tree:
    `adb push /path/to/C2/DATA /sdcard/Android/data/com.carpocalypse2.game/files/DATA`
@@ -98,8 +100,13 @@ unreliable on real ES 3.0 contexts).
 6. Relaunch: menus map touch onto the mouse/click path (tap to activate,
    drag for sliders). During a race, on-screen virtual pads (SDL3 glue under
    `platform/sdl3/`) map steer/accel/brake/reverse/repair/reset (recover)
-   plus camera/pause onto `KEYMAP_*.TXT` slots; hitboxes match the drawn
-   4:3 overlay circles (not raw window coords under `C2_WIDESCREEN`).
+   plus camera/pause onto `KEYMAP_*.TXT` slots. With the default SDL3 GPU
+   renderer the pads sit at the physical screen edges (steering at the left
+   edge, gas/brake/reverse at the right, pause/repair/reset and camera in the
+   top corners), drawn over the whole window as screen sprites, and hit-test
+   in window space. `C2_TOUCH_EDGE=0`, `C2_RENDERER=gl` and the software
+   renderer keep them inside the 4:3 HUD rect, hit-testing the drawn 4:3
+   overlay circles (not raw window coords under `C2_WIDESCREEN`).
    Centre taps still drive the pointer. Disable with `C2_TOUCH_CONTROLS=0`.
    A physical gamepad still works.
 7. Confirm landscape lock at the device native resolution (immersive
@@ -113,13 +120,14 @@ unreliable on real ES 3.0 contexts).
    `CARPOCALYPSE2_CASEFIX=1`), default present cap 60fps (`C2_TEST_FPS`),
    MAILBOX swapchain when supported. First-run extract I/O is still heavy
    once; mid-race freezes that recover are the regression to watch.
-   Frame rate: the 3D view renders into a target of at most 720 lines and is
-   stretched to the panel (logcat: `sdl3gpurend: 3D render target 1600x720
-   for a 2400x1080 window`). Phones have a desktop-like pixel count with a
-   fraction of the fill rate, so native-resolution rendering was GPU-bound;
-   `C2_RENDER_SCALE` (`0.25`–`1`, never below 480 lines) overrides the cap
-   where an environment can be set. The race HUD must stay crisp (it is
-   composited at 720 lines, above its 480-line source).
+   Frame rate: the 3D view renders into a target of at most 600 lines (an
+   800x600-style target widened to the panel) and is stretched to the panel
+   (logcat: `sdl3gpurend: 3D render target 1333x600 for a 2400x1080
+   window`). Phones have a desktop-like pixel count with a fraction of the
+   fill rate, so native-resolution rendering was GPU-bound.
+   `C2_RENDER_HEIGHT` (lines) or `C2_RENDER_SCALE` (`0.25`–`1`; never below
+   480 lines) override the cap where an environment can be set. The race HUD
+   must stay crisp (it is composited at 600 lines, above its 480-line source).
 
 ### Automated checks (no retail data)
 
@@ -132,7 +140,7 @@ unreliable on real ES 3.0 contexts).
 
 `prepare-android-assets.sh` itself refuses to finish if `LOADSCRN.PIX` is missing from any `GRAF_DIRS` PIX8/PIX16 tree.
 
-**Still manual on device:** confirming menus respond to taps/drags, race pads feel right, LOADSCRN is *visible* when starting a race, landscape lock, and debug↔release uninstall. CI does not boot an emulator; PR jobs compile both ABIs, and tag/`workflow_dispatch` packaging embeds synthesised DATA.
+**Still manual on device:** confirming menus respond to taps/drags, race pads feel right, LOADSCRN is *visible* when starting a race, landscape lock, and debug↔release uninstall. CI does not boot an emulator; PR jobs compile both ABIs, and tag/`workflow_dispatch`/`main` packaging embeds synthesised DATA.
 
 ## Local bundle
 
@@ -153,5 +161,21 @@ packaging/bundle-android.sh \
 # optional: --no-bundled-data
 ```
 
-APK packaging in CI runs on version tags and `workflow_dispatch` only; every
-PR still compiles both ABIs without packaging.
+APK packaging in CI runs on version tags, `workflow_dispatch`, and every push
+to `main`; every PR still compiles both ABIs without packaging.
+
+## Development builds (`dev` pre-release)
+
+Each push to `main` republishes the rolling **`dev`** pre-release on the
+repository's Releases page (CI job `dev-release`): the per-ABI APKs of that
+commit plus their `.cert-sha256`, `.signing.txt` and README sidecars. The
+release and its `dev` tag are deleted and recreated each time, so only the
+newest `main` build is listed. `versionName` is `<last release>-<commits>-g<hash>`
+(the `dev` tag is excluded from `git describe`) and `versionCode` is the commit
+count, so a newer dev build always installs over an older one with the same key.
+
+Without the `ANDROID_KEYSTORE_*` secrets the dev APKs are debug-signed
+(`-debug` suffix) with a key unique to each CI runner: uninstall the previous
+build before installing the next one (wipes app storage). With the release
+secrets set they update in place like tag releases. Smoke a dev build with the
+checklist above, the same as a tag build.

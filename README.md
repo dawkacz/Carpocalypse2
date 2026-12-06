@@ -43,6 +43,12 @@ Confirm with `adb shell getprop ro.product.cpu.abi`. Artifacts include
 `.signing.txt` / `.cert-sha256` sidecars; filenames containing `-debug` are
 debug-signed and are not publishable.
 
+**Dev builds:** every push to `main` refreshes the **`dev` pre-release** on
+the Releases page with that commit's per-ABI APKs (development builds, not
+releases). Without the release keystore secrets they are `-debug` APKs with a
+per-runner key, so uninstall the previous dev build before installing a newer
+one. Details: [Development builds](packaging/android/README.md#development-builds-dev-pre-release).
+
 Release/sideload APKs embed a **synthesised** `DATA/` tree from
 `scripts/testdata` (copyright-free smoke content, not retail Carmageddon II)
 via `packaging/prepare-android-assets.sh`. On first launch the app copies

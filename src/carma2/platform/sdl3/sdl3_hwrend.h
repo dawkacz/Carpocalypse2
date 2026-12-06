@@ -41,6 +41,14 @@ int carpocalypse2_UseGL(void);
 /* Non-zero for sdl3gpurend. */
 int carpocalypse2_UseSDL3GPU(void);
 
+/* Screen sprites: images drawn over the whole window, outside the game's 4:3 2D layer (the touch pads
+ * at the physical screen edges). sdl3gpurend only; see SDL3GPUREND_SetScreenSpriteAtlas /
+ * SDL3GPUREND_QueueScreenSprite for the pixel format and coordinates. carpocalypse2_ScreenSpriteAtlas
+ * returns 0 when the active renderer cannot draw them (the caller keeps its 4:3 drawing); the atlas
+ * pixels must stay alive. carpocalypse2_ScreenSprite queues one quad for the current frame. */
+int carpocalypse2_ScreenSpriteAtlas(const void* bgra, int width, int height);
+void carpocalypse2_ScreenSprite(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1);
+
 /* Extra SDL window flags needed before SDL_CreateWindow() (GL context). */
 SDL_WindowFlags carpocalypse2_RendererWindowFlags(void);
 

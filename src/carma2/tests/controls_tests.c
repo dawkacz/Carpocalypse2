@@ -843,8 +843,9 @@ static void test_android_launch_window_policy(void) {
 }
 
 /* Invariant: menus keep designed 4:3 (pillar/letterbox); race may fill wide aspect. */
-/* Invariant: C2_RENDER_SCALE parses as a factor in [C2_RENDER_SCALE_MIN, 1] (0 = automatic); the
- * automatic Android cap renders phones at 720 lines with the window's aspect; an explicit scale wins;
+/* Invariant: C2_RENDER_SCALE parses as a factor in [C2_RENDER_SCALE_MIN, 1] (0 = automatic) and
+ * C2_RENDER_HEIGHT as whole lines (0 = automatic); the automatic Android cap renders phones at 600
+ * lines with the window's aspect; C2_RENDER_HEIGHT replaces the cap; an explicit scale wins over both;
  * no scale drops the target below the 640x480 2D layer's 480 lines; desktop (cap 0) keeps the window. */
 static void test_render_target_scale(void) {
     int w = 0, h = 0;
@@ -858,16 +859,27 @@ static void test_render_target_scale(void) {
     ExpectTrue(".75 parses", C2ParseRenderScale(".75") > 0.749f && C2ParseRenderScale(".75") < 0.751f);
     ExpectTrue("above 1 clamps to 1", C2ParseRenderScale("2") == 1.f);
     ExpectTrue("tiny clamps to minimum", C2ParseRenderScale("0.01") == C2_RENDER_SCALE_MIN);
+    ExpectInt("render height parses", C2ParseRenderHeight("600"), 600);
+    ExpectInt("render height unset", C2ParseRenderHeight(NULL), 0);
+    ExpectInt("render height empty", C2ParseRenderHeight(""), 0);
+    ExpectInt("render height garbage", C2ParseRenderHeight("600p"), 0);
+    ExpectInt("render height huge", C2ParseRenderHeight("99999999999"), 0);
 
+    ExpectInt("Android auto cap is 600 lines", C2_RENDER_SCALE_AUTO_MAX_HEIGHT, 600);
     C2RenderTargetSize(2400, 1080, NULL, C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
-    ExpectInt("Android 2400x1080 auto width", w, 1600);
-    ExpectInt("Android 2400x1080 auto height", h, 720);
+    ExpectInt("Android 2400x1080 auto width", w, 1333);
+    ExpectInt("Android 2400x1080 auto height", h, 600);
     C2RenderTargetSize(3200, 1440, NULL, C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
-    ExpectInt("Android 3200x1440 auto width", w, 1600);
-    ExpectInt("Android 3200x1440 auto height", h, 720);
-    C2RenderTargetSize(1280, 720, NULL, C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
-    ExpectInt("720p panel stays native width", w, 1280);
-    ExpectInt("720p panel stays native height", h, 720);
+    ExpectInt("Android 3200x1440 auto width", w, 1333);
+    ExpectInt("Android 3200x1440 auto height", h, 600);
+    C2RenderTargetSize(1067, 600, NULL, C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
+    ExpectInt("600-line panel stays native width", w, 1067);
+    ExpectInt("600-line panel stays native height", h, 600);
+    C2RenderTargetSize(1920, 1080, NULL, C2ParseRenderHeight("720"), &w, &h);
+    ExpectInt("C2_RENDER_HEIGHT=720 width", w, 1280);
+    ExpectInt("C2_RENDER_HEIGHT=720 height", h, 720);
+    C2RenderTargetSize(1920, 1080, "1", C2ParseRenderHeight("600"), &w, &h);
+    ExpectInt("explicit scale beats C2_RENDER_HEIGHT", h, 1080);
     C2RenderTargetSize(2400, 1080, "1", C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
     ExpectInt("explicit 1 keeps native width", w, 2400);
     ExpectInt("explicit 1 keeps native height", h, 1080);
@@ -886,6 +898,60 @@ static void test_render_target_scale(void) {
     C2RenderTargetSize(0, 0, "0.5", C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
     ExpectInt("unknown window passes through width", w, 0);
     ExpectInt("unknown window passes through height", h, 0);
+}
+
+/* Invariant: the edge layout pins pads to the physical window edges (same edge distance, in pixels, on any
+ * aspect), keeps the default radii and heights, keeps every pad inside the window without overlaps, and
+ * hit-tests in window space; a 4:3 window gives roughly the default 4:3 positions. */
+static void test_touch_edge_layout(void) {
+    tC2_touch_layout e;
+    tC2_touch_layout d;
+    const float* pads[8][3];
+    int i;
+    int j;
+
+    C2TouchDefaultLayout(&d);
+    C2TouchEdgeLayout(&e, 2400, 1080);
+    ExpectNear("steer 0.20 h from the left edge", e.steer_cx * 2400.f, 0.20f * 1080.f, 0.5);
+    ExpectNear("accel 0.14 h from the right edge", (1.f - e.accel_cx) * 2400.f, 0.14f * 1080.f, 0.5);
+    ExpectNear("camera 0.08 h from the right edge", (1.f - e.camera_cx) * 2400.f, 0.08f * 1080.f, 0.5);
+    ExpectTrue("steer nearer the left edge than the 4:3 layout puts it",
+        e.steer_cx * 2400.f < (420.f + d.steer_cx * 1440.f));
+    ExpectTrue("radii unchanged", e.steer_r == d.steer_r && e.accel_r == d.accel_r);
+    ExpectTrue("heights unchanged", e.steer_cy == d.steer_cy && e.brake_cy == d.brake_cy);
+
+    pads[0][0] = &e.steer_cx; pads[0][1] = &e.steer_cy; pads[0][2] = &e.steer_r;
+    pads[1][0] = &e.accel_cx; pads[1][1] = &e.accel_cy; pads[1][2] = &e.accel_r;
+    pads[2][0] = &e.brake_cx; pads[2][1] = &e.brake_cy; pads[2][2] = &e.brake_r;
+    pads[3][0] = &e.reverse_cx; pads[3][1] = &e.reverse_cy; pads[3][2] = &e.reverse_r;
+    pads[4][0] = &e.camera_cx; pads[4][1] = &e.camera_cy; pads[4][2] = &e.camera_r;
+    pads[5][0] = &e.pause_cx; pads[5][1] = &e.pause_cy; pads[5][2] = &e.pause_r;
+    pads[6][0] = &e.repair_cx; pads[6][1] = &e.repair_cy; pads[6][2] = &e.repair_r;
+    pads[7][0] = &e.reset_cx; pads[7][1] = &e.reset_cy; pads[7][2] = &e.reset_r;
+    for (i = 0; i < 8; i++) {
+        float x = *pads[i][0] * 2400.f;
+        float y = *pads[i][1] * 1080.f;
+        float r = *pads[i][2] * 1080.f;
+        ExpectTrue("pad inside the window", x - r >= 0.f && x + r <= 2400.f && y - r >= 0.f && y + r <= 1080.f);
+        for (j = i + 1; j < 8; j++) {
+            float dx = x - *pads[j][0] * 2400.f;
+            float dy = y - *pads[j][1] * 1080.f;
+            float rr = r + *pads[j][2] * 1080.f;
+            ExpectTrue("pads do not overlap", dx * dx + dy * dy > rr * rr);
+        }
+    }
+
+    ExpectInt("window-space hit on steer", C2TouchHitTestDrawn(&e, e.steer_cx, e.steer_cy, 2400, 1080),
+        kC2_touch_pad_steer);
+    ExpectInt("window-space hit on brake", C2TouchHitTestDrawn(&e, e.brake_cx, e.brake_cy, 2400, 1080),
+        kC2_touch_pad_brake);
+    ExpectInt("screen centre is no pad", C2TouchHitTestDrawn(&e, 0.5f, 0.5f, 2400, 1080), kC2_touch_pad_none);
+
+    C2TouchEdgeLayout(&e, 640, 480);
+    ExpectNear("4:3 window: steer near the default", e.steer_cx, d.steer_cx, 0.05);
+    ExpectNear("4:3 window: accel near the default", e.accel_cx, d.accel_cx, 0.05);
+    C2TouchEdgeLayout(&e, 0, 0);
+    ExpectTrue("unknown window: default layout", e.steer_cx == d.steer_cx && e.accel_cx == d.accel_cx);
 }
 
 static void test_android_menu_vs_race_aspect(void) {
@@ -974,6 +1040,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(android_launch_window_policy),
     C2_TEST(android_menu_vs_race_aspect),
     C2_TEST(render_target_scale),
+    C2_TEST(touch_edge_layout),
     C2_TEST(apk_manifest_line_policy),
 };
 

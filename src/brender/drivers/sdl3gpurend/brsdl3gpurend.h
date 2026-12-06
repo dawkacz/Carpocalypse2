@@ -54,6 +54,25 @@ void SDL3GPUREND_GetDeviceInfo(SDL3GPUREND_DeviceInfo* info);
 void SDL3GPUREND_SetDrawAbove2D(int pOn);
 
 /*
+ * Screen sprites: images the platform draws over the whole window rather than inside the game's
+ * 4:3 2D layer (the Android touch pads, which belong at the physical screen edges on wide panels).
+ *
+ * SDL3GPUREND_SetScreenSpriteAtlas hands over a BGRA8888 atlas (straight alpha, rows top to
+ * bottom). The pixels are uploaded once and must stay valid while the device lives: calling again
+ * with the same pointer is free, a new pointer (or a re-created device) uploads again. Pure magenta
+ * texels are discarded by the overlay shader, so do not use them. Returns 0 when there is no live
+ * sdl3gpurend device (the caller then falls back to its 4:3 drawing), 1 otherwise.
+ *
+ * SDL3GPUREND_QueueScreenSprite adds one quad to the current frame: x0..x1 / y0..y1 is the screen
+ * rect as fractions of the window (0,0 = top left), u0..u1 / v0..v1 the atlas rect as fractions of
+ * the atlas (0,0 = top left). Queued quads are drawn in order at the next frame end, on top of the
+ * 3D and the HUD, then cleared. Extra quads beyond the per-frame limit are dropped.
+ */
+int SDL3GPUREND_SetScreenSpriteAtlas(const void* bgra, int width, int height);
+void SDL3GPUREND_QueueScreenSprite(float x0, float y0, float x1, float y1,
+    float u0, float v0, float u1, float v1);
+
+/*
  * External render callback, invoked inside the driver's frame while a
  * command buffer is active. The first argument is the active
  * SDL_GPUCommandBuffer*; the second is the opaque user pointer.
