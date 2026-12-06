@@ -867,6 +867,26 @@ class WaterTests(unittest.TestCase):
             self.assertFalse(any(self._inside(b, deck) for b in self.boxes), (x, z))
 
 
+class VehicleFitTests(unittest.TestCase):
+    """The vehicles at their game size (``VEHICLE_SCALE``) still fit the track."""
+
+    def test_vehicles_fit_the_start_grid(self):
+        """SetInitialPosition puts the columns 1 unit apart and the rows 2
+        units apart: every car's collision box leaves a gap to its neighbours."""
+        from vehicles.specs import VEHICLES, game_spec
+        for spec in VEHICLES:
+            (x0, _y0, z0), (x1, _y1, z1) = game_spec(spec)["min"], game_spec(spec)["max"]
+            self.assertLess(x1 - x0, 0.9, spec["name"])
+            self.assertLess(z1 - z0, 1.9, spec["name"])
+
+    def test_vehicles_pass_under_the_infield_bridge(self):
+        """The underwater shortcut runs on the bed under the infield deck:
+        the tallest car, on the bed, stays under the deck surface."""
+        from vehicles.specs import VEHICLES, game_spec
+        for spec in VEHICLES:
+            self.assertLess(river.BED_Y + game_spec(spec)["max"][1], river.DECK_Y - 0.02, spec["name"])
+
+
 class GeneratedFilesTests(unittest.TestCase):
     """The generated TESTTRK.TXT agrees with the layout."""
 

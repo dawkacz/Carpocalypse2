@@ -1,7 +1,7 @@
 # Carpocalypse2 vehicle body: pickup
 # generator: scripts/testdata/blender/build_vehicles.py (Blender 5.3.0)
 # source: assets/vehicles/pickup/pickup.blend (collection 'BODY (exported)')
-# units: game model units (1 = 6.9 m), y up, nose at -z, right at +x; CCW = outward
+# units: design units (model units before VEHICLE_SCALE, 1 = 6.9 m), y up, nose at -z, right at +x; CCW = outward
 # spec: kind=pickup min=(-0.1700,0.0000,-0.3800) max=(0.1700,0.2350,0.3800) body_x=0.1250 radius=0.0500 axles=(-0.2500,0.2500)
 # vertices: 990
 # triangles: 1748

@@ -8,7 +8,7 @@ saves one design per folder under ``assets/vehicles/<design>/``:
 - ``<design>.blend``: the editable Blender scene (body objects with live
   bevel / boolean modifiers, plus the procedural gameplay parts as a
   reference collection that is not exported);
-- ``<design>.obj``: the evaluated body, triangulated, in game model units;
+- ``<design>.obj``: the evaluated body, triangulated, in design units;
 - ``<design>.png``: a preview render of the whole car;
 - ``<design>_<suffix>.obj``: optional extra actors a design also models in
   Blender (the loader's bucket, ``vehicles/loader.py``), one OBJ per actor.
@@ -21,7 +21,9 @@ own the hinged and detachable actors, whose sizes are gameplay data.
 
 OBJ conventions (written by the Blender script, checked here):
 
-- coordinates are game model units (1 unit = ``WORLD_SCALE`` metres), y up,
+- coordinates are design units: model units (1 unit = ``WORLD_SCALE``
+  metres) before ``specs.VEHICLE_SCALE``, which ``carfile.gen_car`` applies
+  to every model it writes (the OBJ matches the spec as authored), y up,
   nose at -z, the car's right at +x, the actor origin on the ground;
 - triangles wind counter-clockwise seen from outside (right-hand normal
   points out), which is the BRender winding ``brfile.Mesh.convex`` writes;
@@ -250,7 +252,7 @@ def body_wheel_meshes(spec):
 def actor_asset_mesh(spec, suffix):
     """A Blender-authored detachable actor of ``spec`` (``actor_obj_path``) as a ``brfile.Mesh``.
 
-    Same contract as the body (game units, roles, smoothing, ``# spec``
+    Same contract as the body (design units, roles, smoothing, ``# spec``
     fingerprint); raises ``ValueError`` on a stale OBJ.
     """
     design = spec["body_asset"]

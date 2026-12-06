@@ -133,18 +133,54 @@ class HandlingDataTests(unittest.TestCase):
     def test_turning_radius_follows_the_wheelbase(self):
         """turn is a radius in model units (ReadMechanics: curvature
         1 / (turn * 6.9 m)) set at a 30 degree lock: 2 * wheelbase. Every
-        stem fits the tightest bend of the test track."""
+        stem fits the tightest bend of the test track at its game size
+        (VEHICLE_SCALE)."""
         for spec in specs.VEHICLES:
             self.assertAlmostEqual(spec["turn"], 2.0 * wheelbase(spec), places=2, msg=spec["name"])
-            self.assertLess(spec["turn"], layout.MIN_RADIUS, spec["name"])
+            game = specs.game_spec(spec)
+            self.assertAlmostEqual(game["turn"], 2.0 * wheelbase(game), places=2, msg=spec["name"])
+            self.assertLess(game["turn"], layout.MIN_RADIUS, spec["name"])
+
+    def test_tuner_car_file_names_only_the_players_wheel_actors(self):
+        """The tuner loads every stem's mechanics on the player's body, so the
+        car file's grooves may only name that body's wheel and pivot actors
+        (a lorry's IRLWHEEL.ACT there crashed AddGroovidelics), while the
+        physics wheels stay the stem's own (a lorry's are wider apart)."""
+        from vehicles.wheels import wheel_actors
+
+        def actor_names(actors):
+            for a in actors:
+                yield a["name"]
+                yield from actor_names(a.get("children", ()))
+        player = set(actor_names(wheel_actors(specs.PLAYER_VEHICLE)))
+        for spec in specs.VEHICLES:
+            lines = at.car_file_for(spec)
+            values = [l.split("\t")[0] for l in lines]
+            groove = values[values.index("START OF GROOVE") + 1:values.index("END OF GROOVE")]
+            named = {v for v in groove if v.endswith(".ACT")}
+            self.assertTrue(named, spec["name"])
+            self.assertLessEqual(named, player, spec["name"])
+            game = specs.game_spec(spec)
+            x, z, _steer = game["wheels"][0]
+            self.assertIn("%s,0,%s" % (x, z), values, spec["name"])
+
+    def test_skid_pad_circle_fits_the_pad(self):
+        """Every stem's circle run steers a radius the flat pad holds (at
+        game size), and only the circle is changed."""
+        for spec in specs.VEHICLES:
+            circle = specs.game_spec(at.manoeuvre_spec(spec, "circle"))
+            self.assertLessEqual(circle["turn"], at.CIRCLE_MAX_TURN + 1e-6, spec["name"])
+            self.assertIs(at.manoeuvre_spec(spec, "launch"), spec)
+            # Left lock from the start x: the circle's far side stays on the left kerb (x > -24).
+            self.assertGreater(at.CIRCLE_START_X - 2 * circle["turn"], -24.0, spec["name"])
 
     def test_car_file_carries_the_mechanics(self):
-        """car_text writes turn, accel, the per-axle friction angles and the
-        traction multiplier in ReadMechanics' order."""
+        """car_text writes turn (in game units), accel, the per-axle friction
+        angles and the traction multiplier in ReadMechanics' order."""
         spec = specs.VEHICLES[0]
         lines = car_text(spec)
         values = [l.split("\t")[0] for l in lines]
-        self.assertIn(str(spec["turn"]), values)
+        self.assertIn(str(specs.game_spec(spec)["turn"]), values)
         self.assertIn(str(spec["accel"]), values)
         front, rear = spec["grip"]
         angles = [l.split("\t")[0] for l in lines if l.endswith("// friction angles")]

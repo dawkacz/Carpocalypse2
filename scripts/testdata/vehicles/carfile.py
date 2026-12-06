@@ -15,22 +15,35 @@ from vehicles.specs import (
     HEADUP_SLOTS,
     HEADUP_TOP,
     BRAKE_RAMP,
+    VEHICLE_SCALE,
     VEHICLES,
+    game_spec,
     vehicle_colours,
 )
 
-def car_text(spec):
+def car_text(spec, body_spec=None):
     """Lines of CARS/<car>/<car>.TXT, the resolution-independent car file, in
     LoadCar's (loading.c) read order. VERSION 1 adds the crush (.WAM) file
     line after the levels of detail (crush_text). The steering and wheel-spin
     groove refs and the GROOVE section animate the wheel actors
     (``vehicles.wheels``). Other optional lists (damage clauses, suspension
     refs, funk, bounding sub-parts) are empty or -1 (no ref). Sizes, wheels
-    and handling come from the VEHICLES entry ``spec``."""
+    and handling come from the VEHICLES entry ``spec`` (design units); every
+    length is written in game units (``specs.game_spec``).
+
+    ``body_spec`` is the stem whose body and wheel actors the file is loaded
+    with (default ``spec``). The steering and spin refs and the GROOVE
+    section name those actors, so they follow ``body_spec``; everything else
+    follows ``spec``. The handling tuner puts each stem's mechanics on the
+    test car's body, and a lorry's grooves there named IRLWHEEL.ACT /
+    IRRWHEEL.ACT, actors the test car does not have: AddGroovidelics then
+    crashed in BrModelAdd while loading the car."""
     name = spec["name"] + ".TXT"
-    (x0, y0, z0), (x1, y1, z1) = spec["min"], spec["max"]
+    game = game_spec(spec)
+    (x0, y0, z0), (x1, y1, z1) = game["min"], game["max"]
     # Wheel actors and their steer/spin grooves (vehicles/wheels.py).
-    steering, driven_spin, non_driven_spin = wheel_refs(spec)
+    body_spec = body_spec or spec
+    steering, driven_spin, non_driven_spin = wheel_refs(body_spec)
     lines = [
         "VERSION 1",
         name,
@@ -62,17 +75,17 @@ def car_text(spec):
         v("-1,-1", "right-rear suspension refs"),
         v(",".join(map(str, driven_spin)), "driven wheel spin refs"),
         v(",".join(map(str, non_driven_spin)), "non-driven wheel spin refs"),
-        v(2 * spec["radius"], "driven wheel diameter"),
-        v(2 * spec["radius"], "non-driven wheel diameter"),
+        v(2 * game["radius"], "driven wheel diameter"),
+        v(2 * game["radius"], "non-driven wheel diameter"),
         "START OF FUNK",
         "END OF FUNK",
         "START OF GROOVE",
     ]
-    lines += groove_text(spec)
+    lines += groove_text(body_spec)
     lines += [
         "END OF GROOVE",
         "START OF MECHANICS STUFF",
-        v(spec["turn"], "minimum turning circle"),
+        v(game["turn"], "minimum turning circle"),
         # ReadMechanics scales both by 12 * mass: full brakes start at
         # brake * 1.2 g of demand and ramp up by the strength per second to
         # (brake + strength) * 1.2 g (CalcEngineForce). The tuned brake sets
@@ -94,7 +107,7 @@ def car_text(spec):
         v(4, "number of wheels"),
     ]
     front_grip, rear_grip = spec["grip"]
-    for i, (x, z, steer) in enumerate(spec["wheels"]):
+    for i, (x, z, steer) in enumerate(game["wheels"]):
         # ReadMechanics keeps one value per axle: the steered (front) wheels'
         # first friction angle, the driven (rear) wheels' pair (blended by
         # sideways slip speed) and the rear traction multiplier, which divides
@@ -200,7 +213,10 @@ def gen_car(t):
     the cars the opponents in OPPONENTS drive), plus the cockpit images and
     HEADUP.TXT that LoadCar (loading.c) reads for the player's car.
 
-    Each model <name> (vehicle_mesh) has its materials in <name>.MAT. Its
+    Every model is built in design units and written ``VEHICLE_SCALE``
+    times bigger (``specs.game_spec``), so the scale is in the DATA and the
+    engine loads it like any car. Each model <name> (vehicle_mesh) has its
+    materials in <name>.MAT. Its
     actor <name>.ACT is a model actor with the same identifier, which is how
     LinkCrushModel attaches the model as detail level 0 ("main car model").
     The model keeps its vertices (KEEP_ORIGINAL) because crush damage
@@ -211,12 +227,18 @@ def gen_car(t):
     for spec in VEHICLES:
         n = spec["name"]
         d = "CARS/" + n
-        meshes = {n: vehicle_mesh(spec), **vehicle_parts(spec), **vehicle_wheels(spec)}
-        # The visible model must stay inside the collision box (1 cm slack for the
-        # headlight faces) and never below y = 0, where the car would spawn stuck.
+        # Built in design units, written VEHICLE_SCALE times bigger about the
+        # actor origin (on the ground), like the car file's box and wheels.
+        meshes = {k: m.scaled(VEHICLE_SCALE) for k, m in
+                  {n: vehicle_mesh(spec), **vehicle_parts(spec), **vehicle_wheels(spec)}.items()}
+        game = game_spec(spec)
+        # The visible model must stay inside the collision box (1 cm of design
+        # slack for the headlight faces) and never below y = 0, where the car
+        # would spawn stuck.
+        slack = 0.01 * VEHICLE_SCALE + 1e-6  # + rounding in game_spec
         for mesh in meshes.values():
             for p in mesh.vertices:
-                assert all(spec["min"][k] - 0.01 <= p[k] <= spec["max"][k] + 0.01 for k in range(3)) and p[1] >= 0, (n, p)
+                assert all(game["min"][k] - slack <= p[k] <= game["max"][k] + slack for k in range(3)) and p[1] >= 0, (n, p)
         t.binary("%s/%s.DAT" % (d, n), brfile.file_info(brfile.FILE_TYPE_MODEL)
                  + b"".join(m.chunks(k, flags=brfile.BR_MODF_KEEP_ORIGINAL) for k, m in meshes.items()))
         t.binary("%s/%s.MAT" % (d, n), brfile.material_file(

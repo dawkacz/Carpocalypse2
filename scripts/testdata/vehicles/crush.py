@@ -4,7 +4,7 @@ from datatree import v
 from vehicles.loader import loader_parts
 from vehicles.lorry_cargo import lorry_cargo_parts
 from vehicles.mesh import flap_mesh_and_hinges, flap_panels
-from vehicles.specs import VEHICLE_PARTS
+from vehicles.specs import VEHICLE_PARTS, game_spec
 
 def crush_text(spec):
     """Lines of CARS/<car>/<car>.WAM, the crush data LoadCarCrush (crush.c)
@@ -34,8 +34,13 @@ def crush_text(spec):
     Hinge indices come from ``meshkit.panel_box`` and match the mesh written
     for that actor. Kev-o-flap 0 still allocates detach data, so a hard hit
     can tear the panel off after it has hinged.
+
+    ``spec`` is in design units; the bend, split and driver positions are
+    written in game units (``specs.game_spec``), like the models. Hinges are
+    vertex indices, which scaling does not change.
     """
-    (_, _, z0), (_, y1, z1) = spec["min"], spec["max"]
+    game = game_spec(spec)
+    (_, _, z0), (_, y1, z1) = game["min"], game["max"]
     # Kind-specific detach actors with their own records: lorry freight, loader bucket.
     cargo = lorry_cargo_parts(spec) + loader_parts(spec)
     panels = flap_panels(spec)

@@ -12,7 +12,7 @@ Python version that ``bpy`` release was built for)::
 
 With no design names every design in ``DESIGNS`` is built. Each one writes
 ``assets/vehicles/<design>/<design>.blend`` (the editable scene),
-``<design>.obj`` (the evaluated body in game units, read by
+``<design>.obj`` (the evaluated body in design units, read by
 ``vehicles/body_asset.py``) and ``<design>.png`` (a Cycles preview of the
 whole car). The Cursor / MCP Blender servers can open the ``.blend`` and keep
 iterating; re-run this script (or export the same way) to refresh the OBJ.
@@ -36,7 +36,10 @@ posts the crush loader pins each flap to.
 
 Modelling is done in game coordinates (``P``: model units, y up, nose at -z)
 and placed in Blender in metres (1 unit = 6.9 m) with Blender's usual axes:
-z up, nose toward -Y (the Front view looks at the nose).
+z up, nose toward -Y (the Front view looks at the nose). Everything here is
+in design units: ``vehicles/specs.py`` sizes, before ``VEHICLE_SCALE``, which
+``vehicles/carfile.py`` applies when it writes the car's DATA. A scale change
+needs no rebuild here.
 """
 import math
 import os
@@ -1241,7 +1244,7 @@ def _smoothing_groups(bm):
 
 
 def export_obj(collection, path, spec, design, actor=None):
-    """Write the evaluated objects of ``collection`` as a triangulated OBJ in game units.
+    """Write the evaluated objects of ``collection`` as a triangulated OBJ in design units.
 
     ``collection`` is ``b.body`` for the body actor, or one of ``b.actors``
     with ``actor`` its suffix (only changes the header comments).
@@ -1294,7 +1297,7 @@ def export_obj(collection, path, spec, design, actor=None):
         "# Carpocalypse2 vehicle %s: %s" % (what, design),
         "# generator: scripts/testdata/blender/build_vehicles.py (Blender %s)" % bpy.app.version_string,
         "# source: assets/vehicles/%s/%s.blend (collection '%s')" % (design, design, collection.name),
-        "# units: game model units (1 = %.1f m), y up, nose at -z, right at +x; CCW = outward" % S,
+        "# units: design units (model units before VEHICLE_SCALE, 1 = %.1f m), y up, nose at -z, right at +x; CCW = outward" % S,
         "# spec: %s" % spec_fingerprint(spec),
         "# vertices: %d" % vert_total,
         "# triangles: %d" % tri_total,

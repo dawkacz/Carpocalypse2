@@ -408,6 +408,63 @@ class WheelActorTests(unittest.TestCase):
             self.assertIn(",".join(map(str, non_driven)), lines)
 
 
+class VehicleScaleTests(unittest.TestCase):
+    """The designs (specs, part builders, OBJs) are in design units and the
+    DATA is written ``VEHICLE_SCALE`` times bigger, so box, wheels, crush
+    positions and models stay in step without touching the engine."""
+
+    def test_game_spec_scales_lengths_only(self):
+        """Every length is multiplied; mass, power and grip are kept; a game
+        spec cannot be scaled a second time."""
+        from vehicles.specs import VEHICLE_SCALE, game_spec
+        for spec in VEHICLES:
+            game = game_spec(spec)
+            for key in ("body_x", "radius", "turn"):
+                self.assertAlmostEqual(game[key], VEHICLE_SCALE * spec[key], places=5, msg=spec["name"])
+            for key in ("min", "max", "axles"):
+                for a, b in zip(game[key], spec[key]):
+                    self.assertAlmostEqual(a, VEHICLE_SCALE * b, places=5, msg=spec["name"])
+            for (gx, gz, gs), (x, z, s) in zip(game["wheels"], spec["wheels"]):
+                self.assertEqual((gs,), (s,))
+                self.assertAlmostEqual(gx, VEHICLE_SCALE * x, places=5)
+                self.assertAlmostEqual(gz, VEHICLE_SCALE * z, places=5)
+            for key in ("mass", "speed", "accel", "grip", "traction", "brake"):
+                self.assertEqual(game[key], spec[key], spec["name"])
+            self.assertEqual(spec.get("scale"), None, "game_spec must not change the design spec")
+            with self.assertRaises(ValueError):
+                game_spec(game)
+
+    def test_car_and_crush_files_are_in_game_units(self):
+        """car_text's collision corners and wheel diameter, and crush_text's
+        bend points, are the scaled design values."""
+        from vehicles.specs import game_spec
+        for spec in VEHICLES:
+            game = game_spec(spec)
+            values = [line.split("\t")[0] for line in car_text(spec)]
+            for x in (game["min"][0], game["max"][0]):
+                for y in (game["min"][1], game["max"][1]):
+                    for z in (game["min"][2], game["max"][2]):
+                        self.assertIn("%s,%s,%s" % (x, y, z), values, spec["name"])
+            self.assertIn(str(2 * game["radius"]), values, spec["name"])
+            crush = [str(line).split("\t")[0] for line in crush_text(spec)]
+            self.assertIn(str(game["min"][2]), crush, spec["name"])
+            self.assertIn(str(game["max"][2]), crush, spec["name"])
+
+    def test_mesh_scaled_keeps_topology(self):
+        """Mesh.scaled multiplies the vertices about the origin and keeps
+        faces, materials and smoothing, so hinge indices stay valid."""
+        from vehicles.specs import VEHICLE_SCALE
+        mesh = vehicle_mesh(VEHICLES[0])
+        big = mesh.scaled(VEHICLE_SCALE)
+        self.assertEqual(big.faces, mesh.faces)
+        self.assertEqual(big.face_materials, mesh.face_materials)
+        self.assertEqual(big.materials, mesh.materials)
+        self.assertEqual(big.face_smoothing, mesh.face_smoothing)
+        for p, q in zip(mesh.vertices, big.vertices):
+            for k in range(3):
+                self.assertAlmostEqual(q[k], VEHICLE_SCALE * p[k])
+
+
 class ObjReaderTests(unittest.TestCase):
     def test_reads_objects_roles_and_relative_indices(self):
         """Vertices renumber per object; negative indices count back from the last vertex."""

@@ -379,7 +379,7 @@ How the engine reads them (`ReadMechanics`, `CalcEngineForce`, `CalcForce`):
   wheels locked for at most `MAX_BRAKE_LOCK` (35%) of it.
 - **Turning.** `turn` is a radius in model units: full lock is the path curvature `1 / (turn * 6.9 m)`.
   It used to be 6 (a 41 m radius, wider than the 27.6 m hairpin); it is now `2 * wheelbase`, a 30 degree
-  lock (6.1 m for a car, 11.5 m for the lorry).
+  lock (7.9 m for a car, 14.9 m for the lorry at `VEHICLE_SCALE`; the specs hold the design sizes).
 
 The autotuner (`tools/autotune_handling.py`) measures each stem in the running game. It generates the
 DATA tree with no opponents, puts the stem's mechanics into the player's car file, and lets the port's
@@ -421,10 +421,17 @@ What the generator produces for vehicles:
   there. The lorry's white cargo volume is a separate actor: an open-backed box that detaches as a unit,
   with two barn doors that flap open first (`vehicles/lorry_cargo.py`). The cab, chassis and windscreen
   stay on the body mesh and its `boring` crush entry.
+- **Vehicle scale.** The specs, part builders and Blender OBJs are in *design units*. `gen_car` writes
+  every car `VEHICLE_SCALE` (1.3) times bigger: models, collision box, wheel positions and diameters,
+  turning radius and the crush file's bend and split positions (`specs.game_spec`). The engine's chase
+  camera sits at a fixed distance, so the real-size designs (a 4.2 m coupe) looked small next to the
+  retail cars; the default car is now 5.5 m by 2.3 m, the lorry 10.4 m. Keeping the scale in the DATA
+  rather than the engine leaves the retail cars at their own size. Mass and handling targets are
+  unchanged; the tuned mechanics are measured on the scaled cars.
 - **Blender bodies.** Each stem's body actor (the shell, pillars, roof, interior, engine bay, lights,
   grille, mirrors, flares, bars and the tyres with five-spoke rims) is modelled in Blender, not built from
   boxes: `blender/build_vehicles.py` writes `assets/vehicles/<design>/` (`.blend` source, `.obj` export
-  in game units, `.png` preview) for six designs, `coupe` (`TESTCAR`, `COUPE`), `hatchback`, `pickup`
+  in design units, `.png` preview) for six designs, `coupe` (`TESTCAR`, `COUPE`), `hatchback`, `pickup`
   (`PICKUP`, `FLATBED`), `offroad`, `lorry` and `loader`. The loader's bucket is a second Blender actor
   in its own OBJ (`loader_bckt.obj`, its own vertex budget). `vehicles/body_asset.py` reads the OBJ with plain Python,
   so generating DATA needs no Blender. The flaps, bumpers, panes and lorry freight above stay procedural
