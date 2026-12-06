@@ -274,6 +274,22 @@ class LoadScrnTests(unittest.TestCase):
                     self.assertTrue(os.path.isfile(path), path)
                     self.assertGreater(os.path.getsize(path), 1000)
 
+    def test_misc_pixelmaps_writes_per_frame_headup_images(self):
+        """Images a race headup loads lazily every frame until found (litopstat:
+        DoOpponentStatusHeadup) exist under their exact lower-case stem, so the
+        race never retries failed opens per frame (Android opens exact names)."""
+        from datatree import DataTree
+        from generators.core import gen_misc_pixelmaps
+        from vehicles.specs import GRAF_DIRS
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = DataTree(tmp)
+            gen_misc_pixelmaps(t)
+            for d in GRAF_DIRS:
+                for depth in ("PIX8", "PIX16"):
+                    path = os.path.join(tmp, "DATA", d, "PIXELMAP", depth, "litopstat.PIX")
+                    self.assertTrue(os.path.isfile(path), path)
+
 
 class HudArtTests(unittest.TestCase):
     """Synthesised in-race HUD images (hud.py) stay sized for the hardware quads."""

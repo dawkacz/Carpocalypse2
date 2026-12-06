@@ -113,6 +113,13 @@ unreliable on real ES 3.0 contexts).
    `CARPOCALYPSE2_CASEFIX=1`), default present cap 60fps (`C2_TEST_FPS`),
    MAILBOX swapchain when supported. First-run extract I/O is still heavy
    once; mid-race freezes that recover are the regression to watch.
+   Frame rate: the 3D view renders into a target of at most 720 lines and is
+   stretched to the panel (logcat: `sdl3gpurend: 3D render target 1600x720
+   for a 2400x1080 window`). Phones have a desktop-like pixel count with a
+   fraction of the fill rate, so native-resolution rendering was GPU-bound;
+   `C2_RENDER_SCALE` (`0.25`–`1`, never below 480 lines) overrides the cap
+   where an environment can be set. The race HUD must stay crisp (it is
+   composited at 720 lines, above its 480-line source).
 
 ### Automated checks (no retail data)
 

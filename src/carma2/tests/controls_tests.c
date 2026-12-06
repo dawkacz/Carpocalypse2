@@ -843,6 +843,51 @@ static void test_android_launch_window_policy(void) {
 }
 
 /* Invariant: menus keep designed 4:3 (pillar/letterbox); race may fill wide aspect. */
+/* Invariant: C2_RENDER_SCALE parses as a factor in [C2_RENDER_SCALE_MIN, 1] (0 = automatic); the
+ * automatic Android cap renders phones at 720 lines with the window's aspect; an explicit scale wins;
+ * no scale drops the target below the 640x480 2D layer's 480 lines; desktop (cap 0) keeps the window. */
+static void test_render_target_scale(void) {
+    int w = 0, h = 0;
+
+    ExpectTrue("unset scale is automatic", C2ParseRenderScale(NULL) == 0.f);
+    ExpectTrue("empty scale is automatic", C2ParseRenderScale("") == 0.f);
+    ExpectTrue("garbage scale is automatic", C2ParseRenderScale("half") == 0.f);
+    ExpectTrue("comma decimal is automatic", C2ParseRenderScale("0,5") == 0.f);
+    ExpectTrue("zero scale is automatic", C2ParseRenderScale("0") == 0.f);
+    ExpectTrue("0.5 parses", C2ParseRenderScale("0.5") > 0.499f && C2ParseRenderScale("0.5") < 0.501f);
+    ExpectTrue(".75 parses", C2ParseRenderScale(".75") > 0.749f && C2ParseRenderScale(".75") < 0.751f);
+    ExpectTrue("above 1 clamps to 1", C2ParseRenderScale("2") == 1.f);
+    ExpectTrue("tiny clamps to minimum", C2ParseRenderScale("0.01") == C2_RENDER_SCALE_MIN);
+
+    C2RenderTargetSize(2400, 1080, NULL, C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
+    ExpectInt("Android 2400x1080 auto width", w, 1600);
+    ExpectInt("Android 2400x1080 auto height", h, 720);
+    C2RenderTargetSize(3200, 1440, NULL, C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
+    ExpectInt("Android 3200x1440 auto width", w, 1600);
+    ExpectInt("Android 3200x1440 auto height", h, 720);
+    C2RenderTargetSize(1280, 720, NULL, C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
+    ExpectInt("720p panel stays native width", w, 1280);
+    ExpectInt("720p panel stays native height", h, 720);
+    C2RenderTargetSize(2400, 1080, "1", C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
+    ExpectInt("explicit 1 keeps native width", w, 2400);
+    ExpectInt("explicit 1 keeps native height", h, 1080);
+    C2RenderTargetSize(2400, 1080, "0.5", C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
+    ExpectInt("explicit 0.5 width", w, 1200);
+    ExpectInt("explicit 0.5 height", h, 540);
+    C2RenderTargetSize(2400, 1080, "0.25", C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
+    ExpectInt("2D layer floor height", h, C2_RENDER_SCALE_MIN_HEIGHT);
+    ExpectInt("2D layer floor keeps aspect", w, 1067);
+    C2RenderTargetSize(640, 400, "0.5", 0, &w, &h);
+    ExpectInt("window under the floor keeps width", w, 640);
+    ExpectInt("window under the floor keeps height", h, 400);
+    C2RenderTargetSize(1920, 1080, NULL, 0, &w, &h);
+    ExpectInt("desktop auto keeps width", w, 1920);
+    ExpectInt("desktop auto keeps height", h, 1080);
+    C2RenderTargetSize(0, 0, "0.5", C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
+    ExpectInt("unknown window passes through width", w, 0);
+    ExpectInt("unknown window passes through height", h, 0);
+}
+
 static void test_android_menu_vs_race_aspect(void) {
     int mx, my, mw, mh;
     int rx, ry, rw, rh;
@@ -928,6 +973,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(touch_codes_reject_invalid),
     C2_TEST(android_launch_window_policy),
     C2_TEST(android_menu_vs_race_aspect),
+    C2_TEST(render_target_scale),
     C2_TEST(apk_manifest_line_policy),
 };
 

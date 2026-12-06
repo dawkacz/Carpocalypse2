@@ -235,6 +235,115 @@ static inline void C2AndroidMenuOutputRect(int width, int height, int* x, int* y
     }
 }
 
+/*
+ * Internal 3D render size for the sdl3gpu renderer (C2_RENDER_SCALE).
+ *
+ * sdl3gpurend draws every frame into an offscreen target and blits that onto
+ * the swapchain with linear filtering, so the target may be smaller than the
+ * window. Phones are the case that needs it: the window is the native panel
+ * (2400x1080, 3200x1440, ...), a similar pixel count to a desktop 1080p
+ * window, but the GPU has a fraction of a desktop GPU's fill rate and memory
+ * bandwidth, and every fragment of the BRender shader can `discard` (colour
+ * key), which turns off the tile GPUs' early depth rejection. Fill cost is
+ * per pixel, so a smaller target is the one lever that scales with the panel.
+ *
+ * C2_RENDER_SCALE_AUTO_MAX_HEIGHT is the Android default: shrink so the
+ * target is at most 720 lines (2400x1080 -> 1600x720, 2.25x fewer pixels;
+ * 3200x1440 -> 1600x720, 4x fewer). The game's own 2D layer is 640x480, so
+ * HUD and menus lose nothing. Desktop passes 0 (native size).
+ */
+#define C2_RENDER_SCALE_AUTO_MAX_HEIGHT 720
+#define C2_RENDER_SCALE_MIN 0.25f
+/* Lowest target height any scale may produce: the 2D layer (HUD, text, menus) is a 640x480 image
+ * composited into the same target, so fewer lines than 480 would downsample it and break up the
+ * text. Windows already shorter than this keep their size. */
+#define C2_RENDER_SCALE_MIN_HEIGHT 480
+
+/*
+ * Parses C2_RENDER_SCALE: a plain decimal factor such as "0.5" or "1".
+ * Returns the factor clamped to [C2_RENDER_SCALE_MIN, 1], or 0 for "automatic"
+ * when the variable is unset, empty, not a number or not positive. libc-free
+ * (no strtod locale surprises: "0,5" is not a number here, it is automatic).
+ */
+static inline float C2ParseRenderScale(const char* c2_render_scale_env) {
+    const char* p = c2_render_scale_env;
+    float value = 0.f;
+    float frac = 0.1f;
+    int digits = 0;
+
+    if (p == 0) {
+        return 0.f;
+    }
+    while (*p >= '0' && *p <= '9') {
+        value = value * 10.f + (float)(*p - '0');
+        p++;
+        digits++;
+    }
+    if (*p == '.') {
+        p++;
+        while (*p >= '0' && *p <= '9') {
+            value += frac * (float)(*p - '0');
+            frac *= 0.1f;
+            p++;
+            digits++;
+        }
+    }
+    if (digits == 0 || *p != '\0' || value <= 0.f) {
+        return 0.f;
+    }
+    if (value > 1.f) {
+        return 1.f; /* never render above the window: the blit would only downsample */
+    }
+    if (value < C2_RENDER_SCALE_MIN) {
+        return C2_RENDER_SCALE_MIN;
+    }
+    return value;
+}
+
+/*
+ * Render-target size for a window of pix_w x pix_h pixels.
+ *   c2_render_scale_env: C2_RENDER_SCALE (see C2ParseRenderScale), wins when set.
+ *   auto_max_height:     automatic cap on the target height in pixels; 0 keeps
+ *                        the window size (desktop default).
+ * Width and height use one factor, so the aspect ratio (and with it the Hor+
+ * widescreen factor) is kept up to rounding. The height never drops below
+ * C2_RENDER_SCALE_MIN_HEIGHT (or the window height, if that is smaller). A
+ * window size that is not positive is passed through unchanged.
+ */
+static inline void C2RenderTargetSize(int pix_w, int pix_h, const char* c2_render_scale_env,
+    int auto_max_height, int* out_w, int* out_h) {
+    float scale = C2ParseRenderScale(c2_render_scale_env);
+    int w = pix_w;
+    int h = pix_h;
+
+    if (pix_w > 0 && pix_h > 0) {
+        if (scale <= 0.f) {
+            scale = (auto_max_height > 0 && pix_h > auto_max_height)
+                ? (float)auto_max_height / (float)pix_h
+                : 1.f;
+        }
+        if ((float)pix_h * scale < (float)C2_RENDER_SCALE_MIN_HEIGHT) {
+            scale = pix_h > C2_RENDER_SCALE_MIN_HEIGHT ? (float)C2_RENDER_SCALE_MIN_HEIGHT / (float)pix_h : 1.f;
+        }
+        if (scale < 1.f) {
+            w = (int)((float)pix_w * scale + 0.5f);
+            h = (int)((float)pix_h * scale + 0.5f);
+            if (w < 1) {
+                w = 1;
+            }
+            if (h < 1) {
+                h = 1;
+            }
+        }
+    }
+    if (out_w != 0) {
+        *out_w = w;
+    }
+    if (out_h != 0) {
+        *out_h = h;
+    }
+}
+
 #ifdef __cplusplus
 }
 #endif

@@ -602,6 +602,11 @@ MISC_PIXELMAPS = [
     ("OILSMEAR.PIX", 16, 16, "black"),       # InitSkids (skidmark.c): tyre smear textures
     ("GIBSMEAR.PIX", 16, 16, "dark_red"),
     ("ROBSMEAR.PIX", 16, 16, "dark_green"),
+    # DoOpponentStatusHeadup (displays.c): lit opponent-damage bar. Loaded
+    # lazily and only cached once found, so without it the race retried four
+    # failed opens (plus case-insensitive directory walks) on every frame.
+    # Lower-case stem: Android opens the exact name the game asks for.
+    ("litopstat.tif", 100, 7, "green"),
 ]
 
 
