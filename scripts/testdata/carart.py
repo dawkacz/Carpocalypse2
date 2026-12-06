@@ -280,12 +280,16 @@ def _side_primitives(spec):
     """
     from vehicles.mesh import vehicle_mesh
     from vehicles.parts import vehicle_parts
+    from vehicles.wheels import vehicle_wheels
 
     prefix = spec["name"].lower()
     boxes, wheels, tris = [], [], []
     seen_z = set()
     meshes = [("body", vehicle_mesh(spec))]
     meshes.extend(vehicle_parts(spec).items())
+    # The tyres are separate wheel actors now (vehicles/wheels.py); keep
+    # drawing their triangles as before.
+    meshes.extend(vehicle_wheels(spec).items())
     for actor, mesh in meshes:
         suffix = "body" if actor == "body" else actor[len(prefix):]
         if suffix in ("doorl", "winl", "ldor"):

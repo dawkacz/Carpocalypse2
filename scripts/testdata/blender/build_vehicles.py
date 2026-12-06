@@ -24,7 +24,9 @@ conventions and its own vertex budget.
 
 What Blender owns here is the *body actor*: the painted shell with wheel
 arches and openings, pillars, roof, interior, engine bay, lights, grille,
-mirrors, exhaust, flares, bars and the tyres with rims. The hinged and
+mirrors, exhaust, flares, bars and the tyres with rims (each tyre is its own
+``wheel_<axle><side>`` object, which ``vehicles/wheels.py`` moves into a
+separate wheel actor so the engine can steer and spin it). The hinged and
 detachable actors (bonnet, doors, trunk or tailgate, bumpers, glass panes,
 lorry freight) keep their procedural boxes, because their sizes and hinge
 vertices are crush data. The shell is cut around those boxes (``_openings``)

@@ -34,6 +34,7 @@ OBJ conventions (written by the Blender script, checked here):
   instead of shipping a body that no longer fits its collision box or flaps.
 """
 import os
+import re
 
 import brfile
 
@@ -164,22 +165,38 @@ def role_material(spec, role):
     return "%s%s.MAT" % (spec["name"], role)
 
 
-def _checked_mesh(spec, path, design):
-    """``brfile.Mesh`` of one design OBJ, after checking its ``# spec`` header.
+# OBJ objects that are road wheels (tyre, rim and cap of one wheel), named
+# ``wheel_<axle><side>`` by build_vehicles.py ``wheels``: axle 0 is the
+# front-most (nose at -z), side L is -x. ``steering_wheel`` and the
+# pickup's ``wheel_tub_*`` are body parts and do not match.
+WHEEL_OBJECT = re.compile(r"^wheel_(\d+)([LR])$")
+
+
+def _checked_groups(spec, path, design):
+    """``read_body_obj`` groups of one design OBJ, after checking its ``# spec`` header.
 
     Raises ``ValueError`` when the OBJ was built for different spec numbers.
-    Every OBJ group becomes one ``("tris", ...)`` mesh part (the menu side
-    view in ``carart`` draws those).
     """
     header, groups = read_body_obj(path)
     expected = spec_fingerprint(spec)
     if header.get("spec") != expected:
         raise ValueError("%s was built for %r, but %s is %r; re-run scripts/testdata/blender/build_vehicles.py %s"
                          % (path, header.get("spec"), spec["name"], expected, design))
+    return groups
+
+
+def _mesh_of(spec, groups):
+    """``brfile.Mesh`` of OBJ ``groups``; each becomes one ``("tris", ...)``
+    mesh part (the menu side view in ``carart`` draws those)."""
     mesh = brfile.Mesh()
     for _name, verts, tris, roles, smoothing in groups:
         mesh.triangles(verts, tris, [role_material(spec, role) for role in roles], smoothing)
     return mesh
+
+
+def _checked_mesh(spec, path, design):
+    """``brfile.Mesh`` of every group of one design OBJ (see ``_checked_groups``)."""
+    return _mesh_of(spec, _checked_groups(spec, path, design))
 
 
 def body_asset_mesh(spec):
@@ -189,14 +206,20 @@ def body_asset_mesh(spec):
     when the OBJ was built for different spec numbers (re-run the Blender
     script after changing a vehicle's size, wheels or axles).
 
-    Besides the triangles, the mesh records one ``("tris", ...)`` part per
-    OBJ group for the menu side view (``carart``) and one ``cylinder_x``
+    The road wheels (``WHEEL_OBJECT``) are left out: ``body_wheel_meshes``
+    returns them as separate actors. Besides the triangles, the mesh records
+    one ``("tris", ...)`` part per OBJ group for the menu side view
+    (``carart``) and one ``cylinder_x``
     part per tyre, from the spec's axles, so ``carart`` still knows where
     to draw the wheels.
     """
     design = spec["body_asset"]
-    mesh = _checked_mesh(spec, asset_paths(design)["obj"], design)
-    # Wheel records for the menu picture; the geometry is already in the OBJ.
+    groups = _checked_groups(spec, asset_paths(design)["obj"], design)
+    # The road wheels are their own actors (body_wheel_meshes) so the
+    # engine's steering and spin grooves can turn them; a wheel left in the
+    # body mesh could never move.
+    mesh = _mesh_of(spec, [g for g in groups if not WHEEL_OBJECT.match(g[0])])
+    # Wheel records for the menu picture (carart draws tyres from these).
     r, bx = spec["radius"], spec["body_x"]
     half_w = r * 0.45
     for z in spec["axles"]:
@@ -204,6 +227,24 @@ def body_asset_mesh(spec):
             mesh.parts.append(("cylinder_x", (float(side * (bx + half_w)), float(r), float(z)),
                                float(r), float(half_w), role_material(spec, "TYRE")))
     return mesh
+
+
+def body_wheel_meshes(spec):
+    """The road wheels of ``spec``'s Blender body, one ``brfile.Mesh`` each.
+
+    Returns ``{(axle, side): mesh}`` with ``axle`` the 0-based axle index
+    (0 is the front-most) and ``side`` ``"L"`` (-x) or ``"R"`` (+x). The
+    vertices stay in body model space: the engine recentres each wheel
+    model on its bounding box and moves the actor there when it loads the
+    car (LoadCar, loading.c), so the actor needs no transform of its own.
+    """
+    design = spec["body_asset"]
+    wheels = {}
+    for group in _checked_groups(spec, asset_paths(design)["obj"], design):
+        match = WHEEL_OBJECT.match(group[0])
+        if match:
+            wheels[(int(match.group(1)), match.group(2))] = _mesh_of(spec, [group])
+    return wheels
 
 
 def actor_asset_mesh(spec, suffix):

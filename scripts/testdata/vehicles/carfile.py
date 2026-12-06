@@ -8,6 +8,7 @@ from vehicles.crush import crush_text
 from vehicles.lorry_cargo import nest_lorry_cargo_actors
 from vehicles.mesh import vehicle_mesh
 from vehicles.parts import vehicle_parts
+from vehicles.wheels import groove_text, vehicle_wheels, wheel_actors, wheel_refs
 from vehicles.specs import (
     DAMAGE_UNITS,
     GRAF_DIRS,
@@ -21,12 +22,15 @@ from vehicles.specs import (
 def car_text(spec):
     """Lines of CARS/<car>/<car>.TXT, the resolution-independent car file, in
     LoadCar's (loading.c) read order. VERSION 1 adds the crush (.WAM) file
-    line after the levels of detail (crush_text). Optional lists
-    (damage clauses, steerable-wheel and suspension groove refs, funk,
-    groove, bounding sub-parts) are empty or -1 (no ref). Sizes, wheels and
-    handling come from the VEHICLES entry ``spec``."""
+    line after the levels of detail (crush_text). The steering and wheel-spin
+    groove refs and the GROOVE section animate the wheel actors
+    (``vehicles.wheels``). Other optional lists (damage clauses, suspension
+    refs, funk, bounding sub-parts) are empty or -1 (no ref). Sizes, wheels
+    and handling come from the VEHICLES entry ``spec``."""
     name = spec["name"] + ".TXT"
     (x0, y0, z0), (x1, y1, z1) = spec["min"], spec["max"]
+    # Wheel actors and their steer/spin grooves (vehicles/wheels.py).
+    steering, driven_spin, non_driven_spin = wheel_refs(spec)
     lines = [
         "VERSION 1",
         name,
@@ -48,18 +52,24 @@ def car_text(spec):
         v(0, "extra levels of detail"),
         v(spec["name"] + ".WAM", "crush data file"),
         v("none", "reflective screen material"),
-        v(0, "number of steerable wheels"),
+        v(len(steering), "number of steerable wheels"),
+    ]
+    lines += [v(ref, "steering groove ref") for ref in steering]
+    lines += [
         v("-1,-1,-1,-1", "left-front suspension refs"),
         v("-1,-1,-1,-1", "right-front suspension refs"),
         v("-1,-1", "left-rear suspension refs"),
         v("-1,-1", "right-rear suspension refs"),
-        v("-1,-1,-1,-1", "driven wheel spin refs"),
-        v("-1,-1,-1,-1", "non-driven wheel spin refs"),
+        v(",".join(map(str, driven_spin)), "driven wheel spin refs"),
+        v(",".join(map(str, non_driven_spin)), "non-driven wheel spin refs"),
         v(2 * spec["radius"], "driven wheel diameter"),
         v(2 * spec["radius"], "non-driven wheel diameter"),
         "START OF FUNK",
         "END OF FUNK",
         "START OF GROOVE",
+    ]
+    lines += groove_text(spec)
+    lines += [
         "END OF GROOVE",
         "START OF MECHANICS STUFF",
         v(spec["turn"], "minimum turning circle"),
@@ -170,15 +180,19 @@ def car_actor_children(spec, meshes):
     """Child model actors of the car, in ``meshes`` key order.
 
     Every part is a direct child of the body actor, except a lorry's barn
-    doors, which hang off the cargo actor so they leave when the box does.
+    doors, which hang off the cargo actor so they leave when the box does,
+    and the steered wheels, which hang off their steering pivots
+    (``vehicles.wheels.wheel_actors``).
     The body key (``spec["name"]``) is the root and is not included.
     ``meshes`` is the dict ``gen_car`` writes into the model file.
     """
     n = spec["name"]
-    children = [dict(name=k, model=k) for k in meshes if k != n]
+    wheels = set(vehicle_wheels(spec))
+    children = [dict(name=k, model=k) for k in meshes if k != n and k not in wheels]
     if spec["kind"] == "lorry":
         children = nest_lorry_cargo_actors(n, children)
-    return children
+    # Wheel actors carry the engine's fixed names (FLWHEEL.ACT, FLPIVOT.ACT ...).
+    return children + wheel_actors(spec)
 
 
 def gen_car(t):
@@ -197,7 +211,7 @@ def gen_car(t):
     for spec in VEHICLES:
         n = spec["name"]
         d = "CARS/" + n
-        meshes = {n: vehicle_mesh(spec), **vehicle_parts(spec)}
+        meshes = {n: vehicle_mesh(spec), **vehicle_parts(spec), **vehicle_wheels(spec)}
         # The visible model must stay inside the collision box (1 cm slack for the
         # headlight faces) and never below y = 0, where the car would spawn stuck.
         for mesh in meshes.values():

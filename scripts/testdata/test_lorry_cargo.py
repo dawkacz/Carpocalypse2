@@ -118,7 +118,9 @@ class OtherVehiclesUnchangedTests(unittest.TestCase):
                 spec["name"],
             )
             children = car_actor_children(spec, {spec["name"]: mesh, **parts})
-            self.assertTrue(all("children" not in c for c in children), spec["name"])
+            # Only the steering pivots nest an actor (their wheel); no freight nesting.
+            nested = [c for c in children if "children" in c]
+            self.assertTrue(all(c["name"].endswith("PIVOT.ACT") for c in nested), spec["name"])
 
 
 class LorryCargoTests(unittest.TestCase):

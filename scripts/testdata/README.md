@@ -423,6 +423,13 @@ What the generator produces for vehicles:
   (they are crush data); the shell is cut round them, and both the Blender script and
   `test_body_assets.py` refuse a body that pokes into one, leaves the collision box, loses a hinge post,
   is wound inside out, or goes over the crush code's 1024-vertex limit (bodies are kept under 1000).
+  The tyres are modelled with the body but exported as their own objects (`wheel_<axle><side>`), and
+  `vehicles/wheels.py` splits them out of the body into the actors the engine animates:
+  `FLWHEEL.ACT`/`FRWHEEL.ACT` under `FLPIVOT.ACT`/`FRPIVOT.ACT`, `RLWHEEL.ACT`/`RRWHEEL.ACT` (and the
+  lorry's `IRLWHEEL.ACT`/`IRRWHEEL.ACT`). The car file gives each pivot a "rock" groove about y bound to
+  a steering ref and each wheel a "spin" groove about x bound to a spin ref, which `MungeCarGraphics`
+  feeds every frame, so the front wheels steer and every wheel rolls. Each of those actors needs an
+  explicit matrix transform: one loaded without a transform chunk is drawn at its parent's origin.
   The OBJ header records the spec numbers it was built for: change a stem's size, wheels or axles and
   `vehicle_mesh` raises until the script is re-run. Every stem needs a `body_asset`: the old
   box-built bodies are gone, and `vehicle_mesh` refuses a stem without one. To rebuild (Blender 4.2+ or
