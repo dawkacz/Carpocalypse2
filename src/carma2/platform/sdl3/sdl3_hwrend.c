@@ -220,16 +220,41 @@ static int widescreen_enabled(void) {
     return enabled;
 }
 
-/* sdl3gpurend viewport, in window pixels with game-pixel -> window-pixel scales. The 2D layer (overlay,
- * text, HUD and every sub-scene) is always the 4:3 area centred in the window (pillar- or letterboxed),
- * matching SDL3GPUREND_LetterboxViewport; only the widescreen world pass (gGLWorldRendering, set by
- * PDSetWidescreenWorld) spans the full window width, which the widened camera aspect compensates for. */
-static void C2_HOOK_CDECL renderer_gpu_get_viewport(int* x, int* y, float* width_multiplier, float* height_multiplier) {
-    int w = 640, h = 480, vw, vh;
+/* Automatic render-target height cap for sdl3gpurend: Android renders at most 720 lines and upscales in the
+ * present blit (see C2RenderTargetSize); desktop keeps the window size. */
+#if defined(SDL_PLATFORM_ANDROID)
+#define RENDERER_AUTO_RENDER_MAX_HEIGHT C2_RENDER_SCALE_AUTO_MAX_HEIGHT
+#else
+#define RENDERER_AUTO_RENDER_MAX_HEIGHT 0
+#endif
+
+/* Size, in pixels, of sdl3gpurend's offscreen render target: the window's pixel size scaled by
+ * C2_RENDER_SCALE (or the automatic cap above). The driver sizes its colour/depth targets from this
+ * (get_window_size callback) and stretches the target over the whole swapchain image when it presents. */
+static void renderer_gpu_render_size(int* width, int* height) {
+    static int logged_w, logged_h;
+    int w = 640, h = 480;
 
     if (g_SDL_Window != NULL) {
         SDL_GetWindowSizeInPixels(g_SDL_Window, &w, &h);
     }
+    C2RenderTargetSize(w, h, SDL_getenv("C2_RENDER_SCALE"), RENDERER_AUTO_RENDER_MAX_HEIGHT, width, height);
+    if (*width != logged_w || *height != logged_h) {
+        /* Once per size change (start-up, rotation, window resize), not per frame. */
+        logged_w = *width;
+        logged_h = *height;
+        SDL_Log("sdl3gpurend: 3D render target %dx%d for a %dx%d window (C2_RENDER_SCALE)", *width, *height, w, h);
+    }
+}
+
+/* Viewport of the 4:3 UI area, or of the widescreen world pass, in a w x h pixel surface, with
+ * game-pixel -> surface-pixel scales. The 2D layer (overlay, text, HUD and every sub-scene) is always the
+ * 4:3 area centred in the surface (pillar- or letterboxed), matching SDL3GPUREND_LetterboxViewport; only
+ * the widescreen world pass (gGLWorldRendering, set by PDSetWidescreenWorld) spans the full width, which
+ * the widened camera aspect compensates for. */
+static void gpu_viewport_in(int w, int h, int* x, int* y, float* width_multiplier, float* height_multiplier) {
+    int vw, vh;
+
     if (gGLWorldRendering) {
         C2GLFitOutput(w, h, x, y, &vw, &vh);
     } else {
@@ -237,6 +262,15 @@ static void C2_HOOK_CDECL renderer_gpu_get_viewport(int* x, int* y, float* width
     }
     *width_multiplier = (float)vw / 640.f;
     *height_multiplier = (float)vh / 480.f;
+}
+
+/* sdl3gpurend viewport callback: in render-target pixels, because that is the surface the driver draws
+ * into (renderer_gpu_render_size). */
+static void C2_HOOK_CDECL renderer_gpu_get_viewport(int* x, int* y, float* width_multiplier, float* height_multiplier) {
+    int w, h;
+
+    renderer_gpu_render_size(&w, &h);
+    gpu_viewport_in(w, h, x, y, width_multiplier, height_multiplier);
 }
 
 float C2_HOOK_FASTCALL PDSetWidescreenWorld(int pOn) {
@@ -278,8 +312,9 @@ void carpocalypse2_WindowToGamePosition(float pWindow_x, float pWindow_y, int* p
         pWindow_y *= (float)pix_h / (float)win_h;
     }
     /* The 2D layer is the pillarboxed 4:3 area on both glrend and sdl3gpurend (the mouse is never read
-     * during the world pass, so this is the UI mapping). */
-    renderer_gpu_get_viewport(&x, &y, &rx, &ry);
+     * during the world pass, so this is the UI mapping). Window pixels, not the (possibly smaller)
+     * sdl3gpurend render target: the pointer is in window space. */
+    gpu_viewport_in(pix_w, pix_h, &x, &y, &rx, &ry);
     *pGame_x = (int)SDL_floorf((pWindow_x - (float)x) / (rx > 0.f ? rx : 1.f));
     *pGame_y = (int)SDL_floorf((pWindow_y - (float)y) / (ry > 0.f ? ry : 1.f));
 }
@@ -356,13 +391,11 @@ static void C2_HOOK_CDECL renderer_gpu_swap_buffers(br_pixelmap* pm) {
     renderer_frame_limit();
 }
 
+/* The driver's "window size" is its render-target size: it creates (and on a change re-creates) the
+ * offscreen colour and depth targets at this size and blits them onto the swapchain. Pixels, scaled by
+ * C2_RENDER_SCALE: see renderer_gpu_render_size. */
 static void C2_HOOK_CDECL renderer_gpu_get_window_size(int* width, int* height) {
-    if (g_SDL_Window != NULL) {
-        SDL_GetWindowSize(g_SDL_Window, width, height);
-    } else {
-        *width = 640;
-        *height = 480;
-    }
+    renderer_gpu_render_size(width, height);
 }
 
 static void* C2_HOOK_CDECL renderer_gpu_get_window(void) {

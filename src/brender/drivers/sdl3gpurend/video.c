@@ -1271,7 +1271,10 @@ int SDL3GPUREND_Present(HVIDEO hVideo) {
     }
 
     /* 2. Blit the offscreen frame into the swapchain and submit the main
-     * command buffer. */
+     * command buffer. The offscreen target is sized by the get_window_size
+     * callback and may be smaller than the swapchain (the SDL3 platform's
+     * C2_RENDER_SCALE, capped to 720 lines on Android): the linear-filtered
+     * blit stretches it over the whole swapchain image. */
     SDL_GPUTexture* swapchainTexture = NULL;
     Uint32 sw = 0, sh = 0;
     int acq = SDL3_AcquireGPUSwapchainTexture(hVideo->commandBuffer, hVideo->window, &swapchainTexture, &sw, &sh);
