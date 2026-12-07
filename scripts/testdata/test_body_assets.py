@@ -623,6 +623,34 @@ class BodyTextureTests(unittest.TestCase):
                     path = os.path.join(tmp, "DATA", "CARS", stem, depth, stem + "BODY.PIX")
                     self.assertTrue(os.path.isfile(path), path)
 
+    def test_funk_swaps_tail_frames_for_brake_and_reverse(self):
+        """#86: car_text FUNK section selects TAIL frames via texturebits BV."""
+        import re
+        import tempfile
+        from datatree import DataTree
+        from vehicles.carfile import car_text, gen_car
+        from vehicles.textures import TAIL_FRAME_SUFFIXES, funk_lines, tail_map_name, vehicle_paint_materials
+
+        spec = DESIGN_SPECS[0]
+        lines = [re.split(r"\s*//", ln)[0].strip() for ln in funk_lines(spec)]
+        self.assertEqual(lines[0], spec["name"] + "TAIL.MAT")
+        self.assertEqual(lines[1:8], [
+            "constant", "none", "none", "frames", "approximate", "texturebits", "BV"])
+        self.assertEqual(int(lines[8]), len(TAIL_FRAME_SUFFIXES))
+        self.assertEqual(lines[9:], [tail_map_name(spec, f) for f in TAIL_FRAME_SUFFIXES])
+        mats = {m["name"]: m for m in vehicle_paint_materials(spec)}
+        self.assertEqual(mats[spec["name"] + "TAIL.MAT"]["colour_map"], tail_map_name(spec, "OFF"))
+        text = car_text(spec)
+        a, b = text.index("START OF FUNK"), text.index("END OF FUNK")
+        self.assertGreater(b - a, 2)
+        self.assertIn(tail_map_name(spec, "BRK"), text[a:b])
+        with tempfile.TemporaryDirectory() as tmp:
+            gen_car(DataTree(tmp))
+            for frame in TAIL_FRAME_SUFFIXES:
+                path = os.path.join(tmp, "DATA", "CARS", spec["name"], "PIX16",
+                                    tail_map_name(spec, frame) + ".PIX")
+                self.assertTrue(os.path.isfile(path), path)
+
 
 class SmoothingTests(unittest.TestCase):
     def test_bodies_keep_creases(self):
