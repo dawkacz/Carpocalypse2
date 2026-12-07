@@ -76,7 +76,7 @@ a libs-only APK.
 
 4. Relaunch. Menus map touch onto the existing mouse/click path (tap to
    activate, drag for sliders). During a race, on-screen virtual pads
-   (steer, accel, brake, reverse, repair, reset/recover, camera, pause)
+   (steer, accel, brake/reverse, handbrake, repair, reset/recover, camera, pause)
    map to the same `KEYMAP_*.TXT` slots a keyboard uses — SDL3 platform
    glue only. Hitboxes follow the 4:3 overlay (pillarboxed under
    widescreen). Disable with `C2_TOUCH_CONTROLS=0`. The app launches

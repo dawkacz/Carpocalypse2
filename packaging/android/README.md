@@ -105,14 +105,14 @@ unreliable on real ES 3.0 contexts).
    (some Android 11+ devices block this path; retail importer is planned).
 6. Relaunch: menus map touch onto the mouse/click path (tap to activate,
    drag for sliders). During a race, on-screen virtual pads (SDL3 glue under
-   `platform/sdl3/`) map steer/accel/brake/reverse/repair/reset (recover)
+   `platform/sdl3/`) map steer/accel/brake/handbrake/repair/reset (recover)
    plus camera/pause onto `KEYMAP_*.TXT` slots. With the default SDL3 GPU
    renderer the pads sit at the physical screen edges (steering at the left
-   edge, gas/brake/reverse at the right, pause/repair/reset and camera in the
+   edge, gas/brake/handbrake at the right, pause/repair/reset and camera in the
    top corners), drawn over the whole window as screen sprites, and hit-test
-   in window space. The reverse (R) pad is DEC without handbrake — hold it
-   from a stop to engage R and keep holding to drive backward; while it is
-   held, brake/accel fingers are ignored so a fat thumb cannot cancel reverse.
+   in window space. The pads work like the keyboard: the down-arrow pad is
+   Down (brake; hold it at a stop to engage R and drive backward) and the H
+   pad is Space (handbrake).
    `C2_TOUCH_EDGE=0`, `C2_RENDERER=gl` and the software renderer keep them
    inside the 4:3 HUD rect, hit-testing the drawn 4:3 overlay circles (not
    raw window coords under `C2_WIDESCREEN`). Centre taps still drive the
@@ -141,7 +141,7 @@ unreliable on real ES 3.0 contexts).
 
 | Layer | Command | What it covers |
 |-------|---------|----------------|
-| C unit (ctest) | `c2_controls_tests` | Race pad hit regions / KEYMAP codes (incl. reverse always-DEC + brake exclusivity, repair/reset, widescreen UI hit mapping), menu pointer policy, APK manifest line parsing (`sdl3_touch_layout.h`, `sdl3_android_data_layout.h`) |
+| C unit (ctest) | `c2_controls_tests` | Race pad hit regions / KEYMAP codes (incl. brake = DEC only, handbrake pad = HANDBRAKE only, repair/reset, widescreen UI hit mapping), menu pointer policy, APK manifest line parsing (`sdl3_touch_layout.h`, `sdl3_android_data_layout.h`) |
 | Python (ctest) | `android_apk_assets_tests` | LOADSCRN under every graf tree, manifest DATA/-only paths, host extract simulation (stage → `DATA/`, no overwrite) |
 | Host packaging | `packaging/android/host-assets-smoke.sh` | Full `prepare-android-assets.sh` (~tens of seconds) + LOADSCRN in manifest + extract simulation |
 | Device / emulator | `packaging/android/sideload-smoke.sh --apk path/to.apk` | `adb install`, launch, best-effort `DATA/` + LOADSCRN + logcat probe |
