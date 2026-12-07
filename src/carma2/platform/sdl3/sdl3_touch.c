@@ -13,7 +13,7 @@
  * Virtual on-screen controls for touch devices.
  *
  * Race: fingers on the edge pads press the same gKey_array slots that
- * KEYMAP_*.TXT assigns to steer / accel / brake / reverse / repair / reset
+ * KEYMAP_*.TXT assigns to steer / accel / brake / handbrake / repair / reset
  * (recover) / camera / pause. PDSetKeyArray merges the virtual presses after
  * reading the real keyboard.
  *
@@ -57,7 +57,7 @@ static int gTouch_left;
 static int gTouch_right;
 static int gTouch_accel;
 static int gTouch_brake;
-static int gTouch_reverse;
+static int gTouch_handbrake;
 static int gTouch_camera;
 static int gTouch_pause;
 static int gTouch_repair;
@@ -100,7 +100,7 @@ void SDL3TouchInit(void) {
     C2TouchDefaultLayout(&gTouch_layout);
     memset(gTouch_fingers, 0, sizeof(gTouch_fingers));
     gTouch_left = gTouch_right = gTouch_accel = gTouch_brake = 0;
-    gTouch_reverse = gTouch_camera = gTouch_pause = 0;
+    gTouch_handbrake = gTouch_camera = gTouch_pause = 0;
     gTouch_repair = gTouch_reset = 0;
     gTouch_steer_nx = gTouch_steer_ny = 0.f;
     gTouch_steer_active = 0;
@@ -186,7 +186,7 @@ static void touch_recompute_state(void) {
     int i;
 
     gTouch_left = gTouch_right = gTouch_accel = gTouch_brake = 0;
-    gTouch_reverse = gTouch_camera = gTouch_pause = 0;
+    gTouch_handbrake = gTouch_camera = gTouch_pause = 0;
     gTouch_repair = gTouch_reset = 0;
     gTouch_steer_nx = gTouch_steer_ny = 0.f;
     gTouch_steer_active = 0;
@@ -228,8 +228,8 @@ static void touch_recompute_state(void) {
         case kC2_touch_pad_brake:
             gTouch_brake = 1;
             break;
-        case kC2_touch_pad_reverse:
-            gTouch_reverse = 1;
+        case kC2_touch_pad_handbrake:
+            gTouch_handbrake = 1;
             break;
         case kC2_touch_pad_camera:
             gTouch_camera = 1;
@@ -391,7 +391,6 @@ static void touch_press_codes(int* pKeys, int pMark, const int* codes, int n) {
 void SDL3TouchApplyKeys(int* pKeys, int pMark) {
     int codes[8];
     int n;
-    int gear;
     int accel = gTouch_accel;
     int brake = gTouch_brake;
 
@@ -402,14 +401,6 @@ void SDL3TouchApplyKeys(int* pKeys, int pMark) {
     if (!gProgram_state.racing) {
         return;
     }
-
-    /*
-     * Reverse owns the right-side pedal while held: a second finger (or fat
-     * thumb) on brake/accel must not inject handbrake + DEC/ACCEL that fight
-     * the R engage / CalcEngineForce reverse-throttle remap. Steering still
-     * combines freely with reverse for multi-touch cornering in R.
-     */
-    (void)C2TouchDrivePadsExclusive(gTouch_reverse, &accel, &brake);
 
     if (gTouch_left) {
         touch_press_code(pKeys, pMark, gKey_mapping[C2_TOUCH_SLOT_LEFT]);
@@ -427,14 +418,9 @@ void SDL3TouchApplyKeys(int* pKeys, int pMark) {
         C2TouchCodesForPad(kC2_touch_pad_brake, gKey_mapping, 77, codes, &n);
         touch_press_codes(pKeys, pMark, codes, n);
     }
-    if (gTouch_reverse) {
-        /*
-         * Always DEC (no handbrake). CalcEngineForce swaps that into throttle
-         * every frame while gear < 0; ACCEL-while-R was the #79/#95 bug.
-         */
-        gear = gProgram_state.current_car.gear;
+    if (gTouch_handbrake) {
         n = (int)(sizeof(codes) / sizeof(codes[0]));
-        C2TouchReverseDriveCodes(gear, gKey_mapping, 77, codes, &n);
+        C2TouchCodesForPad(kC2_touch_pad_handbrake, gKey_mapping, 77, codes, &n);
         touch_press_codes(pKeys, pMark, codes, n);
     }
     if (gTouch_camera) {
@@ -474,7 +460,7 @@ typedef enum tC2_touch_icon {
     kC2_touch_icon_none = 0,
     kC2_touch_icon_accel,   /* up arrow — go */
     kC2_touch_icon_brake,   /* down arrow — stop */
-    kC2_touch_icon_reverse, /* bold R — reverse gear */
+    kC2_touch_icon_handbrake, /* bold H — handbrake (keyboard Space) */
     kC2_touch_icon_repair,  /* wrench */
     kC2_touch_icon_reset,   /* circular recover arrow */
     kC2_touch_icon_camera,  /* camera body + lens */
@@ -578,8 +564,8 @@ static const unsigned short gTouch_icon_accel[C2_TOUCH_ICON_SIZE] = {
 static const unsigned short gTouch_icon_brake[C2_TOUCH_ICON_SIZE] = {
     0x000, 0x038, 0x038, 0x038, 0x038, 0x0fe, 0x07c, 0x038, 0x010
 };
-static const unsigned short gTouch_icon_reverse[C2_TOUCH_ICON_SIZE] = {
-    0x0f8, 0x08c, 0x086, 0x08c, 0x0f8, 0x098, 0x08c, 0x086, 0x000
+static const unsigned short gTouch_icon_handbrake[C2_TOUCH_ICON_SIZE] = {
+    0x084, 0x084, 0x084, 0x084, 0x0fc, 0x084, 0x084, 0x084, 0x000
 };
 static const unsigned short gTouch_icon_repair[C2_TOUCH_ICON_SIZE] = {
     0x0c0, 0x0a0, 0x090, 0x08e, 0x049, 0x02a, 0x01c, 0x008, 0x000
@@ -603,8 +589,8 @@ static const unsigned short* touch_icon_bits(tC2_touch_icon icon) {
         return gTouch_icon_accel;
     case kC2_touch_icon_brake:
         return gTouch_icon_brake;
-    case kC2_touch_icon_reverse:
-        return gTouch_icon_reverse;
+    case kC2_touch_icon_handbrake:
+        return gTouch_icon_handbrake;
     case kC2_touch_icon_repair:
         return gTouch_icon_repair;
     case kC2_touch_icon_reset:
@@ -851,8 +837,8 @@ static void touch_draw_edge(void) {
         gTouch_edge_layout.accel_cx, gTouch_edge_layout.accel_cy, gTouch_edge_layout.accel_r);
     C2_TOUCH_QUEUE_PAD(kC2_touch_icon_brake, gTouch_brake,
         gTouch_edge_layout.brake_cx, gTouch_edge_layout.brake_cy, gTouch_edge_layout.brake_r);
-    C2_TOUCH_QUEUE_PAD(kC2_touch_icon_reverse, gTouch_reverse,
-        gTouch_edge_layout.reverse_cx, gTouch_edge_layout.reverse_cy, gTouch_edge_layout.reverse_r);
+    C2_TOUCH_QUEUE_PAD(kC2_touch_icon_handbrake, gTouch_handbrake,
+        gTouch_edge_layout.handbrake_cx, gTouch_edge_layout.handbrake_cy, gTouch_edge_layout.handbrake_r);
     C2_TOUCH_QUEUE_PAD(kC2_touch_icon_camera, gTouch_camera,
         gTouch_edge_layout.camera_cx, gTouch_edge_layout.camera_cy, gTouch_edge_layout.camera_r);
     C2_TOUCH_QUEUE_PAD(kC2_touch_icon_pause, gTouch_pause,
@@ -938,8 +924,8 @@ void SDL3TouchDrawOverlay(br_pixelmap* back_screen) {
         gTouch_layout.accel_r), gTouch_accel, rim, fill, ink, kC2_touch_icon_accel);
     touch_draw_pad(back_screen, C2_TOUCH_PX(gTouch_layout.brake_cx, gTouch_layout.brake_cy,
         gTouch_layout.brake_r), gTouch_brake, rim, fill, ink, kC2_touch_icon_brake);
-    touch_draw_pad(back_screen, C2_TOUCH_PX(gTouch_layout.reverse_cx, gTouch_layout.reverse_cy,
-        gTouch_layout.reverse_r), gTouch_reverse, rim, fill, ink, kC2_touch_icon_reverse);
+    touch_draw_pad(back_screen, C2_TOUCH_PX(gTouch_layout.handbrake_cx, gTouch_layout.handbrake_cy,
+        gTouch_layout.handbrake_r), gTouch_handbrake, rim, fill, ink, kC2_touch_icon_handbrake);
     touch_draw_pad(back_screen, C2_TOUCH_PX(gTouch_layout.camera_cx, gTouch_layout.camera_cy,
         gTouch_layout.camera_r), gTouch_camera, rim, fill, ink, kC2_touch_icon_camera);
     touch_draw_pad(back_screen, C2_TOUCH_PX(gTouch_layout.pause_cx, gTouch_layout.pause_cy,

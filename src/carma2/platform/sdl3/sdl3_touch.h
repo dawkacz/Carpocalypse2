@@ -10,7 +10,7 @@
  * Android (and optional desktop) virtual/touch controls.
  *
  * Platform glue only:
- * - Race pads (steer / accel / brake / reverse / repair / reset / camera /
+ * - Race pads (steer / accel / brake / handbrake / repair / reset / camera /
  *   pause) map onto the same KEYMAP_*.TXT / keyboard slots that
  *   PollCarControls / CheckToggles / KeyIsDown already use.
  * - Hit-testing uses the 4:3 UI rect (pillarboxed under C2_WIDESCREEN) so

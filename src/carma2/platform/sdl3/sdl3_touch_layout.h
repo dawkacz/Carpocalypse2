@@ -45,7 +45,7 @@ typedef enum tC2_touch_pad {
     kC2_touch_pad_brake,
     kC2_touch_pad_camera,
     kC2_touch_pad_pause,
-    kC2_touch_pad_reverse,
+    kC2_touch_pad_handbrake,
     kC2_touch_pad_repair,
     kC2_touch_pad_reset,
     /* Finger driving the front-end mouse path (not a race pad). */
@@ -56,7 +56,7 @@ typedef struct tC2_touch_layout {
     float steer_cx, steer_cy, steer_r;
     float accel_cx, accel_cy, accel_r;
     float brake_cx, brake_cy, brake_r;
-    float reverse_cx, reverse_cy, reverse_r;
+    float handbrake_cx, handbrake_cy, handbrake_r;
     float camera_cx, camera_cy, camera_r;
     float pause_cx, pause_cy, pause_r;
     float repair_cx, repair_cy, repair_r;
@@ -78,13 +78,13 @@ static inline void C2TouchDefaultLayout(tC2_touch_layout* out) {
     out->brake_cy = 0.80f;
     out->brake_r = 0.09f;
     /*
-     * Left of the brake stack (same size as brake): DEC without handbrake.
-     * Kept clear of the brake disc so a right-thumb reverse press is not
-     * stolen by the neighbouring hard-stop pad (see C2TouchCodesForPad).
+     * Left of the brake stack (same size as brake): the handbrake (Space).
+     * Kept clear of the brake disc so a right-thumb handbrake press does not
+     * also press brake/reverse (see C2TouchCodesForPad).
      */
-    out->reverse_cx = 0.66f;
-    out->reverse_cy = 0.80f;
-    out->reverse_r = 0.09f;
+    out->handbrake_cx = 0.66f;
+    out->handbrake_cy = 0.80f;
+    out->handbrake_r = 0.09f;
     out->camera_cx = 0.92f;
     out->camera_cy = 0.10f;
     out->camera_r = 0.055f;
@@ -116,7 +116,7 @@ static inline void C2TouchDefaultLayout(tC2_touch_layout* out) {
  */
 #define C2_TOUCH_EDGE_STEER 0.20f   /* r 0.14: 0.06 margin to the left edge */
 #define C2_TOUCH_EDGE_STACK 0.14f   /* accel / brake, r 0.09: 0.05 margin to the right edge */
-#define C2_TOUCH_EDGE_REVERSE 0.42f /* left of the brake: ~0.10 gap between the rims at r 0.09 */
+#define C2_TOUCH_EDGE_HANDBRAKE 0.42f /* left of the brake: ~0.10 gap between the rims at r 0.09 */
 #define C2_TOUCH_EDGE_PAUSE 0.08f
 #define C2_TOUCH_EDGE_REPAIR 0.20f
 #define C2_TOUCH_EDGE_RESET 0.32f
@@ -136,7 +136,7 @@ static inline void C2TouchEdgeLayout(tC2_touch_layout* out, int win_w, int win_h
     out->reset_cx = C2_TOUCH_EDGE_RESET * unit;
     out->accel_cx = 1.f - C2_TOUCH_EDGE_STACK * unit;
     out->brake_cx = 1.f - C2_TOUCH_EDGE_STACK * unit;
-    out->reverse_cx = 1.f - C2_TOUCH_EDGE_REVERSE * unit;
+    out->handbrake_cx = 1.f - C2_TOUCH_EDGE_HANDBRAKE * unit;
     out->camera_cx = 1.f - C2_TOUCH_EDGE_CAMERA * unit;
 }
 
@@ -186,8 +186,8 @@ static inline tC2_touch_pad C2TouchHitTestDrawn(const tC2_touch_layout* layout, 
 
     C2_TOUCH_HIT_PAD(kC2_touch_pad_steer, layout->steer_cx, layout->steer_cy, layout->steer_r);
     C2_TOUCH_HIT_PAD(kC2_touch_pad_accel, layout->accel_cx, layout->accel_cy, layout->accel_r);
-    /* Reverse before brake: fat-thumb presses toward R must not latch the hard stop. */
-    C2_TOUCH_HIT_PAD(kC2_touch_pad_reverse, layout->reverse_cx, layout->reverse_cy, layout->reverse_r);
+    /* Handbrake before brake: a fat-thumb press between them latches the handbrake, not DEC. */
+    C2_TOUCH_HIT_PAD(kC2_touch_pad_handbrake, layout->handbrake_cx, layout->handbrake_cy, layout->handbrake_r);
     C2_TOUCH_HIT_PAD(kC2_touch_pad_brake, layout->brake_cx, layout->brake_cy, layout->brake_r);
     C2_TOUCH_HIT_PAD(kC2_touch_pad_camera, layout->camera_cx, layout->camera_cy, layout->camera_r);
     C2_TOUCH_HIT_PAD(kC2_touch_pad_pause, layout->pause_cx, layout->pause_cy, layout->pause_r);
@@ -244,12 +244,10 @@ static inline void C2TouchSteerFromOffset(float dx, float dy, float radius, floa
  * gKey_mapping table. Writes up to *inout_count codes into out_codes.
  *
  * Invariants:
- * - brake presses both DEC and HANDBRAKE (hard stop);
- * - reverse presses DEC only (no handbrake) so N→backwards→R and the low-speed
- *   gear-sign flip can engage R. Keep DEC while already in R as well:
- *   PollCarControls clears keys.backwards every poll, then CalcEngineForce
- *   swaps acc↔dec while gear < 0 — so ACCEL-while-R becomes DEC-after-swap
- *   and can flip back to forward at low speed (see C2TouchReverseDriveCodes);
+ * - brake presses DEC only, like keyboard Down: it brakes while moving and,
+ *   held at a standstill, CalcEngineForce drops into R. HANDBRAKE must stay
+ *   up for that: the N->R engage requires !keys.brake (the handbrake key);
+ * - handbrake presses HANDBRAKE only, like keyboard Space;
  * - repair / reset map to KEYMAP repair (45) and recover (60);
  * - pause presses the pause slot plus Escape (63) for PDKeyDown(63) menu cancel.
  */
@@ -290,11 +288,9 @@ static inline void C2TouchCodesForPad(tC2_touch_pad pad, const int* key_mapping,
         break;
     case kC2_touch_pad_brake:
         C2_TOUCH_PUSH_SLOT(C2_TOUCH_SLOT_DEC);
-        C2_TOUCH_PUSH_SLOT(C2_TOUCH_SLOT_HANDBRAKE);
         break;
-    case kC2_touch_pad_reverse:
-        /* DEC without handbrake: CalcEngineForce can flip 1↔R or set backwards in N. */
-        C2_TOUCH_PUSH_SLOT(C2_TOUCH_SLOT_DEC);
+    case kC2_touch_pad_handbrake:
+        C2_TOUCH_PUSH_SLOT(C2_TOUCH_SLOT_HANDBRAKE);
         break;
     case kC2_touch_pad_camera:
         C2_TOUCH_PUSH_SLOT(C2_TOUCH_SLOT_CAMERA);
@@ -316,37 +312,6 @@ static inline void C2TouchCodesForPad(tC2_touch_pad pad, const int* key_mapping,
     }
 #undef C2_TOUCH_PUSH_SLOT
     *inout_count = n;
-}
-
-/*
- * KEYMAP codes for a held reverse pad. Always DEC (no handbrake), for every
- * gear — including gear < 0. CalcEngineForce remaps that DEC into throttle
- * while the car is in R; injecting ACCEL instead is what made reverse fight
- * itself after #79. The gear argument is kept for call-site compatibility.
- */
-static inline void C2TouchReverseDriveCodes(int gear, const int* key_mapping, int mapping_count,
-    int* out_codes, int* inout_count) {
-    (void)gear;
-    C2TouchCodesForPad(kC2_touch_pad_reverse, key_mapping, mapping_count, out_codes, inout_count);
-}
-
-/*
- * When several right-side drive pads are held at once (fat thumb / multi-touch),
- * reverse owns the pedal: suppress accel and brake so handbrake + DEC do not
- * cancel the R engage / reverse throttle path. Steer and the top-row toggles
- * are unaffected. Returns non-zero when reverse is the active drive pad.
- */
-static inline int C2TouchDrivePadsExclusive(int reverse_held, int* inout_accel, int* inout_brake) {
-    if (!reverse_held) {
-        return 0;
-    }
-    if (inout_accel != 0) {
-        *inout_accel = 0;
-    }
-    if (inout_brake != 0) {
-        *inout_brake = 0;
-    }
-    return 1;
 }
 
 /*
