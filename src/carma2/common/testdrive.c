@@ -4,7 +4,9 @@
  */
 #include "testdrive.h"
 
+#include "camera.h"
 #include "globvars.h"
+#include "graphics.h"
 #include "utility.h"
 
 #include <math.h>
@@ -40,6 +42,16 @@
 #define TD_CIRCLE_TIME_S 35.f
 /* Throttle gain on the speed error, pedal fraction per m/s. */
 #define TD_CIRCLE_SPEED_GAIN 0.5f
+/* Crash / ram: hit a wall or opponent hard enough to exercise damage programs.
+ * Crash ends once any damage unit rises, or after a sharp speed loss following
+ * a run-up; ram also accepts a lateral clip against the neighbour car. */
+#define TD_CRASH_MAX_TIME_S 10.f
+#define TD_CRASH_MIN_SPEED_MS 8.f
+#define TD_CRASH_HIT_SPEED_MS 2.f
+#define TD_CRASH_POST_HIT_S 1.5f
+/* Bumps: cruise the verge long enough for the springs to cycle on the ripple. */
+#define TD_BUMPS_MAX_TIME_S 8.f
+#define TD_BUMPS_TARGET_MS 12.f
 /* Wait this long after the race clock starts, so the car has settled on its
  * suspension before the first input. */
 #define TD_SETTLE_S 0.5f
@@ -50,7 +62,10 @@
 typedef enum {
     kTD_none,
     kTD_launch,
-    kTD_circle
+    kTD_circle,
+    kTD_crash,
+    kTD_ram,
+    kTD_bumps
 } tTD_manoeuvre;
 
 typedef enum {
@@ -71,6 +86,11 @@ static struct {
     float heading0;
     br_vector3 pos0;
     br_vector3 centre; /* circle manoeuvre: centre of the full-lock circle (model units) */
+    int damage0[12];
+    int had_speed;
+    int hit_seen;
+    tU32 hit_time;
+    int camera_forced;
 } gTD;
 
 float C2_HOOK_FASTCALL TestDrive_WrapAngle(float pAngle) {
@@ -124,6 +144,70 @@ static float TD_Heading(const tCar_spec* pCar) {
     return atan2f(m->m[2][0], m->m[2][2]);
 }
 
+static const char* TD_ManoeuvreName(tTD_manoeuvre pManoeuvre) {
+    switch (pManoeuvre) {
+    case kTD_launch:
+        return "launch";
+    case kTD_circle:
+        return "circle";
+    case kTD_crash:
+        return "crash";
+    case kTD_ram:
+        return "ram";
+    case kTD_bumps:
+        return "bumps";
+    default:
+        return "none";
+    }
+}
+
+static int TD_DamageSum(const tCar_spec* pCar) {
+    int i;
+    int sum;
+
+    sum = 0;
+    for (i = 0; i < 12; i++) {
+        sum += pCar->damage_units[i].damage_level;
+    }
+    return sum;
+}
+
+static void TD_SnapshotDamage(const tCar_spec* pCar) {
+    int i;
+
+    for (i = 0; i < 12; i++) {
+        gTD.damage0[i] = pCar->damage_units[i].damage_level;
+    }
+}
+
+static int TD_DamageRose(const tCar_spec* pCar) {
+    int i;
+
+    for (i = 0; i < 12; i++) {
+        if (pCar->damage_units[i].damage_level > gTD.damage0[i]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void TD_ForceInternalCamera(void) {
+    const char* s;
+
+    if (gTD.camera_forced) {
+        return;
+    }
+    s = getenv("C2_CAMERA");
+    if (s == NULL || strcmp(s, "internal") != 0) {
+        return;
+    }
+    /* Internal is allowed in gameplay (gCamera_type_allowed_gameplay[8]);
+     * SetCameraType also rematerialises the car for the car-mounted view. */
+    SetCameraType(kActionReplayCameraMode_Internal);
+    gCamera_type = kActionReplayCameraMode_Internal;
+    gTD.camera_forced = 1;
+}
+
 static void TD_Init(void) {
     const char* s;
 
@@ -135,16 +219,29 @@ static void TD_Init(void) {
             gTD.manoeuvre = kTD_launch;
         } else if (strcmp(s, "circle") == 0) {
             gTD.manoeuvre = kTD_circle;
+        } else if (strcmp(s, "crash") == 0 || strcmp(s, "wall") == 0) {
+            gTD.manoeuvre = kTD_crash;
+        } else if (strcmp(s, "ram") == 0) {
+            gTD.manoeuvre = kTD_ram;
+        } else if (strcmp(s, "bumps") == 0) {
+            gTD.manoeuvre = kTD_bumps;
         }
     }
     s = getenv("C2_TELEMETRY");
     if (s != NULL && s[0] != '\0') {
         gTD.log = fopen(s, "w");
         if (gTD.log != NULL) {
-            fprintf(gTD.log, "# manoeuvre=%s\n", gTD.manoeuvre == kTD_launch ? "launch" : gTD.manoeuvre == kTD_circle ? "circle" : "none");
+            fprintf(gTD.log, "# manoeuvre=%s\n", TD_ManoeuvreName(gTD.manoeuvre));
             fprintf(gTD.log, "t,phase,throttle,steer,gear,revs,target_revs,v_fwd,v_lat,yaw_rate,heading,"
                              "dist,x,z,acc_force,max_force_rear,max_force_front,mass,wheel_slip,wheels_on_ground,"
-                             "curvature,maxcurve,traction_control,brake_force\n");
+                             "curvature,maxcurve,traction_control,brake_force,"
+                             "dmg_engine,dmg_transmission,dmg_driver,dmg_steering,"
+                             "dmg_lf_brake,dmg_rf_brake,dmg_lr_brake,dmg_rr_brake,"
+                             "dmg_lf_wheel,dmg_rf_wheel,dmg_lr_wheel,dmg_rr_wheel,"
+                             "dmg_sum,last_impact,oldd0,oldd1,oldd2,oldd3,"
+                             "susp_h_f,susp_h_r,ride_height,"
+                             "cam_bump_x,cam_bump_y,cam_bump_z,cam_cock_x,cam_cock_y,cam_cock_z,"
+                             "cam_world_x,cam_world_y,cam_world_z,camera_mode\n");
         }
     }
     gTD.phase = kTD_phase_waiting;
@@ -166,6 +263,7 @@ void C2_HOOK_FASTCALL TestDrive_Poll(tCar_spec* pCar, tCar_controls* pKeys, tJoy
     float throttle;
     float steer;
     const br_matrix34* m;
+    int i;
 
     (void)pTime_difference;
     if (!gTD.initialised) {
@@ -190,12 +288,17 @@ void C2_HOOK_FASTCALL TestDrive_Poll(tCar_spec* pCar, tCar_controls* pKeys, tJoy
     if (gTD.phase == kTD_phase_waiting && !gWait_for_it && gCountdown == 0) {
         TD_SetPhase(kTD_phase_settle, now);
         gTD.start = now;
+        TD_ForceInternalCamera();
     }
     if (gTD.phase == kTD_phase_settle && now - gTD.phase_start >= (tU32)(TD_SETTLE_S * 1000.f)) {
         gTD.heading0 = heading;
         gTD.pos0.v[0] = m->m[3][0];
         gTD.pos0.v[1] = m->m[3][1];
         gTD.pos0.v[2] = m->m[3][2];
+        TD_SnapshotDamage(pCar);
+        gTD.had_speed = 0;
+        gTD.hit_seen = 0;
+        gTD.hit_time = 0;
         /* The car's +x axis (m[0]) points right, so the centre of a left
          * turn is the full-lock radius (1 / maxcurve metres) to -x. */
         if (pCar->maxcurve > 0.f) {
@@ -207,6 +310,7 @@ void C2_HOOK_FASTCALL TestDrive_Poll(tCar_spec* pCar, tCar_controls* pKeys, tJoy
         }
         TD_SetPhase(kTD_phase_accelerate, now);
         gTD.start = now;
+        TD_ForceInternalCamera();
     }
     t_phase = (now - gTD.phase_start) / 1000.f;
     dist = 0.f;
@@ -265,6 +369,47 @@ void C2_HOOK_FASTCALL TestDrive_Poll(tCar_spec* pCar, tCar_controls* pKeys, tJoy
                 pJoystick->acc = -1;
                 TD_SetPhase(kTD_phase_done, now);
             }
+        } else if (gTD.manoeuvre == kTD_crash || gTD.manoeuvre == kTD_ram) {
+            /* Full throttle holding the start heading. The playtest script aims
+             * the grid: crash at the cliff/pines, ram yaw-90° at the neighbour
+             * car one unit to -x. Car-car hits latch last_impact_location even
+             * when PercentageChance skips the damage units. */
+            throttle = 1.f;
+            pKeys->acc = 1;
+            curvature = TestDrive_HeadingHoldCurvature(TestDrive_WrapAngle(heading - gTD.heading0), yaw_rate, v_fwd, pCar->maxcurve);
+            if (v_fwd >= TD_CRASH_MIN_SPEED_MS) {
+                gTD.had_speed = 1;
+            }
+            if (!gTD.hit_seen
+                && (TD_DamageRose(pCar)
+                    || (gTD.had_speed && v_fwd <= TD_CRASH_HIT_SPEED_MS)
+                    || (gTD.manoeuvre == kTD_ram && pCar->last_impact_location != eImpact_unknown))) {
+                gTD.hit_seen = 1;
+                gTD.hit_time = now;
+            }
+            if (t_phase >= TD_CRASH_MAX_TIME_S
+                || (gTD.hit_seen && now - gTD.hit_time >= (tU32)(TD_CRASH_POST_HIT_S * 1000.f))) {
+                pKeys->acc = 0;
+                TD_SetPhase(kTD_phase_done, now);
+            }
+        } else if (gTD.manoeuvre == kTD_bumps) {
+            /* Hold the start heading on the verge; a modest speed keeps the
+             * wheels loaded so the grass ripple shows in oldd. */
+            float target = TD_BUMPS_TARGET_MS;
+
+            throttle = 0.35f + TD_CIRCLE_SPEED_GAIN * (target - v_fwd);
+            if (throttle < 0.f) {
+                throttle = 0.f;
+            }
+            if (throttle > 1.f) {
+                throttle = 1.f;
+            }
+            pJoystick->acc = (tS32)(throttle * TD_FULL_PEDAL);
+            curvature = TestDrive_HeadingHoldCurvature(TestDrive_WrapAngle(heading - gTD.heading0), yaw_rate, v_fwd, pCar->maxcurve);
+            if (t_phase >= TD_BUMPS_MAX_TIME_S) {
+                pJoystick->acc = -1;
+                TD_SetPhase(kTD_phase_done, now);
+            }
         }
         /* Analogue steering sets the curvature directly (ControlCar's
          * joystick path), so the command is exact every frame. */
@@ -279,12 +424,33 @@ void C2_HOOK_FASTCALL TestDrive_Poll(tCar_spec* pCar, tCar_controls* pKeys, tJoy
     }
 
     if (gTD.log != NULL && gTD.phase >= kTD_phase_settle) {
-        fprintf(gTD.log, "%.3f,%d,%.3f,%.3f,%d,%.1f,%.1f,%.3f,%.3f,%.4f,%.4f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.5f,%.5f,%d,%.3f\n",
+        float cam_x = 0.f;
+        float cam_y = 0.f;
+        float cam_z = 0.f;
+
+        if (gCamera != NULL) {
+            cam_x = gCamera->t.t.mat.m[3][0];
+            cam_y = gCamera->t.t.mat.m[3][1];
+            cam_z = gCamera->t.t.mat.m[3][2];
+        }
+        fprintf(gTD.log, "%.3f,%d,%.3f,%.3f,%d,%.1f,%.1f,%.3f,%.3f,%.4f,%.4f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.5f,%.5f,%d,%.3f",
             (now - gTD.start) / 1000.f, (int)gTD.phase, throttle, steer, pCar->gear, pCar->revs, pCar->target_revs,
             v_fwd, v_lat, yaw_rate, TestDrive_WrapAngle(heading - gTD.heading0), dist, m->m[3][0], m->m[3][2],
             pCar->acc_force, pCar->max_force_rear, pCar->max_force_front, pCar->collision_info->M,
             pCar->wheel_slip, pCar->number_of_wheels_on_ground, pCar->curvature, pCar->maxcurve,
             pCar->traction_control, pCar->brake_force);
+        for (i = 0; i < 12; i++) {
+            fprintf(gTD.log, ",%d", pCar->damage_units[i].damage_level);
+        }
+        fprintf(gTD.log, ",%d,%d,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%d\n",
+            TD_DamageSum(pCar),
+            (int)pCar->last_impact_location,
+            pCar->oldd[0], pCar->oldd[1], pCar->oldd[2], pCar->oldd[3],
+            pCar->susp_height[0], pCar->susp_height[1], pCar->ride_height,
+            pCar->camera_bumper_position.v[0], pCar->camera_bumper_position.v[1], pCar->camera_bumper_position.v[2],
+            pCar->camera_cockpit_position.v[0], pCar->camera_cockpit_position.v[1], pCar->camera_cockpit_position.v[2],
+            cam_x, cam_y, cam_z,
+            (int)gAction_replay_camera_mode);
         if (gTD.phase == kTD_phase_done) {
             fprintf(gTD.log, "# done\n");
             fclose(gTD.log);

@@ -437,6 +437,23 @@ machine otherwise idle while it tunes: a stalled frame spoils a trace, which the
 `--fresh` starts the power and the brakes from the model's guesses. The printed `a20-25` column compares the measured 20
 to 25 m/s acceleration with the power model, the check on the top speeds it prints.
 
+The damage/camera/suspension playtest (`tools/playtest_damage.py`, GitHub #94) uses the same autopilot
+with three more manoeuvres and the extra telemetry columns they need (per-system damage, suspension
+`oldd`, loaded bumper/cockpit offsets, live camera mode). `crash` aims the grid at the map cliff and
+accelerates into it; `ram` aims yaw 90° at the neighbour in the next grid slot; `bumps` cruises the
+rippled grass verge. Every run also sets `C2_CAMERA=internal` so the Action Replay car-mounted view is
+exercised without the replay UI (Action Replay images are not generated — see the smoke-test note above):
+
+```sh
+python3 scripts/testdata/tools/playtest_damage.py --game build/carpocalypse2
+```
+
+Player wall/car hits are `PercentageChance`-gated in `DamageCarInDirection`, so the tool repeats
+`crash`/`ram` several times and keeps the run with the most damage. Wall hits never latch
+`last_impact_location` (original behaviour: only car-car does); the report infers the side from which
+systems rose. Unit checks for its summaries live in `test_playtest_damage.py` (CTest
+`vehicle_playtest_damage_tests`).
+
 ## Test vehicles: menu art and crush
 
 What the generator produces for vehicles:

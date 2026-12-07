@@ -12,14 +12,28 @@
  *       launch  full throttle from the grid holding the start heading, then a
  *               full brake to a stop (straight-line power, traction, braking);
  *       circle  full left lock with the speed ramped up slowly until the car
- *               slides off its circle or spins (steady-state cornering grip).
+ *               slides off its circle or spins (steady-state cornering grip);
+ *       crash   full throttle into a solid wall (the playtest script aims the
+ *               grid at the map cliff). Ends after a hit registers damage or
+ *               the car loses most of its speed after having had some;
+ *       ram     full throttle holding heading (the playtest aims yaw at the
+ *               neighbour in the next grid slot; needs a race with opponents);
+ *       bumps   holds a heading while driving the rippled grass verge so the
+ *               springs cycle (suspension travel shows up in the oldd columns).
  *   C2_TELEMETRY=<file>       one CSV row per frame for the player's car (the
  *       file's header row names the columns; speeds in m/s, forces in CalcForce's
  *       tonne * m/s^2), then "# done" once the manoeuvre is over. Without
- *       C2_TESTDRIVE it logs whatever the human driver does.
+ *       C2_TESTDRIVE it logs whatever the human driver does. Damage unit levels
+ *       (engine..rr_wheel), suspension oldd/susp_height, last impact side, and
+ *       car-mounted camera offsets are always included so crash/bumps/camera
+ *       playtests are measurable.
+ *   C2_CAMERA=internal        forces the Action Replay internal (car-mounted)
+ *       camera once the race is live, so bumper/cockpit offsets are exercised
+ *       without needing the replay UI (replay screens are not in test data).
  *
- * scripts/testdata/tools/autotune_handling.py runs these manoeuvres on every
+ * scripts/testdata/tools/autotune_handling.py runs launch/circle on every
  * synthetic vehicle and tunes their mechanics from the log.
+ * scripts/testdata/tools/playtest_damage.py runs crash/ram/bumps (+ camera).
  */
 
 /* Overrides the player's controls for the manoeuvre named by C2_TESTDRIVE and
