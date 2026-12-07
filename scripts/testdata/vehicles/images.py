@@ -1,13 +1,23 @@
-"""Menu car pictures, portraits, and front-end placeholder art."""
+"""Menu car pictures, portraits, cockpit overlays, and grid art (#88)."""
 import carart
 import glyphs
 
 from track.write import rgb_tuple
 from vehicles.specs import OPPONENTS, PORTRAIT_COLOURS, VEHICLES
 
+# Shared cockpit overlay stem (forward / left / right) in each graf PIXELMAP.
+COCKPIT_VIEWS = ("COCKPITF", "COCKPITL", "COCKPITR")
+# Render hole inside the overlay (matches car_screen_text rectangles).
+COCKPIT_W, COCKPIT_H = 320, 200
+COCKPIT_RENDER = (40, 20, 280, 140)  # left, top, right, bottom inside the overlay
+
+
 class Canvas:
-    """A ``width`` x ``height`` RGB image built from simple shapes, for the
-    menu pictures. ``px`` is the row-major list of (r, g, b) tuples."""
+    """A ``width`` x ``height`` image built from simple shapes.
+
+    ``px`` is row-major (r, g, b) or (r, g, b, a) tuples; alpha is optional
+    and only set when the caller passes a 4-tuple colour.
+    """
 
     def __init__(self, width, height, colour):
         self.width, self.height = width, height
@@ -17,7 +27,8 @@ class Canvas:
         """Fill with a vertical gradient from colour ``top`` to ``bottom``."""
         for y in range(self.height):
             f = y / max(1, self.height - 1)
-            c = tuple(int(a + (b - a) * f) for a, b in zip(top, bottom))
+            n = min(len(top), len(bottom))
+            c = tuple(int(a + (b - a) * f) for a, b in zip(top[:n], bottom[:n]))
             self.px[y * self.width:(y + 1) * self.width] = [c] * self.width
 
     def rect(self, x0, y0, x1, y1, colour):
@@ -90,6 +101,97 @@ def portrait_pixels(colour):
     c.rect(20, 22, 44, 32, (28, 36, 56))                            # visor
     c.rect(20, 22, 44, 24, (120, 150, 190))
     return c.px
+
+
+def cockpit_pixels(view):
+    """RGBA cockpit overlay for ``view`` in ``COCKPIT_VIEWS``.
+
+    Opaque dash / pillars frame a transparent render hole
+    (``COCKPIT_RENDER``). Left/right views bias the pillars.
+    """
+    clear = (0, 0, 0, 0)
+    dash = (28, 32, 40, 255)
+    pillar = (18, 20, 26, 255)
+    c = Canvas(COCKPIT_W, COCKPIT_H, clear)
+    l, t, r, b = COCKPIT_RENDER
+    # A-pillars and roof band.
+    c.rect(0, 0, COCKPIT_W, t, pillar)
+    c.rect(0, b, COCKPIT_W, COCKPIT_H, dash)
+    left_w, right_w = 40, 40
+    if view == "COCKPITL":
+        left_w, right_w = 70, 24
+    elif view == "COCKPITR":
+        left_w, right_w = 24, 70
+    c.rect(0, 0, left_w, COCKPIT_H, pillar)
+    c.rect(COCKPIT_W - right_w, 0, COCKPIT_W, COCKPIT_H, pillar)
+    # Steering boss hint on the forward view only.
+    if view == "COCKPITF":
+        c.ellipse(COCKPIT_W // 2, COCKPIT_H - 28, 36, 18, (36, 40, 48, 255))
+        c.ellipse(COCKPIT_W // 2, COCKPIT_H - 28, 10, 10, (60, 64, 72, 255))
+    return c.px
+
+
+def grid_portrait_name(spec, which):
+    """Pixelmap id for one grid portrait: ``which`` is OPP, FRANK or ANNIE."""
+    return spec["name"] + which
+
+
+def grid_image_line(spec):
+    """Comma-separated grid image names for the car file (opponent, frank, annie)."""
+    return ",".join(grid_portrait_name(spec, w) for w in ("OPP", "FRANK", "ANNIE"))
+
+
+def reflective_material_name(spec):
+    """Material identifier named in the car file's reflective-screen line."""
+    return spec["name"] + "REFL.MAT"
+
+
+def reflective_map_name(spec):
+    """Colour-map identifier for the windscreen reflection."""
+    return spec["name"] + "REFL"
+
+
+def reflective_pixels(size=32):
+    """Soft sky-gradient tile used as the windscreen reflection map."""
+    out = []
+    for j in range(size):
+        v = j / max(1, size - 1)
+        for i in range(size):
+            u = i / max(1, size - 1)
+            # Pale sky with a brighter horizon band — original, not retail.
+            sky = (int(120 + 80 * (1.0 - v)), int(160 + 60 * (1.0 - v)), int(200 + 40 * (1.0 - v)))
+            if 0.45 < v < 0.55:
+                sky = tuple(min(255, c + 40) for c in sky)
+            # Soft vertical streak so the map reads when scrolled/reflected.
+            if abs(u - 0.5) < 0.04:
+                sky = tuple(min(255, c + 25) for c in sky)
+            out.append(sky)
+    return out
+
+
+def write_car_view_pixelmaps(t, spec):
+    """Grid portraits + windscreen reflection PIX under ``CARS/<name>/``."""
+    d = "CARS/" + spec["name"]
+    colours = {
+        "OPP": PORTRAIT_COLOURS[0],
+        "FRANK": (240, 200, 120),
+        "ANNIE": (220, 120, 180),
+    }
+    for which, colour in colours.items():
+        t.image(d, grid_portrait_name(spec, which), 64, 64,
+                rgb=portrait_pixels(colour), argb4444=True)
+    t.image(d, reflective_map_name(spec), 32, 32, rgb=reflective_pixels())
+
+
+def write_cockpit_pixelmaps(t):
+    """Shared cockpit overlays into every graf ``PIXELMAP`` tree."""
+    from vehicles.specs import GRAF_DIRS
+    for g in GRAF_DIRS:
+        pix = "%s/PIXELMAP" % g
+        for view in COCKPIT_VIEWS:
+            t.image(pix, view, COCKPIT_W, COCKPIT_H, rgb=cockpit_pixels(view), argb4444=True)
+
+
 def gen_car_images(t):
     """DATA/INTRFACE/CARIMAGE/<car stem>CI/: the pictures MenuSetCarImage and
     MenuSetDriverImage (interface.c) show on the main and change-car menus.
@@ -117,3 +219,4 @@ def gen_car_images(t):
         pack = "INTRFACE/CARIMAGE/%sCI" % car_file.rsplit(".", 1)[0]
         t.image(pack, "%s64.TIF" % abbrev, 64, 64, argb4444=True,
                 rgb=portrait_pixels(PORTRAIT_COLOURS[n % len(PORTRAIT_COLOURS)]))
+    write_cockpit_pixelmaps(t)
