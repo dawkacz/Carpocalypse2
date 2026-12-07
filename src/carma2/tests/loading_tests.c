@@ -498,6 +498,91 @@ static void test_portable_get_a_line_skips_comments(void) {
     UnmountMemoryFile(13);
 }
 
+static void test_portable_get_damage_program_conditions(void) {
+    /* Invariant: GetDamageProgram reads up to two x/y/z conditions per clause, then the effect list.
+     * With CARPOCALYPSE2_FIX_BUGS a lone condition (strtok returns NULL after the first test) must not
+     * crash; retail files pad with "// condition" so a non-axis word breaks the loop instead. */
+    tCar_spec car;
+    tDamage_clause* clause;
+    tU8 data[256];
+    FILE* f;
+    size_t len;
+
+#if defined(CARPOCALYPSE2_FIX_BUGS)
+    {
+        /* Single condition with nothing after it: the original dereferences NULL here (#90). */
+        static const char lone[] = "1\nz<0.3\n1\nengine,0.5\n";
+
+        memset(&car, 0, sizeof(car));
+        len = sizeof(lone) - 1;
+        memcpy(data, lone, len);
+        f = MountMemoryFile(15, data, len);
+        GetDamageProgram(f, &car, eImpact_front);
+        ExpectInt("lone clause count", car.damage_programs[eImpact_front].clause_count, 1);
+        clause = car.damage_programs[eImpact_front].clauses;
+        ExpectTrue("lone clauses allocated", clause != NULL);
+        if (clause != NULL) {
+            ExpectInt("lone condition count", clause->condition_count, 1);
+            ExpectInt("lone axis", clause->conditions[0].axis_comp, eAxis_z);
+            ExpectInt("lone operator", clause->conditions[0].condition_operator, eCondition_less_than);
+            ExpectNear("lone comparitor", clause->conditions[0].comparitor, 0.3, 1e-5);
+            ExpectInt("lone effect count", clause->effect_count, 1);
+            ExpectInt("lone effect type", clause->effects[0].type, eDamage_engine);
+            ExpectNear("lone weakness", clause->effects[0].weakness_factor, 0.5, 1e-5);
+            BrMemFree(clause);
+        }
+        UnmountMemoryFile(15);
+    }
+#endif
+    {
+        /* Retail-style padding: "//" is a delimiter run, "condition" stops the loop. */
+        static const char padded[] = "1\nz<0.3 // condition\n1\nengine,0.5\n";
+
+        memset(&car, 0, sizeof(car));
+        len = sizeof(padded) - 1;
+        memcpy(data, padded, len);
+        f = MountMemoryFile(15, data, len);
+        GetDamageProgram(f, &car, eImpact_front);
+        ExpectInt("padded clause count", car.damage_programs[eImpact_front].clause_count, 1);
+        clause = car.damage_programs[eImpact_front].clauses;
+        ExpectTrue("padded clauses allocated", clause != NULL);
+        if (clause != NULL) {
+            ExpectInt("padded condition count", clause->condition_count, 1);
+            ExpectInt("padded axis", clause->conditions[0].axis_comp, eAxis_z);
+            ExpectNear("padded comparitor", clause->conditions[0].comparitor, 0.3, 1e-5);
+            ExpectInt("padded effect type", clause->effects[0].type, eDamage_engine);
+            BrMemFree(clause);
+        }
+        UnmountMemoryFile(15);
+    }
+    {
+        /* Two conditions joined with &: both must be recorded. */
+        static const char two[] = "1\nz<0.3&y>0.1\n1\ntransmission,0.25\n";
+
+        memset(&car, 0, sizeof(car));
+        len = sizeof(two) - 1;
+        memcpy(data, two, len);
+        f = MountMemoryFile(15, data, len);
+        GetDamageProgram(f, &car, eImpact_back);
+        ExpectInt("two clause count", car.damage_programs[eImpact_back].clause_count, 1);
+        clause = car.damage_programs[eImpact_back].clauses;
+        ExpectTrue("two clauses allocated", clause != NULL);
+        if (clause != NULL) {
+            ExpectInt("two condition count", clause->condition_count, 2);
+            ExpectInt("two first axis", clause->conditions[0].axis_comp, eAxis_z);
+            ExpectInt("two first op", clause->conditions[0].condition_operator, eCondition_less_than);
+            ExpectNear("two first comparitor", clause->conditions[0].comparitor, 0.3, 1e-5);
+            ExpectInt("two second axis", clause->conditions[1].axis_comp, eAxis_y);
+            ExpectInt("two second op", clause->conditions[1].condition_operator, eCondition_greater_than);
+            ExpectNear("two second comparitor", clause->conditions[1].comparitor, 0.1, 1e-5);
+            ExpectInt("two effect type", clause->effects[0].type, eDamage_transmission);
+            ExpectNear("two weakness", clause->effects[0].weakness_factor, 0.25, 1e-5);
+            BrMemFree(clause);
+        }
+        UnmountMemoryFile(15);
+    }
+}
+
 static void test_portable_get_five_scalars_and_read_f32(void) {
     /* Invariant: GetFiveScalars reads the next accepted line as five numbers split on tabs, spaces, commas
      * and slashes; ReadF32 reads 4 raw bytes as a float. */
@@ -2034,6 +2119,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_tiff_stack_depth_two),
     C2_TEST(portable_pack_open_lookup_and_enumerate),
     C2_TEST(portable_get_a_line_skips_comments),
+    C2_TEST(portable_get_damage_program_conditions),
     C2_TEST(portable_get_five_scalars_and_read_f32),
     C2_TEST(portable_encode_file_round_trip),
     C2_TEST(portable_make_saved_game_fields),
