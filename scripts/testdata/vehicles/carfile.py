@@ -26,6 +26,7 @@ from vehicles.specs import (
     VEHICLES,
     game_spec,
 )
+from vehicles.lod import lod_and_shell_meshes, lod_car_text_lines
 from vehicles.textures import funk_lines, vehicle_paint_materials, write_vehicle_pixelmaps
 
 def damage_text():
@@ -105,7 +106,9 @@ def car_text(spec, body_spec=None):
     lines += damage_text()
     lines += [
         v("none,none,none", "grid images: opponent, frank, annie"),
-        v(0, "extra levels of detail"),
+    ]
+    lines += lod_car_text_lines(spec)
+    lines += [
         v(spec["name"] + ".WAM", "crush data file"),
         v("none", "reflective screen material"),
         v(len(steering), "number of steerable wheels"),
@@ -298,8 +301,12 @@ def gen_car(t):
         d = "CARS/" + n
         # Built in design units, written VEHICLE_SCALE times bigger about the
         # actor origin (on the ground), like the car file's box and wheels.
-        meshes = {k: m.scaled(VEHICLE_SCALE) for k, m in
-                  {n: vehicle_mesh(spec), **vehicle_parts(spec), **vehicle_wheels(spec)}.items()}
+        # LOD (``<name>.1``) and ``SHELL`` are extra models in the same DAT;
+        # they are not actor children (LinkCrushModel / shell_model look them
+        # up by identifier).
+        part_meshes = {n: vehicle_mesh(spec), **vehicle_parts(spec), **vehicle_wheels(spec)}
+        extra_meshes = lod_and_shell_meshes(spec)
+        meshes = {k: m.scaled(VEHICLE_SCALE) for k, m in {**part_meshes, **extra_meshes}.items()}
         game = game_spec(spec)
         # The visible model must stay inside the collision box (1 cm of design
         # slack for the headlight faces) and never below y = 0, where the car
@@ -316,9 +323,11 @@ def gen_car(t):
         write_vehicle_pixelmaps(t, spec)
         # Each part is a model actor named like its model: LinkCrushModel
         # pairs them by identifier, LinkCarCrushData pairs them with the
-        # .WAM entry of the same name.
+        # .WAM entry of the same name. Only the part hierarchy becomes
+        # children; LOD/SHELL stay as free models in the DAT.
+        actor_meshes = {k: meshes[k] for k in part_meshes}
         t.binary("%s/%s.ACT" % (d, n), brfile.actor_file(dict(
-            name=n, model=n, children=car_actor_children(spec, meshes))))
+            name=n, model=n, children=car_actor_children(spec, actor_meshes))))
         t.text("%s/%s.WAM" % (d, n), crush_text(spec))
         t.text("%s/%s.TXT" % (d, n), car_text(spec))
         for g in GRAF_DIRS:
