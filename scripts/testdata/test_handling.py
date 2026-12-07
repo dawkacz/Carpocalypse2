@@ -267,14 +267,34 @@ class MetricTests(unittest.TestCase):
         self.assertAlmostEqual(m["spin"], 1.0 / 7.0, delta=0.01)
 
     def test_circle_metrics(self):
-        """Speed times yaw rate is the lateral acceleration: 10 m/s at
-        1 rad/s is 1 g; that yaw rate is the full-lock rate (maxcurve
-        0.1 / m), so the yaw ratio is 1."""
+        """lat_g is read at the first sample past 3 m/s whose yaw rate drops
+        below YAW_LIMIT_RATIO of full lock (issue #66), not a peak 0.5 s
+        window. A trace that holds full lock the whole way falls back to
+        that peak window (10 m/s at 1 rad/s = 1 g, yaw ratio 1)."""
+        # Holds full lock: peak-window fallback.
         rows = [row(i * 0.02, 10.0, yaw_rate=1.0) for i in range(100)]
         m = at.circle_metrics(rows)
         self.assertAlmostEqual(m["lat_g"], 1.0, places=6)
         self.assertAlmostEqual(m["yaw_ratio"], 1.0, places=6)
         self.assertFalse(m["spun"])
+        # Ramps to washout: full lock at 8 m/s (0.8 g), then yaw drops below
+        # 0.95 of full lock at 12 m/s — that sample is the reading, not a
+        # later lower peak after the front has washed.
+        rows = []
+        for i in range(80):
+            v = 0.1 + i * 0.1  # 0.1 -> 8.0 m/s
+            rows.append(row(i * 0.02, v, yaw_rate=v * 0.1))  # ratio 1.0
+        # First understeer sample: 12 m/s, yaw 0.94 * full lock.
+        rows.append(row(1.60, 12.0, yaw_rate=0.94 * 12.0 * 0.1))
+        rows += [row(1.62 + i * 0.02, 12.0, yaw_rate=0.7 * 12.0 * 0.1) for i in range(40)]
+        m = at.circle_metrics(rows)
+        self.assertAlmostEqual(m["lat_g"], abs(12.0 * 0.94 * 12.0 * 0.1) / at.G, places=6)
+        self.assertAlmostEqual(m["yaw_ratio"], 0.94, places=6)
+        self.assertAlmostEqual(m["lat_v"], 12.0, places=6)
+        # Below 3 m/s does not count as the washout onset.
+        early = [row(i * 0.02, 1.0 + i * 0.05, yaw_rate=0.5 * (1.0 + i * 0.05) * 0.1) for i in range(40)]
+        early += [row(1.0 + i * 0.02, 10.0, yaw_rate=1.0) for i in range(50)]
+        self.assertAlmostEqual(at.circle_metrics(early)["yaw_ratio"], 1.0, places=6)
 
     def test_step_moves_toward_the_targets(self):
         """Too little grip raises the friction angle (tan scales with the

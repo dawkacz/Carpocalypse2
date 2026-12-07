@@ -29,10 +29,11 @@ Only the vehicle data is tuned; the engine is used as it is. What it does:
      the braking deceleration and how much of the stop the wheels lock.
    * ``circle``: full left lock (the turning radius capped at
      ``CIRCLE_MAX_TURN`` so the circle fits the pad) from the right-hand kerb with the speed
-     ramped up until the car slides off its circle. Gives the peak steady
-     lateral acceleration and whether the car understeers or spins. It is
-     run ``CIRCLE_RUNS`` times and the median run counts: the skid pad reads
-     5 to 15% differently from run to run.
+     ramped up until the car slides off its circle. Lateral g is read at the
+     onset of understeer (yaw rate first below ``YAW_LIMIT_RATIO`` of the
+     full-lock rate), not a peak 0.5 s window that lands in two modes. It is
+     run ``CIRCLE_RUNS`` times and the median run counts: the skid pad still
+     varies a few percent from run to run.
 
 4. Updates each vehicle toward its class targets (``HANDLING_CLASSES`` in
    ``specs.py``):
@@ -369,13 +370,15 @@ def model_a20_25(spec, accel):
     return 5.0 / dt
 
 
-def circle_metrics(rows):
-    """lat_g: peak 0.5 s mean of speed * yaw rate (g) on the skid pad;
-    yaw_ratio: yaw rate over the full-lock yaw rate (speed * maxcurve) at
-    that point, < 1 = understeer; front_slip / rear_slip: shares of samples
-    past 3 m/s with that axle sliding; spun: the car went more than 45
-    degrees sideways to its path."""
-    rows = [r for r in rows if r["phase"] == PHASE_ACCEL]
+def yaw_ratio(r):
+    """Yaw rate over the full-lock yaw rate (speed * maxcurve); 1 = holding
+    the turning circle, below YAW_LIMIT_RATIO = washing out."""
+    return abs(r["yaw_rate"]) / max(1e-6, r["v_fwd"] * r["maxcurve"])
+
+
+def peak_window_lat(rows):
+    """Peak 0.5 s mean of speed * yaw rate (g). Fallback when the circle
+    never washes out below YAW_LIMIT_RATIO (holds full lock to the end)."""
     best, best_i = 0.0, None
     for i, r in enumerate(rows):
         window = [w for w in rows[i:] if w["t"] - r["t"] <= 0.5]
@@ -384,13 +387,39 @@ def circle_metrics(rows):
         a = sum(abs(w["v_fwd"] * w["yaw_rate"]) for w in window) / len(window) / G
         if a > best:
             best, best_i = a, i
-    m = {"lat_g": best}
-    if best_i is not None:
-        r = rows[best_i]
-        m["yaw_ratio"] = abs(r["yaw_rate"]) / max(1e-6, r["v_fwd"] * r["maxcurve"])
-        m["lat_v"] = r["v_fwd"]
+    return best, best_i
+
+
+def circle_metrics(rows):
+    """lat_g: lateral acceleration (g) at the onset of understeer — the first
+    sample past 3 m/s whose yaw rate drops below YAW_LIMIT_RATIO of the
+    full-lock rate. A peak 0.5 s window used to land in two modes (early
+    washout ~0.8 yaw / ~1.0 g, or full lock ~1.0 yaw / ~1.3 g); reading at
+    the washout threshold measures the same event on both. Falls back to
+    the peak window when the car never washes out. yaw_ratio / lat_v are
+    taken at that sample; front_slip / rear_slip: shares of samples past
+    3 m/s with that axle sliding; spun: the car went more than 45 degrees
+    sideways to its path."""
+    rows = [r for r in rows if r["phase"] == PHASE_ACCEL]
+    limit_i = None
+    for i, r in enumerate(rows):
+        if r["v_fwd"] < 3.0:
+            continue
+        if yaw_ratio(r) < YAW_LIMIT_RATIO:
+            limit_i = i
+            break
+    if limit_i is not None:
+        r = rows[limit_i]
+        m = {"lat_g": abs(r["v_fwd"] * r["yaw_rate"]) / G, "yaw_ratio": yaw_ratio(r), "lat_v": r["v_fwd"]}
     else:
-        m["yaw_ratio"] = m["lat_v"] = float("nan")
+        best, best_i = peak_window_lat(rows)
+        m = {"lat_g": best}
+        if best_i is not None:
+            r = rows[best_i]
+            m["yaw_ratio"] = yaw_ratio(r)
+            m["lat_v"] = r["v_fwd"]
+        else:
+            m["yaw_ratio"] = m["lat_v"] = float("nan")
     fast = [r for r in rows if r["v_fwd"] > 3.0]
     m["front_slip"] = sum(1 for r in fast if int(r["wheel_slip"]) & 1) / max(1, len(fast))
     m["rear_slip"] = sum(1 for r in fast if int(r["wheel_slip"]) & 2) / max(1, len(fast))
@@ -489,10 +518,16 @@ MIN_BRAKE, MAX_BRAKE = 0.2, 2.0
 # (on_target); tuning stops early there, which saves most of the run time.
 TOLERANCE = dict(lat_g=0.04, launch_g=0.04, brake_g=0.05)
 
-# Skid-pad runs per measurement. The reading comes in two modes (the front
-# washes out early, or holds full lock to a higher peak) and varies 5 to 15%
-# from run to run; the median of three is much steadier than one run.
+# Skid-pad runs per measurement. Even with lat_g taken at the understeer
+# onset (YAW_LIMIT_RATIO), spoiled starts still scatter a few percent; the
+# median of three is steadier than one run.
 CIRCLE_RUNS = 3
+
+# Share of the full-lock yaw rate (speed * maxcurve) below which the front
+# is washing out. circle_metrics reads lat_g at the first sample past 3 m/s
+# that drops below this, so early-washout and full-lock traces measure the
+# same event instead of a peak 0.5 s window (issue #66).
+YAW_LIMIT_RATIO = 0.95
 
 
 def first_gear_demand(accel):
@@ -668,7 +703,7 @@ def write_handling(results):
         "  brake     brake multiplier (the braking strength is BRAKE_RAMP of it), set",
         "            by the braking target",
         "MEASURED holds what the game measured with these values: lat_g = skid-pad",
-        "lateral g (median of the skid-pad runs), launch_g = 3-10 m/s acceleration,",
+        "lateral g at understeer onset (median of the skid-pad runs), launch_g = 3-10 m/s acceleration,",
         "brake_g = full-brake deceleration, lock = share of the stop with locked or",
         "sliding wheels, first_gear = first gear's peak drive over the traction-scaled",
         "rear grip. Comments: model top speed and red line.",

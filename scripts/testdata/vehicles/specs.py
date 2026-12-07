@@ -148,9 +148,10 @@ def game_spec(spec):
 
 # Handling targets per class, measured on the real physics by
 # scripts/testdata/tools/autotune_handling.py (C2_TESTDRIVE manoeuvres):
-#   lat_g      peak steady lateral acceleration (g) on the full-lock skid pad
-#              with the speed ramped up (circle manoeuvre). Sets the tyre
-#              friction angles (all four wheels; the rear gets rear_bias more).
+#   lat_g      lateral acceleration (g) at understeer onset on the full-lock
+#              skid pad (yaw rate first below YAW_LIMIT_RATIO of full lock;
+#              circle manoeuvre). Sets the tyre friction angles (all four
+#              wheels; the rear gets rear_bias more).
 #   launch_g   mean acceleration (g) from 3 to 10 m/s at full throttle from the
 #              grid (launch manoeuvre). Sets the engine power (accel). The
 #              classes are listed from the quickest launch to the slowest, and
