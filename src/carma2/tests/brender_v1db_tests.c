@@ -30,6 +30,9 @@
 #include "core/v1db/prepmesh.h"
 #include "core/v1db/regsupt.h"
 #include "core/v1db/render.h"
+#include "drivers/softrend/clip.h"
+#include "drivers/softrend/setup.h"
+#include "drivers/softrend/types.h"
 #include "drivers/softrend/zsrmacro.h"
 #include "../platform/sdl3/sdl3_raster.h"
 
@@ -805,6 +808,114 @@ static void test_pixelmap_clip_and_memops(void) {
     ExpectInt("pm_mem_fill_colour 4bpp", ((br_uint_32*)dest)[3], 0xaabbccddu);
     pm_mem_copy_colour(dest + 16, 0, dest, 0, 4, 4);
     ExpectInt("pm_mem_copy_colour 4bpp", ((br_uint_32*)dest)[7], 0xaabbccddu);
+}
+
+/* Set clip-space X/Y/Z/W on a temp vertex (comp[C_X..C_W]); flags left for the caller. */
+static void set_clip_vertex(brp_vertex* v, br_scalar x, br_scalar y, br_scalar z, br_scalar w) {
+    memset(v, 0, sizeof(*v));
+    v->comp[C_X] = x;
+    v->comp[C_Y] = y;
+    v->comp[C_Z] = z;
+    v->comp[C_W] = w;
+}
+
+/* Invariant: softrend FaceClip keeps the visible part of a triangle that straddles the near
+ * plane (OUTCODE_HITHER), including the opponent-against-camera case (one vertex with W < 0).
+ * Regression (#91): rejecting those faces left black road patches; clip_slots must also carry
+ * X/Y/W so the clipped edge is not collapsed. */
+static void test_softrend_faceclip_near_plane(void) {
+    brp_vertex in[3];
+    brp_vertex* out;
+    int n_out = 0;
+    br_soft_renderer renderer;
+    /* Slot mask with X, Y, W (and not forcing Z — FaceClip clears C_Z for hither). */
+    const br_uint_32 clip_mask = (1u << C_X) | (1u << C_Y) | (1u << C_W) | (1u << C_U) | (1u << C_V);
+    int i;
+
+    memset(&renderer, 0, sizeof(renderer));
+    scache.user_clip_active = 0;
+
+    /* Two verts inside (z < w), one outside hither (z > w), all W > 0 — typical road tri. */
+    set_clip_vertex(&in[0], -1.f, -0.5f, 0.2f, 1.f);
+    set_clip_vertex(&in[1], 1.f, -0.5f, 0.2f, 1.f);
+    set_clip_vertex(&in[2], 0.f, -0.5f, 1.5f, 1.f);
+    in[0].flags = OUTCODES_NOT;
+    in[1].flags = OUTCODES_NOT;
+    in[2].flags = OUTCODES_NOT ^ (OUTCODE_HITHER | OUTCODE_N_HITHER);
+
+    out = FaceClip(&renderer, in, clip_mask, OUTCODE_HITHER, 3, &n_out);
+    ExpectTrue("hither-straddle FaceClip returns a polygon", out != NULL);
+    ExpectTrue("hither-straddle keeps at least a triangle", n_out >= 3);
+    for (i = 0; i < n_out; i++) {
+        ExpectTrue("clipped vertex is on or inside hither (z <= w)", out[i].comp[C_Z] <= out[i].comp[C_W] + 1e-4f);
+        ExpectTrue("clipped vertex keeps positive W", out[i].comp[C_W] > 1e-4f);
+    }
+
+    /* One vertex behind the camera (W < 0), two in front — opponent pressed into the lens. */
+    set_clip_vertex(&in[0], -0.5f, 0.f, 0.f, 1.f);
+    set_clip_vertex(&in[1], 0.5f, 0.f, 0.f, 1.f);
+    set_clip_vertex(&in[2], 0.f, 0.f, 5.f, -1.f);
+    in[0].flags = OUTCODES_NOT;
+    in[1].flags = OUTCODES_NOT;
+    in[2].flags = OUTCODES_NOT ^ (OUTCODE_HITHER | OUTCODE_N_HITHER);
+
+    n_out = 0;
+    out = FaceClip(&renderer, in, clip_mask, OUTCODE_HITHER, 3, &n_out);
+    ExpectTrue("behind-camera FaceClip returns a polygon", out != NULL);
+    ExpectTrue("behind-camera keeps at least a triangle", n_out >= 3);
+    for (i = 0; i < n_out; i++) {
+        ExpectTrue("behind-camera clip: z <= w", out[i].comp[C_Z] <= out[i].comp[C_W] + 1e-4f);
+        ExpectTrue("behind-camera clip: W > 0", out[i].comp[C_W] > 1e-4f);
+    }
+
+    /* Fully outside hither: reject. */
+    set_clip_vertex(&in[0], 0.f, 0.f, 2.f, 1.f);
+    set_clip_vertex(&in[1], 1.f, 0.f, 2.f, 1.f);
+    set_clip_vertex(&in[2], -1.f, 0.f, 2.f, 1.f);
+    n_out = 99;
+    out = FaceClip(&renderer, in, clip_mask, OUTCODE_HITHER, 3, &n_out);
+    ExpectTrue("fully-outside hither FaceClip rejects", out == NULL);
+}
+
+/* Invariant: sdl3_plib vertex_components must use softrend CM_* (not SLOT_/1<<C_*), so
+ * COMP_S2V + ComponentMaskToSlots yield FaceClip slots with X/Y/W/U/V and without a
+ * spurious CM_I. Pre-#91 macros were SLOT-shaped values labelled CM_*. */
+static void test_softrend_clip_slots_from_cm_masks(void) {
+    const br_uint_32 vertex_components = CM_SX | CM_SY | CM_SZ | CM_U | CM_V | CM_W;
+    const br_uint_32 convert_mask_f = (1u << C_SX) | (1u << C_SY) | (1u << C_SZ) | (1u << C_U) | (1u << C_V) | (1u << C_W);
+    br_uint_32 slots = ComponentMaskToSlots(CM_W | CM_Z | COMP_S2V(vertex_components));
+    br_uint_32 hither_mask = slots & ~(1u << C_Z);
+
+    ExpectTrue("correct vertex_components clear CM_I", (vertex_components & CM_I) == 0);
+    ExpectTrue("clip_slots include C_X", (slots & (1u << C_X)) != 0);
+    ExpectTrue("clip_slots include C_Y", (slots & (1u << C_Y)) != 0);
+    ExpectTrue("clip_slots include C_W", (slots & (1u << C_W)) != 0);
+    ExpectTrue("clip_slots include C_U", (slots & (1u << C_U)) != 0);
+    ExpectTrue("clip_slots include C_V", (slots & (1u << C_V)) != 0);
+    ExpectTrue("clip_slots omit C_I", (slots & (1u << C_I)) == 0);
+    ExpectTrue("hither mask still interpolates X", (hither_mask & (1u << C_X)) != 0);
+    ExpectTrue("hither mask still interpolates Y", (hither_mask & (1u << C_Y)) != 0);
+    ExpectTrue("hither mask still interpolates W", (hither_mask & (1u << C_W)) != 0);
+    ExpectTrue("convert_mask_f includes C_W", (convert_mask_f & (1u << C_W)) != 0);
+
+    /* Pre-#91 sdl3_plib: CM_W=(1<<4)=SLOT_W, CM_SX=(1<<5)=SLOT_SX, … — SLOT bits mislabelled CM. */
+    {
+        const br_uint_32 old_CM_W = (1u << 4);
+        const br_uint_32 old_CM_SX = (1u << 5);
+        const br_uint_32 old_CM_SY = (1u << 6);
+        const br_uint_32 old_CM_SZ = (1u << 7);
+        const br_uint_32 old_CM_U = (1u << 8);
+        const br_uint_32 old_CM_V = (1u << 9);
+        const br_uint_32 old_vertex = old_CM_SX | old_CM_SY | old_CM_SZ | old_CM_U | old_CM_V | old_CM_W;
+        br_uint_32 old_slots = ComponentMaskToSlots(CM_W | CM_Z | COMP_S2V(old_vertex));
+
+        ExpectTrue("old macros differ from softrend CM_*", old_vertex != vertex_components);
+        /* Bit 9 of the SLOT-shaped mask is real CM_I — every textured tri asked for index lighting. */
+        ExpectTrue("old vertex_components falsely set CM_I", (old_vertex & CM_I) != 0);
+        ExpectTrue("old COMP_S2V path puts C_I into clip_slots", (old_slots & (1u << C_I)) != 0);
+        /* convert_mask wanted SLOT bits; the mislabelled macros accidentally matched for W..V. */
+        ExpectTrue("old SLOT-shaped convert still includes C_W", (old_vertex & (1u << C_W)) != 0);
+    }
 }
 
 /* Invariant: the SDL3 software rasterizer covers each pixel row exactly once across triangles that
@@ -1764,6 +1875,8 @@ static const tC2_test g_tests[] = {
     C2_TEST(regsupt_add_and_remove_many),
     C2_TEST(render_bounds_callback),
     C2_TEST(pixelmap_clip_and_memops),
+    C2_TEST(softrend_faceclip_near_plane),
+    C2_TEST(softrend_clip_slots_from_cm_masks),
     C2_TEST(sdl_raster_row_range),
     C2_TEST(sdl_raster_depth_step),
     C2_TEST(fw_and_std_leaves),

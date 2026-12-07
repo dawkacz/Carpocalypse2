@@ -79,14 +79,18 @@ br_uint_32 hitherYonTable[16] = {
         dest3->comp[C_SP] = renderer->state.cache.comp_offsets[C_SP] + renderer->state.cache.comp_scales[C_SP] * dest3->comp[C_P] * one_div_w3; \
     } while (0)
 
-#define TEST_AND_PROJECT_VERTEX(R)                                                                                                                  \
-    do {                                                                                                                                            \
-        if (!((R)->flags & OUTCODES_ALL)) {                                                                                                         \
-            br_scalar one_div_w = 1.f / (R)->comp[C_W];                                                                                             \
-            dest1->comp[C_SX] = renderer->state.cache.comp_offsets[C_SX] + renderer->state.cache.comp_scales[C_SX] * (R)->comp[C_X] * one_div_w;    \
-            dest2->comp[C_SY] = renderer->state.cache.comp_offsets[C_SY] + renderer->state.cache.comp_scales[C_SY] * (R)->comp[C_Y] * one_div_w;    \
-            dest3->comp[C_SZ] = renderer->state.cache.comp_offsets[C_SZ] + renderer->state.cache.comp_scales[C_SZ] * (R)->comp[C_Z] * one_div_w;    \
-        }                                                                                                                                           \
+/* Project one midpoint onto itself. The matching asm (ASM_TEST_AND_PROJECT_VERTEX)
+ * writes SX/SY/SZ of REG from REG's X/Y/Z; an earlier C port wrongly wrote SY to dest2
+ * and SZ to dest3 for every R, scrambling screen positions on near-plane straddling
+ * subdivided faces (#91). */
+#define TEST_AND_PROJECT_VERTEX(R)                                                                                                           \
+    do {                                                                                                                                     \
+        if (!((R)->flags & OUTCODES_ALL)) {                                                                                                  \
+            br_scalar one_div_w = 1.f / (R)->comp[C_W];                                                                                      \
+            (R)->comp[C_SX] = renderer->state.cache.comp_offsets[C_SX] + renderer->state.cache.comp_scales[C_SX] * (R)->comp[C_X] * one_div_w; \
+            (R)->comp[C_SY] = renderer->state.cache.comp_offsets[C_SY] + renderer->state.cache.comp_scales[C_SY] * (R)->comp[C_Y] * one_div_w; \
+            (R)->comp[C_SZ] = renderer->state.cache.comp_offsets[C_SZ] + renderer->state.cache.comp_scales[C_SZ] * (R)->comp[C_Z] * one_div_w; \
+        }                                                                                                                                    \
     } while (0)
 
 #ifdef CARPOCALYPSE2_MATCHING
