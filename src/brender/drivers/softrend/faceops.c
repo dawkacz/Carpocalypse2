@@ -34,7 +34,10 @@ extern char gMatchFloat_0058c90c[];
 extern char gMatchFloat_0058c910[];
 #endif
 // FUNCTION: CARMA2_HW 0x00545120
-void C2_HOOK_CDECL OpTriangleClip(brp_block* block, brp_vertex* v0, brp_vertex* v1, brp_vertex* v2, br_uint_16* fp_vertices, br_uint_16* fp_edges) {
+/* V1Face_Render passes (v11face* fp, temp_face_soft* tfp). The matching build
+ * reads codes via the second pointer's first uint16 (tfp->codes); name the
+ * parameters for that contract so FaceClip always sees the face outcodes. */
+void C2_HOOK_CDECL OpTriangleClip(brp_block* block, brp_vertex* v0, brp_vertex* v1, brp_vertex* v2, br_uint_16* fp_vertices, temp_face_soft* tfp) {
     brp_vertex clip_in[3];
     int nclipped;
     brp_vertex* clipped;
@@ -42,12 +45,12 @@ void C2_HOOK_CDECL OpTriangleClip(brp_block* block, brp_vertex* v0, brp_vertex* 
     C2_HOOK_BUG_ON(sizeof(brp_vertex) != 0x40);
 
     memcpy(&clip_in[0], v0, sizeof(brp_vertex));
-    memcpy(&clip_in[1], v1, sizeof(brp_vertex));//
+    memcpy(&clip_in[1], v1, sizeof(brp_vertex));
     memcpy(&clip_in[2], v2, sizeof(brp_vertex));
 
-    clipped = FaceClip(rend.renderer, clip_in, rend.renderer->state.cache.clip_slots, *fp_edges, 3, &nclipped);
+    clipped = FaceClip(rend.renderer, clip_in, rend.renderer->state.cache.clip_slots, tfp->codes, 3, &nclipped);
     if (clipped != NULL) {
-        ClippedRenderTriangles(rend.renderer, block->chain, clipped, nclipped, fp_vertices, fp_edges);
+        ClippedRenderTriangles(rend.renderer, block->chain, clipped, nclipped, fp_vertices, (br_uint_16*)tfp);
     }
 }
 

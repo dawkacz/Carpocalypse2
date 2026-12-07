@@ -50,19 +50,42 @@ static br_uint_32 sdlplib_timestamp;
 
 #define SDLPLIB_TIMESTAMP() (sdlplib_timestamp += 2)
 
-/* Component masks (1 << brp_components) */
-#define CM_SX   (1u << 5)
-#define CM_SY   (1u << 6)
-#define CM_SZ   (1u << 7)
-#define CM_U    (1u << 8)
-#define CM_V    (1u << 9)
-#define CM_W    (1u << 4)
-#define CM_A    (1u << 10)
-/* Index and alpha share component 10 in BRender's vertex layout. */
-#define CM_I    (1u << 10)
-#define CM_R    (1u << 11)
-#define CM_G    (1u << 12)
-#define CM_B    (1u << 13)
+/*
+ * Two mask encodings (do not mix them):
+ *
+ *   CM_*   — brp_component_masks from drivers/softrend/types.h (bit0=X …).
+ *            Used for vertex_components / constant_components. CacheUpdate
+ *            feeds them through COMP_S2V + ComponentMaskToSlots for FaceClip,
+ *            and GenerateSurfaceFunctions tests CM_U/CM_I/CM_R/….
+ *
+ *   SLOT_* — (1u << C_*) where C_X=1, C_W=4, …. ConvertVertex walks convert_mask
+ *            by component index; convert_mask_f must use this encoding.
+ *
+ * Pre-#91 this file defined CM_* as (1u << N) with N matching C_* indices
+ * (CM_W=1<<4, CM_SX=1<<5, …). Those values are SLOT bits, not CM bits: every
+ * textured block's vertex_components falsely set CM_I, and COMP_S2V mapped
+ * screen components from the wrong CM flags. Near-plane / behind-camera faces
+ * then clipped or shaded incorrectly → black road patches (#91).
+ */
+#define CM_W    0x00000008u
+#define CM_SX   0x00000010u
+#define CM_SY   0x00000020u
+#define CM_SZ   0x00000040u
+#define CM_U    0x00000080u
+#define CM_V    0x00000100u
+#define CM_I    0x00000200u
+#define CM_A    0x00000400u
+#define CM_R    0x00000800u
+#define CM_G    0x00001000u
+#define CM_B    0x00002000u
+
+#define SLOT_W  (1u << C_W)
+#define SLOT_SX (1u << C_SX)
+#define SLOT_SY (1u << C_SY)
+#define SLOT_SZ (1u << C_SZ)
+#define SLOT_U  (1u << C_U)
+#define SLOT_V  (1u << C_V)
+#define SLOT_I  (1u << C_I)
 
 typedef struct br_buffer_stored_sdl {
     br_buffer_stored_dispatch* dispatch;
@@ -1260,13 +1283,13 @@ static br_error C2_HOOK_CDECL state_renderBegin(br_primitive_state_sdl* self, br
     if (flags & PRIMF_SMOOTH) {
         lb->p.constant_components = 0;
         lb->p.vertex_components = CM_SX | CM_SY | CM_SZ | CM_U | CM_V | CM_W | CM_R | CM_G | CM_B;
-        lb->p.convert_mask_f = CM_SX | CM_SY | CM_SZ | CM_U | CM_V | CM_W;
-        lb->p.convert_mask_i = CM_R | CM_G | CM_B;
+        lb->p.convert_mask_f = SLOT_SX | SLOT_SY | SLOT_SZ | SLOT_U | SLOT_V | SLOT_W;
+        lb->p.convert_mask_i = CM_R | CM_G | CM_B; /* ConvertVertex also walks these by index; R/G/B slot == CM bit */
         lb->p.constant_mask = 0;
     } else {
         lb->p.constant_components = CM_R | CM_G | CM_B;
         lb->p.vertex_components = CM_SX | CM_SY | CM_SZ | CM_U | CM_V | CM_W;
-        lb->p.convert_mask_f = CM_SX | CM_SY | CM_SZ | CM_U | CM_V | CM_W;
+        lb->p.convert_mask_f = SLOT_SX | SLOT_SY | SLOT_SZ | SLOT_U | SLOT_V | SLOT_W;
         lb->p.convert_mask_i = 0;
         lb->p.constant_mask = CM_R | CM_G | CM_B;
     }
@@ -1280,7 +1303,7 @@ static br_error C2_HOOK_CDECL state_renderBegin(br_primitive_state_sdl* self, br
         /* softrend's SurfaceIndexLit fills comp[C_I]; interpolate it and use
          * it as the shade-table row. */
         lb->p.vertex_components |= CM_I;
-        lb->p.convert_mask_f |= CM_I;
+        lb->p.convert_mask_f |= SLOT_I;
     }
     lb->p.subdivide_tolerance = 0;
     lb->state = self;
