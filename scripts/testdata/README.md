@@ -355,7 +355,9 @@ How the engine reads them (`ReadMechanics`, `CalcEngineForce`, `CalcForce`):
   drive, and `CalcEngineForce` adds a rev-matching term
   `(torque * dt * 5000 + revs - target_revs) / ((1 / (speed_revs_ratio * M) / gear + gear / (force_torque_ratio * 0.0002)) * dt)`
   that pulls the car back while the revs lag the road speed. In first gear the revs trail by about 400, and the
-  car gets only 60 to 80% of the drive above (issue #64; the C matches the asm, so this is retail behaviour).
+  car gets only 60 to 80% of the drive above (issue #64; the C matches the asm, so this is retail behaviour —
+  locked in by `c2_car_tests` `calc_engine_force_rev_match_launch` and
+  `test_handling.EngineModelTests.test_rev_match_cuts_first_gear_drive`).
   From second gear up the effect is small. The tuner measures the launch in the game, so its power already
   includes it; only its first guess (`--fresh`) and printed model numbers leave it out.
 - **Why the old values were unbalanced.** First gear asked for up to 3.2 g against about 0.6 g of rear grip.
