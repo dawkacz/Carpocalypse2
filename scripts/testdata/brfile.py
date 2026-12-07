@@ -241,7 +241,7 @@ class Mesh:
                 self.faces.append((base + a, base + b, base + c))
                 self.face_materials.append(mat)
 
-    def triangles(self, verts, tris, material, smoothing=None):
+    def triangles(self, verts, tris, material, smoothing=None, uvs=None):
         """Add an already-wound triangle soup (e.g. a Blender export).
 
         Unlike ``convex`` nothing is flipped: ``tris`` index into ``verts``
@@ -249,7 +249,9 @@ class Mesh:
         non-convex shape (a car body with wheel arches) needs. ``material``
         is one name for every triangle or a list with one name per
         triangle; ``smoothing`` is an optional per-triangle smoothing-group
-        mask (default 1). Records a ``("tris", verts, tris, materials)``
+        mask (default 1). ``uvs`` is an optional (u, v) per vertex (same
+        length as ``verts``); stored in ``vertex_uvs`` so textured materials
+        sample the paint map. Records a ``("tris", verts, tris, materials)``
         part (one material per triangle) for the menu side view.
         """
         if isinstance(material, str):
@@ -258,9 +260,14 @@ class Mesh:
             smoothing = [1] * len(tris)
         if len(material) != len(tris) or len(smoothing) != len(tris):
             raise ValueError("one material and one smoothing mask per triangle")
+        if uvs is not None and len(uvs) != len(verts):
+            raise ValueError("one uv per vertex")
         base = len(self.vertices)
         verts = [tuple(map(float, p)) for p in verts]
         self.vertices += verts
+        if uvs is not None:
+            for i, uv in enumerate(uvs):
+                self.vertex_uvs[base + i] = (float(uv[0]), float(uv[1]))
         for (a, b, c), mat_name, bits in zip(tris, material, smoothing):
             if mat_name not in self.materials:
                 self.materials.append(mat_name)

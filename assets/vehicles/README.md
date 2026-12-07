@@ -21,8 +21,10 @@ Files in each folder:
   before `VEHICLE_SCALE` in `scripts/testdata/vehicles/specs.py`; the DATA generator writes every car
   model that much bigger, so the engine and the retail cars keep their own size), y up, nose
   at -z, right at +x, counter-clockwise = outward). `usemtl` names a role (`BODY`, `TYRE`, `HUB`,
-  `GLASS`, `WINDOW`, `LIGHTS`, `TAIL`) that becomes that car's own material. The `# spec:` header
-  is the spec it was built for.
+  `GLASS`, `WINDOW`, `LIGHTS`, `TAIL`) that becomes that car's own material. Each vertex has a
+  cylindrical `vt` (u around Y from the nose, v up the design height) so the BODY paint colour map
+  from `scripts/testdata/vehicles/textures.py` wraps without growing the crush vertex count. The
+  `# spec:` header is the spec it was built for.
 - `<design>.png` — a Cycles preview of the whole car (body plus the procedural parts).
 - `<design>_<suffix>.obj` — only for designs that also model a detachable actor in Blender: the loader's
   bucket is `loader/loader_bckt.obj` (collection **ACTOR bckt (exported)**). It follows the same

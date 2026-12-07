@@ -143,7 +143,7 @@ class BodyAssetTests(unittest.TestCase):
                 self.assertIn(mat, colours, spec["name"])
             self.assertIn(spec["name"] + ".MAT", body.materials)
             self.assertIn(spec["name"] + "TAIL.MAT", body.materials)
-            for _name, _verts, _tris, roles, _smooth in _groups(spec):
+            for _name, _verts, _tris, roles, *_rest in _groups(spec):
                 for role in roles:
                     self.assertIn(role, ROLES)
 
@@ -571,18 +571,65 @@ class ObjReaderTests(unittest.TestCase):
         """brfile.Mesh.triangles stores faces unflipped with 1-based per-face materials."""
         mesh = brfile.Mesh()
         mesh.triangles([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(0, 2, 1)], ["A.MAT"])
-        mesh.triangles([(0, 0, 1), (1, 0, 1), (0, 1, 1)], [(0, 1, 2)], "B.MAT")
+        mesh.triangles([(0, 0, 1), (1, 0, 1), (0, 1, 1)], [(0, 1, 2)], "B.MAT",
+                       uvs=[(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)])
         self.assertEqual(mesh.faces, [(0, 2, 1), (3, 4, 5)])
         self.assertEqual(mesh.face_materials, [1, 2])
         self.assertEqual(mesh.materials, ["A.MAT", "B.MAT"])
         self.assertEqual([p[0] for p in mesh.parts], ["tris", "tris"])
+        self.assertEqual(mesh.vertex_uvs[3], (0.0, 0.0))
+        self.assertEqual(mesh.vertex_uvs[5], (0.0, 1.0))
+
+
+class BodyTextureTests(unittest.TestCase):
+    """#85: UV-mapped bodies and original paint pixelmaps (no retail art)."""
+
+    def test_obj_vertices_carry_cylindrical_uvs(self):
+        """Every exported body vertex has a vt; the wrap covers a real range of the car."""
+        for spec in DESIGN_SPECS:
+            groups = _groups(spec)
+            us, vs = [], []
+            for _name, verts, _tris, _roles, _smooth, uvs in groups:
+                self.assertEqual(len(uvs), len(verts), spec["name"])
+                us += [u for u, _v in uvs]
+                vs += [v for _u, v in uvs]
+            # Cylindrical u wraps the hull; a cab-over (lorry) is narrow in
+            # yaw, so only require a clear span rather than a half-turn.
+            self.assertGreater(max(us) - min(us), 0.1, spec["name"])
+            self.assertGreater(max(vs) - min(vs), 0.2, spec["name"])
+            mesh = body_asset_mesh(spec)
+            self.assertGreater(len(mesh.vertex_uvs), 10, spec["name"])
+
+    def test_paint_materials_and_pixelmaps(self):
+        """gen_car writes a BODY colour_map and matching PIX under the car directory."""
+        import tempfile
+        from datatree import DataTree
+        from vehicles.carfile import gen_car
+        from vehicles.textures import paint_map_name, paint_pixels, vehicle_paint_materials
+
+        spec = DESIGN_SPECS[0]
+        mats = {m["name"]: m for m in vehicle_paint_materials(spec)}
+        body = mats[spec["name"] + ".MAT"]
+        self.assertEqual(body["colour_map"], paint_map_name(spec))
+        self.assertEqual(body["colour"], 0xFFFFFF)
+        px = paint_pixels(spec)
+        self.assertEqual(len(px), 64 * 64)
+        self.assertGreater(len(set(px)), 8, "paint is not a flat fill")
+        with tempfile.TemporaryDirectory() as tmp:
+            t = DataTree(tmp)
+            gen_car(t)
+            for stem in ("TESTCAR", "COUPE", "LORRY"):
+                for depth in ("PIX8", "PIX16"):
+                    path = os.path.join(tmp, "DATA", "CARS", stem, depth, stem + "BODY.PIX")
+                    self.assertTrue(os.path.isfile(path), path)
 
 
 class SmoothingTests(unittest.TestCase):
     def test_bodies_keep_creases(self):
         """Each body splits into several smoothing groups (sharp edges), all fitting BRender's u16 mask."""
         for spec in DESIGN_SPECS:
-            masks = {m for *_head, smooth in _groups(spec) for m in smooth}
+            # groups: name, verts, tris, roles, smoothing, uvs
+            masks = {m for _n, _v, _t, _r, smooth, _uv in _groups(spec) for m in smooth}
             self.assertGreater(len(masks), 2, spec["name"])
             self.assertTrue(all(0 <= m <= 0xFFFF for m in masks), spec["name"])
 

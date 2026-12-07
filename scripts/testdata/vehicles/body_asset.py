@@ -29,6 +29,8 @@ OBJ conventions (written by the Blender script, checked here):
   points out), which is the BRender winding ``brfile.Mesh.convex`` writes;
 - ``usemtl`` names a role from ``ROLES``; the role maps to the vehicle's own
   material (``BODY`` -> ``<name>.MAT``, ``TYRE`` -> ``<name>TYRE.MAT``, ...);
+- ``vt`` are per-vertex UVs (cylindrical around Y from the Blender export);
+  ``f`` may be ``v`` or ``v/vt`` / ``v/vt/vn`` (normals ignored);
 - ``s`` is a BRender smoothing-group bit mask (creases sharper than 40
   degrees split groups), written to each face of the model;
 - a ``# spec`` header records the spec fields the shape was built around
@@ -97,17 +99,21 @@ def read_body_obj(path):
 
     Returns ``(header, groups)``: ``header`` maps ``# key: value`` comment
     lines to their values; ``groups`` is one
-    ``(object_name, vertices, triangles, roles, smoothing)`` per ``o``
+    ``(object_name, vertices, triangles, roles, smoothing, uvs)`` per ``o``
     block, with ``vertices`` (x, y, z) floats, ``triangles`` 0-based index
-    triples into them, ``roles`` the ``usemtl`` role of each triangle and
+    triples into them, ``roles`` the ``usemtl`` role of each triangle,
     ``smoothing`` its smoothing-group bit mask (``s``; ``off`` or absent is
-    0, a flat face). Only the subset of OBJ the script writes is supported
-    (``o``, ``usemtl``, ``s``, ``v`` and triangular ``f`` with plain or
-    ``v/vt/vn`` indices); vertices are renumbered per object, so an
-    object's faces may only use its own.
+    0, a flat face), and ``uvs`` a (u, v) per vertex (``(0, 0)`` when the
+    OBJ has no ``vt``). Only the subset of OBJ the script writes is
+    supported (``o``, ``usemtl``, ``s``, ``v``, ``vt`` and triangular ``f``
+    with plain or ``v/vt/vn`` indices); vertices are renumbered per object,
+    so an object's faces may only use its own. A vertex that appears with
+    more than one UV is split so each UV keeps its own copy (BRender stores
+    one UV per vertex).
     """
     header = {}
     positions = []
+    texcoords = []
     groups = []
     current = None
     role = None
@@ -125,8 +131,12 @@ def read_body_obj(path):
             word, _, rest = line.partition(" ")
             if word == "v":
                 positions.append(tuple(float(x) for x in rest.split()[:3]))
+            elif word == "vt":
+                parts = rest.split()
+                texcoords.append((float(parts[0]), float(parts[1]) if len(parts) > 1 else 0.0))
             elif word == "o":
-                current = (rest.strip(), {}, [], [], [], [])
+                # remap: (pos_index, uv_or_None) -> local vertex index
+                current = (rest.strip(), {}, [], [], [], [], [])
                 groups.append(current)
                 role, smooth = None, 0
             elif word == "usemtl":
@@ -141,23 +151,35 @@ def read_body_obj(path):
             elif word == "f":
                 if current is None or role is None:
                     raise ValueError("%s: face before o / usemtl" % path)
-                corners = [int(tok.split("/")[0]) for tok in rest.split()]
+                corners = rest.split()
                 if len(corners) != 3:
                     raise ValueError("%s: face is not a triangle: %r" % (path, line))
-                _name, remap, verts, tris, roles, smooths = current
+                _name, remap, verts, tris, roles, smooths, uvs = current
                 tri = []
-                for index in corners:
+                for tok in corners:
+                    bits = tok.split("/")
                     # OBJ indices are 1-based and global; negative ones are relative.
-                    absolute = index - 1 if index > 0 else len(positions) + index
-                    if absolute not in remap:
-                        remap[absolute] = len(verts)
+                    vi = int(bits[0])
+                    absolute = vi - 1 if vi > 0 else len(positions) + vi
+                    uv = None
+                    # ``f v/vt/vn`` may name a vt even when the file has none
+                    # (legacy fixtures); missing or out-of-range vt → no UV.
+                    if len(bits) > 1 and bits[1] and texcoords:
+                        ti = int(bits[1])
+                        t_abs = ti - 1 if ti > 0 else len(texcoords) + ti
+                        if 0 <= t_abs < len(texcoords):
+                            uv = texcoords[t_abs]
+                    key = (absolute, uv)
+                    if key not in remap:
+                        remap[key] = len(verts)
                         verts.append(positions[absolute])
-                    tri.append(remap[absolute])
+                        uvs.append(uv if uv is not None else (0.0, 0.0))
+                    tri.append(remap[key])
                 tris.append(tuple(tri))
                 roles.append(role)
                 smooths.append(smooth)
-    return header, [(name, verts, tris, roles, smooths)
-                    for name, _remap, verts, tris, roles, smooths in groups if tris]
+    return header, [(name, verts, tris, roles, smooths, uvs)
+                    for name, _remap, verts, tris, roles, smooths, uvs in groups if tris]
 
 
 def role_material(spec, role):
@@ -189,10 +211,12 @@ def _checked_groups(spec, path, design):
 
 def _mesh_of(spec, groups):
     """``brfile.Mesh`` of OBJ ``groups``; each becomes one ``("tris", ...)``
-    mesh part (the menu side view in ``carart`` draws those)."""
+    mesh part (the menu side view in ``carart`` draws those). UVs from the
+    OBJ land in ``mesh.vertex_uvs`` for the paint colour map."""
     mesh = brfile.Mesh()
-    for _name, verts, tris, roles, smoothing in groups:
-        mesh.triangles(verts, tris, [role_material(spec, role) for role in roles], smoothing)
+    for _name, verts, tris, roles, smoothing, uvs in groups:
+        mesh.triangles(verts, tris, [role_material(spec, role) for role in roles],
+                       smoothing, uvs=uvs)
     return mesh
 
 
