@@ -2669,6 +2669,15 @@ void C2_HOOK_FASTCALL GetDamageProgram(FILE* pF, tCar_spec* pCar_spec, tImpact_l
         GetALineAndDontArgue(pF, s);
         str = strtok(s, delim);
         do {
+#ifdef CARPOCALYPSE2_FIX_BUGS
+            /* Original (CARMA2_HW 0x48bca0, reccmp matching 1.0): after one
+             * axis test with nothing left on the line, strtok returns NULL and
+             * the next str[0] crashes. Retail car files avoid it by ending the
+             * condition in "// Condition" so a non-axis word breaks the loop. */
+            if (str == NULL) {
+                break;
+            }
+#endif
             if (str[0] == 'x') {
                 the_clause->conditions[the_clause->condition_count].axis_comp = eAxis_x;
             } else if (str[0] == 'y') {
