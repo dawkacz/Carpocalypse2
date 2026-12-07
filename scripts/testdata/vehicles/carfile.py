@@ -26,7 +26,7 @@ from vehicles.specs import (
     VEHICLES,
     game_spec,
 )
-from vehicles.textures import vehicle_paint_materials, write_vehicle_pixelmaps
+from vehicles.textures import funk_lines, vehicle_paint_materials, write_vehicle_pixelmaps
 
 def damage_text():
     """Lines of the six damage programs (``specs.DAMAGE_PROGRAMS``) in
@@ -58,13 +58,15 @@ def car_text(spec, body_spec=None):
     groove refs and the GROOVE section animate the wheel actors
     (``vehicles.wheels``); the damage clauses come from ``damage_text``.
     The suspension refs slide the wheel actors with their springs
-    (``vehicles.wheels.suspension_refs``). Other optional lists (funk,
-    bounding sub-parts) are empty. Sizes, wheels
-    and handling come from the VEHICLES entry ``spec`` (design units); every
-    length is written in game units (``specs.game_spec``). The collision
-    box's bottom, the wheel mounts, the centre of mass and the suspension
-    follow the ride layout in ``specs`` (``RIDE_CLEARANCE`` and on), not the
-    design box, which starts at the ground.
+    (``vehicles.wheels.suspension_refs``). The FUNK section animates the
+    TAIL lamp material between off / brake / reverse / both frames
+    (``vehicles.textures.funk_lines``). Bounding sub-parts stay empty.
+    Sizes, wheels and handling come from the VEHICLES entry ``spec``
+    (design units); every length is written in game units
+    (``specs.game_spec``). The collision box's bottom, the wheel mounts,
+    the centre of mass and the suspension follow the ride layout in
+    ``specs`` (``RIDE_CLEARANCE`` and on), not the design box, which
+    starts at the ground.
 
     ``body_spec`` is the stem whose body and wheel actors the file is loaded
     with (default ``spec``). The steering and spin refs and the GROOVE
@@ -119,6 +121,9 @@ def car_text(spec, body_spec=None):
         v(2 * game["radius"], "driven wheel diameter"),
         v(2 * game["radius"], "non-driven wheel diameter"),
         "START OF FUNK",
+    ]
+    lines += funk_lines(spec)
+    lines += [
         "END OF FUNK",
         "START OF GROOVE",
     ]
