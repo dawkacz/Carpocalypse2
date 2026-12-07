@@ -3264,6 +3264,11 @@ void C2_HOOK_FASTCALL PDDrawAbove2D(int pOn) {
     (void)pOn;
 }
 
+void PDDisplayFlush(br_pixelmap* pm) {
+    /* One back buffer: CPU writes are already visible to the next draw. */
+    (void)pm;
+}
+
 float C2_HOOK_FASTCALL PDSetWidescreenWorld(int pOn) {
     /* One 640x480 back buffer: no wider area to draw the world into. */
     (void)pOn;

@@ -189,19 +189,20 @@ typedef struct _VIDEO {
     SDL_GPUBuffer* overlayQuadVbo;
     SDL_GPUBuffer* overlayQuadIbo;
     int overlayDirty;
-    /* Per-frame flag: the CPU overlay (lockedPixels) had been flushed to the
-     * overlay texture before the FIRST scene of the frame began. Captured from
-     * overlayDirty once per frame (firstScene only) in sceneBegin, then
-     * RE-CLASSIFIED at the first model draw of that scene (see pendingMainPurge):
-     * a dim-quad first model keeps it (2D-primary map frame), any other first
-     * model clears it (racing frame whose pre-scene flush was only the sky/fog
-     * fill). It gates the dim-quad handling: on the map screen the flushed map
-     * image is dimmed in place and text drawn after stays bright, while racing
-     * dim quads purge the cockpit so the GPU dim dims the 3D underneath. The
-     * mid-frame flush before the pratcam also sets overlayDirty, but must NOT
-     * re-classify the frame, so sub-area background handling reads overlayDirty
-     * directly. This replaces the old get_map_mode host callback, so the driver
-     * no longer depends on any game logic. */
+    /* Per-frame flag: the CPU overlay (lockedPixels) held pre-scene 2D content
+     * before the FIRST scene of the frame began (flushed to the overlay texture
+     * and/or still dirty in the locked buffer). Captured from
+     * overlayDirty || possiblyDirty once per frame (firstScene only) in
+     * sceneBegin, then RE-CLASSIFIED at the first model draw of that scene
+     * (see pendingMainPurge): a dim-quad first model keeps it (2D-primary map
+     * frame), any other first model clears it (racing frame whose pre-scene
+     * write was only the sky/fog fill). It gates the dim-quad handling: on the
+     * map screen the map image is dimmed in place and text drawn after stays
+     * bright, while racing dim quads purge the cockpit so the GPU dim dims the
+     * 3D underneath. The mid-frame flush before the pratcam also sets
+     * overlayDirty, but must NOT re-classify the frame, so sub-area background
+     * handling reads overlayDirty directly. This replaces the old get_map_mode
+     * host callback, so the driver no longer depends on any game logic. */
     int overlayPrimaryFrame;
     /* Armed at the first scene's sceneBegin when that scene targets the full
      * screen; consumed at the first model draw of that scene. Whether the purge

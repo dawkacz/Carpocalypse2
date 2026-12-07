@@ -161,15 +161,20 @@ static void BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), sceneBegin)(br_renderer
          * written into lockedPixels. */
         int firstScene = !hVideo->renderingStarted;
 
-        /* Capture whether the CPU overlay was flushed before this scene began,
-         * ONCE PER FRAME (firstScene only): the mid-frame cockpit flush before
-         * the pratcam also sets overlayDirty, but re-capturing then would
-         * misclassify the racing HUD dims as overlay-primary and dim the yellow
-         * headup text. This capture is PROVISIONAL â€” a pre-scene flush is either
-         * a 2D-primary map image (kept) or a racing sky/fog fill (purged), and
-         * they are told apart at the first model draw of this scene. */
+        /* Capture whether the CPU overlay held pre-scene content before this
+         * scene began, ONCE PER FRAME (firstScene only): the mid-frame cockpit
+         * flush before the pratcam also sets overlayDirty, but re-capturing
+         * then would misclassify the racing HUD dims as overlay-primary and
+         * dim the yellow headup text. This capture is PROVISIONAL — a
+         * pre-scene write is either a 2D-primary map image (kept) or a racing
+         * sky/fog fill (purged), and they are told apart at the first model
+         * draw of this scene. Include possiblyDirty so a map copied into the
+         * locked buffer without an explicit flush (CopyMapToScreen) is still
+         * classified as 2D-primary; DrawSceneBackground already uses the same
+         * OR so the menu backdrop is not dropped on a black clear. */
         if (firstScene) {
-            hVideo->overlayPrimaryFrame = hVideo->overlayDirty;
+            hVideo->overlayPrimaryFrame = hVideo->overlayDirty
+                || colour_target->asBack.possiblyDirty;
         } else {
             /* A scene after the first must never run the armed purge: if the
              * first scene drew no models the flag would otherwise fire here. */

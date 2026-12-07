@@ -55,8 +55,9 @@ SDL_WindowFlags carpocalypse2_RendererWindowFlags(void);
 /* Opens the selected hardware device into *screen. Returns a BRender error. */
 br_error carpocalypse2_OpenHardwareScreen(br_pixelmap** screen);
 
-/* Flush hook used by the game before it draws the 3D scene: uploads any CPU
- * pixel writes (palette/headup text) that the driver composites as an overlay. */
+/* Uploads CPU pixel writes so the driver can composite them as an overlay.
+ * Also declared in platform.h; CopyMapToScreen calls this before the map dim
+ * scene so Tab's full-screen map is classified overlay-primary. */
 void PDDisplayFlush(br_pixelmap* pm);
 
 /* Maps a mouse position in SDL window coordinates to the game's 640x480 screen, undoing the letterbox /

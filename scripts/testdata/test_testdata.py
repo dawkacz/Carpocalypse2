@@ -692,6 +692,30 @@ class MapPaletteTests(unittest.TestCase):
         self.assertGreater(blue, green)
 
 
+class FullscreenMapKeymapTests(unittest.TestCase):
+    """Tab must bind KEYMAP slot 0x39 (gToggle_array ToggleMap) to engine key 53.
+
+    Engine key 53 is gScan_code[65] = TAB on both SDL3 and Win32. Without this
+    binding, Tab never calls ToggleMap even when TESTMAP exists (issue #92).
+    """
+
+    def test_tab_binds_fullscreen_map_slot(self):
+        from datatree import DataTree
+        from generators.core import TOGGLE_KEYS, gen_keymaps
+
+        self.assertEqual(TOGGLE_KEYS[0x39], 53)
+        with tempfile.TemporaryDirectory() as tmp:
+            t = DataTree(tmp)
+            gen_keymaps(t)
+            for i in range(4):
+                path = os.path.join(tmp, "DATA", "KEYMAP_%d.TXT" % i)
+                with open(path) as f:
+                    mapping = [int(line.strip()) for line in f if line.strip()]
+                self.assertEqual(len(mapping), 77)
+                self.assertEqual(mapping[0x39], 53)
+                self.assertEqual(mapping[0x23], TOGGLE_KEYS[0x23])  # minimap: M
+
+
 # gDamage_names in loading.c: the only system names GetDamageProgram accepts.
 DAMAGE_NAMES = ("engine", "transmission", "driver", "steering",
                 "lf_brake", "rf_brake", "lr_brake", "rr_brake",

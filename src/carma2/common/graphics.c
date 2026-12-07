@@ -4796,6 +4796,10 @@ void C2_HOOK_FASTCALL CopyMapToScreen(void) {
         } else {
             DRPixelmapCopy(gBack_screen, gCurrent_race.map_image);
         }
+        /* Hardware renderers composite 2D from a flushed overlay. Upload the
+         * map before DimRectangleClipped's scene so the frame is classified as
+         * 2D-primary and the map survives around the PiP hole. */
+        PDDisplayFlush(gBack_screen);
     }
     DimRectangleClipped(gBack_screen,
         gMap_render_x_i - gCurrent_graf_data->map_render_x_marg,
