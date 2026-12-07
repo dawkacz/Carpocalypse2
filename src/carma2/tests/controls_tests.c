@@ -627,10 +627,19 @@ static void test_touch_codes_for_pad(void) {
     ExpectInt("reverse one code", n, 1);
     ExpectInt("reverse -> DEC only (no handbrake)", codes[0], 73);
 
+    /*
+     * Always DEC in every gear: CalcEngineForce remaps DEC→throttle while
+     * gear < 0. ACCEL-while-R (the old #79 path) became DEC-after-swap and
+     * flipped back to forward at low speed (#95).
+     */
     n = 8;
     C2TouchReverseDriveCodes(-1, mapping, 77, codes, &n);
-    ExpectInt("reverse in R uses accel", n, 1);
-    ExpectInt("reverse in R -> KEYMAP accel", codes[0], 72);
+    ExpectInt("reverse in R still DEC", n, 1);
+    ExpectInt("reverse in R -> DEC (engine swaps)", codes[0], 73);
+    n = 8;
+    C2TouchReverseDriveCodes(0, mapping, 77, codes, &n);
+    ExpectInt("reverse in N uses DEC", n, 1);
+    ExpectInt("reverse in N -> DEC", codes[0], 73);
     n = 8;
     C2TouchReverseDriveCodes(1, mapping, 77, codes, &n);
     ExpectInt("reverse in F uses DEC", n, 1);
@@ -713,6 +722,53 @@ static void test_touch_race_pads_exclusive(void) {
         ExpectInt("menu pad still pointer", C2TouchShouldDriveMenuPointer(0, pads[i]), 1);
     }
     ExpectInt("pointer enum is not a race pad hit", (int)kC2_touch_pad_pointer > (int)kC2_touch_pad_reset, 1);
+}
+
+/*
+ * Invariant (#95): reverse owns the right-side pedal while held — accel and
+ * brake are cleared so handbrake/DEC cannot cancel R engage or reverse drive.
+ * Steer is not part of this helper (multi-touch steering + reverse stays valid).
+ * Default reverse/brake discs stay clear; if they did overlap, hit-test prefers R.
+ */
+static void test_touch_reverse_drive_exclusive(void) {
+    int accel;
+    int brake;
+    tC2_touch_layout layout;
+    float dx;
+    float dy;
+    float min_s;
+    float r_rev;
+    float r_brake;
+    int w = 640;
+    int h = 480;
+
+    accel = 1;
+    brake = 1;
+    ExpectInt("reverse clears pedal siblings", C2TouchDrivePadsExclusive(1, &accel, &brake), 1);
+    ExpectInt("accel suppressed under reverse", accel, 0);
+    ExpectInt("brake suppressed under reverse", brake, 0);
+
+    accel = 1;
+    brake = 1;
+    ExpectInt("no reverse leaves pedals", C2TouchDrivePadsExclusive(0, &accel, &brake), 0);
+    ExpectInt("accel kept without reverse", accel, 1);
+    ExpectInt("brake kept without reverse", brake, 1);
+
+    C2TouchDefaultLayout(&layout);
+    min_s = (float)((w < h) ? w : h);
+    r_rev = layout.reverse_r * min_s;
+    r_brake = layout.brake_r * min_s;
+    dx = (layout.brake_cx - layout.reverse_cx) * (float)w;
+    dy = (layout.brake_cy - layout.reverse_cy) * (float)h;
+    ExpectTrue("reverse/brake rims do not overlap",
+        dx * dx + dy * dy > (r_rev + r_brake) * (r_rev + r_brake));
+
+    /* Forced overlap: move brake onto reverse; hit-test must still report reverse. */
+    layout.brake_cx = layout.reverse_cx;
+    layout.brake_cy = layout.reverse_cy;
+    ExpectInt("reverse wins brake overlap",
+        (int)C2TouchHitTestDrawn(&layout, layout.reverse_cx, layout.reverse_cy, w, h),
+        (int)kC2_touch_pad_reverse);
 }
 
 /*
@@ -1035,6 +1091,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(touch_codes_for_pad),
     C2_TEST(touch_pad_edges_and_priority),
     C2_TEST(touch_race_pads_exclusive),
+    C2_TEST(touch_reverse_drive_exclusive),
     C2_TEST(touch_widescreen_hitbox_mapping),
     C2_TEST(touch_codes_reject_invalid),
     C2_TEST(android_launch_window_policy),

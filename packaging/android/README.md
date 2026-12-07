@@ -110,11 +110,13 @@ unreliable on real ES 3.0 contexts).
    renderer the pads sit at the physical screen edges (steering at the left
    edge, gas/brake/reverse at the right, pause/repair/reset and camera in the
    top corners), drawn over the whole window as screen sprites, and hit-test
-   in window space. `C2_TOUCH_EDGE=0`, `C2_RENDERER=gl` and the software
-   renderer keep them inside the 4:3 HUD rect, hit-testing the drawn 4:3
-   overlay circles (not raw window coords under `C2_WIDESCREEN`).
-   Centre taps still drive the pointer. Disable with `C2_TOUCH_CONTROLS=0`.
-   A physical gamepad still works.
+   in window space. The reverse (R) pad is DEC without handbrake — hold it
+   from a stop to engage R and keep holding to drive backward; while it is
+   held, brake/accel fingers are ignored so a fat thumb cannot cancel reverse.
+   `C2_TOUCH_EDGE=0`, `C2_RENDERER=gl` and the software renderer keep them
+   inside the 4:3 HUD rect, hit-testing the drawn 4:3 overlay circles (not
+   raw window coords under `C2_WIDESCREEN`). Centre taps still drive the
+   pointer. Disable with `C2_TOUCH_CONTROLS=0`. A physical gamepad still works.
 7. Confirm landscape lock at the device native resolution (immersive
    fullscreen — no portrait letterbox of the whole app). Race/gameplay may
    fill the wide aspect; frontend menus must stay 4:3 (pillar/letterboxed,
@@ -139,7 +141,7 @@ unreliable on real ES 3.0 contexts).
 
 | Layer | Command | What it covers |
 |-------|---------|----------------|
-| C unit (ctest) | `c2_controls_tests` | Race pad hit regions / KEYMAP codes (incl. reverse/repair/reset + widescreen UI hit mapping), menu pointer policy, APK manifest line parsing (`sdl3_touch_layout.h`, `sdl3_android_data_layout.h`) |
+| C unit (ctest) | `c2_controls_tests` | Race pad hit regions / KEYMAP codes (incl. reverse always-DEC + brake exclusivity, repair/reset, widescreen UI hit mapping), menu pointer policy, APK manifest line parsing (`sdl3_touch_layout.h`, `sdl3_android_data_layout.h`) |
 | Python (ctest) | `android_apk_assets_tests` | LOADSCRN under every graf tree, manifest DATA/-only paths, host extract simulation (stage → `DATA/`, no overwrite) |
 | Host packaging | `packaging/android/host-assets-smoke.sh` | Full `prepare-android-assets.sh` (~tens of seconds) + LOADSCRN in manifest + extract simulation |
 | Device / emulator | `packaging/android/sideload-smoke.sh --apk path/to.apk` | `adb install`, launch, best-effort `DATA/` + LOADSCRN + logcat probe |
