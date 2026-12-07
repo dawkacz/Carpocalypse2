@@ -63,7 +63,8 @@ Only the vehicle data is tuned; the engine is used as it is. What it does:
 the tool only prints the table. ``--measure-only`` measures the current values.
 
 Needs: a built ``carpocalypse2`` (SDL3 port), ``xvfb-run`` and Mesa (llvmpipe is
-fine). One run takes about 30 s, most of it start-up; a measurement is one
+fine). On Windows it needs only the game: it runs hidden on SDL's offscreen
+video driver with the software renderer. One run takes about 30 s, most of it start-up; a measurement is one
 launch and three skid-pad runs.
 """
 import argparse
@@ -77,6 +78,9 @@ import subprocess
 import sys
 import tempfile
 import time
+
+# Windows runs the game hidden with SDL's offscreen driver instead of xvfb-run.
+WINDOWS = os.name == "nt"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TESTDATA = os.path.dirname(HERE)
@@ -175,14 +179,21 @@ def run_manoeuvre(game, job_dir, display, spec, manoeuvre, timeout=150, attempts
     env = dict(os.environ, C2_RACE="TESTTRK.TXT", C2_RENDERER="gl", C2_RESOLUTION="320x240",
                SDL_AUDIO_DRIVER="dummy", CARPOCALYPSE2_NO_DIALOG="1",
                C2_TESTDRIVE=manoeuvre, C2_TELEMETRY=log)
+    if WINDOWS:
+        # No Xvfb on Windows: SDL's offscreen video driver keeps the game
+        # windowless, and it has no GL, so the software renderer draws.
+        env.update(C2_RENDERER="software", SDL_VIDEO_DRIVER="offscreen")
     for attempt in range(attempts):
         if os.path.exists(log):
             os.remove(log)
-        clear_display(display)
-        cmd = ["xvfb-run", "-n", str(display), "-s", "-screen 0 640x480x24", game]
+        if WINDOWS:
+            cmd = [os.path.abspath(game)]
+        else:
+            clear_display(display)
+            cmd = ["xvfb-run", "-n", str(display), "-s", "-screen 0 640x480x24", game]
         with open(os.path.join(job_dir, "run.log"), "w") as out:
             p = subprocess.Popen(cmd, cwd=job_dir, env=env, stdout=out, stderr=subprocess.STDOUT,
-                                 start_new_session=True)
+                                 start_new_session=not WINDOWS)
             deadline = time.time() + timeout
             done = False
             while time.time() < deadline and p.poll() is None:
@@ -242,7 +253,13 @@ def set_grid_start(job_dir, x):
 
 def stop_group(p):
     """Stops xvfb-run, Xvfb and the game: SIGTERM first so Xvfb removes its
-    lock files, then SIGKILL whatever is left."""
+    lock files, then SIGKILL whatever is left. On Windows the game is run
+    alone (no process group), so it is just killed."""
+    if WINDOWS:
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+        return
     for sig, wait in ((signal.SIGTERM, 3.0), (signal.SIGKILL, 2.0)):
         try:
             os.killpg(p.pid, sig)

@@ -21,6 +21,15 @@ slot), so every wheel has its own ref number.
 
 Without these actors and grooves the tyres were part of the body mesh and
 neither turned with the steering nor rolled.
+
+Suspension: each frame MungeCarGraphics also writes every corner's spring
+travel (model units, wheel up = positive; the physics wheels' rest length
+minus their current length) into that corner's suspension refs. A
+"straight" path in "absolute" mode along y adds the value to its actor's
+centre height, and a centre of 0,0,0 is the actor's own position when the
+grooves are read, which LoadCar has already moved to the hub. So the
+steered wheels' pivots and the unsteered wheels slide up and down with
+their springs (``suspension_refs``).
 """
 from vehicles.body_asset import body_wheel_meshes
 
@@ -122,6 +131,41 @@ def wheel_refs(spec):
     return steering, pad(driven), pad(non_driven)
 
 
+def suspension_corners(spec):
+    """``{corner: engine corner}`` of the wheels whose actor follows its
+    spring: ``"lf"``, ``"rf"``, ``"lr"`` or ``"rr"``. An end of the car with
+    one axle moves it; an end with two (the lorry's rear) stays fixed: the
+    car file gives each rear corner one usable ref (its second slot is driven
+    with the sign flipped, for parts that move the other way) and a ref
+    binds one groove."""
+    layout = wheel_layout(spec)
+    out = {}
+    for steer, end in ((True, "f"), (False, "r")):
+        axles = {w["axle"] for w in layout if w["steer"] == steer}
+        if len(axles) != 1:
+            continue
+        for w in layout:
+            if w["steer"] == steer:
+                out[w["corner"]] = w["side"].lower() + end
+    return out
+
+
+def suspension_refs(spec):
+    """``{"lf": [...4 refs], "rf": [...4], "lr": [...2], "rr": [...2]}`` for
+    the car file's suspension lines. Each moving corner's ref sits in slot 0
+    (driven with the travel as it is; odd slots get it negated); refs follow
+    the spin refs (``wheel_refs``) so every groove keeps its own number."""
+    layout = wheel_layout(spec)
+    ref = sum(1 for w in layout if w["steer"]) + len(layout)
+    corners = suspension_corners(spec)
+    out = {"lf": [-1] * 4, "rf": [-1] * 4, "lr": [-1] * 2, "rr": [-1] * 2}
+    for w in layout:
+        if w["corner"] in corners:
+            out[corners[w["corner"]]][0] = ref
+            ref += 1
+    return out
+
+
 def _spin_refs_by_corner(spec):
     """``{corner: spin ref}``, the same numbering as ``wheel_refs``."""
     layout = wheel_layout(spec)
@@ -138,21 +182,32 @@ def groove_text(spec):
     (world.c) reads: actor, lollipop mode, nature, path type, object type,
     object mode, ref, centre (0,0,0: the actor's own position), axis and,
     for a rock, the angle scale. "no path" and "not a lollipop" are not
-    command names, so the reader maps them to none.
+    command names, so the reader maps them to none. The actors that follow
+    the suspension (``suspension_corners``) have a "straight" path instead:
+    "absolute" mode, centre 0,0,0 (the hub), their suspension ref and the y
+    direction, before their rock or spin.
     """
     entries = []
     steer_ref = 0
     spin_refs = _spin_refs_by_corner(spec)
+    corners = suspension_corners(spec)
+    sus = suspension_refs(spec)
+
+    def path(w):
+        if w["corner"] not in corners:
+            return ["no path"]
+        return ["straight", "absolute", "0,0,0", str(sus[corners[w["corner"]]][0]), "0,1,0"]
+
     for w in wheel_layout(spec):
         if w["steer"]:
-            entries.append([
-                w["corner"] + "PIVOT.ACT", "not a lollipop", "constant", "no path",
+            entries.append([w["corner"] + "PIVOT.ACT", "not a lollipop", "constant"] + path(w) + [
                 "rock", "controlled", str(steer_ref), "0,0,0", "y", str(ROCK_SCALE),
             ])
             steer_ref += 1
     for w in wheel_layout(spec):
-        entries.append([
-            wheel_model_name(w["corner"]) + ".ACT", "not a lollipop", "constant", "no path",
+        # A steered wheel rides on its pivot's path, so it has none itself.
+        own_path = ["no path"] if w["steer"] else path(w)
+        entries.append([wheel_model_name(w["corner"]) + ".ACT", "not a lollipop", "constant"] + own_path + [
             "spin", "controlled", str(spin_refs[w["corner"]]), "0,0,0", "x",
         ])
     lines = []

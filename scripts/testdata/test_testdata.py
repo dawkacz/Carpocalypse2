@@ -692,5 +692,120 @@ class MapPaletteTests(unittest.TestCase):
         self.assertGreater(blue, green)
 
 
+# gDamage_names in loading.c: the only system names GetDamageProgram accepts.
+DAMAGE_NAMES = ("engine", "transmission", "driver", "steering",
+                "lf_brake", "rf_brake", "lr_brake", "rr_brake",
+                "lf_wheel", "rf_wheel", "lr_wheel", "rr_wheel")
+
+
+def read_damage_programs(lines):
+    """Reads the six damage programs back the way GetDamageProgram does:
+    returns {side: [(conditions, effects)]}, conditions as (axis, op, share)."""
+    it = iter(lines)
+    programs = {}
+    for side in ("top", "bottom", "left", "right", "front", "rear"):
+        count = int(next(it).split("\t")[0])
+        clauses = []
+        for _ in range(count):
+            conditions = []
+            line = next(it)
+            tokens = line.replace("&", " ").replace(",", " ").replace("/", " ").split()
+            for i, token in enumerate(tokens):
+                if token[0] not in "xyz" or len(conditions) == 2:
+                    break
+                if token[1] not in "<>":
+                    raise ValueError("bad condition " + token)  # FatalError in the game
+                conditions.append((token[0], token[1], float(token[2:])))
+                if i + 1 == len(tokens) and len(conditions) < 2:
+                    # The game asks strtok for another word, gets NULL and
+                    # dereferences it.
+                    raise ValueError("condition line ends after one test: " + line)
+            effects = []
+            for _ in range(int(next(it).split("\t")[0])):
+                name, weakness = next(it).split(",")
+                effects.append((name, float(weakness)))
+            clauses.append((conditions, effects))
+        programs[side] = clauses
+    return programs
+
+
+class CarFileDamageAndCameraTests(unittest.TestCase):
+    def test_damage_programs_parse_and_cover_every_system(self):
+        """Every car file's damage programs read back through
+        GetDamageProgram's rules: at most two conditions and four effects per
+        clause, known system names, positive weaknesses, shares inside 0..1
+        on the axes ApplyDamage normalises for that side. Together they can
+        damage all twelve systems, and a front hit always reaches the engine."""
+        from vehicles.carfile import car_text, damage_text
+        from vehicles.specs import VEHICLES
+        lines = damage_text()
+        for spec in VEHICLES:
+            text = car_text(spec)
+            start = text.index(lines[0])
+            self.assertEqual(text[start:start + len(lines)], lines, spec["name"])
+        programs = read_damage_programs(lines)
+        axes = {"top": "", "bottom": "xz", "left": "z", "right": "z", "front": "x", "rear": "x"}
+        hit = set()
+        for side, clauses in programs.items():
+            self.assertTrue(clauses, side)
+            for conditions, effects in clauses:
+                self.assertLessEqual(len(conditions), 2)
+                self.assertTrue(1 <= len(effects) <= 4, side)
+                for axis, _op, share in conditions:
+                    self.assertIn(axis, axes[side], side)
+                    self.assertTrue(0.0 < share < 1.0, side)
+                for name, weakness in effects:
+                    self.assertIn(name, DAMAGE_NAMES, side)
+                    self.assertGreater(weakness, 0.0, side)
+                    hit.add(name)
+        self.assertEqual(hit, set(DAMAGE_NAMES))
+        always_front = [e for c, e in programs["front"] if not c]
+        self.assertIn("engine", [name for effects in always_front for name, _ in effects])
+
+    def test_car_file_ends_with_camera_positions(self):
+        """Every car file ends in a CAMERA_POSITIONS block (else the
+        car-mounted camera sits at the origin, on the ground): both cameras
+        lie inside the game-unit collision box, above its ride-height bottom
+        and on the centre line, the cockpit one inside the scaled glass
+        cabin and the bumper one ahead of it."""
+        from vehicles.carfile import car_text
+        from vehicles.mesh import vehicle_cabin
+        from vehicles.specs import VEHICLE_SCALE, VEHICLES, game_spec
+        for spec in VEHICLES:
+            lines = car_text(spec)
+            self.assertEqual(lines[-4], "CAMERA_POSITIONS", spec["name"])
+            self.assertEqual(lines[-1], "END", spec["name"])
+            bumper, cockpit = ([float(c) for c in l.split("\t")[0].split(",")] for l in lines[-3:-1])
+            game = game_spec(spec)
+            for cam in (bumper, cockpit):
+                self.assertEqual(cam[0], 0.0, spec["name"])
+                self.assertTrue(game["radius"] < cam[1] < game["max"][1], spec["name"])
+                self.assertTrue(game["min"][2] < cam[2] < game["max"][2], spec["name"])
+            (_, cy0, cz0), (_, cy1, cz1) = vehicle_cabin(spec)
+            self.assertTrue(cy0 * VEHICLE_SCALE < cockpit[1] < cy1 * VEHICLE_SCALE, spec["name"])
+            self.assertTrue(cz0 * VEHICLE_SCALE < cockpit[2] < cz1 * VEHICLE_SCALE, spec["name"])
+            self.assertLess(bumper[2], cockpit[2], spec["name"])
+
+    def test_damage_corner_matches_the_hit_side(self):
+        """A clause naming one corner's wheel tests the matching half: x below
+        0.5 is the left (-x) side, z below 0.5 the front (-z)."""
+        from vehicles.carfile import damage_text
+        for side, clauses in read_damage_programs(damage_text()).items():
+            for conditions, effects in clauses:
+                corners = {name[:2] for name, _ in effects if name.endswith(("_wheel", "_brake"))}
+                if corners:
+                    self.assertTrue(conditions, side)  # a corner needs a position test
+                for corner in corners:
+                    for axis, op, share in conditions:
+                        if op == "<" and share <= 0.5:
+                            low = True
+                        elif op == ">" and share >= 0.5:
+                            low = False
+                        else:
+                            continue  # a middle band says nothing about the half
+                        letter = corner[0] if axis == "x" else corner[1]
+                        self.assertEqual(low, letter == ("l" if axis == "x" else "f"), (side, corner))
+
+
 if __name__ == "__main__":
     unittest.main()
