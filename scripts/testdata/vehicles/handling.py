@@ -10,7 +10,7 @@ targets (HANDLING_CLASSES in specs.py) and rerun it rather than editing these.
   brake     brake multiplier (the braking strength is BRAKE_RAMP of it), set
             by the braking target
 MEASURED holds what the game measured with these values: lat_g = skid-pad
-lateral g (median of the skid-pad runs), launch_g = 3-10 m/s acceleration,
+lateral g at understeer onset (median of the skid-pad runs), launch_g = 3-10 m/s acceleration,
 brake_g = full-brake deceleration, lock = share of the stop with locked or
 sliding wheels, first_gear = first gear's peak drive over the traction-scaled
 rear grip. Comments: model top speed and red line.
