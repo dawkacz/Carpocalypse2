@@ -347,6 +347,42 @@ class MetricTests(unittest.TestCase):
         m.update(brake_g=0.12)
         self.assertEqual(at.step(spec, h, m)["brake"], at.MAX_BRAKE)
 
+    def test_step_raises_traction_when_brakes_lock(self):
+        """When the stop locks more than MAX_BRAKE_LOCK, rear traction rises
+        by TRACTION_LOCK_GAIN from the larger of the first-gear floor and the
+        previous value (issue #93), never past MAX_TRACTION; a stop that does
+        not lock keeps the first-gear size."""
+        spec = dict(specs.VEHICLES[0])
+        t = specs.HANDLING_CLASSES[spec["handling"]]
+        # Plenty of rear grip: first gear alone wants traction 1.0.
+        h = dict(accel=1.0, grip=(80.0, 81.0), traction=1.0, brake=0.8)
+        m = dict(lat_g=t["lat_g"], launch_g=float("nan"), rear_grip=100.0, spin=0.0,
+                 brake_g=0.5, lock=0.1)
+        self.assertEqual(at.step(spec, h, m)["traction"], 1.0)
+        # Locking with traction already at the first-gear floor: raise it.
+        m["lock"] = 0.6
+        self.assertAlmostEqual(at.step(spec, h, m)["traction"],
+                               round(1.0 * at.TRACTION_LOCK_GAIN, 3))
+        # A hand-set high traction that first gear would have wiped: keep and
+        # raise it so a full --write can climb back after CoM raised locking.
+        h["traction"] = 2.0
+        self.assertAlmostEqual(at.step(spec, h, m)["traction"],
+                               round(2.0 * at.TRACTION_LOCK_GAIN, 3))
+        # Cap at MAX_TRACTION.
+        h["traction"] = at.MAX_TRACTION
+        self.assertEqual(at.step(spec, h, m)["traction"], at.MAX_TRACTION)
+        # First-gear need above the previous value still wins the floor, then
+        # the lock gain applies on top of that floor.
+        h = dict(accel=2.0, grip=(70.0, 71.0), traction=1.0, brake=0.8)
+        m = dict(lat_g=t["lat_g"] / 2, launch_g=float("nan"), rear_grip=6.0, spin=0.0,
+                 brake_g=0.5, lock=0.6)
+        new = at.step(spec, h, m)
+        grip = 6.0 * math.tan(math.radians(new["grip"][1])) / math.tan(math.radians(71.0))
+        # accel is unchanged here (no launch_g), so the floor uses accel 2.0.
+        floor = round(min(at.MAX_TRACTION, max(1.0, 2.0 * 4 / (0.85 * grip))), 3)
+        self.assertAlmostEqual(new["traction"],
+                               round(min(at.MAX_TRACTION, floor * at.TRACTION_LOCK_GAIN), 3))
+
     def test_brake_guess(self):
         """The first brake guess: 1.2 g of demand per unit at first, ramping
         by BRAKE_RAMP over a second, averages 1.2 * (1 + 0.75 * BRAKE_RAMP) g

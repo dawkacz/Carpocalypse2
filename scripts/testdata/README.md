@@ -414,8 +414,9 @@ while it logs telemetry (`C2_TELEMETRY`). `launch` is full throttle down the sta
 heading, then full brakes. `circle` is full left lock from the right-hand kerb with the speed ramped up
 until the car slides off its circle. Each round it scales tan(friction angle) by the lateral-g error (damped:
 `GRIP_GAIN`), scales the power by the launch error once the wheels no longer spin through the launch,
-sizes the traction multiplier from the measured rear grip and scales the brake multiplier by the braking
-error (only down while the wheels lock too much). The skid pad reads 5 to 15% differently from run to run:
+sizes the traction multiplier from the measured rear grip (and raises it while the wheels lock too much,
+up to `MAX_TRACTION`; issue #93) and scales the brake multiplier by the braking error (only down while
+the wheels lock too much). The skid pad reads 5 to 15% differently from run to run:
 some runs wash the front out early (yaw ratio about 0.8), others hold full lock to a higher peak. So each
 measurement takes the median of three skid-pad runs, and the tuner writes the measured round nearest the
 targets with first gear inside the grip, not the last one. A stem whose launch, braking and skid pad are

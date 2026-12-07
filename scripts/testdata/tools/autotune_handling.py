@@ -47,7 +47,10 @@ Only the vehicle data is tuned; the engine is used as it is. What it does:
      traction-control limit with the rear wheels flagged as slipping, and the
      box does not change up while they slip. The multiplier puts that drive
      at ``TRACTION_MARGIN`` of the measured rear grip, so the launch is
-     engine-limited and the power shows.
+     engine-limited and the power shows. It also scales brake grip at the
+     rear: when the stop locks for more than ``MAX_BRAKE_LOCK``, the
+     multiplier is raised (up to ``MAX_TRACTION``) so a later round can hold
+     the brake target without locking (issue #93; the loader after #84).
    * brake multiplier: the stop's deceleration less the rolling resistance
      scales to the braking target, unless the wheels locked for more than
      ``MAX_BRAKE_LOCK`` of it (then the brake only comes down).
@@ -452,6 +455,15 @@ def step(spec, handling, m):
         grip = m["rear_grip"] * math.tan(math.radians(rear)) / math.tan(math.radians(handling["grip"][1]))
         need = first_gear_demand(new["accel"]) / (TRACTION_MARGIN * grip)
         new["traction"] = round(min(MAX_TRACTION, max(1.0, need)), 3)
+    # The same multiplier scales brake grip at the rear. Wheels locked for
+    # more than MAX_BRAKE_LOCK of the stop mean the braking demand is past
+    # the tyres: raise traction (from the larger of the first-gear floor and
+    # the previous value) so a later round can hold the brake target. Without
+    # this, a stem whose braking target sits above its cornering grip
+    # (loader after #84) resets to traction 1.0 on a full --write.
+    if m["lock"] == m["lock"] and m["lock"] > specs.MAX_BRAKE_LOCK:
+        raised = max(new["traction"], handling["traction"]) * TRACTION_LOCK_GAIN
+        new["traction"] = round(min(MAX_TRACTION, raised), 3)
     # Brakes: below the tyres' grip the stop's deceleration is the brake
     # demand plus the rolling resistance, so scale the brake part to the
     # target. Wheels locked or sliding for more than MAX_BRAKE_LOCK of the
@@ -480,6 +492,10 @@ GRIP_GAIN = 0.6
 # grip, and the cap on the multiplier.
 TRACTION_MARGIN = 0.85
 MAX_TRACTION = 3.0
+# Traction step when the wheels lock too much under braking: raise the
+# multiplier (it also scales rear brake grip) so a later round can hold the
+# brake target without locking. Caps at MAX_TRACTION.
+TRACTION_LOCK_GAIN = 1.2
 
 # Brake multiplier step when the wheels lock too much, and its range.
 BRAKE_BACKOFF = 0.85
@@ -664,7 +680,8 @@ def write_handling(results):
         "  accel     acceleration in top gear (m/s^2), set by the launch target",
         "  grip      friction angles (degrees), front (steered) and rear (driven) wheels",
         "  traction  rear traction multiplier (scales drive and brake grip only), sized",
-        "            so first gear's drive stays under the rear tyres' grip",
+        "            so first gear's drive stays under the rear tyres' grip, and raised",
+        "            when a stop locks more than MAX_BRAKE_LOCK (up to MAX_TRACTION)",
         "  brake     brake multiplier (the braking strength is BRAKE_RAMP of it), set",
         "            by the braking target",
         "MEASURED holds what the game measured with these values: lat_g = skid-pad",
