@@ -40,7 +40,7 @@ from vehicles.parts import vehicle_parts  # noqa: E402
 from vehicles.specs import VEHICLES, vehicle_colours  # noqa: E402
 from vehicles.carfile import car_text  # noqa: E402
 from vehicles.wheels import (  # noqa: E402
-    groove_text, vehicle_wheels, wheel_actors, wheel_layout, wheel_refs)
+    groove_text, suspension_refs, vehicle_wheels, wheel_actors, wheel_layout, wheel_refs)
 
 DESIGN_SPECS = [spec for spec in VEHICLES if spec.get("body_asset")]
 
@@ -289,19 +289,32 @@ def _walk(actors, parent=None):
 def _parse_grooves(lines):
     """Groove entries as AddGroovidelics (world.c) reads the subset the car files use.
 
-    Returns one dict per entry: actor, object type, controlled ref, axis and
-    (rock only) the angle scale. Fails on anything the generator should not
-    write (a path, a lollipop, an uncontrolled mode).
+    Returns one dict per entry: actor, object type, controlled ref, axis,
+    (rock only) the angle scale and ``path_ref``: the ref of a straight
+    suspension path (absolute mode, centre 0,0,0, along y), else None. Fails
+    on anything the generator should not write (another path, a lollipop,
+    an uncontrolled mode).
     """
     entries, i = [], 0
     while i < len(lines):
         if entries:
             assert lines[i] == "NEXT GROOVE", lines[i]
             i += 1
-        actor, lollipop, nature, path, obj, mode, ref, centre, axis = lines[i:i + 9]
-        i += 9
-        assert (lollipop, nature, path, mode, centre) == ("not a lollipop", "constant", "no path", "controlled", "0,0,0")
-        entry = dict(actor=actor, object=obj, ref=int(ref), axis=axis)
+        actor, lollipop, nature, path = lines[i:i + 4]
+        i += 4
+        assert (lollipop, nature) == ("not a lollipop", "constant")
+        path_ref = None
+        if path == "straight":
+            path_mode, path_centre, path_ref, path_dir = lines[i:i + 4]
+            i += 4
+            assert (path_mode, path_centre, path_dir) == ("absolute", "0,0,0", "0,1,0")
+            path_ref = int(path_ref)
+        else:
+            assert path == "no path", path
+        obj, mode, ref, centre, axis = lines[i:i + 5]
+        i += 5
+        assert (mode, centre) == ("controlled", "0,0,0")
+        entry = dict(actor=actor, object=obj, ref=int(ref), axis=axis, path_ref=path_ref)
         if obj == "rock":
             entry["scale"] = float(lines[i])
             i += 1
@@ -374,7 +387,8 @@ class WheelActorTests(unittest.TestCase):
 
     def test_grooves_bind_every_ref_once(self):
         """Steering refs drive rock grooves about y on the pivots; spin refs drive
-        spin grooves about x on the wheels. One groove per ref: the binding
+        spin grooves about x on the wheels; suspension refs drive straight paths
+        on the pivots and unsteered wheels. One groove per ref: the binding
         table keeps a single value pointer per slot."""
         for spec in VEHICLES:
             steering, driven, non_driven = wheel_refs(spec)
@@ -383,6 +397,13 @@ class WheelActorTests(unittest.TestCase):
             for e in entries:
                 self.assertNotIn(e["ref"], by_ref, spec["name"])
                 by_ref[e["ref"]] = e
+            for e in entries:
+                if e["path_ref"] is not None:
+                    self.assertNotIn(e["path_ref"], by_ref, spec["name"])
+                    by_ref[e["path_ref"]] = dict(e, object="path")
+            sus = [r for refs in suspension_refs(spec).values() for r in refs if r >= 0]
+            self.assertEqual(sorted(r for r, e in by_ref.items() if e["object"] == "path"), sorted(sus), spec["name"])
+            by_ref = {r: e for r, e in by_ref.items() if e["object"] != "path"}
             for ref in steering:
                 self.assertEqual((by_ref[ref]["object"], by_ref[ref]["axis"], by_ref[ref]["scale"]), ("rock", "y", 1.0))
                 self.assertIn(by_ref[ref]["actor"], ENGINE_PIVOT_ACTORS)
@@ -406,6 +427,54 @@ class WheelActorTests(unittest.TestCase):
             self.assertEqual(lines[k + 1:k + 1 + len(steering)], [str(r) for r in steering])
             self.assertIn(",".join(map(str, driven)), lines)
             self.assertIn(",".join(map(str, non_driven)), lines)
+
+
+class SuspensionGrooveTests(unittest.TestCase):
+    """The wheels follow their springs: MungeCarGraphics writes each corner's
+    travel into its suspension refs, and a straight y path slides the actor."""
+
+    def test_each_single_axle_end_slides_with_its_springs(self):
+        """Every corner of an end with one axle has its ref in slot 0 (odd slots
+        are driven negated) and slides the right actor: a steered wheel's
+        pivot (the wheel rides on it, with no path of its own) or the wheel.
+        The engine's left is -x, the wheel models' L side. An end with two
+        axles (the lorry's rear) has none: one ref binds one groove."""
+        for spec in VEHICLES:
+            refs = suspension_refs(spec)
+            self.assertEqual([len(refs[c]) for c in ("lf", "rf", "lr", "rr")], [4, 4, 2, 2])
+            for c in refs:
+                self.assertTrue(all(r == -1 for r in refs[c][1:]), (spec["name"], c))
+            entries = {e["actor"]: e for e in _parse_grooves(groove_text(spec))}
+            layout = wheel_layout(spec)
+            for end, steer in (("f", True), ("r", False)):
+                axles = {w["axle"] for w in layout if w["steer"] == steer}
+                for w in (w for w in layout if w["steer"] == steer):
+                    ref = refs[w["side"].lower() + end][0]
+                    wheel = entries[w["corner"] + "WHEEL.ACT"]
+                    if len(axles) != 1:
+                        self.assertEqual(ref, -1, spec["name"])
+                        self.assertIsNone(wheel["path_ref"], spec["name"])
+                        continue
+                    if steer:
+                        self.assertEqual(entries[w["corner"] + "PIVOT.ACT"]["path_ref"], ref, spec["name"])
+                        self.assertIsNone(wheel["path_ref"], spec["name"])
+                    else:
+                        self.assertEqual(wheel["path_ref"], ref, spec["name"])
+            meshes = vehicle_wheels(spec)
+            for w in layout:
+                xs = [p[0] for p in meshes[w["corner"] + "WHEEL"].vertices]
+                self.assertEqual(w["side"] == "L", sum(xs) < 0, (spec["name"], w["corner"]))
+        lorry = next(s for s in VEHICLES if s["kind"] == "lorry")
+        self.assertEqual(suspension_refs(lorry)["lr"], [-1, -1])
+
+    def test_car_file_writes_the_suspension_refs(self):
+        """car_text's four suspension lines are ``suspension_refs`` in LoadCar order."""
+        for spec in VEHICLES:
+            lines = car_text(spec)
+            refs = suspension_refs(spec)
+            for corner, label in (("lf", "left-front"), ("rf", "right-front"), ("lr", "left-rear"), ("rr", "right-rear")):
+                (line,) = [l.split("\t")[0] for l in lines if l.endswith("// %s suspension refs" % label)]
+                self.assertEqual(line, ",".join(map(str, refs[corner])), spec["name"])
 
 
 class VehicleScaleTests(unittest.TestCase):
@@ -436,13 +505,14 @@ class VehicleScaleTests(unittest.TestCase):
 
     def test_car_and_crush_files_are_in_game_units(self):
         """car_text's collision corners and wheel diameter, and crush_text's
-        bend points, are the scaled design values."""
-        from vehicles.specs import game_spec
+        bend points, are the scaled design values (the box's bottom is the
+        ride clearance, RIDE_CLEARANCE scaled wheel radii)."""
+        from vehicles.specs import RIDE_CLEARANCE, game_spec
         for spec in VEHICLES:
             game = game_spec(spec)
             values = [line.split("\t")[0] for line in car_text(spec)]
             for x in (game["min"][0], game["max"][0]):
-                for y in (game["min"][1], game["max"][1]):
+                for y in (round(RIDE_CLEARANCE * game["radius"], 4), game["max"][1]):
                     for z in (game["min"][2], game["max"][2]):
                         self.assertIn("%s,%s,%s" % (x, y, z), values, spec["name"])
             self.assertIn(str(2 * game["radius"]), values, spec["name"])

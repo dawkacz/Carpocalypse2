@@ -132,13 +132,15 @@ class HandlingDataTests(unittest.TestCase):
 
     def test_turning_radius_follows_the_wheelbase(self):
         """turn is a radius in model units (ReadMechanics: curvature
-        1 / (turn * 6.9 m)) set at a 30 degree lock: 2 * wheelbase. Every
-        stem fits the tightest bend of the test track at its game size
-        (VEHICLE_SCALE)."""
+        1 / (turn * 6.9 m)) of TURN_WHEELBASES[kind] wheelbases: light
+        vehicles turn about as tight as their wheelbase, heavy ones twice
+        that. Every stem fits the tightest bend of the test track at its game
+        size (VEHICLE_SCALE)."""
         for spec in specs.VEHICLES:
-            self.assertAlmostEqual(spec["turn"], 2.0 * wheelbase(spec), places=2, msg=spec["name"])
+            factor = specs.TURN_WHEELBASES[spec["kind"]]
+            self.assertAlmostEqual(spec["turn"], factor * wheelbase(spec), places=2, msg=spec["name"])
             game = specs.game_spec(spec)
-            self.assertAlmostEqual(game["turn"], 2.0 * wheelbase(game), places=2, msg=spec["name"])
+            self.assertAlmostEqual(game["turn"], factor * wheelbase(game), places=2, msg=spec["name"])
             self.assertLess(game["turn"], layout.MIN_RADIUS, spec["name"])
 
     def test_tuner_car_file_names_only_the_players_wheel_actors(self):
@@ -162,7 +164,7 @@ class HandlingDataTests(unittest.TestCase):
             self.assertLessEqual(named, player, spec["name"])
             game = specs.game_spec(spec)
             x, z, _steer = game["wheels"][0]
-            self.assertIn("%s,0,%s" % (x, z), values, spec["name"])
+            self.assertIn("%s,%s,%s" % (x, game["radius"], z), values, spec["name"])
 
     def test_skid_pad_circle_fits_the_pad(self):
         """Every stem's circle run steers a radius the flat pad holds (at
@@ -192,6 +194,33 @@ class HandlingDataTests(unittest.TestCase):
         self.assertEqual(brake, [str(spec["brake"])])
         strength = [l.split("\t")[0] for l in lines if l.endswith("// braking strength multiplier")]
         self.assertEqual(strength, [str(round(spec["brake"] * specs.BRAKE_RAMP, 4))])
+
+
+    def test_car_file_ride_layout(self):
+        """The collision box's bottom sits RIDE_CLEARANCE wheel radii up (the
+        ride height is that + 0.01, so the car rides on its springs); every
+        wheel mount and the centre of mass lie inside the box, the centre of
+        mass at CENTRE_OF_MASS_HEIGHT of its top; every wheel carries the
+        shared suspension and sliding-grip values."""
+        for spec in specs.VEHICLES:
+            game = specs.game_spec(spec)
+            lines = car_text(spec)
+
+            def tagged(tag):
+                return [[float(c) for c in l.split("	")[0].split(",")] for l in lines if l.endswith("// " + tag)]
+            corners = tagged("corner")
+            y0 = min(c[1] for c in corners)
+            y1 = max(c[1] for c in corners)
+            self.assertAlmostEqual(y0, specs.RIDE_CLEARANCE * game["radius"], delta=1e-4, msg=spec["name"])
+            self.assertAlmostEqual(y1, game["max"][1], places=6, msg=spec["name"])
+            for x, y, z in tagged("position"):
+                self.assertTrue(y0 < y < y1, spec["name"])
+            (com,) = tagged("centre of mass")
+            self.assertAlmostEqual(com[1], specs.CENTRE_OF_MASS_HEIGHT * y1, delta=1e-4, msg=spec["name"])
+            self.assertTrue(y0 < com[1] < y1, spec["name"])
+            self.assertEqual(tagged("suspension give"), [[specs.SUSPENSION_GIVE]] * 4)
+            self.assertEqual(tagged("damping"), [[specs.SUSPENSION_DAMPING]] * 4)
+            self.assertEqual(tagged("friction reduction when slipping"), [[specs.SLIDING_GRIP]] * 4)
 
 
 class EngineModelTests(unittest.TestCase):

@@ -6,30 +6,65 @@ import sounds
 from datatree import v
 from vehicles.crush import crush_text
 from vehicles.lorry_cargo import nest_lorry_cargo_actors
-from vehicles.mesh import vehicle_mesh
+from vehicles.mesh import vehicle_cabin, vehicle_mesh
 from vehicles.parts import vehicle_parts
-from vehicles.wheels import groove_text, vehicle_wheels, wheel_actors, wheel_refs
+from vehicles.wheels import groove_text, suspension_refs, vehicle_wheels, wheel_actors, wheel_refs
 from vehicles.specs import (
     DAMAGE_UNITS,
     GRAF_DIRS,
     HEADUP_SLOTS,
     HEADUP_TOP,
     BRAKE_RAMP,
+    CENTRE_OF_MASS_HEIGHT,
+    DAMAGE_PROGRAMS,
+    DOWNFORCE_SPEED,
+    RIDE_CLEARANCE,
+    SLIDING_GRIP,
+    SUSPENSION_DAMPING,
+    SUSPENSION_GIVE,
     VEHICLE_SCALE,
     VEHICLES,
     game_spec,
     vehicle_colours,
 )
 
+def damage_text():
+    """Lines of the six damage programs (``specs.DAMAGE_PROGRAMS``) in
+    GetDamageProgram's format: per side a clause count, then per clause its
+    condition line, its effect count and one "system,weakness" line each.
+
+    Every condition line ends in "// condition". GetDamageProgram splits it
+    on tabs, spaces, commas, "/" and "&" and reads up to two tests, stopping
+    at the first word not starting with x, y or z. After a single test there
+    is no word left and it dereferences the NULL from strtok (the game
+    crashed loading such a car); "condition" is that stopping word. A comment
+    word starting with x, y or z would read as another test, so the comment
+    is fixed."""
+    lines = []
+    for side in ("top", "bottom", "left", "right", "front", "rear"):
+        clauses = DAMAGE_PROGRAMS[side]
+        lines.append(v(len(clauses), "damage clauses for %s impacts" % side))
+        for condition, effects in clauses:
+            lines.append(v(condition, "condition"))
+            lines.append(v(len(effects), "systems"))
+            lines += ["%s,%s" % (system, weakness) for system, weakness in effects]
+    return lines
+
+
 def car_text(spec, body_spec=None):
     """Lines of CARS/<car>/<car>.TXT, the resolution-independent car file, in
     LoadCar's (loading.c) read order. VERSION 1 adds the crush (.WAM) file
     line after the levels of detail (crush_text). The steering and wheel-spin
     groove refs and the GROOVE section animate the wheel actors
-    (``vehicles.wheels``). Other optional lists (damage clauses, suspension
-    refs, funk, bounding sub-parts) are empty or -1 (no ref). Sizes, wheels
+    (``vehicles.wheels``); the damage clauses come from ``damage_text``.
+    The suspension refs slide the wheel actors with their springs
+    (``vehicles.wheels.suspension_refs``). Other optional lists (funk,
+    bounding sub-parts) are empty. Sizes, wheels
     and handling come from the VEHICLES entry ``spec`` (design units); every
-    length is written in game units (``specs.game_spec``).
+    length is written in game units (``specs.game_spec``). The collision
+    box's bottom, the wheel mounts, the centre of mass and the suspension
+    follow the ride layout in ``specs`` (``RIDE_CLEARANCE`` and on), not the
+    design box, which starts at the ground.
 
     ``body_spec`` is the stem whose body and wheel actors the file is loaded
     with (default ``spec``). The steering and spin refs and the GROOVE
@@ -40,10 +75,17 @@ def car_text(spec, body_spec=None):
     crashed in BrModelAdd while loading the car."""
     name = spec["name"] + ".TXT"
     game = game_spec(spec)
-    (x0, y0, z0), (x1, y1, z1) = game["min"], game["max"]
+    (x0, _, z0), (x1, y1, z1) = game["min"], game["max"]
+    # The ride height is the box bottom + 0.01 (ReadMechanics): lift it off
+    # the ground so the car rides on its springs, not on its floor.
+    y0 = round(RIDE_CLEARANCE * game["radius"], 4)
+    # Wheel mounts at the axle: InitPhysModCrushData drops wheels that lie
+    # outside the polyhedron, and the axle sits above the lifted bottom.
+    wheel_y = game["radius"]
     # Wheel actors and their steer/spin grooves (vehicles/wheels.py).
     body_spec = body_spec or spec
     steering, driven_spin, non_driven_spin = wheel_refs(body_spec)
+    sus = suspension_refs(body_spec)
     lines = [
         "VERSION 1",
         name,
@@ -58,8 +100,7 @@ def car_text(spec, body_spec=None):
           "engine noise: normal, enclosed, underwater"),
         v("stealworthy", "can be stolen"),
     ]
-    for side in ("top", "bottom", "left", "right", "front", "rear"):
-        lines.append(v(0, "damage clauses for %s impacts" % side))
+    lines += damage_text()
     lines += [
         v("none,none,none", "grid images: opponent, frank, annie"),
         v(0, "extra levels of detail"),
@@ -69,10 +110,10 @@ def car_text(spec, body_spec=None):
     ]
     lines += [v(ref, "steering groove ref") for ref in steering]
     lines += [
-        v("-1,-1,-1,-1", "left-front suspension refs"),
-        v("-1,-1,-1,-1", "right-front suspension refs"),
-        v("-1,-1", "left-rear suspension refs"),
-        v("-1,-1", "right-rear suspension refs"),
+        v(",".join(map(str, sus["lf"])), "left-front suspension refs"),
+        v(",".join(map(str, sus["rf"])), "right-front suspension refs"),
+        v(",".join(map(str, sus["lr"])), "left-rear suspension refs"),
+        v(",".join(map(str, sus["rr"])), "right-rear suspension refs"),
         v(",".join(map(str, driven_spin)), "driven wheel spin refs"),
         v(",".join(map(str, non_driven_spin)), "non-driven wheel spin refs"),
         v(2 * game["radius"], "driven wheel diameter"),
@@ -100,10 +141,10 @@ def car_text(spec, body_spec=None):
         v("root", "root part: identifier"),
         v(spec["name"] + ".ACT", "root part: actor"),
         v("none", "joint type"),
-        v("0,0,0", "centre of mass"),
+        v("0,%s,0" % round(CENTRE_OF_MASS_HEIGHT * y1, 4), "centre of mass"),
         v(spec["mass"], "mass"),
-        v("%s,%s,%s" % (x1 - x0, y1 - y0, z1 - z0), "angular momentum proportions"),
-        v(100, "downforce-to-weight balance speed"),
+        v("%s,%s,%s" % tuple(round(d, 6) for d in (x1 - x0, y1 - y0, z1 - z0)), "angular momentum proportions"),
+        v(DOWNFORCE_SPEED, "downforce-to-weight balance speed"),
         v(4, "number of wheels"),
     ]
     front_grip, rear_grip = spec["grip"]
@@ -117,12 +158,12 @@ def car_text(spec, body_spec=None):
             v(0, "wheel %d: type" % i),
             v("wheel%d" % i, "identifier"),
             v("none", "actor"),
-            v("%s,0,%s" % (x, z), "position"),
+            v("%s,%s,%s" % (x, wheel_y, z), "position"),
             v(steer, "steerable"),
             v(1 - steer, "driven"),
-            v(0.05, "suspension give"),
-            v(0.05, "damping"),
-            v(0.75, "friction reduction when slipping"),
+            v(SUSPENSION_GIVE, "suspension give"),
+            v(SUSPENSION_DAMPING, "damping"),
+            v(SLIDING_GRIP, "friction reduction when slipping"),
             v("%s,%s" % (grip, grip), "friction angles"),
             v(spec["traction"], "traction multiplier"),
             v(0.05, "rolling resistance"),
@@ -142,8 +183,31 @@ def car_text(spec, body_spec=None):
         "160,160,160",
     ]
     lines += [v(0, "fire vertex %d" % i) for i in range(12)]
-    lines.append("END")
+    bumper, cockpit = camera_positions(spec)
+    lines += [
+        # LoadCar's keyword loop: without this block the car-mounted camera
+        # (PositionCarMountedCamera) sits at the car's origin, on the ground.
+        "CAMERA_POSITIONS",
+        v("%s,%s,%s" % bumper, "bumper position"),
+        v("%s,%s,%s" % cockpit, "cockpit position"),
+        "END",
+    ]
     return lines
+
+
+def camera_positions(spec):
+    """(bumper, cockpit) car-mounted camera offsets in game model units, in
+    the car's frame (facing -z). The cockpit camera is the driver's eye in
+    the glass cabin (``vehicle_cabin``): on the centre line, 60% up the
+    cabin and a little behind its middle. The bumper camera keeps that
+    height and moves to just inside the nose, so it looks over the bonnet;
+    PositionCarMountedCamera slides between the two."""
+    (cx0, cy0, cz0), (cx1, cy1, cz1) = vehicle_cabin(spec)
+    z_front, z_rear = spec["min"][2], spec["max"][2]
+    eye_y = cy0 + 0.6 * (cy1 - cy0)
+    cockpit = (0, eye_y, cz0 + 0.45 * (cz1 - cz0))
+    bumper = (0, eye_y, z_front + 0.06 * (z_rear - z_front))
+    return tuple(tuple(round(VEHICLE_SCALE * c, 4) for c in p) for p in (bumper, cockpit))
 
 
 def car_screen_text():

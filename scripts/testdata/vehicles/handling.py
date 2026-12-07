@@ -18,29 +18,29 @@ rear grip. Comments: model top speed and red line.
 HANDLING = {
     "TESTCAR": dict(accel=3.227, grip=(81.17, 82.17), traction=1.769, brake=0.496),
     # top 228 km/h (red line 240)
-    "PICKUP": dict(accel=2.405, grip=(80.08, 81.08), traction=1.501, brake=0.454),
-    # top 229 km/h (red line 240)
+    "PICKUP": dict(accel=2.318, grip=(79.88, 80.88), traction=1.408, brake=0.472),
+    # top 225 km/h (red line 240)
     "OFFROAD": dict(accel=2.108, grip=(79.58, 80.58), traction=1.391, brake=0.437),
     # top 223 km/h (red line 240)
-    "LORRY": dict(accel=1.184, grip=(79.76, 81.26), traction=1.0, brake=0.33),
-    # top 193 km/h (red line 200)
+    "LORRY": dict(accel=1.035, grip=(75.28, 76.78), traction=1.0, brake=0.36),
+    # top 177 km/h (red line 200)
     "COUPE": dict(accel=3.428, grip=(81.56, 82.56), traction=1.778, brake=0.523),
     # top 237 km/h (red line 248)
-    "HATCHBACK": dict(accel=3.21, grip=(80.75, 81.75), traction=1.848, brake=0.475),
-    # top 230 km/h (red line 232)
-    "FLATBED": dict(accel=2.418, grip=(81.03, 82.03), traction=1.347, brake=0.464),
-    # top 229 km/h (red line 240)
-    "LOADER": dict(accel=0.922, grip=(77.68, 79.18), traction=1.0, brake=0.325),
-    # top 146 km/h (red line 152)
+    "HATCHBACK": dict(accel=3.087, grip=(80.65, 81.65), traction=1.714, brake=0.475),
+    # top 227 km/h (red line 232)
+    "FLATBED": dict(accel=2.341, grip=(80.35, 81.35), traction=1.348, brake=0.464),
+    # top 226 km/h (red line 240)
+    "LOADER": dict(accel=0.786, grip=(73.19, 74.69), traction=2.0, brake=0.35),
+    # top 127 km/h (red line 152)
 }
 
 MEASURED = {
-    "TESTCAR": dict(lat_g=1.188, launch_g=0.764, brake_g=1.167, lock=0.00, first_gear=0.85),
-    "PICKUP": dict(lat_g=0.964, launch_g=0.589, brake_g=1.034, lock=0.00, first_gear=0.85),
-    "OFFROAD": dict(lat_g=0.913, launch_g=0.533, brake_g=0.962, lock=0.00, first_gear=0.85),
-    "LORRY": dict(lat_g=0.798, launch_g=0.302, brake_g=0.754, lock=0.00, first_gear=0.57),
-    "COUPE": dict(lat_g=1.218, launch_g=0.776, brake_g=1.245, lock=0.00, first_gear=0.85),
-    "HATCHBACK": dict(lat_g=1.023, launch_g=0.703, brake_g=1.150, lock=0.00, first_gear=0.85),
-    "FLATBED": dict(lat_g=0.970, launch_g=0.591, brake_g=1.067, lock=0.00, first_gear=0.85),
-    "LOADER": dict(lat_g=0.783, launch_g=0.197, brake_g=0.698, lock=0.00, first_gear=0.63),
+    "TESTCAR": dict(lat_g=1.179, launch_g=0.749, brake_g=1.188, lock=0.00, first_gear=0.81),
+    "PICKUP": dict(lat_g=1.016, launch_g=0.608, brake_g=1.048, lock=0.03, first_gear=0.85),
+    "OFFROAD": dict(lat_g=0.965, launch_g=0.549, brake_g=0.973, lock=0.07, first_gear=0.81),
+    "LORRY": dict(lat_g=0.795, launch_g=0.297, brake_g=0.754, lock=0.06, first_gear=0.72),
+    "COUPE": dict(lat_g=1.228, launch_g=0.791, brake_g=1.221, lock=0.00, first_gear=0.81),
+    "HATCHBACK": dict(lat_g=1.109, launch_g=0.723, brake_g=1.139, lock=0.01, first_gear=0.85),
+    "FLATBED": dict(lat_g=1.061, launch_g=0.603, brake_g=1.047, lock=0.04, first_gear=0.85),
+    "LOADER": dict(lat_g=0.730, launch_g=0.200, brake_g=0.690, lock=0.00, first_gear=0.37),
 }

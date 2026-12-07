@@ -378,8 +378,34 @@ How the engine reads them (`ReadMechanics`, `CalcEngineForce`, `CalcForce`):
   brake multiplier (`BRAKE_RAMP`), and the tuner sets the multiplier so that a stop is on target with the
   wheels locked for at most `MAX_BRAKE_LOCK` (35%) of it.
 - **Turning.** `turn` is a radius in model units: full lock is the path curvature `1 / (turn * 6.9 m)`.
-  It used to be 6 (a 41 m radius, wider than the 27.6 m hairpin); it is now `2 * wheelbase`, a 30 degree
-  lock (7.9 m for a car, 14.9 m for the lorry at `VEHICLE_SCALE`; the specs hold the design sizes).
+  It used to be 6 (a 41 m radius, wider than the 27.6 m hairpin); it is now `TURN_WHEELBASES[kind]`
+  wheelbases: 1.1 for cars, pickups and the off-roader, which turn about as tight as the engine's own
+  road cars (4.3 m for a car at `VEHICLE_SCALE`), and 2.0 for the lorry and loader (14.9 m for the lorry).
+- **Ride layout.** `ReadMechanics` ignores the wheels' y: the suspension mounts sit at the ride height,
+  the collision box's bottom + 0.01, and the springs settle with the model origin on the ground. The
+  design box starts at y = 0, and a car file box from there rode on its floor and caught on any dip. So
+  `car_text` lifts the box's bottom to `RIDE_CLEARANCE` (0.65) wheel radii, puts the wheel mounts at the
+  axle (inside the box, which `InitPhysModCrushData` needs), the centre of mass at
+  `CENTRE_OF_MASS_HEIGHT` (30%) of the box's top so the car leans and shifts weight, and gives every
+  wheel the shared `SUSPENSION_GIVE` / `SUSPENSION_DAMPING` (0.01 / 1.0: firm and settled; the old
+  0.05 / 0.05 was five times softer and barely damped), `SLIDING_GRIP` 1.0 and `DOWNFORCE_SPEED` 50.
+  These follow the proportions of the engine's own cars; the grip, power and brakes are retuned on them.
+- **Damage programs.** `specs.DAMAGE_PROGRAMS` says which systems a hit damages, per side of the
+  collision box (`ApplyDamage` measures the hit point as a 0-1 share of the box): the front hits the
+  engine, the rear the gearbox, the sides and roof the driver, and each corner its own wheel and brake
+  (the front ones the steering too). `car_text` writes them (`damage_text`) for every car. Every
+  condition line ends in `// condition`: `GetDamageProgram` reads up to two tests and asks `strtok` for
+  the next word, and after a lone test (`z<0.3`) that is NULL, which it dereferences; the game crashed
+  loading such a car. The comment's first word is what stops it.
+- **Camera positions.** Each car file ends in a `CAMERA_POSITIONS` block (`carfile.camera_positions`):
+  the cockpit camera at the driver's eye in the glass cabin, the bumper camera at that height just
+  inside the nose. `PositionCarMountedCamera` (Action Replay's internal camera) slides between them;
+  without the block both are the car's origin, on the ground.
+- **Suspension animation.** The steered wheels' pivots and the unsteered wheels follow their springs
+  (`vehicles/wheels.py` `suspension_refs`): each has a straight y path in absolute mode on its corner's
+  suspension ref, which `MungeCarGraphics` feeds with the spring travel. Refs go in slot 0 of each
+  corner's line (odd slots are driven negated). The lorry's rear has two axles and each rear corner one
+  usable ref, so its rear wheels stay fixed.
 
 The autotuner (`tools/autotune_handling.py`) measures each stem in the running game. It generates the
 DATA tree with no opponents, puts the stem's mechanics into the player's car file, and lets the port's
@@ -400,7 +426,8 @@ all within `TOLERANCE` (4 to 5%) stops early. A rejected trace is run again, and
 python3 scripts/testdata/tools/autotune_handling.py --game build/carpocalypse2 --fresh --write
 ```
 
-It needs a built SDL3 binary, `xvfb-run` and Mesa (it uses the GL renderer at 320x240; llvmpipe is fine).
+It needs a built SDL3 binary, `xvfb-run` and Mesa (it uses the GL renderer at 320x240; llvmpipe is fine). On Windows it
+needs only the binary: the game runs hidden on SDL's offscreen video driver with the software renderer.
 A run takes about 30 s, mostly start-up; a measurement is one launch and three skid-pad runs. Leave the
 machine otherwise idle while it tunes: a stalled frame spoils a trace, which the tuner then runs again.
 `--measure-only` prints the current values' measurements, `--vehicles` limits it to some stems and

@@ -30,8 +30,9 @@ RACE_OPPONENTS = len(OPPONENTS) - 1
 # 6.9 m) before VEHICLE_SCALE (below), which the car files and models are
 # written with. Every size here, in the part builders (vehicles/mesh.py,
 # parts.py, lorry_cargo.py) and in the Blender OBJs is a design size. Each faces -z.
-# Its collision box starts at y = 0: SetInitialPosition puts the actor origin
+# Its design box starts at y = 0: SetInitialPosition puts the actor origin
 # on the ground, so anything below it starts inside the ground and the car sticks.
+# The car file lifts the collision box's bottom further (RIDE_CLEARANCE).
 #   name      vehicle directory, model, actor and body material (<name>.MAT)
 #   colour    body colour; extra: other named colours the parts use
 #   min, max  collision box (a polyhedron in the car file)
@@ -41,8 +42,8 @@ RACE_OPPONENTS = len(OPPONENTS) - 1
 #   mass (tonnes), speed (red line in top gear, mph: ReadMechanics converts with 4/9)
 #   turn      minimum turning radius in model units. ReadMechanics makes it the
 #             full-lock path curvature 1 / (turn * 6.9 m), so 6.0 was a 41 m
-#             radius. Set from the wheelbase at a 30 degree lock:
-#             turn = wheelbase / sin(30) = 2 * wheelbase (0.88 = 6.1 m for a car).
+#             radius. Set from the wheelbase: turn = TURN_WHEELBASES[kind] *
+#             wheelbase (0.484 = 3.3 m for a car, 4.3 m at VEHICLE_SCALE).
 #   handling  key into HANDLING_CLASSES: the grip and launch the autotuner aims for.
 #             The tuned mechanics (accel, grip, traction) are merged in from
 #             vehicles/handling.py, which scripts/testdata/tools/autotune_handling.py
@@ -60,19 +61,19 @@ VEHICLES = [
          menu_style="coupe", menu_paint="red", menu_livery=0,
          min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
          axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
-         mass=1.2, speed=150, turn=0.88, handling="car"),
+         mass=1.2, speed=150, turn=0.484, handling="car"),
     # Older race opponents: same box meshes as before, now with carart menu pictures.
     # PICKUP shares the pickup style with FLATBED but uses blue paint so the menus differ.
     dict(name="PICKUP", body_asset="pickup", kind="pickup", colour=0x2F80ED, extra={},
          menu_style="pickup", menu_paint="blue",
          min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), body_x=0.125, radius=0.05,
          axles=(-0.25, 0.25), wheels=[(-0.13, -0.25, 1), (0.13, -0.25, 1), (-0.13, 0.25, 0), (0.13, 0.25, 0)],
-         mass=1.8, speed=150, turn=1.0, handling="pickup"),
+         mass=1.8, speed=150, turn=0.55, handling="pickup"),
     dict(name="OFFROAD", body_asset="offroad", kind="offroad", colour=0xFF8A1E, extra={},
          menu_style="offroad", menu_paint="orange",
          min=(-0.19, 0.0, -0.33), max=(0.19, 0.29, 0.33), body_x=0.13, radius=0.068,
          axles=(-0.21, 0.21), wheels=[(-0.14, -0.21, 1), (0.14, -0.21, 1), (-0.14, 0.21, 0), (0.14, 0.21, 0)],
-         mass=2.0, speed=150, turn=0.84, handling="offroad"),
+         mass=2.0, speed=150, turn=0.462, handling="offroad"),
     dict(name="LORRY", body_asset="lorry", kind="lorry", colour=0x8E5CD9, extra={"CARGO": 0xF4F4F4, "BARN": 0xD8D8E0},
          menu_style="lorry", menu_paint="purple",
          min=(-0.225, 0.0, -0.58), max=(0.225, 0.5, 0.58), body_x=0.16, radius=0.07,
@@ -84,17 +85,17 @@ VEHICLES = [
          menu_style="coupe", menu_paint="red", menu_livery=1,
          min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
          axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
-         mass=1.2, speed=155, turn=0.88, handling="sports"),
+         mass=1.2, speed=155, turn=0.484, handling="sports"),
     dict(name="HATCHBACK", body_asset="hatchback", kind="car", colour=0x2F80ED, extra={},
          menu_style="hatchback", menu_paint="blue",
          min=(-0.16, 0.0, -0.3), max=(0.16, 0.18, 0.3), body_x=0.12, radius=0.045,
          axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
-         mass=1.3, speed=145, turn=0.88, handling="hatch"),
+         mass=1.3, speed=145, turn=0.484, handling="hatch"),
     dict(name="FLATBED", body_asset="pickup", kind="pickup", colour=0xF0C020, extra={},
          menu_style="pickup", menu_paint="yellow",
          min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), body_x=0.125, radius=0.05,
          axles=(-0.25, 0.25), wheels=[(-0.13, -0.25, 1), (0.13, -0.25, 1), (-0.13, 0.25, 0), (0.13, 0.25, 0)],
-         mass=1.8, speed=150, turn=1.0, handling="pickup"),
+         mass=1.8, speed=150, turn=0.55, handling="pickup"),
     # Wheel loader: about 6 m long with the bucket, 1.45 m tyres. No flap
     # panels (like the lorry); the bucket is its own Blender-authored detach
     # actor (vehicles/loader.py) in front of the front bumper, which sits on
@@ -191,6 +192,32 @@ MAX_BRAKE_LOCK = 0.35
 # full brakes ramp from brake to brake * (1 + BRAKE_RAMP) over one second.
 BRAKE_RAMP = 0.5
 
+# Full-lock turning radius in wheelbases, by kind (the "turn" spec field).
+# The engine's own road cars turn about as tight as their wheelbase, so light
+# vehicles get 1.1; the heavy ones keep the wide 2.0 (a 30 degree lock).
+TURN_WHEELBASES = {"car": 1.1, "pickup": 1.1, "offroad": 1.1, "lorry": 2.0, "loader": 2.0}
+
+# Ride layout written into the car file (car_text), in the engine's own cars'
+# proportions. ReadMechanics ignores the wheels' y and puts the suspension
+# mounts at the ride height, the collision box's bottom + 0.01, and the springs
+# settle with the model origin on the ground. A box from y = 0 therefore
+# scrapes the ground at the slightest dip (the skid pad's rippled verge caught
+# it), so its bottom is lifted to RIDE_CLEARANCE wheel radii.
+RIDE_CLEARANCE = 0.65
+# Centre of mass height as a share of the collision box's top: a body's mass
+# sits low but above the ground, so the car leans and weight shifts in turns.
+CENTRE_OF_MASS_HEIGHT = 0.3
+# Suspension give (travel in model units) and damping factor for every wheel:
+# SetCarSuspGiveAndHeight makes the spring rate mass * 5 / give and scales
+# critical-like damping by the factor, so 0.01 / 1.0 is a firm, settled car.
+SUSPENSION_GIVE = 0.01
+SUSPENSION_DAMPING = 1.0
+# Grip kept while a tyre slides (1.0: no extra loss once it breaks away).
+SLIDING_GRIP = 1.0
+# Downforce-to-weight balance speed: downforce matches the weight at this
+# speed and grows with its square, so a lower value presses harder at speed.
+DOWNFORCE_SPEED = 50
+
 # Tuned mechanics: accel (m/s^2 in top gear), grip (front, rear friction angles
 # in degrees), traction (rear traction multiplier) and brake (brake multiplier)
 # per stem. MEASURED (also written by the tuner) holds what the game measured
@@ -238,6 +265,54 @@ VEHICLE_PARTS = [
 ]
 
 DAMAGE_UNITS = 12  # tCar_spec.damage_units; unit 2 (driver) has no image line
+
+# Which systems an impact damages, per side of the collision box, in the car
+# file order GetDamageProgram reads them: top, bottom, left, right, front, rear.
+# Each side is a list of clauses (conditions, effects):
+#   conditions  "always", or up to two "<axis><op><share>" tests joined by "&".
+#               ApplyDamage measures the hit point as a share of the box:
+#               x 0 at the left (-x) side, z 0 at the front (-z). Front and rear
+#               hits only test x, side hits only z, bottom hits both (the
+#               other axis is not a share there).
+#   effects     up to four (system, weakness): the damage is the impact
+#               strength times the weakness. Systems are gDamage_names.
+# The front hits the engine, the rear the gearbox, the sides and roof the
+# driver, and each corner its own wheel and brake (and the front ones the
+# steering).
+def _corner(side, extra=()):
+    return [(side + "_wheel", 0.45), (side + "_brake", 0.4)] + list(extra)
+
+
+DAMAGE_PROGRAMS = {
+    "top": [("always", [("driver", 1.2)])],
+    "bottom": [
+        ("always", [("transmission", 0.25)]),
+        ("z<0.3&x<0.3", _corner("lf", [("steering", 0.25)])),
+        ("z<0.3&x>0.7", _corner("rf", [("steering", 0.25)])),
+        ("z>0.7&x<0.3", _corner("lr")),
+        ("z>0.7&x>0.7", _corner("rr")),
+    ],
+    "left": [
+        ("z>0.3&z<0.7", [("driver", 0.9)]),
+        ("z<0.3", _corner("lf", [("steering", 0.3)])),
+        ("z>0.7", _corner("lr")),
+    ],
+    "right": [
+        ("z>0.3&z<0.7", [("driver", 0.9)]),
+        ("z<0.3", _corner("rf", [("steering", 0.3)])),
+        ("z>0.7", _corner("rr")),
+    ],
+    "front": [
+        ("always", [("engine", 0.9), ("transmission", 0.25)]),
+        ("x<0.3", _corner("lf", [("steering", 0.45)])),
+        ("x>0.7", _corner("rf", [("steering", 0.45)])),
+    ],
+    "rear": [
+        ("always", [("transmission", 0.45)]),
+        ("x<0.3", _corner("lr")),
+        ("x>0.7", _corner("rr")),
+    ],
+}
 
 # HUD message slots (LoadHeadups, loading.c), external then internal view:
 # 15 slots each, stacked down the left side below the rev dial (hud.py,
