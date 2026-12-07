@@ -1,5 +1,6 @@
 /* Car subsystem tests (car.c, apo.c): damage-unit clamping, bounds and suspension, the APO power-slot upgrade,
- * skid noting, the traction-control drive cut, camera key flags and the tCar_spec fields that must hold full pointers on 64-bit targets.
+ * skid noting, the traction-control drive cut, CalcEngineForce's first-gear rev-match shortfall, camera key
+ * flags and the tCar_spec fields that must hold full pointers on 64-bit targets.
  * Runs without game data, a window or a renderer.
  */
 #include "apo.h"
@@ -25,6 +26,7 @@
 #include <string.h>
 
 extern char* gMisc_strings[300];
+extern float gPower_starting_value[100];
 
 static void test_damage_unit_clamping(void) {
     tCar_spec car;
@@ -244,6 +246,141 @@ static void test_traction_control_drive_cut(void) {
     ExpectNear("lateral above 99%: whole drive cut", cut, 5.f, 1e-6);
 }
 
+/* Steady-state drive prediction used by the handling model: force_torque_ratio * torque / gear with
+ * full keyboard throttle (factor 1.2 → torque = 1.0 - 1e-8 revs^2). */
+static br_scalar steady_engine_force(br_scalar pForce_torque_ratio, int pGear, br_scalar pRevs) {
+    br_scalar torque = pRevs * pRevs * -1e-08f - 0.2f + 1.2f;
+    return pForce_torque_ratio * torque / (br_scalar)pGear;
+}
+
+/* Fills the fields CalcEngineForce reads for a full-throttle, undamaged, unpowered human car. */
+static void setup_engine_force_car(tCar_spec* pCar, tPhysics_object* pCol,
+    int pGear, br_scalar pRevs, br_scalar pTarget_revs,
+    br_scalar pForce_torque_ratio, br_scalar pSpeed_revs_ratio, br_scalar pMass) {
+    memset(pCar, 0, sizeof(*pCar));
+    memset(pCol, 0, sizeof(*pCol));
+    pCar->collision_info = pCol;
+    pCol->M = pMass;
+    pCar->gear = pGear;
+    pCar->revs = pRevs;
+    pCar->target_revs = pTarget_revs;
+    pCar->force_torque_ratio = pForce_torque_ratio;
+    pCar->speed_revs_ratio = pSpeed_revs_ratio;
+    pCar->field_0x4d4 = 1.f;
+    pCar->keys.acc = 1;
+    pCar->joystick.acc = -1;
+    pCar->joystick.dec = -1;
+    pCar->traction_control = 1;
+    pCar->maxcurve = 1.f;
+    gPower_starting_value[0] = 1.f;
+    pCar->power_up_levels[1] = 0;
+}
+
+/* One MoveAndCollideCar-style rev step after CalcEngineForce: the leftover torque spins the engine. */
+static void step_engine_revs(tCar_spec* pCar, br_scalar pDt) {
+    br_scalar wheel_spin_force = pCar->torque * pCar->force_torque_ratio
+        - (br_scalar)pCar->gear * pCar->acc_force;
+    pCar->revs = pCar->revs - wheel_spin_force / pCar->force_torque_ratio * pDt * -5000.f;
+    if (pCar->revs < 0.f) {
+        pCar->revs = 0.f;
+    }
+}
+
+/* CalcEngineForce rev-matching (issue #64).
+ * Invariant: with revs == target the delivered drive equals the steady-state model; with a few hundred
+ * rpm of first-gear launch lag it falls to about 60–80% of that model. A short first-gear chase (target
+ * rising with speed) keeps that shortfall; the same chase in second gear, where acceleration and the
+ * target's rise are slower, lands near the model — which is why 20–25 m/s measurements matched while
+ * 3–10 m/s did not. Regression: the handling model's closed form omitted this term and looked like a
+ * first-gear power bug; the C matches the asm, so the shortfall is retail engine inertia, not a port
+ * error. */
+static void test_calc_engine_force_rev_match_launch(void) {
+    tCar_spec car;
+    tPhysics_object col;
+    br_scalar dt = 0.04f;
+    br_scalar ftr = 15.5f;   /* ~TESTCAR: M * accel * gears */
+    br_scalar srr = 0.0028f; /* ~150 mph red line / 4 / 6000 */
+    br_scalar mass = 1.2f;
+    br_scalar steady;
+    br_scalar ratio;
+    br_scalar v;
+    br_scalar sum_ratio;
+    int n;
+    int i;
+
+    /* Matched revs: no correction (|revs - target| <= 1), drive is the steady-state model. */
+    setup_engine_force_car(&car, &col, 1, 3000.f, 3000.f, ftr, srr, mass);
+    CalcEngineForce(&car, dt);
+    steady = steady_engine_force(ftr, 1, 3000.f);
+    ExpectNear("matched revs: drive equals the steady-state model", car.acc_force, steady, 1e-3);
+
+    /* First-gear launch lag (~300 rpm behind the road): the term that explains issue #64. */
+    setup_engine_force_car(&car, &col, 1, 2700.f, 3000.f, ftr, srr, mass);
+    CalcEngineForce(&car, dt);
+    steady = steady_engine_force(ftr, 1, 3000.f);
+    ratio = car.acc_force / steady;
+    ExpectTrue("first gear with 300 rpm lag: under the steady-state model", ratio < 0.80f);
+    ExpectTrue("first gear with 300 rpm lag: still above 60% of the model", ratio > 0.60f);
+    ExpectNear("first gear 300 rpm lag: about 69% of steady-state drive", ratio, 0.691, 0.02);
+
+    /* Within 1 rpm of the target the correction is skipped entirely. */
+    setup_engine_force_car(&car, &col, 1, 3000.5f, 3000.f, ftr, srr, mass);
+    CalcEngineForce(&car, dt);
+    ExpectNear("lag of 0.5 rpm: no rev-match correction", car.acc_force,
+        steady_engine_force(ftr, 1, 3000.5f), 1e-3);
+
+    /* First-gear window 3→10 m/s: target_revs rises every frame (as in MoveAndCollideCar, after
+     * CalcEngineForce), so the revs keep lagging and mean drive stays well under the steady-state
+     * model (issue table: ~60–80%; this stripped chase is a little lower without tyre/drag detail). */
+    setup_engine_force_car(&car, &col, 1, 800.f, 800.f, ftr, srr, mass);
+    v = 3.f;
+    car.target_revs = v / srr / 1.f;
+    car.revs = car.target_revs * 0.7f;
+    sum_ratio = 0.f;
+    n = 0;
+    for (i = 0; i < 80 && v < 10.f; i++) {
+        CalcEngineForce(&car, dt);
+        steady = steady_engine_force(ftr, 1, car.target_revs);
+        if (steady > 1.f) {
+            sum_ratio += car.acc_force / steady;
+            n++;
+        }
+        step_engine_revs(&car, dt);
+        /* Rolling resistance 0.05 g, as car_text writes for every wheel. */
+        v += (car.acc_force / mass - 0.05f * 10.f) * dt;
+        car.target_revs = v / srr / 1.f;
+        if (car.target_revs < 0.f) {
+            car.target_revs = 0.f;
+        }
+    }
+    ExpectTrue("first-gear 3-10 chase produced samples", n > 10);
+    ratio = sum_ratio / (br_scalar)n;
+    ExpectTrue("first-gear launch chase: mean drive under 85% of the model", ratio < 0.85f);
+    ExpectTrue("first-gear launch chase: mean drive at least half the model", ratio > 0.50f);
+
+    /* Second-gear window 20→25 m/s: weaker drive, slower target rise, mean near the model. */
+    setup_engine_force_car(&car, &col, 2, 3500.f, 3500.f, ftr, srr, mass);
+    v = 20.f;
+    car.target_revs = v / srr / 2.f;
+    car.revs = car.target_revs * 0.95f;
+    sum_ratio = 0.f;
+    n = 0;
+    for (i = 0; i < 80 && v < 25.f; i++) {
+        CalcEngineForce(&car, dt);
+        steady = steady_engine_force(ftr, 2, car.target_revs);
+        if (steady > 1.f) {
+            sum_ratio += car.acc_force / steady;
+            n++;
+        }
+        step_engine_revs(&car, dt);
+        v += (car.acc_force / mass - 0.05f * 10.f) * dt;
+        car.target_revs = v / srr / 2.f;
+    }
+    ExpectTrue("second-gear 20-25 chase produced samples", n > 10);
+    ratio = sum_ratio / (br_scalar)n;
+    ExpectTrue("second-gear chase: mean drive within 20% of the model", ratio > 0.80f && ratio < 1.20f);
+}
+
 /* Builds a single-sided face on the plane through pPoint with unit normal pNormal (only v[0] and the
  * normal are read by PushCameraOutOfNearbyFaces). */
 static void make_camera_face(tFace_ref* pFace, br_material* pMaterial, br_vector3 pPoint, br_vector3 pNormal) {
@@ -316,6 +453,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(camera_key_flags_store_one),
     C2_TEST(skid),
     C2_TEST(traction_control_drive_cut),
+    C2_TEST(calc_engine_force_rev_match_launch),
     C2_TEST(camera_push_out_of_coplanar_faces),
 };
 

@@ -71,8 +71,9 @@ extern void C2_HOOK_FASTCALL SwitchCarModels(tCar_spec* pCar, int pIndex);
 
 // ControlOurCar
 
-// CalcEngineForce
-
+/* Human-car engine / gearbox drive (retail 0x415300). Sets torque, brake_force and acc_force.
+ * When revs lag target_revs by more than 1, a rev-matching term cuts first-gear launch drive to
+ * about 60–80% of the steady-state force_torque_ratio * torque / gear prediction (issue #64). */
 void C2_HOOK_FASTCALL CalcEngineForce(tCar_spec* pCar, br_scalar pDt);
 
 /* Traction control's drive cut inside CalcForce (port helper, retail 0x41a839..0x41a91d). Given the

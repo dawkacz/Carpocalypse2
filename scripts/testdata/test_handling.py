@@ -240,6 +240,32 @@ class EngineModelTests(unittest.TestCase):
         self.assertAlmostEqual(at.drive_accel(spec, 2.0, 10.0), 2.0 * 4 * 0.64)
         self.assertAlmostEqual(at.drive_accel(spec, 2.0, 10.01), 2.0 * 2 * (1 - 1e-8 * (3003.0) ** 2), places=3)
 
+    def test_rev_match_cuts_first_gear_drive(self):
+        """Issue #64: CalcEngineForce's rev-matching term (retail) cuts drive
+        when revs lag target_revs. The closed-form drive_accel model assumes
+        revs == target, so a 300 rpm first-gear lag yields only ~60–80% of
+        that prediction; the same absolute lag is not what second gear sees
+        in game (the target rises more slowly), which is why 20–25 m/s
+        matched the model. Not a port bug — damage leaf bench matches asm."""
+        # force_torque_ratio = M * accel * gears; drive accel = ftr*torque/(gear*M)
+        mass, accel, gears = 1.2, 3.227, 4
+        ftr = mass * accel * gears
+        srr = (150 * 4 / 9) / gears / 6000.0
+        dt = 0.04
+        revs, target, gear = 2700.0, 3000.0, 1
+        torque = 1.0 - 1e-8 * revs * revs
+        base = ftr * torque / gear
+        lt = 1.0 / (srr * mass) / gear
+        corr = (torque * dt * 5000.0 + (revs - target)) / (
+            (lt + gear / (ftr * 0.0002)) * dt)
+        ratio = (base + corr) / (ftr * (1.0 - 1e-8 * target * target) / gear)
+        self.assertGreater(ratio, 0.60)
+        self.assertLess(ratio, 0.80)
+        # Steady-state model (drive_accel) is the denominator's world: it
+        # over-predicts first-gear launch whenever revs trail the road.
+        self.assertGreater(at.drive_accel(dict(mass=mass, speed=150), accel, 6.5),
+                           (base + corr) / mass)
+
 
 def row(t, v, phase=2, **kw):
     r = dict(t=t, phase=phase, v_fwd=v, v_lat=0.0, yaw_rate=0.0, heading=0.0, gear=1, wheel_slip=0,

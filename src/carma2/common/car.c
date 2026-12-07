@@ -22532,6 +22532,20 @@ void C2_HOOK_FASTCALL SwitchCarModels(tCar_spec* pCar, int pIndex) {
 
 // ControlOurCar
 
+/* Engine / gearbox drive for a human-driven car (retail 0x415300).
+ *
+ * Sets torque from revs and throttle (keyboard full throttle is factor 1.2, so
+ * torque = 1.0 - 1e-8 revs^2 at rest), brake force, and acc_force =
+ * force_torque_ratio * torque / gear. When |revs - target_revs| > 1 and the
+ * brakes are off, a rev-matching correction is added:
+ *   (torque * dt * 5000 + (revs - target_revs)) /
+ *   ((1/(speed_revs_ratio*M)/gear + gear/(force_torque_ratio*0.0002)) * dt)
+ * MoveAndCollideCar integrates the revs from the torque left after the drive,
+ * so in first gear the revs lag the road by a few hundred and this term cuts
+ * the delivered drive to about 60–80% of the steady-state (revs == target)
+ * prediction. From second gear the lag is smaller and the measurement matches
+ * that prediction. The C matches the asm (damage leaf bench); this shortfall
+ * is retail behaviour, not a port bug (issue #64). */
 // FUNCTION: CARMA2_HW 0x00415300
 void C2_NAKED C2_HOOK_FASTCALL CalcEngineForce(tCar_spec* pCar, br_scalar pDt) {
 #ifndef CARPOCALYPSE2_MATCHING
