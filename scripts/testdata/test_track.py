@@ -981,5 +981,24 @@ class GeneratedFilesTests(unittest.TestCase):
             path = os.path.join(self.tmp.name, "DATA", "RACES", "TESTTRK", depth, water.TEXTURE + ".PIX")
             self.assertTrue(os.path.exists(path), path)
 
+    def test_fullscreen_map_image_and_track_name(self):
+        """Tab full-screen map loads TESTMAP via the track TXT map pixelmap line.
+
+        Minimap and full-screen map share that image; without PIX16/TESTMAP.PIX
+        (or a mismatched name) Tab would show an empty map while the race still
+        runs. Issue #92.
+        """
+        self.assertIn("TESTMAP", self.lines)
+        map_idx = self.lines.index("TESTMAP")
+        # World->map matrix follows the name (3 rows of basis + translation).
+        for k in range(1, 5):
+            self.assertEqual(len(self.lines[map_idx + k].split(",")), 3)
+        for depth in ("PIX8", "PIX16"):
+            path = os.path.join(self.tmp.name, "DATA", "RACES", "TESTTRK", depth, "TESTMAP.PIX")
+            self.assertTrue(os.path.exists(path), path)
+            # 640x480 16-bit pixels plus a small PIX header.
+            if depth == "PIX16":
+                self.assertGreater(os.path.getsize(path), 640 * 480 * 2)
+
 if __name__ == "__main__":
     unittest.main()

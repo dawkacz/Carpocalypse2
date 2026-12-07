@@ -120,6 +120,11 @@ extern void C2_HOOK_FASTCALL PDMouseButtons(int* pLeftButtonDown, int* pRightBut
  * last, so without this the replay mouse cursor went under the replay panel. Set back to 0 afterwards. */
 extern void C2_HOOK_FASTCALL PDDrawAbove2D(int pOn);
 
+/* Port-only: upload CPU pixel writes on a hardware back buffer so the driver can composite them as a 2D
+ * overlay before the next 3D scene. Used after CopyMapToScreen so the full-screen race map is classified
+ * as overlay-primary. No-op on platforms that draw into a single shared back buffer. */
+extern void PDDisplayFlush(br_pixelmap* pm);
+
 /* Port-only widescreen: called with 1 right before the main forward 3D pass and with 0 after it. While on,
  * a hardware renderer maps that pass across the full window width instead of the 4:3 (pillarboxed) area the
  * 2D layer uses. Returns the factor (>= 1) the caller multiplies the camera aspect by, so the wider view

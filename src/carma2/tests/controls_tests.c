@@ -18,6 +18,8 @@
 #include "carpocalypse2_macros.h"
 #include "controls.h"
 #include "globvars.h"
+#include "globvrpb.h"
+#include "graphics1.h"
 #include "input.h"
 #include "joystick.h"
 #include "pedestrn.h"
@@ -1015,6 +1017,43 @@ static void test_apk_manifest_line_policy(void) {
     ExpectInt("data lower case reject", C2ApkManifestLineIsDataPath("data/x"), 0);
 }
 
+/* Invariant: Tab's ToggleMap2 flips gMap_view between race (1) and full-screen
+ * map (2), restores render indent, and refuses to open during action replay.
+ * AdjustRenderScreenSize (called by ToggleMap) is not exercised here — that is
+ * covered by the graphics path; this locks the control-state half of #92. */
+static void test_toggle_map2_fullscreen(void) {
+    int saved_view = gMap_view;
+    int saved_indent = gRender_indent;
+    int saved_replay = gAction_replay_mode;
+    tNet_mode saved_net = gNet_mode;
+    br_pixelmap* saved_map = gCurrent_race.map_image;
+
+    gNet_mode = eNet_mode_none;
+    gAction_replay_mode = 0;
+    gCurrent_race.map_image = NULL;
+    gMap_view = 1;
+    gRender_indent = 3;
+
+    ToggleMap2();
+    ExpectInt("Tab opens full-screen map view", gMap_view, 2);
+    ExpectInt("map view clears render indent", gRender_indent, 0);
+
+    ToggleMap2();
+    ExpectInt("Tab closes full-screen map view", gMap_view, 1);
+    ExpectInt("closing restores prior indent", gRender_indent, 3);
+
+    gAction_replay_mode = 1;
+    gMap_view = 1;
+    ToggleMap2();
+    ExpectInt("action replay blocks opening map", gMap_view, 1);
+
+    gAction_replay_mode = saved_replay;
+    gNet_mode = saved_net;
+    gMap_view = saved_view;
+    gRender_indent = saved_indent;
+    gCurrent_race.map_image = saved_map;
+}
+
 static const tC2_test g_tests[] = {
 
     C2_TEST(actor_list_callback),
@@ -1042,6 +1081,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(render_target_scale),
     C2_TEST(touch_edge_layout),
     C2_TEST(apk_manifest_line_policy),
+    C2_TEST(toggle_map2_fullscreen),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */
