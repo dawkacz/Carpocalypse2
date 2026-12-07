@@ -190,6 +190,10 @@ if(NOT CARPOCALYPSE2_MATCHING)
         # circles, car-file plumbing and the tuner's telemetry metrics. The tuning itself needs the game.
         add_test(NAME vehicle_handling_tests
                  COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_handling.py")
+        # Damage/camera/suspension playtest helpers (scripts/testdata/tools/playtest_damage.py):
+        # telemetry summaries and the crash-grid rewrite. The live crash/ram/bumps runs need the game.
+        add_test(NAME vehicle_playtest_damage_tests
+                 COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_playtest_damage.py")
         # Android APK gameplay asset contract (LOADSCRN, manifest DATA/-only paths, host extract
         # simulation). No device/emulator/retail data; packaging/android/host-assets-smoke.sh covers
         # the slower full prepare-android-assets path.
