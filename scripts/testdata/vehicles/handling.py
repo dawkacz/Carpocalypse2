@@ -5,7 +5,8 @@ targets (HANDLING_CLASSES in specs.py) and rerun it rather than editing these.
   accel     acceleration in top gear (m/s^2), set by the launch target
   grip      friction angles (degrees), front (steered) and rear (driven) wheels
   traction  rear traction multiplier (scales drive and brake grip only), sized
-            so first gear's drive stays under the rear tyres' grip
+            so first gear's drive stays under the rear tyres' grip, and raised
+            when a stop locks more than MAX_BRAKE_LOCK (up to MAX_TRACTION)
   brake     brake multiplier (the braking strength is BRAKE_RAMP of it), set
             by the braking target
 MEASURED holds what the game measured with these values: lat_g = skid-pad

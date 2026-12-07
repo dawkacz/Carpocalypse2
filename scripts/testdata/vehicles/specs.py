@@ -164,7 +164,9 @@ def game_spec(spec):
 #              forgiving on a keyboard.
 # The traction multiplier is not a target: the tuner sizes it so that first
 # gear's peak drive (accel * gears, CalcEngineForce) stays under the rear
-# tyres' grip. A stronger first gear launches on the traction-control limit,
+# tyres' grip, and raises it (up to MAX_TRACTION) when a stop locks more than
+# MAX_BRAKE_LOCK of the wheels — the multiplier also scales rear brake grip
+# (issue #93). A stronger first gear launches on the traction-control limit,
 # which hides the power. (Before issue #63 was fixed, the port's traction
 # control also left the wheels over their grip, which kept the car spinning in
 # first; the old values asked for up to 3.2 g against 0.6 g of rear grip and
