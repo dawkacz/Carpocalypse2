@@ -25,8 +25,8 @@ from vehicles.specs import (
     VEHICLE_SCALE,
     VEHICLES,
     game_spec,
-    vehicle_colours,
 )
+from vehicles.textures import vehicle_paint_materials, write_vehicle_pixelmaps
 
 def damage_text():
     """Lines of the six damage programs (``specs.DAMAGE_PROGRAMS``) in
@@ -305,8 +305,10 @@ def gen_car(t):
                 assert all(game["min"][k] - slack <= p[k] <= game["max"][k] + slack for k in range(3)) and p[1] >= 0, (n, p)
         t.binary("%s/%s.DAT" % (d, n), brfile.file_info(brfile.FILE_TYPE_MODEL)
                  + b"".join(m.chunks(k, flags=brfile.BR_MODF_KEEP_ORIGINAL) for k, m in meshes.items()))
-        t.binary("%s/%s.MAT" % (d, n), brfile.material_file(
-            [dict(name=k, colour=c, flags=brfile.BR_MATF_LIGHT, ka=0.7, kd=0.5) for k, c in vehicle_colours(spec).items()]))
+        # BODY materials carry a paint colour_map; LoadCar resolves it after
+        # write_vehicle_pixelmaps drops the PIX under this car directory.
+        t.binary("%s/%s.MAT" % (d, n), brfile.material_file(vehicle_paint_materials(spec)))
+        write_vehicle_pixelmaps(t, spec)
         # Each part is a model actor named like its model: LinkCrushModel
         # pairs them by identifier, LinkCarCrushData pairs them with the
         # .WAM entry of the same name.

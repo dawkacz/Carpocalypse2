@@ -1235,12 +1235,32 @@ def _smoothing_groups(bm):
     bm.faces.index_update()
     temp = bpy.data.meshes.new("smoothing probe")
     bm.to_mesh(temp)
-    result = temp.calc_smooth_groups(use_bitflags=True, use_boundary_vertices_for_bitflags=True)
+    # Blender 5.x accepts use_boundary_vertices_for_bitflags; 4.2 only
+    # takes use_bitflags. Prefer the 5.x form when available.
+    try:
+        result = temp.calc_smooth_groups(use_bitflags=True, use_boundary_vertices_for_bitflags=True)
+    except TypeError:
+        result = temp.calc_smooth_groups(use_bitflags=True)
     bits = list(result[0])
     bpy.data.meshes.remove(temp)
     if any(b < 0 or b > 0xFFFF for b in bits):
         raise ValueError("smoothing groups do not fit BRender's 16 bits")
     return bits
+
+
+def _body_uv(x, y, z, y0, y1):
+    """Cylindrical paint UV for a game-space vertex (nose at -z, y up).
+
+    ``u`` wraps once around the car (0 at the nose); ``v`` climbs the design
+    height. One UV per vertex, so the crush vertex budget does not grow.
+    """
+    u = math.atan2(x, -z) / (2.0 * math.pi) + 0.5
+    if u < 0.0:
+        u += 1.0
+    elif u >= 1.0:
+        u -= 1.0
+    v = (y - y0) / max(1e-6, y1 - y0)
+    return (u, max(0.0, min(1.0, v)))
 
 
 def export_obj(collection, path, spec, design, actor=None):
@@ -1251,16 +1271,20 @@ def export_obj(collection, path, spec, design, actor=None):
 
     Each object is one ``o`` block with its vertices stored once, then a
     ``usemtl`` run per role, so a wheel's tyre and rim share their seam
-    ring. Returns ``(object_name, vertices, triangles, roles)`` groups, the
-    shape ``body_asset.read_body_obj`` returns, for validation.
+    ring. Returns ``(object_name, vertices, triangles, roles, smoothing, uvs)``
+    groups, the shape ``body_asset.read_body_obj`` returns, for validation.
 
     Each triangle also carries a smoothing-group bit mask (OBJ ``s``):
     BRender only averages vertex normals between faces whose masks share a
     bit (``prepmesh.c``), and the game forces smooth shading on car
     materials (``SmoothificateCarMaterial``), so this is what keeps a crease
     sharp while a wheel or a rounded shoulder still shades round.
+
+    Each vertex also gets a cylindrical ``vt`` (see ``_body_uv``) so the
+    BODY paint colour map samples a coherent wrap without splitting verts.
     """
     depsgraph = bpy.context.evaluated_depsgraph_get()
+    y0, y1 = float(spec["min"][1]), float(spec["max"][1])
     groups = []
     for obj in sorted(collection.objects, key=lambda o: o.name):
         evaluated = obj.evaluated_get(depsgraph)
@@ -1287,9 +1311,11 @@ def export_obj(collection, path, spec, design, actor=None):
         used = sorted({i for f in faces for i in f})
         remap = {old: new for new, old in enumerate(used)}
         order = sorted(range(len(faces)), key=lambda k: (ROLES.index(roles[k]), groups_of[k], k))
-        groups.append((obj.name, [coords[i] for i in used],
+        local_verts = [coords[i] for i in used]
+        local_uvs = [_body_uv(p[0], p[1], p[2], y0, y1) for p in local_verts]
+        groups.append((obj.name, local_verts,
                        [tuple(remap[i] for i in faces[k]) for k in order], [roles[k] for k in order],
-                       [groups_of[k] for k in order]))
+                       [groups_of[k] for k in order], local_uvs))
     vert_total = sum(len(g[1]) for g in groups)
     tri_total = sum(len(g[2]) for g in groups)
     what = "body" if actor is None else "actor %s" % actor
@@ -1298,14 +1324,18 @@ def export_obj(collection, path, spec, design, actor=None):
         "# generator: scripts/testdata/blender/build_vehicles.py (Blender %s)" % bpy.app.version_string,
         "# source: assets/vehicles/%s/%s.blend (collection '%s')" % (design, design, collection.name),
         "# units: design units (model units before VEHICLE_SCALE, 1 = %.1f m), y up, nose at -z, right at +x; CCW = outward" % S,
+        "# uv: cylindrical around Y (u=atan2(x,-z), v=height); paint colour_map samples BODY",
         "# spec: %s" % spec_fingerprint(spec),
         "# vertices: %d" % vert_total,
         "# triangles: %d" % tri_total,
     ]
-    base = 1
-    for name, verts, faces, roles, smooth in groups:
+    # vt indices match v indices within each object (one UV per vertex).
+    vt_base = 1
+    v_base = 1
+    for name, verts, faces, roles, smooth, uvs in groups:
         lines.append("o %s" % name.replace(" ", "_"))
         lines += ["v %.6f %.6f %.6f" % p for p in verts]
+        lines += ["vt %.6f %.6f" % uv for uv in uvs]
         current, current_s = None, None
         for f, role, bits in zip(faces, roles, smooth):
             if role != current:
@@ -1314,8 +1344,12 @@ def export_obj(collection, path, spec, design, actor=None):
             if bits != current_s:
                 lines.append("s %d" % bits if bits else "s off")
                 current_s = bits
-            lines.append("f %d %d %d" % tuple(base + i for i in f))
-        base += len(verts)
+            lines.append("f %d/%d %d/%d %d/%d" % (
+                v_base + f[0], vt_base + f[0],
+                v_base + f[1], vt_base + f[1],
+                v_base + f[2], vt_base + f[2]))
+        v_base += len(verts)
+        vt_base += len(uvs)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="ascii", newline="\n") as fh:
         fh.write("\n".join(lines) + "\n")
