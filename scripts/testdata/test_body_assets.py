@@ -581,6 +581,56 @@ class ObjReaderTests(unittest.TestCase):
         self.assertEqual(mesh.vertex_uvs[5], (0.0, 1.0))
 
 
+class LodShellTests(unittest.TestCase):
+    """#87: low-detail ``.1`` model and ``SHELL`` in the car DAT / TXT."""
+
+    def test_simple_and_shell_fit_the_box_and_are_cheap(self):
+        """LOD and SHELL stay inside the collision box with far fewer verts than the body."""
+        from vehicles.lod import lod_and_shell_meshes, lod_model_name, simple_mesh, shell_mesh
+        for spec in DESIGN_SPECS:
+            body = vehicle_mesh(spec)
+            simple = simple_mesh(spec)
+            shell = shell_mesh(spec)
+            self.assertLess(len(simple.vertices), len(body.vertices) // 2, spec["name"])
+            self.assertLessEqual(len(shell.vertices), 8, spec["name"])
+            extras = lod_and_shell_meshes(spec)
+            self.assertEqual(set(extras), {lod_model_name(spec), "SHELL"})
+            (x0, y0, z0), (x1, y1, z1) = spec["min"], spec["max"]
+            for name, mesh in extras.items():
+                for p in mesh.vertices:
+                    self.assertGreaterEqual(p[1], 0.0, (spec["name"], name, p))
+                    self.assertTrue(x0 - 0.01 <= p[0] <= x1 + 0.01, (name, p))
+                    self.assertTrue(z0 - 0.01 <= p[2] <= z1 + 0.01, (name, p))
+
+    def test_car_file_and_dat_carry_lod_and_shell(self):
+        """car_text lists one extra LOD; gen_car writes ``.1`` and ``SHELL`` models."""
+        import re
+        import struct
+        import tempfile
+        from datatree import DataTree
+        from vehicles.carfile import car_text, gen_car
+        from vehicles.lod import LOD_DISTANCE, lod_model_name
+        from vehicles.specs import VEHICLE_SCALE
+
+        spec = DESIGN_SPECS[0]
+        text = car_text(spec)
+        # Find the extra-levels line (value before the crush .WAM line).
+        wam = next(i for i, ln in enumerate(text) if ln.endswith(".WAM\t// crush data file")
+                   or (".WAM" in ln and "crush" in ln))
+        # lod_car_text_lines puts count then dist just before the WAM line.
+        self.assertTrue(text[wam - 2].startswith("1\t"), text[wam - 2])
+        dist = float(re.split(r"\s*//", text[wam - 1])[0].strip())
+        self.assertAlmostEqual(dist, (LOD_DISTANCE * VEHICLE_SCALE) ** 2, places=3)
+        with tempfile.TemporaryDirectory() as tmp:
+            gen_car(DataTree(tmp))
+            path = os.path.join(tmp, "DATA", "CARS", spec["name"], spec["name"] + ".DAT")
+            with open(path, "rb") as fh:
+                data = fh.read()
+            # Model identifiers are asciz inside the file.
+            self.assertIn(lod_model_name(spec).encode("ascii") + b"\x00", data)
+            self.assertIn(b"SHELL\x00", data)
+
+
 class BodyTextureTests(unittest.TestCase):
     """#85: UV-mapped bodies and original paint pixelmaps (no retail art)."""
 
