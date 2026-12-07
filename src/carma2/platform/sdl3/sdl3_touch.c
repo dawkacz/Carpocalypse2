@@ -392,6 +392,8 @@ void SDL3TouchApplyKeys(int* pKeys, int pMark) {
     int codes[8];
     int n;
     int gear;
+    int accel = gTouch_accel;
+    int brake = gTouch_brake;
 
     if (pKeys == NULL || !SDL3TouchControlsEnabled()) {
         return;
@@ -401,27 +403,34 @@ void SDL3TouchApplyKeys(int* pKeys, int pMark) {
         return;
     }
 
+    /*
+     * Reverse owns the right-side pedal while held: a second finger (or fat
+     * thumb) on brake/accel must not inject handbrake + DEC/ACCEL that fight
+     * the R engage / CalcEngineForce reverse-throttle remap. Steering still
+     * combines freely with reverse for multi-touch cornering in R.
+     */
+    (void)C2TouchDrivePadsExclusive(gTouch_reverse, &accel, &brake);
+
     if (gTouch_left) {
         touch_press_code(pKeys, pMark, gKey_mapping[C2_TOUCH_SLOT_LEFT]);
     }
     if (gTouch_right) {
         touch_press_code(pKeys, pMark, gKey_mapping[C2_TOUCH_SLOT_RIGHT]);
     }
-    if (gTouch_accel) {
+    if (accel) {
         n = (int)(sizeof(codes) / sizeof(codes[0]));
         C2TouchCodesForPad(kC2_touch_pad_accel, gKey_mapping, 77, codes, &n);
         touch_press_codes(pKeys, pMark, codes, n);
     }
-    if (gTouch_brake) {
+    if (brake) {
         n = (int)(sizeof(codes) / sizeof(codes[0]));
         C2TouchCodesForPad(kC2_touch_pad_brake, gKey_mapping, 77, codes, &n);
         touch_press_codes(pKeys, pMark, codes, n);
     }
     if (gTouch_reverse) {
         /*
-         * Gear-aware reverse: DEC (no handbrake) engages R from N/1st via
-         * CalcEngineForce; once gear < 0, throttle with ACCEL so holding the
-         * pad drives backward instead of flipping back to forward.
+         * Always DEC (no handbrake). CalcEngineForce swaps that into throttle
+         * every frame while gear < 0; ACCEL-while-R was the #79/#95 bug.
          */
         gear = gProgram_state.current_car.gear;
         n = (int)(sizeof(codes) / sizeof(codes[0]));
