@@ -17,6 +17,7 @@
 #include "core/fw/resource.h"
 #include "core/fw/token.h"
 #include "core/pixelmap/genclip.h"
+#include "core/pixelmap/pmmem.h"
 #include "core/pixelmap/pmmemops.h"
 #include "core/std/brstdlib.h"
 #include "core/v1db/actsupt.h"
@@ -1105,6 +1106,7 @@ extern void ASM_BrModelRemoveMany(void);
 extern void ASM_BrDbModelRender(void);
 extern void ASM_sceneRenderAdd(void); /* address only: always cast to the real convention */
 extern void ASM_PixelmapLineClip(void);
+extern void ASM__M_br_device_pixelmap_mem_line(void); /* address only: always cast to fn_pixelmap_mem_line */
 extern void ASM_pm_mem_copy_bits(void);
 extern void ASM_pm_mem_set_colour(void);
 extern void ASM_pm_mem_read_colour(void);
@@ -1206,6 +1208,7 @@ typedef br_uint_32 (C2_HOOK_CDECL* fn_BrModelAddRemoveMany)(br_model**, int);
 typedef void (C2_HOOK_CDECL* fn_BrDbModelRender)(br_actor*, br_model*, br_material*, void*, br_uint_8, int, int);
 typedef void (__stdcall* fn_sceneRenderAdd)(br_actor*);
 typedef br_clip_result (C2_HOOK_CDECL* fn_PixelmapLineClip)(br_point*, br_point*, br_point*, br_point*, br_pixelmap*);
+typedef br_error (C2_HOOK_CDECL* fn_pixelmap_mem_line)(br_device_pixelmap*, br_point*, br_point*, br_uint_32);
 typedef void (C2_HOOK_CDECL* fn_pm_mem_copy_bits)(void*, br_uint_32, br_uint_32, void*, br_uint_32, br_uint_32, br_uint_32, br_uint_32, br_uint_32, br_uint_32);
 typedef void (C2_HOOK_CDECL* fn_pm_mem_set_colour)(br_uint_8*, br_uint_32, br_uint_32, br_uint_32);
 typedef br_uint_32 (C2_HOOK_CDECL* fn_pm_mem_read_colour)(void*, br_uint_32, br_uint_32);
@@ -1721,6 +1724,64 @@ static br_uint_32 C2_HOOK_CDECL count_child_res_cb(void* vres, void* arg) {
     return 0;
 }
 
+/* Invariant: the memory pixelmap line drawer lights exactly the pixels the original does, for every
+ * octant, direction, pixel size (1-4 bytes), clipped and unclipped lines, sub-pixelmap base offsets and
+ * non-zero origins. Both sides draw into identical guard-filled buffers that are compared whole. */
+static void test_asm_pixelmap_mem_line(void) {
+    static const br_uint_8 types[4] = { BR_PMT_INDEX_8, BR_PMT_RGB_565, BR_PMT_RGB_888, BR_PMT_RGBX_888 };
+    static br_uint_8 buf_c[64 * 64 * 4];
+    static br_uint_8 buf_a[64 * 64 * 4];
+    uint16_t ds = get_current_ds();
+    int i;
+
+    for (i = 0; i < 20000; i++) {
+        br_pixelmap pm = { 0 };
+        br_point s;
+        br_point e;
+        br_point s2;
+        br_point e2;
+        int bytes = (i % 4) + 1;
+        br_uint_32 colour = rng_next();
+
+        g_cases++;
+        pm.type = types[i % 4];
+        pm.width = (br_uint_16)rng_range(1, 40);
+        pm.height = (br_uint_16)rng_range(1, 40);
+        /* A sub-pixelmap of a 64x64 buffer: base offsets place it inside, extra row bytes are padding. */
+        pm.base_x = (br_uint_16)rng_range(0, 64 - pm.width);
+        pm.base_y = (br_uint_16)rng_range(0, 64 - pm.height);
+        pm.row_bytes = (br_int_16)(64 * bytes);
+        pm.origin_x = (br_int_16)(i % 3 == 0 ? rng_range(0, pm.width) : 0);
+        pm.origin_y = (br_int_16)(i % 3 == 0 ? rng_range(0, pm.height) : 0);
+        pm.pixels_qualifier = ds;
+        if (i % 5 == 0) {
+            /* Mostly inside, so clipping does not hide the drawing pattern. */
+            s.x = rng_range(-60, 60);
+            s.y = rng_range(-60, 60);
+            e.x = rng_range(-60, 60);
+            e.y = rng_range(-60, 60);
+        } else {
+            s.x = rng_range(0, pm.width - 1) - pm.origin_x;
+            s.y = rng_range(0, pm.height - 1) - pm.origin_y;
+            e.x = rng_range(0, pm.width - 1) - pm.origin_x;
+            e.y = rng_range(0, pm.height - 1) - pm.origin_y;
+        }
+        memset(buf_c, 0xcd, sizeof(buf_c));
+        memset(buf_a, 0xcd, sizeof(buf_a));
+        s2 = s;
+        e2 = e;
+        pm.pixels = buf_c;
+        _M_br_device_pixelmap_mem_line((br_device_pixelmap*)&pm, &s, &e, colour);
+        pm.pixels = buf_a;
+        ((fn_pixelmap_mem_line)ASM__M_br_device_pixelmap_mem_line)((br_device_pixelmap*)&pm, &s2, &e2, colour);
+        if (memcmp(buf_c, buf_a, sizeof(buf_c)) != 0) {
+            C2TestFail("mem_line case %d: type %d %dx%d base (%d,%d) origin (%d,%d) line (%d,%d)-(%d,%d) differs",
+                i, pm.type, pm.width, pm.height, pm.base_x, pm.base_y, pm.origin_x, pm.origin_y, s.x, s.y, e.x, e.y);
+            break;
+        }
+    }
+}
+
 /* Invariant: pixelmap clipping/memops and fw associative-array/list/swap/registry/resource leaves match asm. */
 static void test_asm_pixelmap_and_fw(void) {
     uint16_t ds = get_current_ds();
@@ -1904,6 +1965,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(asm_actsupt_and_custsupt),
     C2_TEST(asm_models_otable_and_prepmesh),
     C2_TEST(asm_regsupt_and_render),
+    C2_TEST(asm_pixelmap_mem_line),
     C2_TEST(asm_pixelmap_and_fw),
 #endif
 };
