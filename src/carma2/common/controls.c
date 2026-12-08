@@ -7680,15 +7680,17 @@ void C2_NAKED C2_HOOK_FASTCALL MungeRepulseRays(tU32 pTime) {
         BrVector3Cross(&delta_orth, &delta, &y_unit);
         BrVector3Copy(&p, link->pos_origin);
         BrVector3Normalise(&orth_dirs[0], &delta_orth);
+        /* Five spokes 72 degrees apart around the ray (angle (j * 0x10000) / 5 in int, as the asm's
+         * imul/sar does); vertex j uses spoke j % 5, which winds the strip into a spring. */
         for (j = 1; j < 5; j++) {
             br_matrix34 mat;
 
-            BrMatrix34Rotate(&mat, (i * (br_angle)0x10000) / 5, &dir);
-            BrMatrix34ApplyV(&orth_dirs[i], &orth_dirs[0], &mat);
+            BrMatrix34Rotate(&mat, (br_angle)((j * 0x10000) / 5), &dir);
+            BrMatrix34ApplyV(&orth_dirs[j], &orth_dirs[0], &mat);
         }
         for (j = 0; j < 5; j++) {
-            BrVector3Scale(&orth_pieces1[i], &orth_dirs[i], link->field_0x18);
-            BrVector3Scale(&orth_pieces2[i], &orth_dirs[i], link->field_0x1c);
+            BrVector3Scale(&orth_pieces1[j], &orth_dirs[j], link->field_0x18);
+            BrVector3Scale(&orth_pieces2[j], &orth_dirs[j], link->field_0x1c);
         }
         for (j = 0; j < model->nvertices / 2; j++) {
             BrVector3Accumulate(&p, &delta_unit);
