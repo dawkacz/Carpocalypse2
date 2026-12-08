@@ -35,6 +35,7 @@
 #include "globvars.h"
 #include "loading.h"
 #include "loading1.h"
+#include "loading2.h"
 #include "loadsave.h"
 #include "loadtif_zlib.h"
 #include "options.h"
@@ -2111,7 +2112,30 @@ static void test_asm_options_key_names_free(void) {
 
 #endif /* _M_IX86 */
 
+static void test_portable_implicit_opponent_class(void) {
+    /* Invariant: implicit opponents spread from the start rank to the end rank, as the original LoadRaces
+     * (0x0048c6fc..0x0048c732) does. Ranks come from the retail RACES.TXT defaults: first race "0.5,3" with
+     * 5 opponents, last race "3,6" with 11. Regression: the port spread them backwards from the hardest rank,
+     * which gave race 1 four class-5 opponents (buses, trucks, loaders). */
+    static const int first_race[5] = { -1, -1, -1, -2, -3 };
+    static const int last_race[11] = { -5, -5, -5, -5, -4, -4, -4, -3, -3, -3, -3 };
+    int i;
+
+    for (i = 0; i < 5; i++) {
+        ExpectInt("first race slot", ImplicitOpponentClass(0.5f, 3.f, i, 5), first_race[i]);
+    }
+    for (i = 0; i < 11; i++) {
+        ExpectInt("last race slot", ImplicitOpponentClass(6.f, 3.f, i, 11), last_race[i]);
+    }
+    /* One implicit slot: the original divides 0 by 0 and __ftol(NaN) clamps to the softest class. */
+    ExpectInt("single slot", ImplicitOpponentClass(0.5f, 3.f, 0, 1), -1);
+    /* Out-of-range ranks clamp to classes 1 and 5. */
+    ExpectInt("below range", ImplicitOpponentClass(-2.f, 0.f, 0, 2), -1);
+    ExpectInt("above range", ImplicitOpponentClass(9.f, 7.f, 1, 2), -5);
+}
+
 static const tC2_test g_tests[] = {
+    C2_TEST(portable_implicit_opponent_class),
     C2_TEST(portable_vfs_stream_semantics),
     C2_TEST(portable_pfgets_lines_and_eof_byte),
     C2_TEST(portable_pfread_counts_elements),

@@ -1704,6 +1704,31 @@ void C2_HOOK_FASTCALL LoadHeadupImages(void) {
 
 // OpenRaceFile
 
+/* Strength class request for one implicit opponent slot, as LoadRaces (0x0048c1c0) stores it in
+ * explicit_opponents: -1 (softest) .. -5 (hardest); ChooseOpponent takes the negated value.
+ * pStart/pEnd: rank at the first/last implicit slot (the race's interpolated softness and hardest rank).
+ * pSlot: 0-based slot among the implicit opponents; pCount_implicit: number of implicit slots.
+ * The original spreads ranks from pStart to pEnd over (pCount_implicit - 1) steps (asm 0x0048c6fc..0x0048c732).
+ * The C port used v + (r - v) * slot / (explicit - 1), which for explicit = 0 runs backwards past the
+ * hardest rank and gave race 1 four class-5 opponents. */
+int C2_HOOK_FASTCALL ImplicitOpponentClass(float pStart, float pEnd, int pSlot, int pCount_implicit) {
+    int val;
+
+    if (pCount_implicit == 1) {
+        /* x87 0/0 is NaN and __ftol turns it into INT_MIN, which clamps to the softest class. (int)NaN is
+         * undefined in C, so take the original's result directly. */
+        return -1;
+    }
+    val = (int)(pStart + (pEnd - pStart) * ((float)pSlot / (pCount_implicit - 1)));
+    if (val < 1) {
+        return -1;
+    }
+    if (val > 5) {
+        return -5;
+    }
+    return -val;
+}
+
 // FUNCTION: CARMA2_HW 0x0048c1c0
 void C2_NAKED C2_HOOK_FASTCALL LoadRaces(tRace_list_spec* pRace_list, int* pCount, int pRace_type_index) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -1717,7 +1742,6 @@ void C2_NAKED C2_HOOK_FASTCALL LoadRaces(tRace_list_spec* pRace_list, int* pCoun
     int i;
     int count;
     int j;
-    int val;
     int powerup_exclusions[96];
     float low_count;
     float low_nastiness;
@@ -1862,15 +1886,7 @@ void C2_NAKED C2_HOOK_FASTCALL LoadRaces(tRace_list_spec* pRace_list, int* pCoun
             v = x_offset + (x_span - x_offset) * ((float)i / (*pCount - 1));
             r = y_offset + (y_span - y_offset) * ((float)i / (*pCount - 1));
             for (j = race->count_explicit_opponents; j < count; j++) {
-                val = (int)(v + (r - v) * ((float)(j - race->count_explicit_opponents) / (race->count_explicit_opponents - 1)));
-                if (val < 1) {
-                    val = -1;
-                } else if (val > 5) {
-                    val = -5;
-                } else {
-                    val = -val;
-                }
-                race->explicit_opponents[j] = val;
+                race->explicit_opponents[j] = ImplicitOpponentClass(r, v, j - race->count_explicit_opponents, count - race->count_explicit_opponents);
             }
         }
         race->count_explicit_opponents = count;

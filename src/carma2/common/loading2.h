@@ -89,6 +89,10 @@ extern void C2_HOOK_FASTCALL LoadHeadupImages(void);
 
 // OpenRaceFile
 
+/* Implicit opponent strength class (-1 softest .. -5 hardest) for slot pSlot of pCount_implicit, spread
+ * from rank pStart to rank pEnd. Port helper for LoadRaces; has no address of its own in the original. */
+extern int C2_HOOK_FASTCALL ImplicitOpponentClass(float pStart, float pEnd, int pSlot, int pCount_implicit);
+
 extern void C2_HOOK_FASTCALL LoadRaces(tRace_list_spec* pRace_list, int* pCount, int pRace_type_index);
 
 // LoadRaceInfo
