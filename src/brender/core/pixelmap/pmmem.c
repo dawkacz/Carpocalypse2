@@ -2063,10 +2063,12 @@ br_error C2_NAKED C2_HOOK_CDECL _M_br_device_pixelmap_mem_line(br_device_pixelma
     ae.x -= self->pm_origin_x;
     ae.y -= self->pm_origin_y;
 
+    /* All-octant Bresenham (Zingl): dx = |x2 - x1|, dy = -|y2 - y1|. dy must be negative; with a
+     * positive dy the y step never fires and every line came out horizontal (minimap direction lines). */
     sx = as.x < ae.x ? 1 : -1;
     dx = (ae.x - as.x) * sx;
     sy = as.y < ae.y ? 1 : -1;
-    dy = (ae.y - as.y) * sy;
+    dy = -(ae.y - as.y) * sy;
     err = dx + dy;
 
     p.x = as.x;
