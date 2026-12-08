@@ -27,6 +27,14 @@ fork. What must stay out of the C reimplementation tree is
    suffix + cert sidecars), and update the sideload smoke checklist in
    `packaging/android/README.md` / `README.md`.
 
+## Binary Equivalence Goal (Default Behavior)
+
+The goal is to keep the reimplemented C game core as close as possible to **binary equality** with the original binaries (`CARMA2_HW.EXE`, sha256 in `reccmp-project.yml`). Matching/reccmp scores are the measure of that goal.
+
+1. **Default is exact.** New or changed C in the game core should reproduce the original's behaviour and, where reccmp can score it, its code.
+2. **Every deviation is documented.** Any intentional difference from the original binary (replacing an original subsystem such as QuickTime movie export with a modern codec, fixing a bug in original game code, a port-written stand-in, a platform substitution) must be recorded in [`docs/deviations.md`](docs/deviations.md) with: the original address or symbol, what differs, why it is kept, and the test that pins the new behaviour.
+3. **Undocumented deviations are bugs.** When you find a non-exact match you did not cause or intend, add it to `docs/reccmp-gaps.md` (generated) and give its reason once it is known.
+
 ## Regression Testing Policy (Default Behavior)
 
 Whenever you fix a bug, port a function, or modify game logic, you MUST add or update unit tests to serve as regression tests:
