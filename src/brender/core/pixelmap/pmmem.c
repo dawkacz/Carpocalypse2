@@ -2017,10 +2017,27 @@ br_error C2_HOOK_CDECL _M_br_device_pixelmap_mem_pixelSet(br_device_pixelmap* se
     return 0;
 }
 
+/* Plots one line pixel for _M_br_device_pixelmap_mem_line. (pX, pY) are pixelmap-absolute
+ * coordinates along the (major, minor) axes; pReverse swaps them back for steep lines. pBytes is the
+ * pixel size in bytes. */
+static void MemLinePlot(br_device_pixelmap* self, int pX, int pY, int pReverse, int pBytes, br_uint_32 pColour) {
+    if (pReverse) {
+        int t = pX;
+        pX = pY;
+        pY = t;
+    }
+    pm_mem_set_colour((br_uint_8*)self->pm_pixels + (self->pm_base_y + pY) * self->pm_row_bytes + (self->pm_base_x + pX) * pBytes,
+        self->pm_pixels_qualifier, pBytes, pColour);
+}
+
 // FUNCTION: CARMA2_HW 0x0053a8f0
 br_error C2_NAKED C2_HOOK_CDECL _M_br_device_pixelmap_mem_line(br_device_pixelmap* self, br_point* s, br_point* e, br_uint_32 colour) {
 #ifndef CARPOCALYPSE2_MATCHING
-#if 0
+    /* Symmetric Double Step line algorithm (Brian Wyvill, Graphics Gems, 1990), as BRender ships it:
+     * the line is walked from both ends towards the middle, two pixels per step at each end, so a
+     * line of dx + 1 pixels takes (dx - 1) / 4 steps plus up to three leftover pixels. Coordinates
+     * here are pixelmap-absolute: PixelmapLineClip has already added the origin, so it must not be
+     * subtracted again (the original addresses pixels straight from the clipped points). */
     int dx;
     int dy;
     int incr1;
@@ -2038,67 +2055,170 @@ br_error C2_NAKED C2_HOOK_CDECL _M_br_device_pixelmap_mem_line(br_device_pixelma
     int step;
     int reverse;
     int i;
-    char* dest;
     int bytes;
     br_point as;
     br_point ae;
-#else
-    int err;
-    int e2;
-    int sx;
-    int sy;
-    int dx;
-    int dy;
-    br_point as;
-    br_point ae;
-    br_point p;
-    int bytes;
-#endif
 
     if (PixelmapLineClip(&as, &ae, s, e, (br_pixelmap*)self) == BR_CLIP_REJECT) {
         return 0;
     }
-    as.x -= self->pm_origin_x;
-    as.y -= self->pm_origin_y;
-    ae.x -= self->pm_origin_x;
-    ae.y -= self->pm_origin_y;
+    bytes = pmTypeInfo[self->pm_type].bits >> 3;
 
-    /* All-octant Bresenham (Zingl): dx = |x2 - x1|, dy = -|y2 - y1|. dy must be negative; with a
-     * positive dy the y step never fires and every line came out horizontal (minimap direction lines). */
-    sx = as.x < ae.x ? 1 : -1;
-    dx = (ae.x - as.x) * sx;
-    sy = as.y < ae.y ? 1 : -1;
-    dy = -(ae.y - as.y) * sy;
-    err = dx + dy;
+    sign_x = ae.x - as.x >= 0 ? 1 : -1;
+    dx = sign_x * (ae.x - as.x);
+    sign_y = ae.y - as.y >= 0 ? 1 : -1;
+    dy = sign_y * (ae.y - as.y);
 
-    p.x = as.x;
-    p.y = as.y;
+    if (dx == 0 && dy == 0) {
+        MemLinePlot(self, as.x, as.y, 0, bytes, colour);
+        return 0;
+    }
+    step = sign_x == sign_y ? 1 : -1;
 
-    bytes = pmTypeInfo[self->pm_type].bits / 8;
+    /* Walk along the major axis: for steep lines swap x and y, and swap them back when plotting. */
+    if (dy > dx) {
+        i = as.x; as.x = as.y; as.y = i;
+        i = ae.x; ae.x = ae.y; ae.y = i;
+        i = dx; dx = dy; dy = i;
+        reverse = 1;
+    } else {
+        reverse = 0;
+    }
+    /* (x, y) walks forwards from the smaller major coordinate, (x1, y1) backwards from the other end. */
+    if (as.x > ae.x) {
+        x = ae.x;
+        y = ae.y;
+        x1 = as.x;
+        y1 = as.y;
+    } else {
+        x = as.x;
+        y = as.y;
+        x1 = ae.x;
+        y1 = ae.y;
+    }
+    /* Both endpoints are plotted first, so (dx - 1) pixels remain: (dx - 1) / 4 double steps, plus
+     * (dx - 1) % 4 leftovers. */
+    xend = (dx - 1) / 4;
+    pixels_left = (dx - 1) % 4;
+    MemLinePlot(self, x, y, reverse, bytes, colour);
+    MemLinePlot(self, x1, y1, reverse, bytes, colour);
 
-    for (;;) {
-        pm_mem_set_colour(
-            (br_uint_8*)self->pm_pixels + (self->pm_base_y + p.y) * self->pm_row_bytes + (self->pm_base_x + p.x) * bytes,
-            self->pm_pixels_qualifier,
-            bytes,
-            colour);
-        if (p.x == ae.x && p.y == ae.y) {
-            break;
-        }
-        e2 = 2 * err;
-        if (e2 >= dy) {
-            if (p.x == ae.x) {
-                break;
+    incr2 = 4 * dy - 2 * dx;
+    if (incr2 < 0) {
+        /* Slope below 1/2: patterns 1 (flat), 2 (step on second pixel), 3 (step on first pixel). */
+        c = 2 * dy;
+        incr1 = 2 * c;
+        D = incr1 - dx;
+        for (i = 0; i < xend; i++) {
+            ++x;
+            --x1;
+            if (D < 0) {
+                MemLinePlot(self, x, y, reverse, bytes, colour);
+                MemLinePlot(self, ++x, y, reverse, bytes, colour);
+                MemLinePlot(self, x1, y1, reverse, bytes, colour);
+                MemLinePlot(self, --x1, y1, reverse, bytes, colour);
+                D += incr1;
+            } else {
+                if (D < c) {
+                    MemLinePlot(self, x, y, reverse, bytes, colour);
+                    MemLinePlot(self, ++x, y += step, reverse, bytes, colour);
+                    MemLinePlot(self, x1, y1, reverse, bytes, colour);
+                    MemLinePlot(self, --x1, y1 -= step, reverse, bytes, colour);
+                } else {
+                    MemLinePlot(self, x, y += step, reverse, bytes, colour);
+                    MemLinePlot(self, ++x, y, reverse, bytes, colour);
+                    MemLinePlot(self, x1, y1 -= step, reverse, bytes, colour);
+                    MemLinePlot(self, --x1, y1, reverse, bytes, colour);
+                }
+                D += incr2;
             }
-            err += dy;
-            p.x += sx;
         }
-        if (e2 <=  dx) {
-            if (p.y == ae.y) {
-                break;
+        if (pixels_left) {
+            if (D < 0) {
+                MemLinePlot(self, ++x, y, reverse, bytes, colour);
+                if (pixels_left > 1) {
+                    MemLinePlot(self, ++x, y, reverse, bytes, colour);
+                }
+                if (pixels_left > 2) {
+                    MemLinePlot(self, --x1, y1, reverse, bytes, colour);
+                }
+            } else if (D < c) {
+                MemLinePlot(self, ++x, y, reverse, bytes, colour);
+                if (pixels_left > 1) {
+                    MemLinePlot(self, ++x, y += step, reverse, bytes, colour);
+                }
+                if (pixels_left > 2) {
+                    MemLinePlot(self, --x1, y1, reverse, bytes, colour);
+                }
+            } else {
+                MemLinePlot(self, ++x, y += step, reverse, bytes, colour);
+                if (pixels_left > 1) {
+                    MemLinePlot(self, ++x, y, reverse, bytes, colour);
+                }
+                if (pixels_left > 2) {
+                    MemLinePlot(self, --x1, y1 -= step, reverse, bytes, colour);
+                }
             }
-            err += dx;
-            p.y += sy;
+        }
+    } else {
+        /* Slope 1/2 or more: patterns 4 (both pixels step), 2 and 3. */
+        c = 2 * (dy - dx);
+        incr1 = 2 * c;
+        D = incr1 + dx;
+        for (i = 0; i < xend; i++) {
+            ++x;
+            --x1;
+            if (D > 0) {
+                MemLinePlot(self, x, y += step, reverse, bytes, colour);
+                MemLinePlot(self, ++x, y += step, reverse, bytes, colour);
+                MemLinePlot(self, x1, y1 -= step, reverse, bytes, colour);
+                MemLinePlot(self, --x1, y1 -= step, reverse, bytes, colour);
+                D += incr1;
+            } else {
+                if (D < c) {
+                    MemLinePlot(self, x, y, reverse, bytes, colour);
+                    MemLinePlot(self, ++x, y += step, reverse, bytes, colour);
+                    MemLinePlot(self, x1, y1, reverse, bytes, colour);
+                    MemLinePlot(self, --x1, y1 -= step, reverse, bytes, colour);
+                } else {
+                    MemLinePlot(self, x, y += step, reverse, bytes, colour);
+                    MemLinePlot(self, ++x, y, reverse, bytes, colour);
+                    MemLinePlot(self, x1, y1 -= step, reverse, bytes, colour);
+                    MemLinePlot(self, --x1, y1, reverse, bytes, colour);
+                }
+                D += incr2;
+            }
+        }
+        if (pixels_left) {
+            if (D > 0) {
+                MemLinePlot(self, ++x, y += step, reverse, bytes, colour);
+                if (pixels_left > 1) {
+                    MemLinePlot(self, ++x, y += step, reverse, bytes, colour);
+                }
+                if (pixels_left > 2) {
+                    MemLinePlot(self, --x1, y1 -= step, reverse, bytes, colour);
+                }
+            } else if (D < c) {
+                MemLinePlot(self, ++x, y, reverse, bytes, colour);
+                if (pixels_left > 1) {
+                    MemLinePlot(self, ++x, y += step, reverse, bytes, colour);
+                }
+                if (pixels_left > 2) {
+                    MemLinePlot(self, --x1, y1, reverse, bytes, colour);
+                }
+            } else {
+                MemLinePlot(self, ++x, y += step, reverse, bytes, colour);
+                if (pixels_left > 1) {
+                    MemLinePlot(self, ++x, y, reverse, bytes, colour);
+                }
+                if (pixels_left > 2) {
+                    if (D > c) {
+                        MemLinePlot(self, --x1, y1 -= step, reverse, bytes, colour);
+                    } else {
+                        MemLinePlot(self, --x1, y1, reverse, bytes, colour);
+                    }
+                }
+            }
         }
     }
     return 0;
