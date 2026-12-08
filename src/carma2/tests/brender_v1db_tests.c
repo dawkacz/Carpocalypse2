@@ -490,6 +490,25 @@ static void test_custsupt_projections_and_unproject(void) {
     v1db = saved_v1db;
 }
 
+/* Invariant: BrSetScreenZOffset uses the retail preset table (0x00670530): layer N pulls N*1.5
+ * 16-bit depth steps toward the camera (skid marks in gOther_selfs[3] get -6), and an out-of-range
+ * layer resets to 0. The GPU renderers turn this into their depth bias, so coplanar skid marks and
+ * shadows win over the road instead of z-fighting with it. */
+static void test_custsupt_screen_z_offset_presets(void) {
+    br_scalar saved = gScreenZOffset;
+    br_uint_32 i;
+
+    for (i = 0; i < 7; i++) {
+        BrSetScreenZOffset(i);
+        ExpectNear("preset layer", gScreenZOffset, -1.5 * (double)i, 0.0);
+    }
+    BrSetScreenZOffset(4);
+    ExpectNear("skid layer 4", gScreenZOffset, -6.0, 0.0);
+    BrSetScreenZOffset(7);
+    ExpectNear("out of range resets", gScreenZOffset, 0.0, 0.0);
+    gScreenZOffset = saved;
+}
+
 /* Invariant: makeMeshFromBounds sets positive-axis faces' d to bounds.max and negative-axis faces' d to -bounds.min. */
 static void test_make_mesh_from_bounds(void) {
     br_bounds b;
@@ -1866,6 +1885,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(actsupt_search_and_bounds),
     C2_TEST(camera_to_screen_matrix4_all_types),
     C2_TEST(custsupt_projections_and_unproject),
+    C2_TEST(custsupt_screen_z_offset_presets),
     C2_TEST(make_mesh_from_bounds),
     C2_TEST(modsupt_apply_and_fit_map),
     C2_TEST(otable_bucket_and_bounds),

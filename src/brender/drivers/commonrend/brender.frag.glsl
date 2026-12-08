@@ -76,6 +76,7 @@ layout(std140) uniform br_model_state
     bool disable_colour_key;
     bool disable_texture;
     bool fog_enabled;
+    float depth_bias; /* BrSetScreenZOffset in GL NDC z units per w, see modelrender.c */
     vec4 fog_colour;
     float fog_min;
     float fog_max;

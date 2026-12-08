@@ -17,6 +17,10 @@
 #endif
 #include "core/v1db/custsupt.h"
 
+/* brender.vert.glsl reads depth_bias from the std140 slot after fog_enabled. */
+_Static_assert(offsetof(shader_data_model, depth_bias) == 532, "GLSL br_model_state depth_bias");
+_Static_assert(offsetof(shader_data_model, fog_colour) == 544, "GLSL br_model_state fog_colour");
+
 /* BRender front faces are clockwise in window space. A negative MVP determinant
  * (mirror view, flipped target) reverses the screen-space winding of every face. */
 static int mvp_reverses_winding(const br_matrix4* m) {
@@ -183,6 +187,10 @@ void StoredSDL3GPURENDRenderGroup(br_geometry_stored* self, br_renderer* rendere
 
         StoredSDL3GPURENDApplyProperties(hVideo, renderer->state.current,
             MASK_STATE_PRIMITIVE | MASK_STATE_SURFACE, &model, NULL, &texture, &sampler);
+        /* BrSetScreenZOffset: skid marks (-6) and car shadows (-3) are coplanar with the road and
+         * only win the depth test through this bias. Like the Vita path, apply it in the vertex
+         * shader as N steps of the 16-bit buffer in GL NDC z (-1..1 -> 32767 steps per unit). */
+        model.depth_bias = gScreenZOffset * (2.f / 65535.f);
 
         br_boolean blending_on = (renderer->state.current->prim.flags & PRIMF_BLEND) ||
             (renderer->state.current->prim.colour_map != NULL && renderer->state.current->prim.colour_map->blended);
