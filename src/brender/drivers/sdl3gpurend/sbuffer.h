@@ -30,6 +30,7 @@ typedef struct br_buffer_stored {
 
     int width;
     int height;
+    int mip_levels; /* levels in `image`: 1, or a full chain with C2_MIPMAPS */
     br_uint_8 pixel_type;
 
     struct br_device_clut* clut;

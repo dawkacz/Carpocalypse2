@@ -36,6 +36,7 @@
 #include "drivers/softrend/setup.h"
 #include "drivers/softrend/types.h"
 #include "drivers/softrend/zsrmacro.h"
+#include "drivers/commonrend/mipgen.h"
 #include "../platform/sdl3/sdl3_raster.h"
 
 #include <float.h>
@@ -1050,6 +1051,49 @@ static void test_sdl_raster_depth_step(void) {
 
 /* Invariant: fw/std leaves (BrNamePatternMatch, BrAssociativeArray grow+remove, BrRemHead/Tail,
  * BrSwapBlock, BrResSize/ClassIdentifier, BrBlockFill/Copy, BrIs*) preserve values and pointers. */
+/* C2_MIPMAPS mip builder (drivers/commonrend/mipgen.h). Invariant: colour-key
+ * texels (rgb 0) never bleed into visible texels, mostly-key blocks stay exactly
+ * key black (still discarded), and visible texels never round to rgb 0. */
+static void test_sdl3gpu_mipgen_colour_key(void) {
+    /* 4x2 source, two 2x2 blocks. Left: one key texel among three greys.
+     * Right: three key texels and one red. Texels are R,G,B,A bytes. */
+    static const uint8_t src[4 * 2 * 4] = {
+        100, 100, 100, 255,   0, 0, 0, 255,      0, 0, 0, 255,   200, 0, 0, 255,
+        110, 110, 110, 255,   90, 90, 90, 255,   0, 0, 0, 255,     0, 0, 0, 255,
+    };
+    uint8_t dst[2 * 4];
+    static const uint8_t dark[2 * 2 * 4] = {
+        1, 0, 0, 255,   0, 1, 0, 255,
+        0, 0, 1, 255,   0, 0, 0, 255,
+    };
+    uint8_t one[4];
+    uint8_t tall_dst[4];
+    static const uint8_t tall[1 * 3 * 4] = { 10, 20, 30, 255,   30, 40, 50, 255,   99, 99, 99, 255 };
+
+    ExpectInt("mip levels 256x64", C2MipLevelCount(256, 64), 9);
+    ExpectInt("mip levels 1x1", C2MipLevelCount(1, 1), 1);
+    ExpectInt("mip levels 3x5", C2MipLevelCount(3, 5), 3);
+
+    C2MipDownsampleRGBA(src, 4, 2, dst);
+    /* Left block averages only the three greys: (100+110+90)/3 = 100, no darkening. */
+    ExpectInt("key excluded from average r", dst[0], 100);
+    ExpectInt("key excluded from average a", dst[3], 255);
+    /* Right block is 3/4 key: stays the key colour, so the shader still discards it. */
+    ExpectInt("mostly key stays key r", dst[4], 0);
+    ExpectInt("mostly key stays key g", dst[5], 0);
+    ExpectInt("mostly key stays key b", dst[6], 0);
+    ExpectInt("mostly key keeps alpha", dst[7], 255);
+
+    /* Three near-black visible texels average to rgb 0: lifted to (0,0,1). */
+    C2MipDownsampleRGBA(dark, 2, 2, one);
+    ExpectInt("visible never becomes key", one[0] | one[1] | one[2], 1);
+
+    /* 1x3 column: width stays 1, height 1; the odd last row is dropped. */
+    C2MipDownsampleRGBA(tall, 1, 3, tall_dst);
+    ExpectInt("1-wide column averages r", tall_dst[0], 20);
+    ExpectInt("1-wide column averages b", tall_dst[2], 40);
+}
+
 static void test_fw_and_std_leaves(void) {
     br_associative_array* arr;
     br_value val;
@@ -2013,6 +2057,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(sdl_raster_row_range),
     C2_TEST(sdl_raster_depth_step),
     C2_TEST(fw_and_std_leaves),
+    C2_TEST(sdl3gpu_mipgen_colour_key),
 #if defined(_M_IX86)
     C2_TEST(asm_actsupt_and_custsupt),
     C2_TEST(asm_models_otable_and_prepmesh),

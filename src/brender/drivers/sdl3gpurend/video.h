@@ -85,6 +85,11 @@ typedef struct _VIDEO {
      * swapchain lifecycle entirely. */
     SDL_GPUTexture* transferTexture;
     SDL_GPUTexture* depthTexture;
+    /* C2_MSAA: multisampled colour target that every pass draws into and
+     * resolves into transferTexture at pass end (depthTexture then shares its
+     * sample count). NULL and SDL_GPU_SAMPLECOUNT_1 when MSAA is off. */
+    SDL_GPUTexture* msaaColorTexture;
+    SDL_GPUSampleCount sampleCount;
 
     /* Shaders (per-format sources from drivers/commonrend/*.glsl, embedded via
      * sdl3_shaders.c and selected by the device's shader format — SPIR-V /
@@ -437,6 +442,15 @@ void SDL3GPUREND_DrawScreenSprites(HVIDEO hVideo);
 int SDL3GPUREND_UploadBufferToImage(HVIDEO hVideo, SDL_GPUTexture* texture,
     uint32_t width, uint32_t height, uint32_t dstX, uint32_t dstY,
     const void* hostData, size_t hostDataSize);
+
+/* As SDL3GPUREND_UploadBufferToImage, for a whole mip level (width x height
+ * at 0,0 of level mipLevel). */
+int SDL3GPUREND_UploadBufferToImageLevel(HVIDEO hVideo, SDL_GPUTexture* texture,
+    uint32_t width, uint32_t height, uint32_t mipLevel, const void* hostData, size_t hostDataSize);
+
+/* Non-zero when C2_MIPMAPS asked for mip chains on static textures (see
+ * SDL3GPUREND_SetMipmaps in brsdl3gpurend.h). */
+int SDL3GPUREND_MipmapsEnabled(void);
 
 /* Uploads host memory into a GPU-local buffer (vertex/index/any) through the
  * current frame slot's staging transfer buffer. Same lifecycle as
