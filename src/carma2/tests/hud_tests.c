@@ -55,6 +55,7 @@
 
 #include <brender/brender.h>
 
+#include <limits.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -1535,6 +1536,18 @@ static void test_portable_text_clever_width(void) {
     ExpectInt("font switch", DRTextCleverWidth(&gFonts[0], text), 5 + 1 + 7);
 }
 
+/* Clever-text font switches are bytes >= 0x80 that the game tests as `c < 0` on plain char
+ * (DRPixelmapCleverText). That only works where char is signed, as on the original's x86; ARM builds
+ * get -fsigned-char from CMake. Regression: on Android every HUD string was drawn in its first (blue)
+ * font, so the orange numbers (credits, kills) turned blue. */
+static void test_portable_plain_char_is_signed(void) {
+    char switch_byte = (char)0x81;
+
+    ExpectInt("CHAR_MIN is negative", CHAR_MIN < 0, 1);
+    ExpectInt("font switch byte reads as negative", switch_byte < 0, 1);
+    ExpectInt("it selects gFonts[127]", -switch_byte, 127);
+}
+
 /* CalcGrafDataIndex picks the first graf data entry with the current screen size. */
 static void test_portable_calc_graf_data_index(void) {
     tGraf_data backup[2];
@@ -1872,6 +1885,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_timers_start_frame_index_alias),
     C2_TEST(portable_new_text_headup_no_slot),
     C2_TEST(portable_text_clever_width),
+    C2_TEST(portable_plain_char_is_signed),
     C2_TEST(portable_calc_graf_data_index),
     C2_TEST(portable_rectangle_masked_copy),
     C2_TEST(portable_pixel_doubler),

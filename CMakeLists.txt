@@ -98,6 +98,10 @@ cmake_dependent_option(CARPOCALYPSE2_FIX_BUGS "Fix carpocalypse2 bugs" ON "NOT C
 
 if(NOT MSVC)
     add_compile_options(-Wno-format-overflow)
+    # The original is x86 code where plain char is signed; the game relies on it (e.g. clever-text font
+    # switches are bytes >= 0x80 tested with `c < 0` in DRPixelmapCleverText). ARM/AArch64 (Android, Linux)
+    # default to unsigned char, which drew every HUD string in its first font. Pinned in sdl3.c.
+    add_compile_options(-fsigned-char)
 endif()
 
 if(CARPOCALYPSE2_VENDORED)
