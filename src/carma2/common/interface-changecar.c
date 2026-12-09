@@ -7,6 +7,7 @@
 #include "interface-main.h"
 #include "globvars.h"
 #include "globvrpb.h"
+#include "sound.h"
 #include "utility.h"
 
 #include "c2_string.h"
@@ -33,7 +34,6 @@ extern void C2_HOOK_FASTCALL WaitForNoKeys(void);
 extern void C2_HOOK_FASTCALL GetMousePosition(int* pX, int* pY);
 extern int C2_HOOK_FASTCALL EitherMouseButtonDown(void);
 extern int C2_HOOK_FASTCALL PDKeyDown(int pKey_index);
-extern void C2_HOOK_FASTCALL DRS3StartSound(int pOutlet, int pSound_index);
 extern tFrontend_spec gFrontend_MAIN;
 extern int gFrontend_car_image_outdated;
 extern int gFrontend_opponent_profile_pic_needs_update;
@@ -48,7 +48,6 @@ extern int gMouse_in_use;
 extern int gFrontend_selected_item_index;
 extern int gFrontend_leave_current_menu;
 extern tFrontend_spec gFrontend_QUIT;
-extern int gEffects_outlet;
 
 // GLOBAL: CARMA2_HW 0x005d6410
 tFrontend_spec gFrontend_CHANGE_CAR = {
