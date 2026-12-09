@@ -199,6 +199,9 @@ if(NOT CARPOCALYPSE2_MATCHING)
         # the slower full prepare-android-assets path.
         add_test(NAME android_apk_assets_tests
                  COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/../tests/android_apk_assets_tests.py")
+        # Pointer globals re-declared as int in another file (64-bit truncation, e.g. gEffects_outlet).
+        add_test(NAME extern_decl_tests
+                 COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/../tests/extern_decl_tests.py")
     endif()
     # Shared assertion helpers and runner for every c2_*_tests executable (tests/test_harness.h).
     add_library(c2_test_harness STATIC ../tests/test_harness.c)
