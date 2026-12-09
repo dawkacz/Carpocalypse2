@@ -53,6 +53,20 @@ void SDL3GPUREND_GetDeviceInfo(SDL3GPUREND_DeviceInfo* info);
  * around the draws only (the game's replay mouse cursor), then back to 0. */
 void SDL3GPUREND_SetDrawAbove2D(int pOn);
 
+/* Anisotropy level (2..16) for the linear-filtered texture sampler, 0 = off (plain bilinear, the
+ * original look). Read when the device creates its samplers, so call it before BrDevBeginVar. */
+void SDL3GPUREND_SetAnisotropy(int level);
+
+/* Multisample anti-aliasing for the 3D/2D render target: 2, 4 or 8 samples, 0 = off (the original
+ * aliased edges). Stepped down to what the GPU supports. Read when the device opens, so call it
+ * before BrDevBeginVar. */
+void SDL3GPUREND_SetMSAA(int samples);
+
+/* Non-zero: static textures get a full mip chain built on the CPU with a colour-key-aware filter, so
+ * distant surfaces stop shimmering (and C2_ANISOTROPY has levels to work with). 0 = one level, the
+ * original look. Read at texture upload, so call it before textures load (before BrDevBeginVar). */
+void SDL3GPUREND_SetMipmaps(int on);
+
 /*
  * Screen sprites: images the platform draws over the whole window rather than inside the game's
  * 4:3 2D layer (the Android touch pads, which belong at the physical screen edges on wide panels).

@@ -76,6 +76,8 @@
     X(GetGPUSwapchainTextureFormat, SDL_GPUTextureFormat,                   \
       (SDL_GPUDevice* device, SDL_Window* window))                          \
     X(GetWindowSizeInPixels, bool, (SDL_Window* window, int* w, int* h))    \
+    X(GPUTextureSupportsSampleCount, bool,                                  \
+      (SDL_GPUDevice* device, SDL_GPUTextureFormat format, SDL_GPUSampleCount sample_count)) \
     X(MapGPUTransferBuffer, void*,                                          \
       (SDL_GPUDevice* device, SDL_GPUTransferBuffer* transfer_buffer,       \
        bool cycle))                                                         \

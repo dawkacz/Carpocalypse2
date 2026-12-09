@@ -13,11 +13,13 @@
  * render target.
  */
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "brassert.h"
 #include "drv.h"
 #include "pixconv.h"
+#include "mipgen.h"
 
 /* Backend-specific init for the fields written by BufferStoredSDL3GPURENDUpdate
  * (see commonrend/sbuffer_common.c allocate). */
@@ -26,6 +28,7 @@ void BufferStoredSDL3GPURENDInitFields(struct br_buffer_stored* self) {
     self->sampler = NULL;
     self->width = 0;
     self->height = 0;
+    self->mip_levels = 0;
     self->pixel_type = 0;
     self->blended = BR_FALSE;
 }
@@ -79,15 +82,57 @@ static br_boolean pixelTypeHasAlpha(br_uint_8 type) {
     return type == BR_PMT_RGBA_4444 || type == BR_PMT_RGBA_8888 || type == BR_PMT_ARGB_4444;
 }
 
+/* Uploads level 0 from `rgba` and, for a mip-mapped texture, every smaller
+ * level built on the CPU with the colour-key-aware filter (mipgen.h). */
+static br_error uploadLevels(struct br_buffer_stored* self, HVIDEO hVideo, const void* rgba, int w, int h) {
+    const uint8_t* src = rgba;
+    uint8_t* bufs[2] = { NULL, NULL };
+    br_error r = BRE_OK;
+    int level;
+
+    if (SDL3GPUREND_UploadBufferToImage(hVideo, self->image, w, h, 0, 0, rgba, (size_t)w * h * 4) != 0)
+        return BRE_FAIL;
+    if (self->mip_levels <= 1)
+        return BRE_OK;
+
+    /* Level 1 is a quarter of level 0; later levels reuse the two buffers in turn.
+     * Not BrScratchAllocate: the caller already holds the single scratch block for `rgba`. */
+    {
+        size_t n0 = (size_t)(w / 2 + 1) * (h / 2 + 1) * 4;
+        bufs[0] = malloc(n0 + (size_t)(w / 4 + 1) * (h / 4 + 1) * 4);
+        if (bufs[0] == NULL)
+            return BRE_FAIL;
+        bufs[1] = bufs[0] + n0;
+    }
+    for (level = 1; level < self->mip_levels; level++) {
+        uint8_t* dst = bufs[(level - 1) & 1];
+        int dw = w > 1 ? w / 2 : 1;
+        int dh = h > 1 ? h / 2 : 1;
+
+        C2MipDownsampleRGBA(src, w, h, dst);
+        if (SDL3GPUREND_UploadBufferToImageLevel(hVideo, self->image, dw, dh, level, dst, (size_t)dw * dh * 4) != 0) {
+            r = BRE_FAIL;
+            break;
+        }
+        src = dst;
+        w = dw;
+        h = dh;
+    }
+    free(bufs[0]);
+    return r;
+}
+
 /* (Re)creates the GPU texture + sampler for `rgba` and uploads it.
  * Same-size updates keep the texture: releasing it every frame makes SDL's
- * Vulkan allocator take a new 16MB block instead of refilling the hole. */
-static br_error uploadRGBA(struct br_buffer_stored* self, HVIDEO hVideo, const void* rgba, int w, int h) {
-    if (self->image && self->sampler && self->width == w && self->height == h) {
-        if (SDL3GPUREND_UploadBufferToImage(hVideo, self->image, w, h, 0, 0, rgba, (size_t)w * h * 4) != 0)
-            return BRE_FAIL;
-        return BRE_OK;
-    }
+ * Vulkan allocator take a new 16MB block instead of refilling the hole.
+ * want_mips: build a full mip chain (static textures with C2_MIPMAPS); the
+ * offscreen render-target copy re-uploads every frame and stays one level. */
+static br_error uploadRGBA(struct br_buffer_stored* self, HVIDEO hVideo, const void* rgba, int w, int h,
+    br_boolean want_mips) {
+    int levels = want_mips && SDL3GPUREND_MipmapsEnabled() ? C2MipLevelCount(w, h) : 1;
+
+    if (self->image && self->sampler && self->width == w && self->height == h && self->mip_levels == levels)
+        return uploadLevels(self, hVideo, rgba, w, h);
 
     if (self->image) {
         SDL3GPUREND_DeferFreeImage(hVideo, self->image, self->sampler);
@@ -101,14 +146,15 @@ static br_error uploadRGBA(struct br_buffer_stored* self, HVIDEO hVideo, const v
     ti.width = w;
     ti.height = h;
     ti.layer_count_or_depth = 1;
-    ti.num_levels = 1;
+    ti.num_levels = levels;
     ti.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
 
     self->image = SDL3_CreateGPUTexture(hVideo->device, &ti);
     if (!self->image)
         return BRE_FAIL;
+    self->mip_levels = levels;
 
-    if (SDL3GPUREND_UploadBufferToImage(hVideo, self->image, w, h, 0, 0, rgba, (size_t)w * h * 4) != 0)
+    if (uploadLevels(self, hVideo, rgba, w, h) != BRE_OK)
         return BRE_FAIL;
 
     SDL_GPUSamplerCreateInfo si = {0};
@@ -161,7 +207,7 @@ static br_error updateMemory(struct br_buffer_stored* self, br_pixelmap* pm) {
         return BRE_FAIL;
     }
 
-    br_error r = uploadRGBA(self, hVideo, rgba, w, h);
+    br_error r = uploadRGBA(self, hVideo, rgba, w, h, BR_TRUE);
 
     if (r == BRE_OK)
         self->blended = rgbaHasAlpha((const br_uint_32*)rgba, (size_t)w * h);
@@ -239,7 +285,7 @@ br_boolean BufferStoredSDL3GPURENDReupload(struct br_buffer_stored* self) {
 
             br_uint_32* rgba = BrScratchAllocate((size_t)self->width * self->height * 4);
             lockedRegionToRGBA(dpm, hVideo->lockedPixels, rgba);
-            uploadRGBA(self, hVideo, rgba, self->width, self->height);
+            uploadRGBA(self, hVideo, rgba, self->width, self->height, BR_FALSE);
             BrScratchFree(rgba);
 
             self->paletted_source_dirty = BR_FALSE;
@@ -276,7 +322,7 @@ br_boolean BufferStoredSDL3GPURENDReupload(struct br_buffer_stored* self) {
         return BR_FALSE;
     }
 
-    br_error r = uploadRGBA(self, hVideo, rgba, w, h);
+    br_error r = uploadRGBA(self, hVideo, rgba, w, h, BR_TRUE);
 
     BrScratchFree(rgba);
 

@@ -56,6 +56,17 @@ static int CreateOffscreenTargets(HVIDEO hVideo) {
         return 0;
     }
 
+    /* The depth attachment must match the colour attachment's sample count. */
+    ti.sample_count = hVideo->sampleCount;
+    if (hVideo->sampleCount != SDL_GPU_SAMPLECOUNT_1) {
+        ti.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+        hVideo->msaaColorTexture = SDL3_CreateGPUTexture(hVideo->device, &ti);
+        if (!hVideo->msaaColorTexture) {
+            BR_FATAL("SDL3GPU: Failed to create MSAA colour texture.");
+            return 0;
+        }
+    }
+
     ti.format = hVideo->depthFormat;
     ti.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
     hVideo->depthTexture = SDL3_CreateGPUTexture(hVideo->device, &ti);
@@ -64,6 +75,61 @@ static int CreateOffscreenTargets(HVIDEO hVideo) {
         return 0;
     }
     return 1;
+}
+
+static void ReleaseOffscreenTargets(HVIDEO hVideo) {
+    if (hVideo->msaaColorTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->msaaColorTexture); hVideo->msaaColorTexture = NULL; }
+    if (hVideo->depthTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->depthTexture); hVideo->depthTexture = NULL; }
+    if (hVideo->transferTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->transferTexture); hVideo->transferTexture = NULL; }
+}
+
+/* Colour attachment for a pass: with MSAA the multisampled target, resolved
+ * into transferTexture (what Present blits) every time the pass ends. */
+static void SetPassColourTarget(HVIDEO hVideo, SDL_GPUColorTargetInfo* color) {
+    if (hVideo->msaaColorTexture) {
+        color->texture = hVideo->msaaColorTexture;
+        color->resolve_texture = hVideo->transferTexture;
+        color->store_op = SDL_GPU_STOREOP_RESOLVE_AND_STORE;
+    } else {
+        color->texture = hVideo->transferTexture;
+        color->store_op = SDL_GPU_STOREOP_STORE;
+    }
+}
+
+/* Set by the platform before the device opens (C2_MSAA): 2, 4 or 8 samples, 0 = off. */
+static int g_sdl3gpurend_msaa = 0;
+
+void SDL3GPUREND_SetMSAA(int samples) {
+    g_sdl3gpurend_msaa = samples;
+}
+
+/* Picks the colour/depth sample count once per device, before any pipeline is
+ * built (pipelines bake it in): the requested C2_MSAA count, stepped down to
+ * the largest one both target formats support, or 1. */
+static void ChooseSampleCount(HVIDEO hVideo) {
+    static const struct { int n; SDL_GPUSampleCount c; } counts[] = {
+        { 8, SDL_GPU_SAMPLECOUNT_8 }, { 4, SDL_GPU_SAMPLECOUNT_4 }, { 2, SDL_GPU_SAMPLECOUNT_2 },
+    };
+    hVideo->sampleCount = SDL_GPU_SAMPLECOUNT_1;
+    for (size_t i = 0; i < sizeof(counts) / sizeof(counts[0]); i++) {
+        if (counts[i].n > g_sdl3gpurend_msaa)
+            continue;
+        if (SDL3_GPUTextureSupportsSampleCount(hVideo->device, hVideo->swapchainTextureFormat, counts[i].c)
+            && SDL3_GPUTextureSupportsSampleCount(hVideo->device, hVideo->depthFormat, counts[i].c)) {
+            hVideo->sampleCount = counts[i].c;
+            BrLogPrintf("SDL3GPU: MSAA %dx\n", counts[i].n);
+            return;
+        }
+    }
+    if (g_sdl3gpurend_msaa > 1)
+        BrLogPrintf("SDL3GPU: MSAA %dx not supported, off\n", g_sdl3gpurend_msaa);
+}
+
+/* Set by the platform before the device opens (C2_ANISOTROPY); 0 = off. */
+static int g_sdl3gpurend_anisotropy = 0;
+
+void SDL3GPUREND_SetAnisotropy(int level) {
+    g_sdl3gpurend_anisotropy = level;
 }
 
 static int CreateSamplers(HVIDEO hVideo) {
@@ -75,10 +141,19 @@ static int CreateSamplers(HVIDEO hVideo) {
     si.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
     si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     si.compare_op = SDL_GPU_COMPAREOP_INVALID;
-    si.max_anisotropy = 0.0f;
-    si.enable_anisotropy = false;
+    /* Let C2_MIPMAPS textures reach their small levels; a 1-level texture still
+     * samples level 0, so this changes nothing when mipmaps are off. */
+    si.max_lod = 1000.0f;
+    /* Textures have no mip chain (colour-keyed black texels would bleed into the
+     * averaged levels), so anisotropy is what cuts the shimmer of minified road
+     * and wall textures at grazing angles: extra taps along the long axis of
+     * the pixel footprint. Only the linear sampler; nearest stays original. */
+    si.max_anisotropy = (float)g_sdl3gpurend_anisotropy;
+    si.enable_anisotropy = g_sdl3gpurend_anisotropy > 1;
 
     hVideo->samplerLinear = SDL3_CreateGPUSampler(hVideo->device, &si);
+    si.max_anisotropy = 0.0f;
+    si.enable_anisotropy = false;
     if (!hVideo->samplerLinear) {
         BR_FATAL("SDL3GPU: Failed to create linear sampler.");
         return 0;
@@ -242,7 +317,7 @@ static void FlushStagingUploads(HVIDEO hVideo) {
 }
 
 static int QueueStagingCopy(HVIDEO hVideo, const void* hostData, size_t size, SDL_GPUTexture* texture,
-    SDL_GPUBuffer* buffer, Uint32 width, Uint32 height, Uint32 dstX, Uint32 dstY) {
+    SDL_GPUBuffer* buffer, Uint32 width, Uint32 height, Uint32 dstX, Uint32 dstY, Uint32 mipLevel) {
     uint32_t f = hVideo->currentFrame;
     size_t offset;
 
@@ -274,6 +349,7 @@ static int QueueStagingCopy(HVIDEO hVideo, const void* hostData, size_t size, SD
         src.transfer_buffer = hVideo->stagingTransfer[f];
         src.offset = (Uint32)offset;
         dst.texture = texture;
+        dst.mip_level = mipLevel;
         dst.w = width;
         dst.h = height;
         dst.d = 1;
@@ -290,7 +366,7 @@ static int QueueStagingCopy(HVIDEO hVideo, const void* hostData, size_t size, SD
 
 int SDL3GPUREND_UploadBufferToBuffer(HVIDEO hVideo, SDL_GPUBuffer* buffer, const void* hostData, size_t size) {
     if (!hostData || size == 0) return -1;
-    return QueueStagingCopy(hVideo, hostData, size, NULL, buffer, 0, 0, 0, 0);
+    return QueueStagingCopy(hVideo, hostData, size, NULL, buffer, 0, 0, 0, 0, 0);
 }
 
 static int CreateRings(HVIDEO hVideo) {
@@ -459,7 +535,7 @@ SDL_GPUGraphicsPipeline* SDL3GPUREND_CreateGraphicsPipeline(HVIDEO hVideo,
     ci.rasterizer_state.depth_bias_clamp = 0.0f;
     ci.rasterizer_state.depth_bias_slope_factor = 0.0f;
 
-    ci.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    ci.multisample_state.sample_count = hVideo->sampleCount; /* must match the pass targets (C2_MSAA) */
     ci.multisample_state.sample_mask = 0;
     ci.multisample_state.enable_mask = false;
     ci.multisample_state.enable_alpha_to_coverage = false;
@@ -600,6 +676,7 @@ HVIDEO SDL3GPUREND_VideoOpen(HVIDEO hVideo, void* parent,
     hVideo->windowWidth = width;
     hVideo->windowHeight = height;
 
+    ChooseSampleCount(hVideo);
     if (!CreateOffscreenTargets(hVideo))
         goto cleanup;
     if (!CreateSamplers(hVideo))
@@ -780,8 +857,7 @@ cleanup:
     if (hVideo->overlayQuadVbo) { SDL3_ReleaseGPUBuffer(hVideo->device, hVideo->overlayQuadVbo); hVideo->overlayQuadVbo = NULL; }
     if (hVideo->samplerNearest) { SDL3_ReleaseGPUSampler(hVideo->device, hVideo->samplerNearest); hVideo->samplerNearest = NULL; }
     if (hVideo->samplerLinear) { SDL3_ReleaseGPUSampler(hVideo->device, hVideo->samplerLinear); hVideo->samplerLinear = NULL; }
-    if (hVideo->depthTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->depthTexture); hVideo->depthTexture = NULL; }
-    if (hVideo->transferTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->transferTexture); hVideo->transferTexture = NULL; }
+    ReleaseOffscreenTargets(hVideo);
     if (hVideo->window) { SDL3_ReleaseWindowFromGPUDevice(hVideo->device, hVideo->window); }
     if (hVideo->device) { SDL3_DestroyGPUDevice(hVideo->device); hVideo->device = NULL; }
     hVideo->window = NULL;
@@ -855,8 +931,7 @@ void SDL3GPUREND_VideoClose(HVIDEO hVideo) {
     if (hVideo->overlayQuadVbo) { SDL3_ReleaseGPUBuffer(hVideo->device, hVideo->overlayQuadVbo); hVideo->overlayQuadVbo = NULL; }
     if (hVideo->samplerNearest) { SDL3_ReleaseGPUSampler(hVideo->device, hVideo->samplerNearest); hVideo->samplerNearest = NULL; }
     if (hVideo->samplerLinear) { SDL3_ReleaseGPUSampler(hVideo->device, hVideo->samplerLinear); hVideo->samplerLinear = NULL; }
-    if (hVideo->depthTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->depthTexture); hVideo->depthTexture = NULL; }
-    if (hVideo->transferTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->transferTexture); hVideo->transferTexture = NULL; }
+    ReleaseOffscreenTargets(hVideo);
 
     if (hVideo->window) SDL3_ReleaseWindowFromGPUDevice(hVideo->device, hVideo->window);
     SDL3_DestroyGPUDevice(hVideo->device);
@@ -875,8 +950,7 @@ void SDL3GPUREND_VideoResize(HVIDEO hVideo) {
     }
     if (w <= 0 || h <= 0) return;
 
-    if (hVideo->transferTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->transferTexture); hVideo->transferTexture = NULL; }
-    if (hVideo->depthTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->depthTexture); hVideo->depthTexture = NULL; }
+    ReleaseOffscreenTargets(hVideo);
 
     hVideo->windowWidth = w;
     hVideo->windowHeight = h;
@@ -1151,10 +1225,9 @@ void SDL3GPUREND_BeginRenderPass(HVIDEO hVideo) {
     if (!hVideo->commandBuffer) return;
 
     SDL_GPUColorTargetInfo color = {0};
-    color.texture = hVideo->transferTexture;
+    SetPassColourTarget(hVideo, &color);
     color.clear_color = (SDL_FColor){0.0f, 0.0f, 0.0f, 1.0f};
     color.load_op = SDL_GPU_LOADOP_CLEAR;
-    color.store_op = SDL_GPU_STOREOP_STORE;
 
     SDL_GPUDepthStencilTargetInfo depth = {0};
     depth.texture = hVideo->depthTexture;
@@ -1197,9 +1270,8 @@ void SDL3GPUREND_ClearDepthAttachment(HVIDEO hVideo) {
     SDL3GPUREND_EndRenderPass(hVideo);
 
     SDL_GPUColorTargetInfo color = {0};
-    color.texture = hVideo->transferTexture;
+    SetPassColourTarget(hVideo, &color);
     color.load_op = SDL_GPU_LOADOP_LOAD; /* preserve the frame so far */
-    color.store_op = SDL_GPU_STOREOP_STORE;
 
     SDL_GPUDepthStencilTargetInfo depth = {0};
     depth.texture = hVideo->depthTexture;
@@ -1650,7 +1722,25 @@ int SDL3GPUREND_UploadBufferToImage(HVIDEO hVideo, SDL_GPUTexture* texture,
     const void* hostData, size_t hostDataSize) {
 
     if (!hostData || hostDataSize == 0) return -1;
-    return QueueStagingCopy(hVideo, hostData, hostDataSize, texture, NULL, width, height, dstX, dstY);
+    return QueueStagingCopy(hVideo, hostData, hostDataSize, texture, NULL, width, height, dstX, dstY, 0);
+}
+
+int SDL3GPUREND_UploadBufferToImageLevel(HVIDEO hVideo, SDL_GPUTexture* texture,
+    uint32_t width, uint32_t height, uint32_t mipLevel, const void* hostData, size_t hostDataSize) {
+
+    if (!hostData || hostDataSize == 0) return -1;
+    return QueueStagingCopy(hVideo, hostData, hostDataSize, texture, NULL, width, height, 0, 0, mipLevel);
+}
+
+/* Set by the platform before the device opens (C2_MIPMAPS); 0 = off. */
+static int g_sdl3gpurend_mipmaps = 0;
+
+void SDL3GPUREND_SetMipmaps(int on) {
+    g_sdl3gpurend_mipmaps = on;
+}
+
+int SDL3GPUREND_MipmapsEnabled(void) {
+    return g_sdl3gpurend_mipmaps;
 }
 
 void SDL3GPUREND_DeferFreeImage(HVIDEO hVideo, SDL_GPUTexture* texture, SDL_GPUSampler* sampler) {

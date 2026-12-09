@@ -892,6 +892,27 @@ static void test_render_target_scale(void) {
     ExpectInt("render height empty", C2ParseRenderHeight(""), 0);
     ExpectInt("render height garbage", C2ParseRenderHeight("600p"), 0);
     ExpectInt("render height huge", C2ParseRenderHeight("99999999999"), 0);
+    /* C2_ANISOTROPY: unset/empty takes the default (8x); 0, 1 or junk is the original bilinear sampler (0). */
+    ExpectInt("anisotropy default is 8", C2_ANISOTROPY_DEFAULT, 8);
+    ExpectInt("anisotropy unset is default", C2ParseAnisotropy(NULL, C2_ANISOTROPY_DEFAULT), 8);
+    ExpectInt("anisotropy empty is default", C2ParseAnisotropy("", C2_ANISOTROPY_DEFAULT), 8);
+    ExpectInt("anisotropy 0 is off", C2ParseAnisotropy("0", C2_ANISOTROPY_DEFAULT), 0);
+    ExpectInt("anisotropy 1 is off", C2ParseAnisotropy("1", C2_ANISOTROPY_DEFAULT), 0);
+    ExpectInt("anisotropy garbage is off", C2ParseAnisotropy("8x", C2_ANISOTROPY_DEFAULT), 0);
+    ExpectInt("anisotropy 16 parses", C2ParseAnisotropy("16", C2_ANISOTROPY_DEFAULT), 16);
+    ExpectInt("anisotropy clamps to 16", C2ParseAnisotropy("64", C2_ANISOTROPY_DEFAULT), 16);
+    /* C2_MSAA: unset/empty takes the default (4x); 0, 1 or junk is off; rounded down to 2/4/8. */
+    ExpectInt("msaa default is 4", C2_MSAA_DEFAULT, 4);
+    ExpectInt("msaa unset is default", C2ParseMSAA(NULL, C2_MSAA_DEFAULT), 4);
+    ExpectInt("msaa 0 is off", C2ParseMSAA("0", C2_MSAA_DEFAULT), 0);
+    ExpectInt("msaa 1 is off", C2ParseMSAA("1", C2_MSAA_DEFAULT), 0);
+    ExpectInt("msaa garbage is off", C2ParseMSAA("4x", C2_MSAA_DEFAULT), 0);
+    ExpectInt("msaa 2 parses", C2ParseMSAA("2", C2_MSAA_DEFAULT), 2);
+    ExpectInt("msaa 6 rounds down to 4", C2ParseMSAA("6", C2_MSAA_DEFAULT), 4);
+    ExpectInt("msaa 16 caps at 8", C2ParseMSAA("16", C2_MSAA_DEFAULT), 8);
+    /* C2_MIPMAPS uses the shared on/off parser with default on: only "0" turns it off. */
+    ExpectInt("mipmaps unset is on", C2AndroidWidescreenEnabled(NULL, 1), 1);
+    ExpectInt("mipmaps 0 is off", C2AndroidWidescreenEnabled("0", 1), 0);
 
     ExpectInt("Android auto cap is 600 lines", C2_RENDER_SCALE_AUTO_MAX_HEIGHT, 600);
     C2RenderTargetSize(2400, 1080, NULL, C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);

@@ -327,6 +327,53 @@ static inline int C2ParseRenderHeight(const char* c2_render_height_env) {
 }
 
 /*
+ * Parses C2_ANISOTROPY: the sdl3gpurend texture anisotropy level, a whole
+ * number. Unset or empty gives default_level (the platform passes
+ * C2_ANISOTROPY_DEFAULT). Returns 0 (off, the original bilinear look) for 0, 1
+ * or anything that is not a plain number; otherwise the level clamped to 16,
+ * the largest that SDL3 GPU backends accept.
+ */
+#define C2_ANISOTROPY_DEFAULT 8
+static inline int C2ParseAnisotropy(const char* c2_anisotropy_env, int default_level) {
+    int value;
+
+    if (c2_anisotropy_env == 0 || c2_anisotropy_env[0] == '\0') {
+        return default_level;
+    }
+    value = C2ParseRenderHeight(c2_anisotropy_env);
+
+    if (value <= 1) {
+        return 0;
+    }
+    return value > 16 ? 16 : value;
+}
+
+/*
+ * Parses C2_MSAA: the sdl3gpurend multisample count. Unset or empty gives
+ * default_samples (the platform passes C2_MSAA_DEFAULT). Returns 0 (off, the
+ * original aliased look) for 0, 1 or anything that is not a plain number;
+ * otherwise the largest of 2, 4 or 8 not above the request (so "6" gives 4,
+ * "16" gives 8). The driver steps it down further to what the GPU supports.
+ */
+#define C2_MSAA_DEFAULT 4
+static inline int C2ParseMSAA(const char* c2_msaa_env, int default_samples) {
+    int value;
+
+    if (c2_msaa_env == 0 || c2_msaa_env[0] == '\0') {
+        return default_samples;
+    }
+    value = C2ParseRenderHeight(c2_msaa_env);
+
+    if (value >= 8) {
+        return 8;
+    }
+    if (value >= 4) {
+        return 4;
+    }
+    return value >= 2 ? 2 : 0;
+}
+
+/*
  * Render-target size for a window of pix_w x pix_h pixels.
  *   c2_render_scale_env: C2_RENDER_SCALE (see C2ParseRenderScale), wins when set.
  *   auto_max_height:     cap on the target height in pixels when no scale is
