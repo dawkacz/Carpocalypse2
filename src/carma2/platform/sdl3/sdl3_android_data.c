@@ -176,11 +176,36 @@ static void carpocalypse2_RemoveTree(const char *path) {
 }
 
 /**
- * Extract APK-bundled synthesised DATA into cwd.
+ * Move the staged MUSIC/ tree (if the manifest bundled any) to MUSIC/ in cwd.
+ * Unlike DATA/ it is optional: nothing to move, or an existing MUSIC/ (retail adb push), is left alone.
+ * A failed rename only costs audio, so it is logged and extraction still succeeds.
+ */
+static void carpocalypse2_AdoptStagedMusic(void) {
+    char staged[1024];
+    struct stat st;
+
+    if (SDL_snprintf(staged, sizeof(staged), "%s/MUSIC", C2_APK_EXTRACT_DIR) >= (int)sizeof(staged)) {
+        return;
+    }
+    if (stat(staged, &st) != 0 || !S_ISDIR(st.st_mode) || stat("MUSIC", &st) == 0) {
+        return;
+    }
+    if (rename(staged, "MUSIC") != 0) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+            "bundled MUSIC: rename %s -> MUSIC/ failed (errno=%d %s)", staged, errno, strerror(errno));
+    }
+}
+
+/**
+ * Extract APK-bundled DATA/ (and optional MUSIC/) into cwd.
  * Stages under _c2_apk_extracting/ then renames to DATA/ so a crashed mid-copy
  * cannot leave a half tree that would block the next launch.
+ *
+ * music_only != 0 copies only the MUSIC/ lines and never touches DATA/. It is used
+ * when DATA/ already exists (an earlier extract before MUSIC/ was bundled, or a
+ * retail push) so those installs still get the CD-audio tracks.
  */
-static int carpocalypse2_ExtractBundledData(void) {
+static int carpocalypse2_ExtractBundledData(int music_only) {
     size_t manifest_size = 0;
     char *manifest;
     char *cursor;
@@ -222,9 +247,12 @@ static int carpocalypse2_ExtractBundledData(void) {
         if (C2ApkManifestLineIsSkippable(line)) {
             continue;
         }
-        if (!C2ApkManifestLineIsDataPath(line)) {
+        if (music_only && !C2ApkManifestLineIsMusicPath(line)) {
+            continue;
+        }
+        if (!C2ApkManifestLineIsBundledPath(line)) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
-                "bundled DATA: manifest path must start with DATA/: '%s'", line);
+                "bundled DATA: manifest path must start with DATA/ or MUSIC/: '%s'", line);
             SDL_free(manifest);
             carpocalypse2_RemoveTree(C2_APK_EXTRACT_DIR);
             return 0;
@@ -245,9 +273,20 @@ static int carpocalypse2_ExtractBundledData(void) {
     SDL_free(manifest);
 
     if (copied <= 0) {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "bundled DATA: manifest listed no files");
+        /* A DATA-only APK legitimately has no MUSIC/ lines, so that is not an error here. */
+        if (!music_only) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "bundled DATA: manifest listed no files");
+        }
         carpocalypse2_RemoveTree(C2_APK_EXTRACT_DIR);
         return 0;
+    }
+
+    if (music_only) {
+        /* DATA/ is owned by someone else: move only the MUSIC/ tree, then drop the rest of staging. */
+        carpocalypse2_AdoptStagedMusic();
+        carpocalypse2_RemoveTree(C2_APK_EXTRACT_DIR);
+        SDL_Log("bundled MUSIC: extracted %d files next to existing DATA/", copied);
+        return 1;
     }
 
     /* Stamp last so a partial tree never looks "complete". */
@@ -281,6 +320,7 @@ static int carpocalypse2_ExtractBundledData(void) {
         carpocalypse2_RemoveTree(C2_APK_EXTRACT_DIR);
         return 0;
     }
+    carpocalypse2_AdoptStagedMusic();
     {
         struct stat st;
         if (rmdir(C2_APK_EXTRACT_DIR) != 0 && errno != ENOENT) {
@@ -307,7 +347,13 @@ int carpocalypse2_EnsureAndroidBundledData(void) {
     }
 
     if (carpocalypse2_DataDirPresent()) {
-        /* Retail adb push or a previous successful extract — do not overwrite. */
+        /* Retail adb push or a previous extract: never overwrite DATA/. An install
+         * whose DATA/ predates the bundled MUSIC/ still needs the tracks, so fill those in. */
+        SDL_PathInfo music_info;
+        if (!SDL_GetPathInfo("MUSIC", &music_info)) {
+            SDL_ClearError();
+            carpocalypse2_ExtractBundledData(1);
+        }
         return 1;
     }
 
@@ -324,7 +370,7 @@ int carpocalypse2_EnsureAndroidBundledData(void) {
     }
 
     SDL_Log("bundled DATA: no DATA/ yet; extracting synthesised testdata from APK");
-    if (!carpocalypse2_ExtractBundledData()) {
+    if (!carpocalypse2_ExtractBundledData(0)) {
         return 0;
     }
     return 1;

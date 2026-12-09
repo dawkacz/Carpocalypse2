@@ -59,28 +59,59 @@ def write_manifest(assets_dir: str) -> tuple[str, int]:
 
 
 def parse_manifest_data_paths(manifest_text: str) -> tuple[list[str], list[str]]:
-    """Return (data_paths, invalid_lines) using the same skip/DATA rules as C."""
+    """Return (bundled_paths, invalid_lines) using the same skip/root rules as C.
+
+    Bundled paths live under DATA/ or MUSIC/ (sdl3_android_data_layout.h).
+    """
     data_paths: list[str] = []
     invalid: list[str] = []
     for raw in manifest_text.splitlines():
         line = raw.lstrip(" \t")
         if not line or line.startswith("#"):
             continue
-        if line.startswith("DATA/"):
+        if line.startswith("DATA/") or line.startswith("MUSIC/"):
             data_paths.append(line)
         else:
             invalid.append(line)
     return data_paths, invalid
 
 
+def host_extract_music(assets_dir: str, cwd: str) -> int:
+    """Mirror carpocalypse2_ExtractBundledData(music_only=1): copy only MUSIC/ lines.
+
+    DATA/ is never touched. Returns the number of MUSIC/ files moved into cwd.
+    """
+    manifest_path = os.path.join(assets_dir, MANIFEST_NAME)
+    with open(manifest_path, encoding="utf-8") as fh:
+        text = fh.read()
+    music_paths = [p for p in parse_manifest_data_paths(text)[0] if p.startswith("MUSIC/")]
+    if not music_paths:
+        return 0
+    stage = os.path.join(cwd, EXTRACT_DIR)
+    if os.path.exists(stage):
+        shutil.rmtree(stage)
+    for rel in music_paths:
+        dest = os.path.join(stage, rel)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.copy2(os.path.join(assets_dir, rel), dest)
+    staged_music = os.path.join(stage, "MUSIC")
+    if not os.path.exists(os.path.join(cwd, "MUSIC")):
+        os.rename(staged_music, os.path.join(cwd, "MUSIC"))
+    shutil.rmtree(stage, ignore_errors=True)
+    return len(music_paths)
+
+
 def host_extract(assets_dir: str, cwd: str) -> int:
     """Simulate sdl3_android_data.c extract: stage, stamp, rename to DATA/.
 
     Matches EnsureAndroidBundledData policy: an existing DATA/ directory is
-    never overwritten (retail adb push or a previous extract).
+    never overwritten (retail adb push or a previous extract). In that case only
+    the MUSIC/ tree is filled in when missing (music_only path in C).
     """
     if os.path.isdir(os.path.join(cwd, "DATA")):
-        raise RuntimeError("DATA/ already present; extract refused (no overwrite)")
+        if os.path.exists(os.path.join(cwd, "MUSIC")):
+            return 0
+        return host_extract_music(assets_dir, cwd)
 
     manifest_path = os.path.join(assets_dir, MANIFEST_NAME)
     with open(manifest_path, encoding="utf-8") as fh:
@@ -108,6 +139,10 @@ def host_extract(assets_dir: str, cwd: str) -> int:
     shutil.copy2(stamp_src, stamp_dest)
 
     os.rename(os.path.join(stage, "DATA"), os.path.join(cwd, "DATA"))
+    # Optional MUSIC/ root: moved into place unless one already exists (mirrors AdoptStagedMusic in C).
+    staged_music = os.path.join(stage, "MUSIC")
+    if os.path.isdir(staged_music) and not os.path.exists(os.path.join(cwd, "MUSIC")):
+        os.rename(staged_music, os.path.join(cwd, "MUSIC"))
     if os.path.isdir(stage):
         shutil.rmtree(stage, ignore_errors=True)
     return len(data_paths)
@@ -174,17 +209,59 @@ class ManifestAndExtractPolicy(unittest.TestCase):
             # Policy: EnsureAndroidBundledData leaves existing DATA alone.
             self.assertTrue(os.path.isdir(os.path.join(cwd, "DATA")))
             self.assertTrue(os.path.isfile(marker))
-            # Second extract attempt must refuse overwrite when DATA exists.
-            with self.assertRaises(RuntimeError):
-                host_extract(assets, cwd)
+            # Second extract attempt must not overwrite an existing DATA/ tree.
+            self.assertEqual(host_extract(assets, cwd), 0)
             self.assertTrue(os.path.isfile(marker))
 
     def test_invalid_manifest_path_rejected(self):
         paths, invalid = parse_manifest_data_paths(
-            "# ok\nDATA/a\nMUSIC/x\nDATA/b\n"
+            "# ok\nDATA/a\nMUSIC/x\nDATA/b\nACTORS/y\n"
         )
-        self.assertEqual(paths, ["DATA/a", "DATA/b"])
-        self.assertEqual(invalid, ["MUSIC/x"])
+        self.assertEqual(paths, ["DATA/a", "MUSIC/x", "DATA/b"])
+        self.assertEqual(invalid, ["ACTORS/y"])
+
+    def test_music_backfilled_when_data_predates_music(self):
+        """An install with DATA/ from an older DATA-only extract gets MUSIC/ without touching DATA/."""
+        with tempfile.TemporaryDirectory() as tmp:
+            assets = os.path.join(tmp, "assets")
+            cwd = os.path.join(tmp, "cwd")
+            os.makedirs(os.path.join(assets, "DATA"))
+            os.makedirs(os.path.join(assets, "MUSIC"))
+            os.makedirs(os.path.join(cwd, "DATA"))
+            with open(os.path.join(assets, "DATA", "GENERAL.TXT"), "w", encoding="utf-8") as fh:
+                fh.write("new")
+            with open(os.path.join(assets, "MUSIC", "Track02.ogg"), "wb") as fh:
+                fh.write(b"ogg")
+            with open(os.path.join(assets, MANIFEST_NAME), "w", encoding="utf-8") as fh:
+                fh.write("DATA/GENERAL.TXT\nMUSIC/Track02.ogg\n")
+            with open(os.path.join(cwd, "DATA", "GENERAL.TXT"), "w", encoding="utf-8") as fh:
+                fh.write("old")
+            self.assertEqual(host_extract(assets, cwd), 1)
+            self.assertTrue(os.path.isfile(os.path.join(cwd, "MUSIC", "Track02.ogg")))
+            with open(os.path.join(cwd, "DATA", "GENERAL.TXT"), encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "old")
+            self.assertFalse(os.path.exists(os.path.join(cwd, EXTRACT_DIR)))
+
+    def test_music_extracts_next_to_data(self):
+        """Music tracks listed as MUSIC/ land in MUSIC/ beside DATA/, not inside DATA/."""
+        with tempfile.TemporaryDirectory() as tmp:
+            assets = os.path.join(tmp, "assets")
+            cwd = os.path.join(tmp, "cwd")
+            os.makedirs(os.path.join(assets, "DATA"))
+            os.makedirs(os.path.join(assets, "MUSIC"))
+            os.makedirs(cwd)
+            with open(os.path.join(assets, "DATA", "GENERAL.TXT"), "w", encoding="utf-8") as fh:
+                fh.write("x")
+            with open(os.path.join(assets, "MUSIC", "Track02.ogg"), "wb") as fh:
+                fh.write(b"ogg")
+            with open(os.path.join(assets, MANIFEST_NAME), "w", encoding="utf-8") as fh:
+                fh.write("DATA/GENERAL.TXT\nMUSIC/Track02.ogg\n")
+            with open(os.path.join(assets, STAMP_ASSET), "w", encoding="utf-8") as fh:
+                fh.write("testdata x files=2\n")
+            host_extract(assets, cwd)
+            self.assertTrue(os.path.isfile(os.path.join(cwd, "DATA", "GENERAL.TXT")))
+            self.assertTrue(os.path.isfile(os.path.join(cwd, "MUSIC", "Track02.ogg")))
+            self.assertFalse(os.path.exists(os.path.join(cwd, "DATA", "MUSIC")))
 
 
 class PrepareScriptSmoke(unittest.TestCase):
