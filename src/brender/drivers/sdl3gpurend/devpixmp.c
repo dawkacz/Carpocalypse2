@@ -190,7 +190,12 @@ br_error BREND_CMETHOD_DECL(BREND_CLASS(br_device_pixelmap_), match)(br_device_p
     if (mt.msaa_samples < 0)
         mt.msaa_samples = 0;
 
-    pm = BrResAllocate(self->device, sizeof(br_device_pixelmap), BR_MEMORY_OBJECT);
+    /* Parented to the front screen, not the device: DeleteResources reads pm->screen, and a device
+     * teardown (DRBrEnd -> BrDevRemove) could free the screen before its siblings, leaving them a
+     * dangling screen and a garbage GPU device. As children they are freed after the screen's free
+     * callback has closed the video (device = NULL) but before its memory goes, so their teardown
+     * sees a live screen and no-ops. */
+    pm = BrResAllocate(self->screen, sizeof(br_device_pixelmap), BR_MEMORY_OBJECT);
     memset(pm, 0, sizeof(br_device_pixelmap));
     pm->dispatch = &devicePixelmapDispatch;
     BrSprintfN(tmp, sizeof(tmp) - 1, "SDL3 GPU:%s:%dx%d", typestring, mt.width, mt.height);
