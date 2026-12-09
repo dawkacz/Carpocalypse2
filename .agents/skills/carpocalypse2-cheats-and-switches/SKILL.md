@@ -82,6 +82,9 @@ Fixing only the table lets Options-mode number keys run, and leaves the player s
 | `C2_GL_SCALE` | OpenGL render scale |
 | `C2_RENDER_SCALE` | SDL3 GPU 3D render-target scale, `0.25`–`1`; never below 480 lines. Wins over `C2_RENDER_HEIGHT` |
 | `C2_RENDER_HEIGHT` | SDL3 GPU 3D render-target height in lines, aspect kept (`600` = 800x600 widened). Unset: native on desktop, at most 600 lines on Android |
+| `C2_WIDESCREEN` | Race view fills wider-than-4:3 windows (Hor+); default on, `0` = original 4:3 pillarbox. HUD/menus stay 4:3 |
+| `C2_RESOLUTION` | Starting window size `WxH` (default `640x480`); the window is resizable and Alt+Enter toggles fullscreen |
+| `C2_FULLSCREEN=1` | Start in borderless desktop fullscreen |
 | `C2_BOOT_SPLASH=0` | Skip the loading screen shown while the game boots |
 | `C2_TOUCH_CONTROLS` | On-screen touch pads, `1` on / `0` off (default on only on Android) |
 | `C2_TOUCH_EDGE=0` | Keep the touch pads inside the 4:3 HUD rect instead of the screen edges |

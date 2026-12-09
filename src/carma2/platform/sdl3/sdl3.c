@@ -138,6 +138,11 @@ void SDL3ServiceMessages(void) {
                 break;
             }
         } else if (event.type == SDL_EVENT_KEY_DOWN) {
+            /* port: Alt+Enter toggles borderless desktop fullscreen; the 3D and HUD follow the new size. */
+            if (event.key.key == SDLK_RETURN && (event.key.mod & SDL_KMOD_ALT) && !event.key.repeat
+                    && g_SDL_Window != NULL) {
+                SDL_SetWindowFullscreen(g_SDL_Window, !(SDL_GetWindowFlags(g_SDL_Window) & SDL_WINDOW_FULLSCREEN));
+            }
             if (0x1f < event.key.key  && event.key.key != 0x7f) {
                 char buffer[256];
                 if (gKeyboardBufferLength >= SDL_arraysize(gKeyboardBuffer)) {
