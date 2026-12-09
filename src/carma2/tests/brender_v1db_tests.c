@@ -15,6 +15,7 @@
 #include "core/fw/pattern.h"
 #include "core/fw/register.h"
 #include "core/fw/resource.h"
+#include "core/fw/resreg.h"
 #include "core/fw/token.h"
 #include "core/pixelmap/genclip.h"
 #include "core/pixelmap/pmmem.h"
@@ -508,6 +509,56 @@ static void test_custsupt_screen_z_offset_presets(void) {
     BrSetScreenZOffset(7);
     ExpectNear("out of range resets", gScreenZOffset, 0.0, 0.0);
     gScreenZOffset = saved;
+}
+
+/* Free-order probe for test_res_free_parent_before_children: records which resource each callback saw
+ * and whether the parent's payload was still readable then. */
+static int g_res_order_log[4];
+static int g_res_order_count;
+static int* g_res_order_parent;
+static int g_res_order_parent_seen_by_child;
+
+static void C2_HOOK_CDECL res_order_free_cb(void* pRes, br_uint_8 pClass, br_size_t pSize) {
+    (void)pClass;
+    (void)pSize;
+    if (g_res_order_count < 4) {
+        g_res_order_log[g_res_order_count++] = *(int*)pRes;
+    }
+    if (*(int*)pRes != 1 && g_res_order_parent != NULL) {
+        g_res_order_parent_seen_by_child = *g_res_order_parent;
+    }
+}
+
+/* Invariant (BrResInternalFree): freeing a parent runs the parent's free callback first, then each
+ * child's, and only then releases the parent's memory. sdl3gpurend relies on this: its back/depth
+ * pixelmaps are children of the front screen, so their teardown runs after the screen closed the GPU
+ * video (device = NULL) while the screen is still readable. Before that they were siblings under the
+ * device and a quit could free the screen first (use-after-free in DeleteResources on exit). */
+static void test_res_free_parent_before_children(void) {
+    static br_resource_class probe = { 0, "RES_ORDER_PROBE", 250, res_order_free_cb, 0 };
+    int* parent;
+    int* child_a;
+    int* child_b;
+
+    BrResClassAdd(&probe);
+    parent = BrResAllocate(NULL, sizeof(int), 250);
+    child_a = BrResAllocate(parent, sizeof(int), 250);
+    child_b = BrResAllocate(parent, sizeof(int), 250);
+    *parent = 1;
+    *child_a = 2;
+    *child_b = 3;
+    g_res_order_count = 0;
+    g_res_order_parent = parent;
+    g_res_order_parent_seen_by_child = 0;
+
+    BrResFree(parent);
+
+    ExpectInt("three callbacks", g_res_order_count, 3);
+    ExpectInt("parent callback first", g_res_order_log[0], 1);
+    ExpectTrue("children after the parent", g_res_order_log[1] != 1 && g_res_order_log[2] != 1);
+    ExpectInt("parent payload still readable from a child callback", g_res_order_parent_seen_by_child, 1);
+    g_res_order_parent = NULL;
+    BrResClassRemove(&probe); /* other tests expect class 250 unregistered */
 }
 
 /* Invariant: makeMeshFromBounds sets positive-axis faces' d to bounds.max and negative-axis faces' d to -bounds.min. */
@@ -1947,6 +1998,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(camera_to_screen_matrix4_all_types),
     C2_TEST(custsupt_projections_and_unproject),
     C2_TEST(custsupt_screen_z_offset_presets),
+    C2_TEST(res_free_parent_before_children),
     C2_TEST(make_mesh_from_bounds),
     C2_TEST(modsupt_apply_and_fit_map),
     C2_TEST(otable_bucket_and_bounds),
