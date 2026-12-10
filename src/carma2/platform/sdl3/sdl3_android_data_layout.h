@@ -72,8 +72,7 @@ static inline int C2ApkManifestLineIsSkippable(const char* line) {
 }
 
 /**
- * Extractor accepts only paths that start with "DATA/" (forward slashes).
- * Returns 1 when the line is a copyable asset path.
+ * Returns 1 when the line starts with "DATA/" (forward slashes): the retail or synthesised game tree.
  */
 static inline int C2ApkManifestLineIsDataPath(const char* line) {
     if (line == 0) {
@@ -83,8 +82,27 @@ static inline int C2ApkManifestLineIsDataPath(const char* line) {
 }
 
 /**
- * Count copyable DATA/ paths in a mutable NUL-terminated manifest copy.
- * Also reports whether any non-skippable, non-DATA line was seen (invalid=1).
+ * Returns 1 when the line starts with "MUSIC/" (forward slashes): the CD-audio tracks the game opens as
+ * MUSIC/TrackNN.ogg relative to its working directory, next to DATA/ (see sdl3_audio.c).
+ */
+static inline int C2ApkManifestLineIsMusicPath(const char* line) {
+    if (line == 0) {
+        return 0;
+    }
+    return line[0] == 'M' && line[1] == 'U' && line[2] == 'S' && line[3] == 'I' && line[4] == 'C' && line[5] == '/';
+}
+
+/**
+ * Extractor accepts paths under DATA/ or MUSIC/ and nothing else; anything outside those roots would
+ * land outside the staged tree and is rejected up front.
+ */
+static inline int C2ApkManifestLineIsBundledPath(const char* line) {
+    return C2ApkManifestLineIsDataPath(line) || C2ApkManifestLineIsMusicPath(line);
+}
+
+/**
+ * Count copyable DATA/ and MUSIC/ paths in a mutable NUL-terminated manifest copy.
+ * Also reports whether any non-skippable line outside those roots was seen (invalid=1).
  */
 static inline int C2ApkCountManifestDataPaths(char* manifest, int* out_invalid) {
     char* cursor;
@@ -104,7 +122,7 @@ static inline int C2ApkCountManifestDataPaths(char* manifest, int* out_invalid) 
         if (C2ApkManifestLineIsSkippable(line)) {
             continue;
         }
-        if (!C2ApkManifestLineIsDataPath(line)) {
+        if (!C2ApkManifestLineIsBundledPath(line)) {
             invalid = 1;
             continue;
         }

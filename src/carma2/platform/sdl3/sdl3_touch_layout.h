@@ -34,6 +34,11 @@ enum {
     C2_TOUCH_SLOT_GEAR_DOWN = 56,
     /* Recover / reset car — SetRecovery toggle (gToggle_array key 0x3c). */
     C2_TOUCH_SLOT_RECOVER = 60,
+    /* Use the selected powerup (afterburner, ...): MungeKeyboardPowerup reads KeyIsDown(61), hold to use. */
+    C2_TOUCH_SLOT_POWERUP = 61,
+    /* Raw key codes, not keymap slots: CheckToggles matches the inventory keys by key code (F5 / F6). */
+    C2_TOUCH_CODE_INV_PREV = 0x3f,
+    C2_TOUCH_CODE_INV_NEXT = 0x40,
     C2_TOUCH_SLOT_CAMERA = 0x48,
     C2_TOUCH_ENGINE_ESCAPE = 63
 };
@@ -48,6 +53,11 @@ typedef enum tC2_touch_pad {
     kC2_touch_pad_handbrake,
     kC2_touch_pad_repair,
     kC2_touch_pad_reset,
+    /* Hold to use the selected powerup (keymap slot 61). */
+    kC2_touch_pad_powerup,
+    /* Tap to step the inventory selection back / forward (F5 / F6). */
+    kC2_touch_pad_inv_prev,
+    kC2_touch_pad_inv_next,
     /* Finger driving the front-end mouse path (not a race pad). */
     kC2_touch_pad_pointer
 } tC2_touch_pad;
@@ -61,6 +71,9 @@ typedef struct tC2_touch_layout {
     float pause_cx, pause_cy, pause_r;
     float repair_cx, repair_cy, repair_r;
     float reset_cx, reset_cy, reset_r;
+    float powerup_cx, powerup_cy, powerup_r;
+    float inv_prev_cx, inv_prev_cy, inv_prev_r;
+    float inv_next_cx, inv_next_cy, inv_next_r;
     float steer_deadzone;
 } tC2_touch_layout;
 
@@ -97,6 +110,16 @@ static inline void C2TouchDefaultLayout(tC2_touch_layout* out) {
     out->reset_cx = 0.32f;
     out->reset_cy = 0.10f;
     out->reset_r = 0.055f;
+    /* Powerup stack, right thumb above accel: USE (hold) beside the inventory taps (< prev, > next). */
+    out->powerup_cx = 0.86f;
+    out->powerup_cy = 0.34f;
+    out->powerup_r = 0.09f;
+    out->inv_prev_cx = 0.58f;
+    out->inv_prev_cy = 0.34f;
+    out->inv_prev_r = 0.055f;
+    out->inv_next_cx = 0.70f;
+    out->inv_next_cy = 0.34f;
+    out->inv_next_r = 0.055f;
     out->steer_deadzone = 0.28f;
 }
 
@@ -121,6 +144,9 @@ static inline void C2TouchDefaultLayout(tC2_touch_layout* out) {
 #define C2_TOUCH_EDGE_REPAIR 0.20f
 #define C2_TOUCH_EDGE_RESET 0.32f
 #define C2_TOUCH_EDGE_CAMERA 0.08f
+#define C2_TOUCH_EDGE_POWERUP 0.14f  /* USE, same column as accel / brake */
+#define C2_TOUCH_EDGE_INV_NEXT 0.31f /* r 0.055: ~0.025 gap to the USE rim (r 0.09) */
+#define C2_TOUCH_EDGE_INV_PREV 0.43f /* one inventory button further in, clear of the USE rim */
 
 static inline void C2TouchEdgeLayout(tC2_touch_layout* out, int win_w, int win_h) {
     float unit; /* one min(w,h) as a fraction of the window width */
@@ -134,6 +160,9 @@ static inline void C2TouchEdgeLayout(tC2_touch_layout* out, int win_w, int win_h
     out->pause_cx = C2_TOUCH_EDGE_PAUSE * unit;
     out->repair_cx = C2_TOUCH_EDGE_REPAIR * unit;
     out->reset_cx = C2_TOUCH_EDGE_RESET * unit;
+    out->powerup_cx = 1.f - C2_TOUCH_EDGE_POWERUP * unit;
+    out->inv_next_cx = 1.f - C2_TOUCH_EDGE_INV_NEXT * unit;
+    out->inv_prev_cx = 1.f - C2_TOUCH_EDGE_INV_PREV * unit;
     out->accel_cx = 1.f - C2_TOUCH_EDGE_STACK * unit;
     out->brake_cx = 1.f - C2_TOUCH_EDGE_STACK * unit;
     out->handbrake_cx = 1.f - C2_TOUCH_EDGE_HANDBRAKE * unit;
@@ -193,6 +222,9 @@ static inline tC2_touch_pad C2TouchHitTestDrawn(const tC2_touch_layout* layout, 
     C2_TOUCH_HIT_PAD(kC2_touch_pad_pause, layout->pause_cx, layout->pause_cy, layout->pause_r);
     C2_TOUCH_HIT_PAD(kC2_touch_pad_repair, layout->repair_cx, layout->repair_cy, layout->repair_r);
     C2_TOUCH_HIT_PAD(kC2_touch_pad_reset, layout->reset_cx, layout->reset_cy, layout->reset_r);
+    C2_TOUCH_HIT_PAD(kC2_touch_pad_powerup, layout->powerup_cx, layout->powerup_cy, layout->powerup_r);
+    C2_TOUCH_HIT_PAD(kC2_touch_pad_inv_prev, layout->inv_prev_cx, layout->inv_prev_cy, layout->inv_prev_r);
+    C2_TOUCH_HIT_PAD(kC2_touch_pad_inv_next, layout->inv_next_cx, layout->inv_next_cy, layout->inv_next_r);
 #undef C2_TOUCH_HIT_PAD
     return kC2_touch_pad_none;
 }
@@ -306,6 +338,20 @@ static inline void C2TouchCodesForPad(tC2_touch_pad pad, const int* key_mapping,
         break;
     case kC2_touch_pad_reset:
         C2_TOUCH_PUSH_SLOT(C2_TOUCH_SLOT_RECOVER);
+        break;
+    case kC2_touch_pad_powerup:
+        C2_TOUCH_PUSH_SLOT(C2_TOUCH_SLOT_POWERUP);
+        break;
+    /* The inventory keys are raw key codes (no keymap slot), so they are pushed directly. */
+    case kC2_touch_pad_inv_prev:
+        if (n < max_n) {
+            out_codes[n++] = C2_TOUCH_CODE_INV_PREV;
+        }
+        break;
+    case kC2_touch_pad_inv_next:
+        if (n < max_n) {
+            out_codes[n++] = C2_TOUCH_CODE_INV_NEXT;
+        }
         break;
     default:
         break;

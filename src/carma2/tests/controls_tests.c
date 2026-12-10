@@ -565,6 +565,72 @@ static void test_touch_layout_hit_regions(void) {
     ExpectInt("deadzone right", right, 0);
 }
 
+/* Invariant: the powerup stack (USE hold, inventory < and >) is hit where drawn, sends the right codes
+ * (USE = keymap slot 61, inventory = raw F5/F6 key codes) and in the edge layout stays clear of each
+ * other, so a thumb on USE never steps the inventory and vice versa. */
+static void test_touch_powerup_pads(void) {
+    tC2_touch_layout layout;
+    int mapping[77];
+    int codes[8];
+    int n;
+    int i;
+    float w = 2400.f;
+    float h = 1080.f;
+    float min_s = 1080.f;
+    float use_px;
+    float use_py;
+    float prev_px;
+    float prev_py;
+    float next_px;
+    float next_py;
+
+    for (i = 0; i < 77; i++) {
+        mapping[i] = -2;
+    }
+    mapping[61] = 123;
+
+    C2TouchDefaultLayout(&layout);
+    ExpectInt("USE pad hit", (int)C2TouchHitTest(&layout, layout.powerup_cx, layout.powerup_cy), (int)kC2_touch_pad_powerup);
+    ExpectInt("inv prev pad hit", (int)C2TouchHitTest(&layout, layout.inv_prev_cx, layout.inv_prev_cy),
+        (int)kC2_touch_pad_inv_prev);
+    ExpectInt("inv next pad hit", (int)C2TouchHitTest(&layout, layout.inv_next_cx, layout.inv_next_cy),
+        (int)kC2_touch_pad_inv_next);
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_powerup, mapping, 77, codes, &n);
+    ExpectInt("USE sends keymap slot 61", n == 1 && codes[0] == 123, 1);
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_inv_prev, mapping, 77, codes, &n);
+    ExpectInt("inv prev sends F5 code", n == 1 && codes[0] == 0x3f, 1);
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_inv_next, mapping, 77, codes, &n);
+    ExpectInt("inv next sends F6 code", n == 1 && codes[0] == 0x40, 1);
+
+    /* Edge layout on a wide panel: distances between the rims must be positive (no overlap). */
+    C2TouchEdgeLayout(&layout, (int)w, (int)h);
+    use_px = layout.powerup_cx * w;
+    use_py = layout.powerup_cy * h;
+    prev_px = layout.inv_prev_cx * w;
+    prev_py = layout.inv_prev_cy * h;
+    next_px = layout.inv_next_cx * w;
+    next_py = layout.inv_next_cy * h;
+    {
+        float d_use_next = ((use_px - next_px) * (use_px - next_px) + (use_py - next_py) * (use_py - next_py));
+        float rsum_use_next = (layout.powerup_r + layout.inv_next_r) * min_s;
+        float d_next_prev = ((next_px - prev_px) * (next_px - prev_px) + (next_py - prev_py) * (next_py - prev_py));
+        float rsum_next_prev = (layout.inv_next_r + layout.inv_prev_r) * min_s;
+        ExpectInt("edge USE clear of inv next", d_use_next > rsum_use_next * rsum_use_next, 1);
+        ExpectInt("edge inv next clear of inv prev", d_next_prev > rsum_next_prev * rsum_next_prev, 1);
+    }
+    /* The edge layout is window-normalised: test with the window's aspect, as the game does. */
+    ExpectInt("edge USE hit", (int)C2TouchHitTestDrawn(&layout, layout.powerup_cx, layout.powerup_cy, (int)w, (int)h),
+        (int)kC2_touch_pad_powerup);
+    ExpectInt("edge inv prev hit", (int)C2TouchHitTestDrawn(&layout, layout.inv_prev_cx, layout.inv_prev_cy, (int)w, (int)h),
+        (int)kC2_touch_pad_inv_prev);
+    ExpectInt("edge inv next hit", (int)C2TouchHitTestDrawn(&layout, layout.inv_next_cx, layout.inv_next_cy, (int)w, (int)h),
+        (int)kC2_touch_pad_inv_next);
+}
+
 /* Invariant: menus always take the pointer path; race pads keep exclusive hit regions. */
 static void test_touch_menu_pointer_policy(void) {
     tC2_touch_layout layout;
@@ -1062,6 +1128,16 @@ static void test_apk_manifest_line_policy(void) {
     ExpectInt("comment skippable", C2ApkManifestLineIsSkippable("# x"), 1);
     ExpectInt("DATA root is path", C2ApkManifestLineIsDataPath("DATA/x"), 1);
     ExpectInt("data lower case reject", C2ApkManifestLineIsDataPath("data/x"), 0);
+
+    /* MUSIC/ tracks are bundled next to DATA/; anything else (including MUSIC without the slash) is refused. */
+    ExpectInt("MUSIC root is music path", C2ApkManifestLineIsMusicPath("MUSIC/Track02.ogg"), 1);
+    ExpectInt("MUSIC is not a DATA path", C2ApkManifestLineIsDataPath("MUSIC/Track02.ogg"), 0);
+    ExpectInt("MUSIC bundled", C2ApkManifestLineIsBundledPath("MUSIC/Track02.ogg"), 1);
+    ExpectInt("DATA bundled", C2ApkManifestLineIsBundledPath("DATA/GENERAL.TXT"), 1);
+    ExpectInt("bare MUSIC not bundled", C2ApkManifestLineIsBundledPath("MUSIC"), 0);
+    ExpectInt("music lower case reject", C2ApkManifestLineIsMusicPath("music/Track02.ogg"), 0);
+    ExpectInt("other root not bundled", C2ApkManifestLineIsBundledPath("ACTORS/x"), 0);
+    ExpectInt("null music reject", C2ApkManifestLineIsMusicPath(NULL), 0);
 }
 
 /* Invariant: Tab's ToggleMap2 flips gMap_view between race (1) and full-screen
@@ -1117,6 +1193,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(testdrive_steering_helpers),
     C2_TEST(tracer_pid_in_status),
     C2_TEST(touch_layout_hit_regions),
+    C2_TEST(touch_powerup_pads),
     C2_TEST(touch_menu_pointer_policy),
     C2_TEST(touch_codes_for_pad),
     C2_TEST(touch_pad_edges_and_priority),
