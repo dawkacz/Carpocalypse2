@@ -631,6 +631,36 @@ static void test_touch_powerup_pads(void) {
         (int)kC2_touch_pad_inv_next);
 }
 
+/* Invariant: only a gas finger slid onto USE adds a pad (USE, gas stays held); every other finger and
+ * pad pair stays latched to its landing pad. */
+static void test_touch_slide_onto_pad(void) {
+    tC2_touch_layout layout;
+
+    ExpectInt("gas slid onto USE presses USE", (int)C2TouchSlidePad(kC2_touch_pad_accel, kC2_touch_pad_powerup),
+        (int)kC2_touch_pad_powerup);
+    ExpectInt("gas still on gas adds nothing", (int)C2TouchSlidePad(kC2_touch_pad_accel, kC2_touch_pad_accel),
+        (int)kC2_touch_pad_none);
+    ExpectInt("gas slid off into space adds nothing", (int)C2TouchSlidePad(kC2_touch_pad_accel, kC2_touch_pad_none),
+        (int)kC2_touch_pad_none);
+    ExpectInt("gas slid onto stick adds nothing", (int)C2TouchSlidePad(kC2_touch_pad_accel, kC2_touch_pad_steer),
+        (int)kC2_touch_pad_none);
+    ExpectInt("gas slid onto brake adds nothing", (int)C2TouchSlidePad(kC2_touch_pad_accel, kC2_touch_pad_brake),
+        (int)kC2_touch_pad_none);
+    ExpectInt("brake slid onto USE adds nothing", (int)C2TouchSlidePad(kC2_touch_pad_brake, kC2_touch_pad_powerup),
+        (int)kC2_touch_pad_none);
+    ExpectInt("USE slid onto gas adds nothing", (int)C2TouchSlidePad(kC2_touch_pad_powerup, kC2_touch_pad_accel),
+        (int)kC2_touch_pad_none);
+    ExpectInt("stick finger never slides onto buttons", (int)C2TouchSlidePad(kC2_touch_pad_steer, kC2_touch_pad_powerup),
+        (int)kC2_touch_pad_none);
+    ExpectInt("menu pointer never slides", (int)C2TouchSlidePad(kC2_touch_pad_pointer, kC2_touch_pad_accel),
+        (int)kC2_touch_pad_none);
+
+    /* With the real edge layout, the USE pad centre hit-tests as USE, so a gas finger moved there fires it. */
+    C2TouchEdgeLayout(&layout, 2400, 1080);
+    ExpectInt("edge layout: gas finger at USE centre", (int)C2TouchSlidePad(kC2_touch_pad_accel,
+        C2TouchHitTestDrawn(&layout, layout.powerup_cx, layout.powerup_cy, 2400, 1080)), (int)kC2_touch_pad_powerup);
+}
+
 /* Invariant: menus always take the pointer path; race pads keep exclusive hit regions. */
 static void test_touch_menu_pointer_policy(void) {
     tC2_touch_layout layout;
@@ -1194,6 +1224,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(tracer_pid_in_status),
     C2_TEST(touch_layout_hit_regions),
     C2_TEST(touch_powerup_pads),
+    C2_TEST(touch_slide_onto_pad),
     C2_TEST(touch_menu_pointer_policy),
     C2_TEST(touch_codes_for_pad),
     C2_TEST(touch_pad_edges_and_priority),

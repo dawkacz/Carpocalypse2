@@ -230,6 +230,19 @@ static inline tC2_touch_pad C2TouchHitTestDrawn(const tC2_touch_layout* layout, 
 }
 
 /*
+ * Gas + powerup slide: a finger that landed on the gas pedal keeps the gas until it lifts, and also
+ * presses USE while it is over the powerup pad, so a thumb can roll from gas onto USE without letting
+ * off. Only that pair: every other finger stays latched to the single pad it landed on.
+ * Returns kC2_touch_pad_powerup for that case, otherwise kC2_touch_pad_none.
+ */
+static inline tC2_touch_pad C2TouchSlidePad(tC2_touch_pad origin, tC2_touch_pad under) {
+    if (origin == kC2_touch_pad_accel && under == kC2_touch_pad_powerup) {
+        return kC2_touch_pad_powerup;
+    }
+    return kC2_touch_pad_none;
+}
+
+/*
  * Legacy norm-space circle test (assumes square aspect). Prefer
  * C2TouchHitTestDrawn with the UI / back-buffer size on real devices.
  */
