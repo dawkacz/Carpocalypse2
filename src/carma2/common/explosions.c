@@ -131,10 +131,12 @@ void C2_HOOK_FASTCALL ReadExplosionInfo(FILE* pF, int* pChance_explosion, int* p
     ReadExplosion(pF, pExplosion_groups);
 }
 
+/* PointOutOfSight, except that in action replay nothing counts as out of sight: MungeExplosions (0x004eab63)
+ * skips the test while replaying, so the explosions of a replay always show. Returns non-zero when hidden. */
 int C2_HOOK_FAKE_THISCALL PointOutOfSightNotAR(const br_vector3* pPoint, undefined4 pArg2, float pMax_distance) {
 
     if (gAction_replay_mode) {
-        return 1;
+        return 0;
     }
     return PointOutOfSight(pPoint, pArg2, pMax_distance);
 }

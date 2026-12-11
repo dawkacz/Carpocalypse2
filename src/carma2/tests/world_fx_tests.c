@@ -945,6 +945,18 @@ static void test_explode_reuses_finished_slots(void) {
     ResetExplosions();
 }
 
+/* Invariant: in action replay PointOutOfSightNotAR never hides a point, as MungeExplosions (0x004eab63) skips the
+ * sight test while replaying. The old port hid every explosion during a replay. */
+static void test_point_out_of_sight_not_ar_replay(void) {
+    br_vector3 point;
+    int saved = gAction_replay_mode;
+
+    BrVector3Set(&point, 1e6f, 1e6f, 1e6f);
+    gAction_replay_mode = 1;
+    ExpectInt("replay: in sight", PointOutOfSightNotAR(&point CARPOCALYPSE2_THISCALL_EDX, 0.f), 0);
+    gAction_replay_mode = saved;
+}
+
 /* Invariant: StretchMark (0x004ea2c0) lays a skid quad along from->to: X axis = the segment, Y axis = the surface
  * normal, Z axis = segment x normal scaled to the texture step, position = the midpoint, and the U coordinates run
  * from start/step to (start + length)/step. A segment shorter than 0.001 collapses the quad to a 0.001 speck. */
@@ -1519,6 +1531,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(munge_sky_vs),
     C2_TEST(reset_explosions),
     C2_TEST(explode_reuses_finished_slots),
+    C2_TEST(point_out_of_sight_not_ar_replay),
     C2_TEST(stretch_mark),
     C2_TEST(smoothificate_materials),
     C2_TEST(queue_wasted_message),
