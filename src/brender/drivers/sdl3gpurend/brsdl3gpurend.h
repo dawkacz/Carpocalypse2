@@ -62,6 +62,14 @@ void SDL3GPUREND_SetAnisotropy(int level);
  * before BrDevBeginVar. */
 void SDL3GPUREND_SetMSAA(int samples);
 
+/* Sun shadows: shadow-map size in texels (512..8192, a power of two), 0 = off (the original look, only
+ * the game's own flat car shadows). The platform turns them on by default (C2_SHADOWS). Read when the device opens, so call it before BrDevBeginVar. */
+void SDL3GPUREND_SetShadows(int size);
+
+/* Half-width of the shadow box around the camera, in view-space units; 0 = derived from the scene's
+ * far plane. Larger covers more of the track at a lower resolution. */
+void SDL3GPUREND_SetShadowRange(float range);
+
 /* Non-zero: static textures get a full mip chain built on the CPU with a colour-key-aware filter, so
  * distant surfaces stop shimmering (and C2_ANISOTROPY has levels to work with). 0 = one level, the
  * original look. Read at texture upload, so call it before textures load (before BrDevBeginVar). */

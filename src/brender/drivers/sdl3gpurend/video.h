@@ -277,6 +277,23 @@ typedef struct _VIDEO {
     int transparentCount;
     int transparentCap;
 
+    /* Sun shadows (C2_SHADOWS, SDL3GPUREND_ShadowSceneBegin). In the main 3D scene the solid draws
+     * are recorded in `opaque`; at the first point the scene must be drawn (its end, or a draw that
+     * has to stay after them) they are drawn into shadowTexture as seen from the sun, then replayed
+     * into the frame sampling it. */
+    SDL_GPUTexture* shadowTexture;      /* shadowSize^2 depth from the sun; NULL when shadows are off */
+    SDL_GPUTexture* shadowDummy;        /* 1x1 depth bound to the shadow slot when the map is not sampled */
+    SDL_GPUSampler* shadowSampler;      /* depth-compare sampler for both */
+    SDL_GPUGraphicsPipeline* shadowPipe;
+    int shadowSize;
+    int shadowScene;                    /* the current scene receives sun shadows */
+    float shadowDir[3]; /* view-space vector toward the sun, set at scene begin */
+    int shadowRendered;                 /* its map is drawn: later draws go straight to the frame */
+    br_matrix4 shadowMatrix;            /* view space -> shadow-map clip for this scene */
+    struct sdl3_transparent_draw* opaque;
+    int opaqueCount;
+    int opaqueCap;
+
     /* Draws made while postOverlayMode is set are recorded here and replayed after the 2D overlay
      * composite at present (SDL3GPUREND_SetDrawAbove2D), with the scene uniforms, viewport and
      * scissor they were issued with. */
@@ -364,6 +381,26 @@ bool SDL3GPUREND_QueueTransparent(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeli
     SDL_GPUBuffer* vbo, size_t vboOffset, SDL_GPUBuffer* ibo, size_t iboOffset,
     SDL_GPUTexture* texture, SDL_GPUSampler* sampler, uint32_t indexCount, uint32_t firstIndex,
     const shader_data_model* model, float view_z);
+
+/*
+ * Sun shadows for a scene that has just begun (after SDL3GPUREND_SceneBegin). main_view: the scene
+ * draws the full-size 3D view with a depth buffer (not the mirror or a 2D dim quad). Picks the
+ * scene's first directional light and builds hVideo->shadowMatrix around the camera; when it does,
+ * the scene's solid draws are deferred with SDL3GPUREND_QueueShadowed. No-op when C2_SHADOWS is off.
+ */
+void SDL3GPUREND_ShadowSceneBegin(HVIDEO hVideo, int main_view);
+
+/* Records one solid draw of a shadowed scene (same arguments as SDL3GPUREND_QueuePostOverlay).
+ * Returns false if the queue could not grow; draw immediately then. */
+bool SDL3GPUREND_QueueShadowed(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
+    SDL_GPUBuffer* vbo, size_t vboOffset, SDL_GPUBuffer* ibo, size_t iboOffset,
+    SDL_GPUTexture* texture, SDL_GPUSampler* sampler, uint32_t indexCount, uint32_t firstIndex,
+    const shader_data_model* model);
+
+/* Draws the shadow map from the recorded solid draws (and the cut-out blended ones queued so far),
+ * then replays the solid draws into the frame. Once per scene; later calls do nothing. Ends and
+ * restarts the frame's render pass, which keeps its colour and depth. */
+void SDL3GPUREND_FlushShadowed(HVIDEO hVideo);
 
 /* Draws the queued blended draws farthest first and empties the queue. Runs
  * at scene begin/end and before a render pass ends, while the scene's

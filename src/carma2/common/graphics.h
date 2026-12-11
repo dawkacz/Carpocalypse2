@@ -180,6 +180,9 @@ void C2_HOOK_FASTCALL SetAllShapeStatusFlags(tCar_crush_network_shapes* pShapes)
 
 void C2_HOOK_FASTCALL DeallocateAllTransientBitmaps(void);
 
+/* Port-only: nonzero skips the flat car shadows (RenderShadows) because the renderer casts sun shadows. */
+extern int gRenderer_casts_sun_shadows;
+
 void C2_HOOK_FASTCALL SetShadowLevel(tShadow_level pLevel);
 
 tShadow_level C2_HOOK_FASTCALL GetShadowLevel(void);

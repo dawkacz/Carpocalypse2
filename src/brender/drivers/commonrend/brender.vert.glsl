@@ -87,6 +87,8 @@ layout(std140) uniform br_model_state
     float fog_max;
     float alpha;
     uint prelit;
+    mat4 shadow_matrix; /* view space -> shadow-map clip (SDL3 GPU sun shadows) */
+    uint shadow_mode;   /* 0 off, 1 receive shadows, 2 shadow-map depth pass */
 };
 
 ##ifdef SDL3GPU
@@ -124,6 +126,7 @@ out vec3 rawNormal;
 ##ifdef SDL3GPU
 layout(location = 6) out vec3 v_frag_pos;
 layout(location = 7) out float v_view_z;
+layout(location = 8) out vec3 v_shadow; /* shadow-map clip position (shadow_mode 1) */
 ##else
 out vec3 v_frag_pos;
 out float v_view_z;
@@ -392,6 +395,12 @@ void main()
     // SDL3 GPU NDC has Z in [0, 1] (near=0) like D3D/Vulkan, but BRender's
     // projection is GL-style (NDC z [-1,1]). Replicate the GL depthRange remap:
     pos.z = (pos.z + pos.w) * 0.5;
+
+    v_shadow = (shadow_matrix * position).xyz;
+    if (shadow_mode == 2u) {
+        // Shadow-map pass: the same geometry seen along the sun (orthographic, z already 0..1).
+        pos = vec4(v_shadow, 1.0);
+    }
 ##endif
 
     gl_Position = pos;

@@ -202,6 +202,9 @@ static void BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), sceneBegin)(br_renderer
 
         SDL3GPUREND_UpdateScene(hVideo, &self->state.cache.scene, sizeof(self->state.cache.scene));
         SDL3GPUREND_SceneBegin(hVideo);
+        /* Sun shadows only for the full-size, depth-buffered 3D view (not the mirror or dim quads). */
+        SDL3GPUREND_ShadowSceneBegin(hVideo, colour_target != NULL && colour_target == hVideo->primaryColourTarget
+            && (self->state.current->valid & BR_STATE_OUTPUT) && self->state.current->output.depth != NULL);
 
         {
             int x = 0, y = 0;
@@ -353,8 +356,9 @@ static void BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), sceneEnd)(br_renderer* 
         br_device_pixelmap* screen = self->pixelmap->screen;
         HVIDEO hVideo = &screen->asFront.video;
 
-        /* Blended draws deferred by modelrender.c go last, as in glrend. */
+        /* Blended draws deferred by modelrender.c go last, as in glrend (after the shadowed solid ones). */
         SDL3GPUREND_FlushTransparent(hVideo);
+        hVideo->shadowScene = 0;
 
         if (hVideo->sceneCount > 0) {
             hVideo->sceneCount--;

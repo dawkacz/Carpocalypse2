@@ -374,6 +374,32 @@ static inline int C2ParseMSAA(const char* c2_msaa_env, int default_samples) {
 }
 
 /*
+ * Parses C2_SHADOWS: the sdl3gpurend sun shadow-map size in texels. Unset or empty gives
+ * C2_SHADOWS_DEFAULT_SIZE (on by default). 0 or anything that is not a plain number gives 0 (off, the
+ * original look). "1" (or any value below 512) is the default size; larger values pick the largest
+ * power of two not above the request, capped at 8192.
+ */
+#define C2_SHADOWS_DEFAULT_SIZE 2048
+static inline int C2ParseShadowMapSize(const char* c2_shadows_env) {
+    int value;
+    int size;
+
+    if (c2_shadows_env == 0 || c2_shadows_env[0] == '\0') {
+        return C2_SHADOWS_DEFAULT_SIZE;
+    }
+    value = C2ParseRenderHeight(c2_shadows_env);
+    if (value <= 0) {
+        return 0;
+    }
+    if (value < 512) {
+        return C2_SHADOWS_DEFAULT_SIZE;
+    }
+    for (size = 512; size * 2 <= value && size < 8192; size *= 2) {
+    }
+    return size;
+}
+
+/*
  * Render-target size for a window of pix_w x pix_h pixels.
  *   c2_render_scale_env: C2_RENDER_SCALE (see C2ParseRenderScale), wins when set.
  *   auto_max_height:     cap on the target height in pixels when no scale is

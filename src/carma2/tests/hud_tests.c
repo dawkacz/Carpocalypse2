@@ -1780,6 +1780,22 @@ static void SetTintedQuad(int pIndex, br_model* pModel, br_vertex pVerts[4], br_
  * screen-wide; that is the underwater and pulse tint (CreateTintedPoly(0, 0, 640, 480, ...)), which the
  * widescreen render stretches across the output. The map cursor's lines and squares, a moved full-size
  * quad and an unused slot stay in the 4:3 HUD pass. */
+/* With the renderer casting sun shadows, RenderShadows draws no flat car shadow at any level: it returns
+ * before touching the world, track or camera (NULL here would crash). Off, it keeps the original path. */
+static void test_portable_render_shadows_skipped_for_sun_shadows(void) {
+    extern tShadow_level gShadow_level;
+    tShadow_level saved = gShadow_level;
+
+    gRenderer_casts_sun_shadows = 1;
+    gShadow_level = eShadow_everyone;
+    RenderShadows(NULL, NULL, NULL, NULL);
+    gRenderer_casts_sun_shadows = 0;
+    gShadow_level = eShadow_none;
+    RenderShadows(NULL, NULL, NULL, NULL);
+    gShadow_level = saved;
+    ExpectTrue("no flat car shadow drawn while sun shadows are on", 1);
+}
+
 static void test_portable_tinted_poly_covers_screen(void) {
     tTintedPoly saved[3];
     br_model models[3];
@@ -1895,6 +1911,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_pack_file_size_rejects_short_files),
     C2_TEST(portable_load_font_loose_pix),
     C2_TEST(portable_tinted_poly_covers_screen),
+    C2_TEST(portable_render_shadows_skipped_for_sun_shadows),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

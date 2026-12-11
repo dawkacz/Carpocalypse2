@@ -1006,6 +1006,18 @@ static void test_render_target_scale(void) {
     ExpectInt("msaa 2 parses", C2ParseMSAA("2", C2_MSAA_DEFAULT), 2);
     ExpectInt("msaa 6 rounds down to 4", C2ParseMSAA("6", C2_MSAA_DEFAULT), 4);
     ExpectInt("msaa 16 caps at 8", C2ParseMSAA("16", C2_MSAA_DEFAULT), 8);
+    /* C2_SHADOWS: on by default (2048 map); "0" or junk is off; "1" (or any small number) is the
+     * default size; larger values round down to a power of two, capped at 8192. */
+    ExpectInt("shadows unset is the default size", C2ParseShadowMapSize(NULL), C2_SHADOWS_DEFAULT_SIZE);
+    ExpectInt("shadows empty is the default size", C2ParseShadowMapSize(""), C2_SHADOWS_DEFAULT_SIZE);
+    ExpectInt("shadows 0 is off", C2ParseShadowMapSize("0"), 0);
+    ExpectInt("shadows garbage is off", C2ParseShadowMapSize("on"), 0);
+    ExpectInt("shadows 1 is the default size", C2ParseShadowMapSize("1"), C2_SHADOWS_DEFAULT_SIZE);
+    ExpectInt("shadows default size is 2048", C2_SHADOWS_DEFAULT_SIZE, 2048);
+    ExpectInt("shadows 512 parses", C2ParseShadowMapSize("512"), 512);
+    ExpectInt("shadows 3000 rounds down to 2048", C2ParseShadowMapSize("3000"), 2048);
+    ExpectInt("shadows 4096 parses", C2ParseShadowMapSize("4096"), 4096);
+    ExpectInt("shadows caps at 8192", C2ParseShadowMapSize("65536"), 8192);
     /* C2_MIPMAPS uses the shared on/off parser with default on: only "0" turns it off. */
     ExpectInt("mipmaps unset is on", C2AndroidWidescreenEnabled(NULL, 1), 1);
     ExpectInt("mipmaps 0 is off", C2AndroidWidescreenEnabled("0", 1), 0);
