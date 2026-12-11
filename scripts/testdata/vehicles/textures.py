@@ -126,9 +126,12 @@ def vehicle_paint_materials(spec):
     """``brfile.material_chunks`` kwargs for ``spec``, with BODY and TAIL mapped.
 
     BODY samples the paint colour map. TAIL starts on the off lamp frame so
-    FUNK can swap in brake/reverse frames. Other parts stay flat colours.
+    FUNK can swap in brake/reverse frames. A reflective windscreen material
+    (``images.reflective_material_name``) samples a soft sky map for #88.
+    Other parts stay flat colours.
     """
     from brfile import BR_MATF_LIGHT
+    from vehicles.images import reflective_map_name, reflective_material_name
     from vehicles.specs import vehicle_colours
 
     mats = []
@@ -145,6 +148,9 @@ def vehicle_paint_materials(spec):
             entry["colour"] = 0xFFFFFF
             entry["colour_map"] = tail_map_name(spec, "OFF")
         mats.append(entry)
+    mats.append(dict(
+        name=reflective_material_name(spec), colour=0xC8E0F0, colour_map=reflective_map_name(spec),
+        flags=BR_MATF_LIGHT, ka=0.85, kd=0.25, opacity=180))
     return mats
 
 

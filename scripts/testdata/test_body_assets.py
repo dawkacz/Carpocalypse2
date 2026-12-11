@@ -423,7 +423,9 @@ class WheelActorTests(unittest.TestCase):
             i = lines.index("START OF GROOVE")
             j = lines.index("END OF GROOVE")
             self.assertEqual(lines[i + 1:j], groove_text(spec))
-            k = lines.index(str(len(steering)), lines.index("none") + 1)
+            # Anchor on the count's own comment: the "none" placeholders before it come and go with the art.
+            k = [line.split("\t")[-1] for line in car_text(spec)].index("// number of steerable wheels")
+            self.assertEqual(lines[k], str(len(steering)))
             self.assertEqual(lines[k + 1:k + 1 + len(steering)], [str(r) for r in steering])
             self.assertIn(",".join(map(str, driven)), lines)
             self.assertIn(",".join(map(str, non_driven)), lines)
@@ -579,6 +581,53 @@ class ObjReaderTests(unittest.TestCase):
         self.assertEqual([p[0] for p in mesh.parts], ["tris", "tris"])
         self.assertEqual(mesh.vertex_uvs[3], (0.0, 0.0))
         self.assertEqual(mesh.vertex_uvs[5], (0.0, 1.0))
+
+
+class CockpitGridReflectTests(unittest.TestCase):
+    """#88: cockpit overlays, grid portraits, reflective windscreen material."""
+
+    def test_car_file_names_cockpit_grid_and_reflect(self):
+        """car_text / car_screen_text no longer say none for the three art slots."""
+        from vehicles.carfile import car_screen_text, car_text
+        from vehicles.images import COCKPIT_VIEWS, grid_image_line, reflective_material_name
+
+        spec = DESIGN_SPECS[0]
+        text = car_text(spec)
+        self.assertTrue(any(grid_image_line(spec) in ln for ln in text))
+        self.assertTrue(any(reflective_material_name(spec) in ln for ln in text))
+        self.assertFalse(any(ln.startswith("none,none,none\t") for ln in text))
+        screen = car_screen_text()
+        for view in COCKPIT_VIEWS:
+            self.assertTrue(any(ln.startswith(view + "\t") for ln in screen), view)
+        self.assertFalse(any(ln.startswith("none\t// cockpit") for ln in screen))
+
+    def test_gen_car_writes_the_pixelmaps_and_reflect_mat(self):
+        """Grid/reflect PIX land under the car; cockpit overlays under each graf PIXELMAP."""
+        import tempfile
+        from datatree import DataTree
+        from vehicles.carfile import gen_car
+        from vehicles.images import COCKPIT_VIEWS, grid_portrait_name, reflective_map_name
+        from vehicles.specs import GRAF_DIRS
+        from vehicles.textures import vehicle_paint_materials
+        from vehicles.images import reflective_material_name
+
+        spec = DESIGN_SPECS[0]
+        mats = {m["name"]: m for m in vehicle_paint_materials(spec)}
+        self.assertIn(reflective_material_name(spec), mats)
+        self.assertEqual(mats[reflective_material_name(spec)]["colour_map"], reflective_map_name(spec))
+        with tempfile.TemporaryDirectory() as tmp:
+            gen_car(DataTree(tmp))
+            for which in ("OPP", "FRANK", "ANNIE"):
+                path = os.path.join(tmp, "DATA", "CARS", spec["name"], "PIX16",
+                                    grid_portrait_name(spec, which) + ".PIX")
+                self.assertTrue(os.path.isfile(path), path)
+            refl = os.path.join(tmp, "DATA", "CARS", spec["name"], "PIX16",
+                                reflective_map_name(spec) + ".PIX")
+            self.assertTrue(os.path.isfile(refl), refl)
+            for g in GRAF_DIRS:
+                for view in COCKPIT_VIEWS:
+                    path = os.path.join(tmp, "DATA", g, "PIXELMAP", "PIX16", view + ".PIX")
+                    self.assertTrue(os.path.isfile(path), path)
 
 
 class LodShellTests(unittest.TestCase):

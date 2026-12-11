@@ -26,6 +26,14 @@ from vehicles.specs import (
     VEHICLES,
     game_spec,
 )
+from vehicles.images import (
+    COCKPIT_RENDER,
+    COCKPIT_VIEWS,
+    grid_image_line,
+    reflective_material_name,
+    write_car_view_pixelmaps,
+    write_cockpit_pixelmaps,
+)
 from vehicles.lod import lod_and_shell_meshes, lod_car_text_lines
 from vehicles.textures import funk_lines, vehicle_paint_materials, write_vehicle_pixelmaps
 
@@ -105,12 +113,12 @@ def car_text(spec, body_spec=None):
     ]
     lines += damage_text()
     lines += [
-        v("none,none,none", "grid images: opponent, frank, annie"),
+        v(grid_image_line(spec), "grid images: opponent, frank, annie"),
     ]
     lines += lod_car_text_lines(spec)
     lines += [
         v(spec["name"] + ".WAM", "crush data file"),
-        v("none", "reflective screen material"),
+        v(reflective_material_name(spec), "reflective screen material"),
         v(len(steering), "number of steerable wheels"),
     ]
     lines += [v(ref, "steering groove ref") for ref in steering]
@@ -225,10 +233,15 @@ def car_screen_text():
     ignored internal-view line), no hands frames, mirror and pratcam
     rectangles, the damage diagram (one line per damage unit except the
     driver, flash periods in Hz and an image), its offsets and no dimmed
-    areas. Images are loaded by name from <mode>/PIXELMAP."""
+    areas. Cockpit overlays are the shared ``COCKPIT_*`` maps in
+    <mode>/PIXELMAP (#88); other HUD images load from the same tree."""
     lines = []
-    for view in ("forward", "left", "right"):
-        lines += [v("none", "cockpit %s image" % view), v("0,0,640,480", "render rectangle")]
+    # Scale the authored hole up to the 640x480 render-rect space the file uses.
+    l, t, r, b = COCKPIT_RENDER
+    sx, sy = 640 / 320.0, 480 / 200.0
+    rect = "%d,%d,%d,%d" % (int(l * sx), int(t * sy), int(r * sx), int(b * sy))
+    for view, label in zip(COCKPIT_VIEWS, ("forward", "left", "right")):
+        lines += [v(view, "cockpit %s image" % label), v(rect, "render rectangle")]
     # The hardware HUD paints the speedo digits and the gear into the rev
     # dial texture (DoInstruments), so these positions are rev-dial pixels.
     speedo = "d,%d,%d,SPEEDO.PIX,%d" % (hud.SPEEDO_X, hud.SPEEDO_Y, hud.SPEEDO_PITCH)
@@ -321,6 +334,7 @@ def gen_car(t):
         # write_vehicle_pixelmaps drops the PIX under this car directory.
         t.binary("%s/%s.MAT" % (d, n), brfile.material_file(vehicle_paint_materials(spec)))
         write_vehicle_pixelmaps(t, spec)
+        write_car_view_pixelmaps(t, spec)
         # Each part is a model actor named like its model: LinkCrushModel
         # pairs them by identifier, LinkCarCrushData pairs them with the
         # .WAM entry of the same name. Only the part hierarchy becomes
@@ -332,6 +346,7 @@ def gen_car(t):
         t.text("%s/%s.TXT" % (d, n), car_text(spec))
         for g in GRAF_DIRS:
             t.text("%s/%s/%s.TXT" % (d, g, n), car_screen_text())
+    write_cockpit_pixelmaps(t)
     for g in GRAF_DIRS:
         headups = [v(HEADUP_SLOTS, "number of headups (external)")]
         headups += [v("1,8,%d,1,l,-1" % (HEADUP_TOP + 14 * i), "slot %d" % i) for i in range(HEADUP_SLOTS)]
