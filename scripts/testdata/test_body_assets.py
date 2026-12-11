@@ -423,7 +423,9 @@ class WheelActorTests(unittest.TestCase):
             i = lines.index("START OF GROOVE")
             j = lines.index("END OF GROOVE")
             self.assertEqual(lines[i + 1:j], groove_text(spec))
-            k = lines.index(str(len(steering)), lines.index("none") + 1)
+            # Anchor on the count's own comment: the "none" placeholders before it come and go with the art.
+            k = [line.split("\t")[-1] for line in car_text(spec)].index("// number of steerable wheels")
+            self.assertEqual(lines[k], str(len(steering)))
             self.assertEqual(lines[k + 1:k + 1 + len(steering)], [str(r) for r in steering])
             self.assertIn(",".join(map(str, driven)), lines)
             self.assertIn(",".join(map(str, non_driven)), lines)
