@@ -92,6 +92,7 @@ layout(std140) uniform br_model_state
     vec4 ao_rect;       /* scene viewport inside the AO depth texture (u0, v0, du, dv) */
     float ao_radius;    /* AO sample radius, view units */
     float ao_strength;  /* AO darkening at full occlusion; 0 = none */
+    uint fire_glow;     /* point lights also light this unlit surface (fire lighting) */
 };
 
 ##ifdef SDL3GPU

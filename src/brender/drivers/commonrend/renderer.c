@@ -359,6 +359,7 @@ static void BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), sceneEnd)(br_renderer* 
         /* Blended draws deferred by modelrender.c go last, as in glrend (after the shadowed solid ones). */
         SDL3GPUREND_FlushTransparent(hVideo);
         hVideo->shadowScene = 0;
+        hVideo->mainScene = 0;
 
         if (hVideo->sceneCount > 0) {
             hVideo->sceneCount--;

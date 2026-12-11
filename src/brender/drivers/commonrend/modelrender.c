@@ -241,6 +241,9 @@ void StoredSDL3GPURENDRenderGroup(br_geometry_stored* self, br_renderer* rendere
          * SDL3GPUREND_QueueTransparent and are drawn back to front after the
          * scene's opaque geometry. Depth-off draws (HUD, dim quads, pratcam) keep
          * their immediate order. */
+        /* Fire lighting (C2_FIRE_LIGHT): the game's fire point lights also light unlit main-view surfaces.
+         * Not blended ones: fire sprites would light their own faint texels into a visible quad. */
+        model.fire_glow = hVideo->mainScene && !depth_off && !blending_on;
         /* Sun shadows (C2_SHADOWS): every depth-tested surface of the main view receives them. */
         if (hVideo->shadowScene && hVideo->shadowSun && !depth_off) {
             model.shadow_matrix = hVideo->shadowMatrix;

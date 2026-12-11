@@ -40,6 +40,7 @@
 
 extern SDL_Window* g_SDL_Window;
 extern int gRenderer_casts_sun_shadows; /* common/graphics.c */
+extern int gRenderer_fire_lights; /* common/explosions.c */
 
 /* Read by glrend: wireframe debug view and texture anisotropy (0 = off). */
 int g_wireframe_mode = 0;
@@ -461,6 +462,13 @@ static br_error open_sdl3gpu_screen(br_pixelmap** screen) {
         int ssao = C2AndroidWidescreenEnabled(SDL_getenv("C2_SSAO"), 1);
         SDL3GPUREND_SetSSAO(ssao);
         SDL_Log("sdl3gpurend: ambient occlusion %s (C2_SSAO)", ssao ? "on" : "off");
+    }
+    {
+        /* Explosions and burning cars light their surroundings, on by default; C2_FIRE_LIGHT=0 is the
+         * original look (fires glow but light nothing). */
+        int fire = C2AndroidWidescreenEnabled(SDL_getenv("C2_FIRE_LIGHT"), 1);
+        gRenderer_fire_lights = fire;
+        SDL_Log("sdl3gpurend: fire lighting %s (C2_FIRE_LIGHT)", fire ? "on" : "off");
     }
     {
         /* Colour-key-aware mip chains, on by default; C2_MIPMAPS=0 keeps the original single level. */

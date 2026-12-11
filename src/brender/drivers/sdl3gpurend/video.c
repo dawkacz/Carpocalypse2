@@ -1326,6 +1326,7 @@ void SDL3GPUREND_ShadowSceneBegin(HVIDEO hVideo, int main_view) {
     hVideo->shadowRendered = 0;
     hVideo->shadowSun = 0;
     hVideo->opaqueCount = 0;
+    hVideo->mainScene = main_view;
     if (!main_view)
         return;
     /* AO alone also needs the solid draws recorded (for its camera-depth pass). */

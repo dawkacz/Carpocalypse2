@@ -42,6 +42,13 @@ Unintentional non-exact matches are not listed here. They belong in the generate
 - **Why:** a presentation upgrade requested for the port, alongside the sun shadows. It changes no game state or logic, only how the frame is shaded.
 - **Pinned by:** `sdl3gpu_ao_rect` in `brender_v1db_tests.c` (viewport to AO texture mapping) and the `C2_SSAO` default checks in `controls_tests.c`.
 
+### Fire lighting (explosions and burning cars)
+
+- **Where:** port-only game code plus the SDL3 GPU renderer. `UpdateFireLights` / `SelectFireLights` and `gRenderer_fire_lights` in `src/carma2/common/explosions.c`, called after `MungeExplosions` (0x004eaaf0) in the race loop (`mainloop.c`, outside the matching build); `fireGlow()` and `fire_glow` in `brender.frag.glsl`, set in `StoredSDL3GPURENDRenderGroup` (`modelrender.c`); switched in `open_sdl3gpu_screen` (`sdl3_hwrend.c`). The original creates no lights for fires: explosions and flames are unlit sprites.
+- **What differs:** by default (`C2_FIRE_LIGHT=0` turns it off) a pool of 6 BRender point lights is moved each frame onto the visible explosions and burning-car flames nearest the camera: warm orange, explosions fading with their animation and reaching 5 world units, flames flickering slightly and reaching 3. Lit materials (cars) get them through the normal BRender lighting; the SDL3 GPU renderer also adds them to unlit, non-blended main-view surfaces (the track), after the sun shadow and AO darkening so a fire lights its own shaded corner. Unused pool lights are taken out of the world, so they never light anything.
+- **Why:** a presentation upgrade requested for the port. It changes no game state or logic: the lights live under `gNon_track_actor` and only affect shading.
+- **Pinned by:** `select_fire_lights_nearest_first` in `world_fx_tests.c` (pool goes to the nearest live fires).
+
 Candidates to document when they are decided:
 
 - Action Replay movie export: the SDL3 QuickTime `.MOV` writer (`sdlmovie.c`, see `movie_tests.c`) is a deviation if it is replaced by a more modern format.
