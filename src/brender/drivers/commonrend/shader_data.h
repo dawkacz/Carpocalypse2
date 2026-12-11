@@ -109,6 +109,8 @@ typedef struct shader_data_model {
     /* Fire lighting (C2_FIRE_LIGHT): nonzero lets the scene's point lights (the game's fire light pool)
      * light this unlit surface too; set on the main 3D view's depth-tested draws. */
     alignas(4) uint32_t fire_glow;
+    /* Far sun-shadow cascade: view space -> its shadow-map clip (right half of the map). */
+    alignas(16) br_matrix4 shadow_matrix_far;
 
 } shader_data_model;
 

@@ -1340,6 +1340,18 @@ void C2_NAKED C2_HOOK_FASTCALL DepthEffectSky(br_pixelmap* pRender_buffer, br_pi
             actor = gRearview_sky_actor;
         } else {
             actor = gForward_sky_actor;
+#ifndef CARPOCALYPSE2_MATCHING
+            {
+                /* port: widescreen widens the camera aspect for the forward pass only (graphics.c), so the
+                 * curtain built at start-up for 4:3 must be rebuilt when the aspect changes too, or its
+                 * ends show as black wedges at the sides of a 16:9 view. */
+                static br_scalar old_aspect;
+                if (old_aspect != ACTOR_CAMERA(gCamera)->aspect) {
+                    old_aspect = ACTOR_CAMERA(gCamera)->aspect;
+                    gOld_fov = -1;
+                }
+            }
+#endif
             if (gOld_fov != ACTOR_CAMERA(gCamera)->field_of_view || gOld_yon != ACTOR_CAMERA(gCamera)->yon_z) {
                 gOld_fov = ACTOR_CAMERA(gCamera)->field_of_view;
                 gOld_yon = ACTOR_CAMERA(gCamera)->yon_z;

@@ -14,6 +14,7 @@
 #if defined(BREND_DRIVER_GL)
 #include "transparency.h"
 #endif
+#include "shadowmath.h"
 
 /*
  * Default dispatch table for renderer (defined at end of file)
@@ -205,6 +206,15 @@ static void BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), sceneBegin)(br_renderer
         /* Sun shadows only for the full-size, depth-buffered 3D view (not the mirror or dim quads). */
         SDL3GPUREND_ShadowSceneBegin(hVideo, colour_target != NULL && colour_target == hVideo->primaryColourTarget
             && (self->state.current->valid & BR_STATE_OUTPUT) && self->state.current->output.depth != NULL);
+        /* World up for the sun, from BRender's view-to-environment matrix (the game makes the world its
+         * environment): column 1 of view -> world is world up seen from the view. */
+        if (self->state.current->matrix.view_to_environment_hint != BRT_DONT_CARE) {
+            const br_matrix34* v2e = &self->state.current->matrix.view_to_environment;
+            hVideo->shadowUp[0] = v2e->m[0][1];
+            hVideo->shadowUp[1] = v2e->m[1][1];
+            hVideo->shadowUp[2] = v2e->m[2][1];
+            hVideo->shadowUpValid = 1;
+        }
 
         {
             int x = 0, y = 0;
@@ -790,6 +800,39 @@ static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), boundsTest)(br_rend
     br_matrix4 m2s;
     BrMatrix4Mul34(&m2s, &self->state.current->matrix.model_to_view, &self->state.current->matrix.view_to_screen);
     *r = BREND_FNPREFIX(OnScreenCheck)(self, &m2s, bounds);
+#if !defined(BREND_DRIVER_GL)
+    /* Sun shadows: off-screen objects near the shadow box still cast into view (an overpass above the
+     * camera, a building behind it), so keep them; the GPU clips them out of the frame itself. */
+    if (*r == BRT_REJECT) {
+        HVIDEO hVideo = &self->pixelmap->screen->asFront.video;
+        if (hVideo->mainScene && hVideo->shadowSun) {
+            const br_matrix4* p = &self->state.current->matrix.view_to_screen;
+            const br_matrix34* mv = &self->state.current->matrix.model_to_view;
+            float A = p->m[2][2], B = p->m[3][2];
+            float range = SDL3GPUREND_ShadowRange(A != -1.f ? B / (A + 1.f) : 0.f);
+            float c[3], half[3], scale = 0.f;
+            int i;
+            for (i = 0; i < 3; i++) {
+                float row = mv->m[i][0] * mv->m[i][0] + mv->m[i][1] * mv->m[i][1] + mv->m[i][2] * mv->m[i][2];
+                if (row > scale)
+                    scale = row; /* largest axis scale squared, for the sphere radius */
+                half[i] = (bounds->max.v[i] - bounds->min.v[i]) * 0.5f;
+            }
+            for (i = 0; i < 3; i++) /* BRender row vectors: view = model * model_to_view */
+                c[i] = mv->m[0][i] * (bounds->min.v[0] + half[0]) + mv->m[1][i] * (bounds->min.v[1] + half[1])
+                     + mv->m[2][i] * (bounds->min.v[2] + half[2]) + mv->m[3][i];
+            float radius = sqrtf(scale * (half[0] * half[0] + half[1] * half[1] + half[2] * half[2]));
+            /* Shadows can land anywhere up to the far plane (far cascade), so test against that box,
+             * last scene's sun (this one's is only known at the flush), with slack for camera motion.
+             * Before any box exists, fall back to a sphere around the near box. */
+            if (hVideo->shadowFarValid
+                    ? C2ShadowCasterInBox((const float*)&hVideo->shadowMatrixFar, c, radius,
+                          (A != -1.f ? B / (A + 1.f) : 0.f) * C2_SHADOW_FAR_RANGE_OF_FAR, 0.1f)
+                    : C2ShadowCasterInReach(c, radius, range))
+                *r = BRT_PARTIAL;
+        }
+    }
+#endif
     return BRE_OK;
 }
 

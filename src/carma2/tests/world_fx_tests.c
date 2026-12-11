@@ -11,6 +11,7 @@
 #include "carpocalypse2_macros.h"
 #include "depth.h"
 #include "explosions.h"
+#include "brucetrk.h"
 #include "globvars.h"
 #include "globvrpb.h"
 #include "graphics.h"
@@ -113,6 +114,20 @@ static void test_select_fire_lights_nearest_first(void) {
     picked = SelectFireLights(fires, 2, &eye, 3, out);
     ExpectInt("one live fire, one light", picked, 1);
     ExpectInt("it is the live one", out[0], 0);
+}
+
+/* Sun shadows widen RenderTrack's column range around the camera column, never shrink it, and stay
+ * inside the track. */
+static void test_expand_column_range_for_shadows(void) {
+    tU8 lo = 5, hi = 9;
+
+    ExpandColumnRangeForShadows(&lo, &hi, 6, 3, 20);
+    ExpectInt("widened below", lo, 3);
+    ExpectInt("view range kept above", hi, 9);
+    ExpandColumnRangeForShadows(&lo, &hi, 1, 4, 20);
+    ExpectInt("clamped at 0", lo, 0);
+    ExpandColumnRangeForShadows(&lo, &hi, 18, 5, 20);
+    ExpectInt("clamped at the last column", hi, 19);
 }
 
 static void test_queue_oil_spill2_slot_selection(void) {
@@ -1547,6 +1562,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(rename_special_actor_number),
     C2_TEST(road_material_callback),
     C2_TEST(select_fire_lights_nearest_first),
+    C2_TEST(expand_column_range_for_shadows),
 };
 
 int main(int argc, char** argv) {

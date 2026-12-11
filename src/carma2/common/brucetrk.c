@@ -11,6 +11,7 @@
 #include "smashing.h"
 #include "utility.h"
 #include "world.h"
+#include "graphics.h"
 
 #include "c2_string.h"
 
@@ -2308,6 +2309,16 @@ void C2_NAKED C2_HOOK_FASTCALL RenderTrack(br_actor* pWorld, tTrack_spec* pTrack
         } else if (column_z > max_z) {
             max_z = column_z;
         }
+        /* Port-only: sun shadows need casters the camera cannot see (an overhead sign, a building
+         * behind). Cover the whole view distance around the camera, the reach of the far shadow box
+         * (commonrend/shadowmath.h); the renderer's bounds test then keeps only the objects whose
+         * shadow can land in that box. */
+        if (gRenderer_casts_sun_shadows) {
+            br_scalar reach = scale;
+            XZToColumnXZ(&column_x, &column_z, pCamera_to_world->m[3][0], pCamera_to_world->m[3][2], pTrack_spec);
+            ExpandColumnRangeForShadows(&min_x, &max_x, column_x, (int)(reach / pTrack_spec->column_size_x) + 1, pTrack_spec->ncolumns_x);
+            ExpandColumnRangeForShadows(&min_z, &max_z, column_z, (int)(reach / pTrack_spec->column_size_z) + 1, pTrack_spec->ncolumns_z);
+        }
         if (min_x > 0) {
             min_x--;
         }
@@ -3263,6 +3274,26 @@ void C2_HOOK_FASTCALL XZToColumnXZ(tU8* pColumn_x, tU8* pColumn_z, br_scalar pX,
     *pColumn_x = (tU8)x;
     *pColumn_z = (tU8)z;
 }
+
+#ifndef CARPOCALYPSE2_MATCHING
+void ExpandColumnRangeForShadows(tU8* pMin, tU8* pMax, tU8 pCentre, int pExtra, int pCount) {
+    int lo = (int)pCentre - pExtra;
+    int hi = (int)pCentre + pExtra;
+
+    if (lo < 0) {
+        lo = 0;
+    }
+    if (hi > pCount - 1) {
+        hi = pCount - 1;
+    }
+    if (lo < *pMin) {
+        *pMin = (tU8)lo;
+    }
+    if (hi > *pMax) {
+        *pMax = (tU8)hi;
+    }
+}
+#endif
 
 // FindNonCarsCB
 

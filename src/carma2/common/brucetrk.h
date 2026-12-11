@@ -87,4 +87,11 @@ intptr_t C2_HOOK_CDECL FoundAnActor(br_actor* pActor, void* pContext);
 
 void C2_HOOK_FASTCALL RenderTrack(br_actor* pWorld, tTrack_spec* pTrack_spec, br_actor* pCamera, br_matrix34* pCamera_to_world);
 
+#ifndef CARPOCALYPSE2_MATCHING
+/* Port-only (SDL3 GPU sun shadows): widens a track column range [*pMin, *pMax] to cover at least
+ * pExtra columns either side of pCentre, clamped to [0, pCount - 1]. RenderTrack uses it so columns
+ * just behind or above the camera, whose objects can cast shadows into view, are still submitted. */
+void ExpandColumnRangeForShadows(tU8* pMin, tU8* pMax, tU8 pCentre, int pExtra, int pCount);
+#endif
+
 #endif // GUARD_BRUCETRK_H

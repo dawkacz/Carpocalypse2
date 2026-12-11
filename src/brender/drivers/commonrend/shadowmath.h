@@ -25,6 +25,13 @@
 /* How far toward the sun the box reaches, in ranges: tall casters between the
  * sun and the visible ground (buildings, bridges) must still land in the map. */
 #define C2_SHADOW_TOWARD_SUN 3.f
+/* Second, coarser cascade: half-size as a share of the far plane. Placed C2_SHADOW_AHEAD of its own
+ * size ahead, it reaches a little past the far plane, so distant buildings still cast. */
+#define C2_SHADOW_FAR_RANGE_OF_FAR 0.6f
+/* Off-screen objects still drawn (for the shadow pass only) when their bounds come within this many
+ * near-cascade ranges of the near box centre: casters behind or above the camera whose shadows
+ * fall into view. */
+#define C2_SHADOW_CASTER_REACH 1.5f
 
 /*
  * Builds the view-space -> shadow-clip matrix.
@@ -37,7 +44,14 @@
  * +y up) and z in [0, 1] from the sun side to the far side, w = 1.
  * Returns 0 (and leaves out untouched) for a zero direction or range.
  */
+static inline int C2ShadowMatrixAhead(const float to_light[3], float range, float ahead, float out[16]);
+
 static inline int C2ShadowMatrix(const float to_light[3], float range, float out[16]) {
+    return C2ShadowMatrixAhead(to_light, range, C2_SHADOW_AHEAD, out);
+}
+
+/* C2ShadowMatrix with the box centre `ahead` ranges in front of the camera instead of C2_SHADOW_AHEAD. */
+static inline int C2ShadowMatrixAhead(const float to_light[3], float range, float ahead, float out[16]) {
     float f[3], r[3], u[3], up[3] = { 0.f, 1.f, 0.f };
     float c[3], len, depth;
     int i;
@@ -68,7 +82,7 @@ static inline int C2ShadowMatrix(const float to_light[3], float range, float out
 
     c[0] = 0.f;
     c[1] = 0.f;
-    c[2] = -C2_SHADOW_AHEAD * range;
+    c[2] = -ahead * range;
     depth = (C2_SHADOW_TOWARD_SUN + 1.f) * range;
 
     for (i = 0; i < 16; i++) {
@@ -143,6 +157,42 @@ static inline int C2AoRect(float x, float y, float w, float h, int ao_w, int ao_
     out[2] = w * 0.5f / (float)ao_w;
     out[3] = h * 0.5f / (float)ao_h;
     return 1;
+}
+
+/*
+ * Whether an object the camera does not see may still cast into the near shadow cascade.
+ *   centre: view-space centre of its bounding sphere; radius: that sphere's radius.
+ *   range:  the near cascade's half-size (view units).
+ * True when the sphere comes within C2_SHADOW_CASTER_REACH ranges of the near box centre.
+ */
+static inline int C2ShadowCasterInReach(const float centre[3], float radius, float range) {
+    float dz = centre[2] + C2_SHADOW_AHEAD * range;
+    float reach = C2_SHADOW_CASTER_REACH * range + radius;
+
+    return range > 0.f && centre[0] * centre[0] + centre[1] * centre[1] + dz * dz <= reach * reach;
+}
+
+/* Applies a C2ShadowMatrix result to a view-space point (w = 1). */
+static inline void C2ShadowApply(const float m[16], const float p[3], float out[3]);
+
+/*
+ * Whether an object the camera does not see can still cast into a shadow box.
+ *   m:      that box's C2ShadowMatrix (the far cascade covers the whole view).
+ *   centre: view-space centre of the object's bounding sphere; radius: its radius.
+ *   range:  the box half-size used to build m (view units).
+ *   slack:  extra margin in box units, for a matrix from the previous frame (the camera moved since).
+ * True when the sphere overlaps the box across the beam and is not wholly beyond its far side
+ * (below the ground the box reaches); anything toward the sun inside the beam can cast into it.
+ */
+static inline int C2ShadowCasterInBox(const float m[16], const float centre[3], float radius, float range, float slack) {
+    float p[3], r;
+
+    if (!(range > 0.f)) {
+        return 0;
+    }
+    C2ShadowApply(m, centre, p);
+    r = radius / range + slack;
+    return fabsf(p[0]) <= 1.f + r && fabsf(p[1]) <= 1.f + r && p[2] <= 1.f + r;
 }
 
 /* Applies a C2ShadowMatrix result to a view-space point (w = 1). */

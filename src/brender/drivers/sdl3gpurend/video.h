@@ -291,7 +291,11 @@ typedef struct _VIDEO {
     int shadowSun;                      /* ... and receives sun shadows (a directional light and a map) */
     float shadowDir[3]; /* view-space vector toward the sun, set at scene begin */
     int shadowRendered;                 /* its map is drawn: later draws go straight to the frame */
-    br_matrix4 shadowMatrix;            /* view space -> shadow-map clip for this scene */
+    br_matrix4 shadowMatrix;            /* view space -> near-cascade clip for this scene */
+    br_matrix4 shadowMatrixFar;         /* view space -> far-cascade clip (right half of shadowTexture) */
+    int shadowFarValid;                 /* shadowMatrixFar holds a past main scene's box (culling uses it) */
+    float shadowUp[3];                  /* view-space world up from BRender's view-to-environment matrix */
+    int shadowUpValid;                  /* ... when the scene has one (the game's environment is the world) */
     /* Ambient occlusion (C2_SSAO): before the replay, the recorded solid draws also write their linear
      * camera depth into aoTexture (half the window size; aoDepth is its depth buffer), which the
      * replayed draws sample around themselves. NULL when AO is off. */
@@ -402,12 +406,18 @@ bool SDL3GPUREND_QueueTransparent(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeli
  */
 void SDL3GPUREND_ShadowSceneBegin(HVIDEO hVideo, int main_view);
 
-/* Records one solid draw of a shadowed scene (same arguments as SDL3GPUREND_QueuePostOverlay).
+/* Near shadow cascade half-size (view units) for a perspective with the given far plane: C2_SHADOW_RANGE
+ * when set, else C2_SHADOW_RANGE_OF_FAR of it. 0 when far_z is not positive. */
+float SDL3GPUREND_ShadowRange(float far_z);
+
+/* Records one draw of a shadowed scene, in game order (same arguments as SDL3GPUREND_QueuePostOverlay).
+ * caster: a solid draw that goes into the sun and AO depth passes; other draws made mid-scene (blended,
+ * depth-off) are only replayed in order, so they no longer cut the shadow map short.
  * Returns false if the queue could not grow; draw immediately then. */
 bool SDL3GPUREND_QueueShadowed(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
     SDL_GPUBuffer* vbo, size_t vboOffset, SDL_GPUBuffer* ibo, size_t iboOffset,
     SDL_GPUTexture* texture, SDL_GPUSampler* sampler, uint32_t indexCount, uint32_t firstIndex,
-    const shader_data_model* model);
+    const shader_data_model* model, int caster);
 
 /* Draws the shadow map from the recorded solid draws (and the cut-out blended ones queued so far),
  * then replays the solid draws into the frame. Once per scene; later calls do nothing. Ends and

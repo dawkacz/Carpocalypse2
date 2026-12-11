@@ -139,6 +139,12 @@ void SDL3GPUREND_SetShadowRange(float range) {
     g_sdl3gpurend_shadow_range = range;
 }
 
+float SDL3GPUREND_ShadowRange(float far_z) {
+    if (!(far_z > 0.f))
+        return 0.f;
+    return g_sdl3gpurend_shadow_range > 0.f ? g_sdl3gpurend_shadow_range : far_z * C2_SHADOW_RANGE_OF_FAR;
+}
+
 /* Set by the platform before the device opens (C2_SSAO): ambient occlusion on/off. */
 static int g_sdl3gpurend_ssao = 0;
 
@@ -302,7 +308,8 @@ static int CreateShadowResources(HVIDEO hVideo, const SDL_GPUVertexBufferDescrip
     hVideo->shadowSize = g_sdl3gpurend_shadows;
     if (hVideo->shadowSize <= 0)
         return 1;
-    ti.width = (Uint32)hVideo->shadowSize;
+    /* Two cascades side by side: near on the left, far on the right. */
+    ti.width = (Uint32)hVideo->shadowSize * 2;
     ti.height = (Uint32)hVideo->shadowSize;
     hVideo->shadowTexture = SDL3_CreateGPUTexture(hVideo->device, &ti);
 
@@ -338,7 +345,7 @@ static int CreateShadowResources(HVIDEO hVideo, const SDL_GPUVertexBufferDescrip
         if (hVideo->shadowTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->shadowTexture); hVideo->shadowTexture = NULL; }
         hVideo->shadowSize = 0;
     } else {
-        BrLogPrintf("SDL3GPU: sun shadows on, %dx%d map\n", hVideo->shadowSize, hVideo->shadowSize);
+        BrLogPrintf("SDL3GPU: sun shadows on, 2 cascades of %dx%d\n", hVideo->shadowSize, hVideo->shadowSize);
     }
     return 1;
 }
@@ -1195,6 +1202,7 @@ typedef struct sdl3_transparent_draw {
     uint32_t firstIndex;
     float view_z;
     int seq; /* queue order: keeps equal depths in game order */
+    int caster; /* shadowed scenes: solid, so it goes into the sun and AO depth passes */
     shader_data_model model;
 } sdl3_transparent_draw;
 
@@ -1325,6 +1333,7 @@ void SDL3GPUREND_ShadowSceneBegin(HVIDEO hVideo, int main_view) {
     hVideo->shadowScene = 0;
     hVideo->shadowRendered = 0;
     hVideo->shadowSun = 0;
+    hVideo->shadowUpValid = 0; /* set by the caller after this, from the renderer's matrices */
     hVideo->opaqueCount = 0;
     hVideo->mainScene = main_view;
     if (!main_view)
@@ -1353,7 +1362,7 @@ void SDL3GPUREND_ShadowSceneBegin(HVIDEO hVideo, int main_view) {
 bool SDL3GPUREND_QueueShadowed(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
     SDL_GPUBuffer* vbo, size_t vboOffset, SDL_GPUBuffer* ibo, size_t iboOffset,
     SDL_GPUTexture* texture, SDL_GPUSampler* sampler, uint32_t indexCount, uint32_t firstIndex,
-    const shader_data_model* model) {
+    const shader_data_model* model, int caster) {
     sdl3_transparent_draw* d = AppendDeferredDraw(&hVideo->opaque, &hVideo->opaqueCount, &hVideo->opaqueCap);
     if (d == NULL)
         return false;
@@ -1368,6 +1377,7 @@ bool SDL3GPUREND_QueueShadowed(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
     d->firstIndex = firstIndex;
     d->view_z = 0.f;
     d->seq = hVideo->opaqueCount - 1;
+    d->caster = caster;
     d->model = *model;
     return true;
 }
@@ -1427,8 +1437,9 @@ static void ReplayOpaque(HVIDEO hVideo, int n) {
 }
 
 /* Draws the recorded solid draws (and the queued opaque cut-out blended ones, alpha >= 0.99) once more
- * with the given pipeline and shadow_mode, in a pass the caller has begun. */
-static void DrawDepthPass(HVIDEO hVideo, int n, SDL_GPUGraphicsPipeline* pipe, uint32_t mode) {
+ * with the given pipeline and shadow_mode, in a pass the caller has begun. caster_matrix, when set,
+ * replaces each draw's shadow_matrix (the far shadow cascade). */
+static void DrawDepthPass(HVIDEO hVideo, int n, SDL_GPUGraphicsPipeline* pipe, uint32_t mode, const br_matrix4* caster_matrix) {
     int i;
     ResetBindCache(hVideo);
     SDL3_BindGPUGraphicsPipeline(hVideo->currentPass, pipe);
@@ -1436,10 +1447,12 @@ static void DrawDepthPass(HVIDEO hVideo, int n, SDL_GPUGraphicsPipeline* pipe, u
     for (i = 0; i < n + hVideo->transparentCount; i++) {
         const sdl3_transparent_draw* d = i < n ? &hVideo->opaque[i] : &hVideo->transparent[i - n];
         shader_data_model model;
-        if (i >= n && d->model.alpha < 0.99f)
+        if (i < n ? !d->caster : d->model.alpha < 0.99f)
             continue;
         model = d->model;
         model.shadow_mode = mode;
+        if (caster_matrix)
+            model.shadow_matrix = *caster_matrix; /* the far cascade's pass */
         DrawDeferred(hVideo, d, &model);
     }
 }
@@ -1450,6 +1463,7 @@ void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
     int sun_ok = 0;
     int ao_ok = 0;
     float m[16];
+    float m_far[16];
     float ao_rect[4];
 
     if (!hVideo->shadowScene || hVideo->shadowRendered)
@@ -1465,19 +1479,37 @@ void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
         if (hVideo->shadowSun) {
             static float logged_range = -1.f;
             float sun[3];
-            float range = g_sdl3gpurend_shadow_range > 0.f ? g_sdl3gpurend_shadow_range : far_z * C2_SHADOW_RANGE_OF_FAR;
-            int big = 0;
-            /* World up: the Y row of the largest draw's model-view, i.e. track geometry, which the game
-             * keeps world-aligned (cars and props tilt). */
-            for (i = 1; i < n; i++)
-                if (hVideo->opaque[i].indexCount > hVideo->opaque[big].indexCount)
-                    big = i;
+            float range = SDL3GPUREND_ShadowRange(far_z);
+            const float* up = hVideo->shadowUp;
+            if (!hVideo->shadowUpValid) {
+                /* World up by vote: every track column is drawn with the same model-view (the world's),
+                 * while each car or prop has its own, so the Y row shared by the most draws is world
+                 * up. (The largest draw alone could be a tilted car, swinging the sun as it moved.) */
+                int cand[8], votes[8], nc = 0, best = 0, k;
+                for (i = 0; i < n; i++) {
+                    const float* row = hVideo->opaque[i].model.model_view.m[1];
+                    for (k = 0; k < nc; k++)
+                        if (memcmp(hVideo->opaque[cand[k]].model.model_view.m[1], row, 3 * sizeof(float)) == 0)
+                            break;
+                    if (k < nc)
+                        votes[k]++;
+                    else if (nc < 8) {
+                        cand[nc] = i;
+                        votes[nc++] = 1;
+                    }
+                }
+                for (k = 1; k < nc; k++)
+                    if (votes[k] > votes[best])
+                        best = k;
+                up = hVideo->opaque[nc > 0 ? cand[best] : 0].model.model_view.m[1];
+            }
             if (range != logged_range && range > 0.f) {
                 logged_range = range;
                 BrLogPrintf("SDL3GPU: sun shadow box %.2f view units (far plane %.2f)\n", range, far_z);
             }
-            sun_ok = range > 0.f && C2ShadowSunDirection(hVideo->shadowDir, hVideo->opaque[big].model.model_view.m[1], sun) &&
-                     C2ShadowMatrix(sun, range, m);
+            sun_ok = range > 0.f && C2ShadowSunDirection(hVideo->shadowDir, up, sun) &&
+                     C2ShadowMatrix(sun, range, m) &&
+                     C2ShadowMatrixAhead(sun, far_z * C2_SHADOW_FAR_RANGE_OF_FAR, C2_SHADOW_AHEAD, m_far);
         }
         ao_ok = hVideo->aoTexture != NULL && hVideo->aoPipe != NULL &&
                 C2AoRect(hVideo->sceneViewport.x, hVideo->sceneViewport.y, hVideo->sceneViewport.w, hVideo->sceneViewport.h,
@@ -1486,10 +1518,16 @@ void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
 
     if (sun_ok) {
         memcpy(&hVideo->shadowMatrix, m, sizeof(m));
-        for (i = 0; i < n; i++)
+        memcpy(&hVideo->shadowMatrixFar, m_far, sizeof(m_far));
+        hVideo->shadowFarValid = 1;
+        for (i = 0; i < n; i++) {
             memcpy(&hVideo->opaque[i].model.shadow_matrix, m, sizeof(m));
-        for (i = 0; i < hVideo->transparentCount; i++)
+            memcpy(&hVideo->opaque[i].model.shadow_matrix_far, m_far, sizeof(m_far));
+        }
+        for (i = 0; i < hVideo->transparentCount; i++) {
             memcpy(&hVideo->transparent[i].model.shadow_matrix, m, sizeof(m));
+            memcpy(&hVideo->transparent[i].model.shadow_matrix_far, m_far, sizeof(m_far));
+        }
     } else {
         /* No sun this scene: queued and later draws must not sample a stale map. */
         hVideo->shadowSun = 0;
@@ -1503,6 +1541,8 @@ void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
     if (ao_ok) {
         for (i = 0; i < n; i++) {
             sdl3_transparent_draw* d = &hVideo->opaque[i];
+            if (!d->caster)
+                continue; /* not in the AO depth texture */
             memcpy(d->model.ao_rect.v, ao_rect, sizeof(ao_rect));
             d->model.ao_radius = C2_AO_RADIUS;
             d->model.ao_strength = C2_AO_STRENGTH;
@@ -1530,7 +1570,13 @@ void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
         depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
         hVideo->currentPass = SDL3_BeginGPURenderPass(hVideo->commandBuffer, NULL, 0, &depth);
         if (hVideo->currentPass) {
-            DrawDepthPass(hVideo, n, hVideo->shadowPipe, SHADOW_MODE_CASTER);
+            /* Each cascade into its half; the caster pass projects with shadow_matrix. */
+            SDL_GPUViewport vp = {0.f, 0.f, (float)hVideo->shadowSize, (float)hVideo->shadowSize, 0.f, 1.f};
+            SDL3_SetGPUViewport(hVideo->currentPass, &vp);
+            DrawDepthPass(hVideo, n, hVideo->shadowPipe, SHADOW_MODE_CASTER, NULL);
+            vp.x = (float)hVideo->shadowSize;
+            SDL3_SetGPUViewport(hVideo->currentPass, &vp);
+            DrawDepthPass(hVideo, n, hVideo->shadowPipe, SHADOW_MODE_CASTER, &hVideo->shadowMatrixFar);
             SDL3_EndGPURenderPass(hVideo->currentPass);
             hVideo->currentPass = NULL;
         }
@@ -1558,7 +1604,7 @@ void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
             sc.x /= 2; sc.y /= 2; sc.w = (sc.w + 1) / 2; sc.h = (sc.h + 1) / 2;
             SDL3_SetGPUViewport(hVideo->currentPass, &vp);
             SDL3_SetGPUScissor(hVideo->currentPass, &sc);
-            DrawDepthPass(hVideo, n, hVideo->aoPipe, SHADOW_MODE_AO_DEPTH);
+            DrawDepthPass(hVideo, n, hVideo->aoPipe, SHADOW_MODE_AO_DEPTH, NULL);
             SDL3_EndGPURenderPass(hVideo->currentPass);
             hVideo->currentPass = NULL;
         }
