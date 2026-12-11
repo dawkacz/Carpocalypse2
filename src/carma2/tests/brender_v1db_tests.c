@@ -15,8 +15,10 @@
 #include "core/fw/pattern.h"
 #include "core/fw/register.h"
 #include "core/fw/resource.h"
+#include "core/fw/resreg.h"
 #include "core/fw/token.h"
 #include "core/pixelmap/genclip.h"
+#include "core/pixelmap/pmmem.h"
 #include "core/pixelmap/pmmemops.h"
 #include "core/std/brstdlib.h"
 #include "core/v1db/actsupt.h"
@@ -34,6 +36,7 @@
 #include "drivers/softrend/setup.h"
 #include "drivers/softrend/types.h"
 #include "drivers/softrend/zsrmacro.h"
+#include "drivers/commonrend/mipgen.h"
 #include "../platform/sdl3/sdl3_raster.h"
 
 #include <float.h>
@@ -488,6 +491,75 @@ static void test_custsupt_projections_and_unproject(void) {
 
     gScreenZOffset = saved_z_off;
     v1db = saved_v1db;
+}
+
+/* Invariant: BrSetScreenZOffset uses the retail preset table (0x00670530): layer N pulls N*1.5
+ * 16-bit depth steps toward the camera (skid marks in gOther_selfs[3] get -6), and an out-of-range
+ * layer resets to 0. The GPU renderers turn this into their depth bias, so coplanar skid marks and
+ * shadows win over the road instead of z-fighting with it. */
+static void test_custsupt_screen_z_offset_presets(void) {
+    br_scalar saved = gScreenZOffset;
+    br_uint_32 i;
+
+    for (i = 0; i < 7; i++) {
+        BrSetScreenZOffset(i);
+        ExpectNear("preset layer", gScreenZOffset, -1.5 * (double)i, 0.0);
+    }
+    BrSetScreenZOffset(4);
+    ExpectNear("skid layer 4", gScreenZOffset, -6.0, 0.0);
+    BrSetScreenZOffset(7);
+    ExpectNear("out of range resets", gScreenZOffset, 0.0, 0.0);
+    gScreenZOffset = saved;
+}
+
+/* Free-order probe for test_res_free_parent_before_children: records which resource each callback saw
+ * and whether the parent's payload was still readable then. */
+static int g_res_order_log[4];
+static int g_res_order_count;
+static int* g_res_order_parent;
+static int g_res_order_parent_seen_by_child;
+
+static void C2_HOOK_CDECL res_order_free_cb(void* pRes, br_uint_8 pClass, br_size_t pSize) {
+    (void)pClass;
+    (void)pSize;
+    if (g_res_order_count < 4) {
+        g_res_order_log[g_res_order_count++] = *(int*)pRes;
+    }
+    if (*(int*)pRes != 1 && g_res_order_parent != NULL) {
+        g_res_order_parent_seen_by_child = *g_res_order_parent;
+    }
+}
+
+/* Invariant (BrResInternalFree): freeing a parent runs the parent's free callback first, then each
+ * child's, and only then releases the parent's memory. sdl3gpurend relies on this: its back/depth
+ * pixelmaps are children of the front screen, so their teardown runs after the screen closed the GPU
+ * video (device = NULL) while the screen is still readable. Before that they were siblings under the
+ * device and a quit could free the screen first (use-after-free in DeleteResources on exit). */
+static void test_res_free_parent_before_children(void) {
+    static br_resource_class probe = { 0, "RES_ORDER_PROBE", 250, res_order_free_cb, 0 };
+    int* parent;
+    int* child_a;
+    int* child_b;
+
+    BrResClassAdd(&probe);
+    parent = BrResAllocate(NULL, sizeof(int), 250);
+    child_a = BrResAllocate(parent, sizeof(int), 250);
+    child_b = BrResAllocate(parent, sizeof(int), 250);
+    *parent = 1;
+    *child_a = 2;
+    *child_b = 3;
+    g_res_order_count = 0;
+    g_res_order_parent = parent;
+    g_res_order_parent_seen_by_child = 0;
+
+    BrResFree(parent);
+
+    ExpectInt("three callbacks", g_res_order_count, 3);
+    ExpectInt("parent callback first", g_res_order_log[0], 1);
+    ExpectTrue("children after the parent", g_res_order_log[1] != 1 && g_res_order_log[2] != 1);
+    ExpectInt("parent payload still readable from a child callback", g_res_order_parent_seen_by_child, 1);
+    g_res_order_parent = NULL;
+    BrResClassRemove(&probe); /* other tests expect class 250 unregistered */
 }
 
 /* Invariant: makeMeshFromBounds sets positive-axis faces' d to bounds.max and negative-axis faces' d to -bounds.min. */
@@ -979,6 +1051,49 @@ static void test_sdl_raster_depth_step(void) {
 
 /* Invariant: fw/std leaves (BrNamePatternMatch, BrAssociativeArray grow+remove, BrRemHead/Tail,
  * BrSwapBlock, BrResSize/ClassIdentifier, BrBlockFill/Copy, BrIs*) preserve values and pointers. */
+/* C2_MIPMAPS mip builder (drivers/commonrend/mipgen.h). Invariant: colour-key
+ * texels (rgb 0) never bleed into visible texels, mostly-key blocks stay exactly
+ * key black (still discarded), and visible texels never round to rgb 0. */
+static void test_sdl3gpu_mipgen_colour_key(void) {
+    /* 4x2 source, two 2x2 blocks. Left: one key texel among three greys.
+     * Right: three key texels and one red. Texels are R,G,B,A bytes. */
+    static const uint8_t src[4 * 2 * 4] = {
+        100, 100, 100, 255,   0, 0, 0, 255,      0, 0, 0, 255,   200, 0, 0, 255,
+        110, 110, 110, 255,   90, 90, 90, 255,   0, 0, 0, 255,     0, 0, 0, 255,
+    };
+    uint8_t dst[2 * 4];
+    static const uint8_t dark[2 * 2 * 4] = {
+        1, 0, 0, 255,   0, 1, 0, 255,
+        0, 0, 1, 255,   0, 0, 0, 255,
+    };
+    uint8_t one[4];
+    uint8_t tall_dst[4];
+    static const uint8_t tall[1 * 3 * 4] = { 10, 20, 30, 255,   30, 40, 50, 255,   99, 99, 99, 255 };
+
+    ExpectInt("mip levels 256x64", C2MipLevelCount(256, 64), 9);
+    ExpectInt("mip levels 1x1", C2MipLevelCount(1, 1), 1);
+    ExpectInt("mip levels 3x5", C2MipLevelCount(3, 5), 3);
+
+    C2MipDownsampleRGBA(src, 4, 2, dst);
+    /* Left block averages only the three greys: (100+110+90)/3 = 100, no darkening. */
+    ExpectInt("key excluded from average r", dst[0], 100);
+    ExpectInt("key excluded from average a", dst[3], 255);
+    /* Right block is 3/4 key: stays the key colour, so the shader still discards it. */
+    ExpectInt("mostly key stays key r", dst[4], 0);
+    ExpectInt("mostly key stays key g", dst[5], 0);
+    ExpectInt("mostly key stays key b", dst[6], 0);
+    ExpectInt("mostly key keeps alpha", dst[7], 255);
+
+    /* Three near-black visible texels average to rgb 0: lifted to (0,0,1). */
+    C2MipDownsampleRGBA(dark, 2, 2, one);
+    ExpectInt("visible never becomes key", one[0] | one[1] | one[2], 1);
+
+    /* 1x3 column: width stays 1, height 1; the odd last row is dropped. */
+    C2MipDownsampleRGBA(tall, 1, 3, tall_dst);
+    ExpectInt("1-wide column averages r", tall_dst[0], 20);
+    ExpectInt("1-wide column averages b", tall_dst[2], 40);
+}
+
 static void test_fw_and_std_leaves(void) {
     br_associative_array* arr;
     br_value val;
@@ -1086,6 +1201,7 @@ extern void ASM_BrModelRemoveMany(void);
 extern void ASM_BrDbModelRender(void);
 extern void ASM_sceneRenderAdd(void); /* address only: always cast to the real convention */
 extern void ASM_PixelmapLineClip(void);
+extern void ASM__M_br_device_pixelmap_mem_line(void); /* address only: always cast to fn_pixelmap_mem_line */
 extern void ASM_pm_mem_copy_bits(void);
 extern void ASM_pm_mem_set_colour(void);
 extern void ASM_pm_mem_read_colour(void);
@@ -1187,6 +1303,7 @@ typedef br_uint_32 (C2_HOOK_CDECL* fn_BrModelAddRemoveMany)(br_model**, int);
 typedef void (C2_HOOK_CDECL* fn_BrDbModelRender)(br_actor*, br_model*, br_material*, void*, br_uint_8, int, int);
 typedef void (__stdcall* fn_sceneRenderAdd)(br_actor*);
 typedef br_clip_result (C2_HOOK_CDECL* fn_PixelmapLineClip)(br_point*, br_point*, br_point*, br_point*, br_pixelmap*);
+typedef br_error (C2_HOOK_CDECL* fn_pixelmap_mem_line)(br_device_pixelmap*, br_point*, br_point*, br_uint_32);
 typedef void (C2_HOOK_CDECL* fn_pm_mem_copy_bits)(void*, br_uint_32, br_uint_32, void*, br_uint_32, br_uint_32, br_uint_32, br_uint_32, br_uint_32, br_uint_32);
 typedef void (C2_HOOK_CDECL* fn_pm_mem_set_colour)(br_uint_8*, br_uint_32, br_uint_32, br_uint_32);
 typedef br_uint_32 (C2_HOOK_CDECL* fn_pm_mem_read_colour)(void*, br_uint_32, br_uint_32);
@@ -1702,6 +1819,64 @@ static br_uint_32 C2_HOOK_CDECL count_child_res_cb(void* vres, void* arg) {
     return 0;
 }
 
+/* Invariant: the memory pixelmap line drawer lights exactly the pixels the original does, for every
+ * octant, direction, pixel size (1-4 bytes), clipped and unclipped lines, sub-pixelmap base offsets and
+ * non-zero origins. Both sides draw into identical guard-filled buffers that are compared whole. */
+static void test_asm_pixelmap_mem_line(void) {
+    static const br_uint_8 types[4] = { BR_PMT_INDEX_8, BR_PMT_RGB_565, BR_PMT_RGB_888, BR_PMT_RGBX_888 };
+    static br_uint_8 buf_c[64 * 64 * 4];
+    static br_uint_8 buf_a[64 * 64 * 4];
+    uint16_t ds = get_current_ds();
+    int i;
+
+    for (i = 0; i < 20000; i++) {
+        br_pixelmap pm = { 0 };
+        br_point s;
+        br_point e;
+        br_point s2;
+        br_point e2;
+        int bytes = (i % 4) + 1;
+        br_uint_32 colour = rng_next();
+
+        g_cases++;
+        pm.type = types[i % 4];
+        pm.width = (br_uint_16)rng_range(1, 40);
+        pm.height = (br_uint_16)rng_range(1, 40);
+        /* A sub-pixelmap of a 64x64 buffer: base offsets place it inside, extra row bytes are padding. */
+        pm.base_x = (br_uint_16)rng_range(0, 64 - pm.width);
+        pm.base_y = (br_uint_16)rng_range(0, 64 - pm.height);
+        pm.row_bytes = (br_int_16)(64 * bytes);
+        pm.origin_x = (br_int_16)(i % 3 == 0 ? rng_range(0, pm.width) : 0);
+        pm.origin_y = (br_int_16)(i % 3 == 0 ? rng_range(0, pm.height) : 0);
+        pm.pixels_qualifier = ds;
+        if (i % 5 == 0) {
+            /* Mostly inside, so clipping does not hide the drawing pattern. */
+            s.x = rng_range(-60, 60);
+            s.y = rng_range(-60, 60);
+            e.x = rng_range(-60, 60);
+            e.y = rng_range(-60, 60);
+        } else {
+            s.x = rng_range(0, pm.width - 1) - pm.origin_x;
+            s.y = rng_range(0, pm.height - 1) - pm.origin_y;
+            e.x = rng_range(0, pm.width - 1) - pm.origin_x;
+            e.y = rng_range(0, pm.height - 1) - pm.origin_y;
+        }
+        memset(buf_c, 0xcd, sizeof(buf_c));
+        memset(buf_a, 0xcd, sizeof(buf_a));
+        s2 = s;
+        e2 = e;
+        pm.pixels = buf_c;
+        _M_br_device_pixelmap_mem_line((br_device_pixelmap*)&pm, &s, &e, colour);
+        pm.pixels = buf_a;
+        ((fn_pixelmap_mem_line)ASM__M_br_device_pixelmap_mem_line)((br_device_pixelmap*)&pm, &s2, &e2, colour);
+        if (memcmp(buf_c, buf_a, sizeof(buf_c)) != 0) {
+            C2TestFail("mem_line case %d: type %d %dx%d base (%d,%d) origin (%d,%d) line (%d,%d)-(%d,%d) differs",
+                i, pm.type, pm.width, pm.height, pm.base_x, pm.base_y, pm.origin_x, pm.origin_y, s.x, s.y, e.x, e.y);
+            break;
+        }
+    }
+}
+
 /* Invariant: pixelmap clipping/memops and fw associative-array/list/swap/registry/resource leaves match asm. */
 static void test_asm_pixelmap_and_fw(void) {
     uint16_t ds = get_current_ds();
@@ -1866,6 +2041,8 @@ static const tC2_test g_tests[] = {
     C2_TEST(actsupt_search_and_bounds),
     C2_TEST(camera_to_screen_matrix4_all_types),
     C2_TEST(custsupt_projections_and_unproject),
+    C2_TEST(custsupt_screen_z_offset_presets),
+    C2_TEST(res_free_parent_before_children),
     C2_TEST(make_mesh_from_bounds),
     C2_TEST(modsupt_apply_and_fit_map),
     C2_TEST(otable_bucket_and_bounds),
@@ -1880,10 +2057,12 @@ static const tC2_test g_tests[] = {
     C2_TEST(sdl_raster_row_range),
     C2_TEST(sdl_raster_depth_step),
     C2_TEST(fw_and_std_leaves),
+    C2_TEST(sdl3gpu_mipgen_colour_key),
 #if defined(_M_IX86)
     C2_TEST(asm_actsupt_and_custsupt),
     C2_TEST(asm_models_otable_and_prepmesh),
     C2_TEST(asm_regsupt_and_render),
+    C2_TEST(asm_pixelmap_mem_line),
     C2_TEST(asm_pixelmap_and_fw),
 #endif
 };

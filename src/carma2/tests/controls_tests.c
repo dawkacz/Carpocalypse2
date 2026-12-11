@@ -545,8 +545,8 @@ static void test_touch_layout_hit_regions(void) {
     ExpectInt("steer pad", (int)C2TouchHitTest(&layout, layout.steer_cx, layout.steer_cy), (int)kC2_touch_pad_steer);
     ExpectInt("accel pad", (int)C2TouchHitTest(&layout, layout.accel_cx, layout.accel_cy), (int)kC2_touch_pad_accel);
     ExpectInt("brake pad", (int)C2TouchHitTest(&layout, layout.brake_cx, layout.brake_cy), (int)kC2_touch_pad_brake);
-    ExpectInt("reverse pad", (int)C2TouchHitTest(&layout, layout.reverse_cx, layout.reverse_cy),
-        (int)kC2_touch_pad_reverse);
+    ExpectInt("handbrake pad", (int)C2TouchHitTest(&layout, layout.handbrake_cx, layout.handbrake_cy),
+        (int)kC2_touch_pad_handbrake);
     ExpectInt("camera pad", (int)C2TouchHitTest(&layout, layout.camera_cx, layout.camera_cy), (int)kC2_touch_pad_camera);
     ExpectInt("pause pad", (int)C2TouchHitTest(&layout, layout.pause_cx, layout.pause_cy), (int)kC2_touch_pad_pause);
     ExpectInt("repair pad", (int)C2TouchHitTest(&layout, layout.repair_cx, layout.repair_cy),
@@ -563,6 +563,72 @@ static void test_touch_layout_hit_regions(void) {
     C2TouchSteerFromOffset(0.f, 0.f, layout.steer_r, layout.steer_deadzone, &left, &right);
     ExpectInt("deadzone left", left, 0);
     ExpectInt("deadzone right", right, 0);
+}
+
+/* Invariant: the powerup stack (USE hold, inventory < and >) is hit where drawn, sends the right codes
+ * (USE = keymap slot 61, inventory = raw F5/F6 key codes) and in the edge layout stays clear of each
+ * other, so a thumb on USE never steps the inventory and vice versa. */
+static void test_touch_powerup_pads(void) {
+    tC2_touch_layout layout;
+    int mapping[77];
+    int codes[8];
+    int n;
+    int i;
+    float w = 2400.f;
+    float h = 1080.f;
+    float min_s = 1080.f;
+    float use_px;
+    float use_py;
+    float prev_px;
+    float prev_py;
+    float next_px;
+    float next_py;
+
+    for (i = 0; i < 77; i++) {
+        mapping[i] = -2;
+    }
+    mapping[61] = 123;
+
+    C2TouchDefaultLayout(&layout);
+    ExpectInt("USE pad hit", (int)C2TouchHitTest(&layout, layout.powerup_cx, layout.powerup_cy), (int)kC2_touch_pad_powerup);
+    ExpectInt("inv prev pad hit", (int)C2TouchHitTest(&layout, layout.inv_prev_cx, layout.inv_prev_cy),
+        (int)kC2_touch_pad_inv_prev);
+    ExpectInt("inv next pad hit", (int)C2TouchHitTest(&layout, layout.inv_next_cx, layout.inv_next_cy),
+        (int)kC2_touch_pad_inv_next);
+
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_powerup, mapping, 77, codes, &n);
+    ExpectInt("USE sends keymap slot 61", n == 1 && codes[0] == 123, 1);
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_inv_prev, mapping, 77, codes, &n);
+    ExpectInt("inv prev sends F5 code", n == 1 && codes[0] == 0x3f, 1);
+    n = 8;
+    C2TouchCodesForPad(kC2_touch_pad_inv_next, mapping, 77, codes, &n);
+    ExpectInt("inv next sends F6 code", n == 1 && codes[0] == 0x40, 1);
+
+    /* Edge layout on a wide panel: distances between the rims must be positive (no overlap). */
+    C2TouchEdgeLayout(&layout, (int)w, (int)h);
+    use_px = layout.powerup_cx * w;
+    use_py = layout.powerup_cy * h;
+    prev_px = layout.inv_prev_cx * w;
+    prev_py = layout.inv_prev_cy * h;
+    next_px = layout.inv_next_cx * w;
+    next_py = layout.inv_next_cy * h;
+    {
+        float d_use_next = ((use_px - next_px) * (use_px - next_px) + (use_py - next_py) * (use_py - next_py));
+        float rsum_use_next = (layout.powerup_r + layout.inv_next_r) * min_s;
+        float d_next_prev = ((next_px - prev_px) * (next_px - prev_px) + (next_py - prev_py) * (next_py - prev_py));
+        float rsum_next_prev = (layout.inv_next_r + layout.inv_prev_r) * min_s;
+        ExpectInt("edge USE clear of inv next", d_use_next > rsum_use_next * rsum_use_next, 1);
+        ExpectInt("edge inv next clear of inv prev", d_next_prev > rsum_next_prev * rsum_next_prev, 1);
+    }
+    /* The edge layout is window-normalised: test with the window's aspect, as the game does. */
+    ExpectInt("edge USE hit", (int)C2TouchHitTestDrawn(&layout, layout.powerup_cx, layout.powerup_cy, (int)w, (int)h),
+        (int)kC2_touch_pad_powerup);
+    ExpectInt("edge inv prev hit", (int)C2TouchHitTestDrawn(&layout, layout.inv_prev_cx, layout.inv_prev_cy, (int)w, (int)h),
+        (int)kC2_touch_pad_inv_prev);
+    ExpectInt("edge inv next hit", (int)C2TouchHitTestDrawn(&layout, layout.inv_next_cx, layout.inv_next_cy, (int)w, (int)h),
+        (int)kC2_touch_pad_inv_next);
 }
 
 /* Invariant: menus always take the pointer path; race pads keep exclusive hit regions. */
@@ -618,34 +684,20 @@ static void test_touch_codes_for_pad(void) {
     ExpectInt("accel one code", n, 1);
     ExpectInt("accel -> KEYMAP accel", codes[0], 72);
 
-    n = 8;
-    C2TouchCodesForPad(kC2_touch_pad_brake, mapping, 77, codes, &n);
-    ExpectInt("brake two codes", n, 2);
-    ExpectInt("brake -> dec", codes[0], 73);
-    ExpectInt("brake -> handbrake", codes[1], 106);
-
-    n = 8;
-    C2TouchCodesForPad(kC2_touch_pad_reverse, mapping, 77, codes, &n);
-    ExpectInt("reverse one code", n, 1);
-    ExpectInt("reverse -> DEC only (no handbrake)", codes[0], 73);
-
     /*
-     * Always DEC in every gear: CalcEngineForce remaps DEC→throttle while
-     * gear < 0. ACCEL-while-R (the old #79 path) became DEC-after-swap and
-     * flipped back to forward at low speed (#95).
+     * Brake = keyboard Down: DEC alone. A held HANDBRAKE blocks the engine's
+     * N->R engage (!keys.brake), so the brake pad could never reverse (#95).
      */
     n = 8;
-    C2TouchReverseDriveCodes(-1, mapping, 77, codes, &n);
-    ExpectInt("reverse in R still DEC", n, 1);
-    ExpectInt("reverse in R -> DEC (engine swaps)", codes[0], 73);
+    C2TouchCodesForPad(kC2_touch_pad_brake, mapping, 77, codes, &n);
+    ExpectInt("brake one code", n, 1);
+    ExpectInt("brake -> DEC only (no handbrake)", codes[0], 73);
+
+    /* Handbrake = keyboard Space: HANDBRAKE alone, no DEC. */
     n = 8;
-    C2TouchReverseDriveCodes(0, mapping, 77, codes, &n);
-    ExpectInt("reverse in N uses DEC", n, 1);
-    ExpectInt("reverse in N -> DEC", codes[0], 73);
-    n = 8;
-    C2TouchReverseDriveCodes(1, mapping, 77, codes, &n);
-    ExpectInt("reverse in F uses DEC", n, 1);
-    ExpectInt("reverse in F -> DEC", codes[0], 73);
+    C2TouchCodesForPad(kC2_touch_pad_handbrake, mapping, 77, codes, &n);
+    ExpectInt("handbrake one code", n, 1);
+    ExpectInt("handbrake -> KEYMAP handbrake", codes[0], 106);
 
     n = 8;
     C2TouchCodesForPad(kC2_touch_pad_repair, mapping, 77, codes, &n);
@@ -711,7 +763,7 @@ static void test_touch_race_pads_exclusive(void) {
         kC2_touch_pad_steer,
         kC2_touch_pad_accel,
         kC2_touch_pad_brake,
-        kC2_touch_pad_reverse,
+        kC2_touch_pad_handbrake,
         kC2_touch_pad_camera,
         kC2_touch_pad_pause,
         kC2_touch_pad_repair,
@@ -727,50 +779,34 @@ static void test_touch_race_pads_exclusive(void) {
 }
 
 /*
- * Invariant (#95): reverse owns the right-side pedal while held — accel and
- * brake are cleared so handbrake/DEC cannot cancel R engage or reverse drive.
- * Steer is not part of this helper (multi-touch steering + reverse stays valid).
- * Default reverse/brake discs stay clear; if they did overlap, hit-test prefers R.
+ * Invariant: the default handbrake and brake discs stay clear of each other;
+ * if they did overlap, hit-test prefers the handbrake pad.
  */
-static void test_touch_reverse_drive_exclusive(void) {
-    int accel;
-    int brake;
+static void test_touch_handbrake_brake_discs(void) {
     tC2_touch_layout layout;
     float dx;
     float dy;
     float min_s;
-    float r_rev;
+    float r_hb;
     float r_brake;
     int w = 640;
     int h = 480;
 
-    accel = 1;
-    brake = 1;
-    ExpectInt("reverse clears pedal siblings", C2TouchDrivePadsExclusive(1, &accel, &brake), 1);
-    ExpectInt("accel suppressed under reverse", accel, 0);
-    ExpectInt("brake suppressed under reverse", brake, 0);
-
-    accel = 1;
-    brake = 1;
-    ExpectInt("no reverse leaves pedals", C2TouchDrivePadsExclusive(0, &accel, &brake), 0);
-    ExpectInt("accel kept without reverse", accel, 1);
-    ExpectInt("brake kept without reverse", brake, 1);
-
     C2TouchDefaultLayout(&layout);
     min_s = (float)((w < h) ? w : h);
-    r_rev = layout.reverse_r * min_s;
+    r_hb = layout.handbrake_r * min_s;
     r_brake = layout.brake_r * min_s;
-    dx = (layout.brake_cx - layout.reverse_cx) * (float)w;
-    dy = (layout.brake_cy - layout.reverse_cy) * (float)h;
-    ExpectTrue("reverse/brake rims do not overlap",
-        dx * dx + dy * dy > (r_rev + r_brake) * (r_rev + r_brake));
+    dx = (layout.brake_cx - layout.handbrake_cx) * (float)w;
+    dy = (layout.brake_cy - layout.handbrake_cy) * (float)h;
+    ExpectTrue("handbrake/brake rims do not overlap",
+        dx * dx + dy * dy > (r_hb + r_brake) * (r_hb + r_brake));
 
-    /* Forced overlap: move brake onto reverse; hit-test must still report reverse. */
-    layout.brake_cx = layout.reverse_cx;
-    layout.brake_cy = layout.reverse_cy;
-    ExpectInt("reverse wins brake overlap",
-        (int)C2TouchHitTestDrawn(&layout, layout.reverse_cx, layout.reverse_cy, w, h),
-        (int)kC2_touch_pad_reverse);
+    /* Forced overlap: move brake onto the handbrake; hit-test must still report handbrake. */
+    layout.brake_cx = layout.handbrake_cx;
+    layout.brake_cy = layout.handbrake_cy;
+    ExpectInt("handbrake wins brake overlap",
+        (int)C2TouchHitTestDrawn(&layout, layout.handbrake_cx, layout.handbrake_cy, w, h),
+        (int)kC2_touch_pad_handbrake);
 }
 
 /*
@@ -922,6 +958,27 @@ static void test_render_target_scale(void) {
     ExpectInt("render height empty", C2ParseRenderHeight(""), 0);
     ExpectInt("render height garbage", C2ParseRenderHeight("600p"), 0);
     ExpectInt("render height huge", C2ParseRenderHeight("99999999999"), 0);
+    /* C2_ANISOTROPY: unset/empty takes the default (8x); 0, 1 or junk is the original bilinear sampler (0). */
+    ExpectInt("anisotropy default is 8", C2_ANISOTROPY_DEFAULT, 8);
+    ExpectInt("anisotropy unset is default", C2ParseAnisotropy(NULL, C2_ANISOTROPY_DEFAULT), 8);
+    ExpectInt("anisotropy empty is default", C2ParseAnisotropy("", C2_ANISOTROPY_DEFAULT), 8);
+    ExpectInt("anisotropy 0 is off", C2ParseAnisotropy("0", C2_ANISOTROPY_DEFAULT), 0);
+    ExpectInt("anisotropy 1 is off", C2ParseAnisotropy("1", C2_ANISOTROPY_DEFAULT), 0);
+    ExpectInt("anisotropy garbage is off", C2ParseAnisotropy("8x", C2_ANISOTROPY_DEFAULT), 0);
+    ExpectInt("anisotropy 16 parses", C2ParseAnisotropy("16", C2_ANISOTROPY_DEFAULT), 16);
+    ExpectInt("anisotropy clamps to 16", C2ParseAnisotropy("64", C2_ANISOTROPY_DEFAULT), 16);
+    /* C2_MSAA: unset/empty takes the default (4x); 0, 1 or junk is off; rounded down to 2/4/8. */
+    ExpectInt("msaa default is 4", C2_MSAA_DEFAULT, 4);
+    ExpectInt("msaa unset is default", C2ParseMSAA(NULL, C2_MSAA_DEFAULT), 4);
+    ExpectInt("msaa 0 is off", C2ParseMSAA("0", C2_MSAA_DEFAULT), 0);
+    ExpectInt("msaa 1 is off", C2ParseMSAA("1", C2_MSAA_DEFAULT), 0);
+    ExpectInt("msaa garbage is off", C2ParseMSAA("4x", C2_MSAA_DEFAULT), 0);
+    ExpectInt("msaa 2 parses", C2ParseMSAA("2", C2_MSAA_DEFAULT), 2);
+    ExpectInt("msaa 6 rounds down to 4", C2ParseMSAA("6", C2_MSAA_DEFAULT), 4);
+    ExpectInt("msaa 16 caps at 8", C2ParseMSAA("16", C2_MSAA_DEFAULT), 8);
+    /* C2_MIPMAPS uses the shared on/off parser with default on: only "0" turns it off. */
+    ExpectInt("mipmaps unset is on", C2AndroidWidescreenEnabled(NULL, 1), 1);
+    ExpectInt("mipmaps 0 is off", C2AndroidWidescreenEnabled("0", 1), 0);
 
     ExpectInt("Android auto cap is 600 lines", C2_RENDER_SCALE_AUTO_MAX_HEIGHT, 600);
     C2RenderTargetSize(2400, 1080, NULL, C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
@@ -981,7 +1038,7 @@ static void test_touch_edge_layout(void) {
     pads[0][0] = &e.steer_cx; pads[0][1] = &e.steer_cy; pads[0][2] = &e.steer_r;
     pads[1][0] = &e.accel_cx; pads[1][1] = &e.accel_cy; pads[1][2] = &e.accel_r;
     pads[2][0] = &e.brake_cx; pads[2][1] = &e.brake_cy; pads[2][2] = &e.brake_r;
-    pads[3][0] = &e.reverse_cx; pads[3][1] = &e.reverse_cy; pads[3][2] = &e.reverse_r;
+    pads[3][0] = &e.handbrake_cx; pads[3][1] = &e.handbrake_cy; pads[3][2] = &e.handbrake_r;
     pads[4][0] = &e.camera_cx; pads[4][1] = &e.camera_cy; pads[4][2] = &e.camera_r;
     pads[5][0] = &e.pause_cx; pads[5][1] = &e.pause_cy; pads[5][2] = &e.pause_r;
     pads[6][0] = &e.repair_cx; pads[6][1] = &e.repair_cy; pads[6][2] = &e.repair_r;
@@ -1071,6 +1128,16 @@ static void test_apk_manifest_line_policy(void) {
     ExpectInt("comment skippable", C2ApkManifestLineIsSkippable("# x"), 1);
     ExpectInt("DATA root is path", C2ApkManifestLineIsDataPath("DATA/x"), 1);
     ExpectInt("data lower case reject", C2ApkManifestLineIsDataPath("data/x"), 0);
+
+    /* MUSIC/ tracks are bundled next to DATA/; anything else (including MUSIC without the slash) is refused. */
+    ExpectInt("MUSIC root is music path", C2ApkManifestLineIsMusicPath("MUSIC/Track02.ogg"), 1);
+    ExpectInt("MUSIC is not a DATA path", C2ApkManifestLineIsDataPath("MUSIC/Track02.ogg"), 0);
+    ExpectInt("MUSIC bundled", C2ApkManifestLineIsBundledPath("MUSIC/Track02.ogg"), 1);
+    ExpectInt("DATA bundled", C2ApkManifestLineIsBundledPath("DATA/GENERAL.TXT"), 1);
+    ExpectInt("bare MUSIC not bundled", C2ApkManifestLineIsBundledPath("MUSIC"), 0);
+    ExpectInt("music lower case reject", C2ApkManifestLineIsMusicPath("music/Track02.ogg"), 0);
+    ExpectInt("other root not bundled", C2ApkManifestLineIsBundledPath("ACTORS/x"), 0);
+    ExpectInt("null music reject", C2ApkManifestLineIsMusicPath(NULL), 0);
 }
 
 /* Invariant: Tab's ToggleMap2 flips gMap_view between race (1) and full-screen
@@ -1126,11 +1193,12 @@ static const tC2_test g_tests[] = {
     C2_TEST(testdrive_steering_helpers),
     C2_TEST(tracer_pid_in_status),
     C2_TEST(touch_layout_hit_regions),
+    C2_TEST(touch_powerup_pads),
     C2_TEST(touch_menu_pointer_policy),
     C2_TEST(touch_codes_for_pad),
     C2_TEST(touch_pad_edges_and_priority),
     C2_TEST(touch_race_pads_exclusive),
-    C2_TEST(touch_reverse_drive_exclusive),
+    C2_TEST(touch_handbrake_brake_discs),
     C2_TEST(touch_widescreen_hitbox_mapping),
     C2_TEST(touch_codes_reject_invalid),
     C2_TEST(android_launch_window_policy),

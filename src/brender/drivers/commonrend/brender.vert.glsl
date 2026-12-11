@@ -81,6 +81,7 @@ layout(std140) uniform br_model_state
     bool disable_colour_key;
     bool disable_texture;
     bool fog_enabled;
+    float depth_bias; /* BrSetScreenZOffset in GL NDC z units per w, see modelrender.c */
     vec4 fog_colour;
     float fog_min;
     float fog_max;
@@ -386,6 +387,8 @@ void main()
 #endif
 
 ##ifdef SDL3GPU
+    // Screen Z offset (skid marks, shadows): pull coplanar decals off the road.
+    pos.z += depth_bias * pos.w;
     // SDL3 GPU NDC has Z in [0, 1] (near=0) like D3D/Vulkan, but BRender's
     // projection is GL-style (NDC z [-1,1]). Replicate the GL depthRange remap:
     pos.z = (pos.z + pos.w) * 0.5;

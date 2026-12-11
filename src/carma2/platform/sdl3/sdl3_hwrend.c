@@ -201,20 +201,15 @@ static void C2_HOOK_CDECL renderer_get_viewport(int* x, int* y, float* width_mul
     }
 }
 
-/* C2_WIDESCREEN=1 lets the main forward 3D view fill a window wider than 4:3 (Hor+: same vertical field
- * of view, more to the sides). Desktop defaults off so the game looks as it always has. Android defaults
- * on so race/gameplay fills the native landscape aspect; frontend menus still use the 4:3 UI rect
- * (C2GLUIRect / C2AndroidMenuOutputRect) and are never stretched. Explicit C2_WIDESCREEN=0/1 wins. */
+/* C2_WIDESCREEN lets the main forward 3D view fill a window wider than 4:3 (Hor+: same vertical field
+ * of view, more to the sides), so the race view follows any window or fullscreen aspect. On by default
+ * on every platform; C2_WIDESCREEN=0 restores the original 4:3 pillarbox. Frontend menus and the HUD
+ * still use the 4:3 UI rect (C2GLUIRect / C2AndroidMenuOutputRect) and are never stretched. */
 static int widescreen_enabled(void) {
     static int enabled = -1;
 
     if (enabled < 0) {
-        const char* e = SDL_getenv("C2_WIDESCREEN");
-#if defined(SDL_PLATFORM_ANDROID)
-        enabled = C2AndroidWidescreenEnabled(e, 1);
-#else
-        enabled = e != NULL && SDL_atoi(e) > 0;
-#endif
+        enabled = C2AndroidWidescreenEnabled(SDL_getenv("C2_WIDESCREEN"), 1);
         SDL_Log("carpocalypse2: widescreen world view %s (C2_WIDESCREEN)", enabled ? "on" : "off");
     }
     return enabled;
@@ -433,6 +428,24 @@ static br_error open_sdl3gpu_screen(br_pixelmap** screen) {
     br_error r;
 
     BrDevAddStatic(NULL, BrDrv1SDL3GPURENDBegin, NULL);
+    {
+        /* C2_ANISOTROPY=2..16 sharpens textures seen at grazing angles (default 8x); 0 = original bilinear. */
+        int aniso = C2ParseAnisotropy(SDL_getenv("C2_ANISOTROPY"), C2_ANISOTROPY_DEFAULT);
+        SDL3GPUREND_SetAnisotropy(aniso);
+        SDL_Log("sdl3gpurend: texture anisotropy %dx (C2_ANISOTROPY)", aniso);
+    }
+    {
+        /* C2_MSAA=2/4/8 smooths jagged polygon edges (default 4x); 0 = original aliased edges. */
+        int msaa = C2ParseMSAA(SDL_getenv("C2_MSAA"), C2_MSAA_DEFAULT);
+        SDL3GPUREND_SetMSAA(msaa);
+        SDL_Log("sdl3gpurend: requested MSAA %dx (C2_MSAA)", msaa);
+    }
+    {
+        /* Colour-key-aware mip chains, on by default; C2_MIPMAPS=0 keeps the original single level. */
+        int mips = C2AndroidWidescreenEnabled(SDL_getenv("C2_MIPMAPS"), 1);
+        SDL3GPUREND_SetMipmaps(mips);
+        SDL_Log("sdl3gpurend: texture mipmaps %s (C2_MIPMAPS)", mips ? "on" : "off");
+    }
     r = BrDevBeginVar(screen, "sdl3gpurend",
         BRT_WIDTH_I32, 640,
         BRT_HEIGHT_I32, 480,

@@ -46,6 +46,7 @@
  */
 
 #include "carpocalypse2_macros.h"
+#include "controls.h"
 #include "drmem.h"
 #include "globvars.h"
 #include "globvrpb.h"
@@ -1582,6 +1583,73 @@ static void test_add_repulse_link_stores_victim_pointer(void) {
     free(cars);
 }
 
+/* MungeRepulseRays (0x004db8e0) winds each live link's strip into a spring along the ray: ring j sits at
+ * origin + (j + 1) * delta / (rings - 1), offset by field_0x18 (first half of the vertices) or field_0x1c
+ * (second half) along spoke j % 5, the five spokes being the ray's horizontal normal rotated by k * 72
+ * degrees about the ray. Regression: the port indexed the spokes with the link number and multiplied a
+ * 16-bit br_angle by 0x10000 (always 0), so the spokes were stale or zero and the spring collapsed into
+ * flat shards; slot 5 also wrote past the five-entry spoke arrays. */
+static void test_munge_repulse_rays_spring(void) {
+    br_vector3 origin = { { 0.f, 0.f, 0.f } };
+    br_vector3 victim_pos = { { 9.f, 0.f, 0.f } };
+    br_actor* saved_non_track = gNon_track_actor;
+    br_actor* non_track = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    br_model* model = BrModelAllocate(NULL, 20, 18);
+    tRepulse_link* link = &gRepulse_links[5];
+    int j;
+
+    gNon_track_actor = non_track;
+    memset(gRepulse_links, 0, sizeof(gRepulse_links));
+    /* Same strip topology as InitRepulseEffects: outer/inner ring halves joined by triangles. */
+    model->flags |= BR_MODF_UPDATEABLE;
+    for (j = 0; j < 9; j++) {
+        model->faces[j].vertices[0] = j;
+        model->faces[j].vertices[1] = j + 1;
+        model->faces[j].vertices[2] = j + 11;
+        model->faces[j + 9].vertices[0] = j + 10;
+        model->faces[j + 9].vertices[1] = j + 11;
+        model->faces[j + 9].vertices[2] = j;
+    }
+    BrModelAdd(model);
+    link->actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+    link->actor->model = model;
+    link->time = 1000;
+    link->pos_origin = &origin;
+    link->pos_victim = &victim_pos;
+    link->field_0x10 = 100; /* already at the 100% blend this age asks for: no material update */
+    link->field_0x18 = .25f;
+    link->field_0x1c = .5f;
+
+    MungeRepulseRays(1100);
+
+    /* delta = (9,0,0) over 9 steps; the first spoke is delta x y_unit = +z. */
+    for (j = 0; j < 10; j++) {
+        const br_vector3* in = &model->vertices[j].p;
+        const br_vector3* out = &model->vertices[j + 10].p;
+        double angle = (double)(j % 5) * 2. * 3.14159265358979 / 5.;
+
+        ExpectNear("ring advances one step along the ray", in->v[0], j + 1., 1e-5);
+        ExpectNear("inner ring x", out->v[0], j + 1., 1e-5);
+        ExpectNear("inner radius", sqrt(in->v[1] * in->v[1] + in->v[2] * in->v[2]), .25, 1e-5);
+        ExpectNear("outer radius", sqrt(out->v[1] * out->v[1] + out->v[2] * out->v[2]), .5, 1e-5);
+        /* The spoke angle from +z is k * 72 degrees (sign follows BrMatrix34Rotate, so compare cosines). */
+        ExpectNear("spoke k * 72 degrees from the first", in->v[2] / .25, cos(angle), 1e-3);
+        ExpectNear("inner and outer share the spoke", out->v[2] / .5, in->v[2] / .25, 1e-5);
+    }
+    ExpectTrue("spokes 1 and 4 are mirror images, not equal",
+        fabs(model->vertices[1].p.v[1] + model->vertices[4].p.v[1]) < 1e-5 && fabs(model->vertices[1].p.v[1]) > .1);
+    ExpectTrue("ray actor added to the scene", link->actor->parent == non_track);
+
+    BrActorRemove(link->actor);
+    link->actor->model = NULL;
+    BrActorFree(link->actor);
+    BrModelRemove(model);
+    BrModelFree(model);
+    memset(gRepulse_links, 0, sizeof(gRepulse_links));
+    gNon_track_actor = saved_non_track;
+    BrActorFree(non_track);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(asm_may_queue_powerup_respawn),
     C2_TEST(asm_remove_repulse_links_for_car),
@@ -1611,6 +1679,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(dispose_flame),
     C2_TEST(add_repulse_link_stores_victim_pointer),
     C2_TEST(restore_car_pixelmaps),
+    C2_TEST(munge_repulse_rays_spring),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

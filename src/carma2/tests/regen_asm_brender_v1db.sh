@@ -24,7 +24,7 @@ fi
 set -f
 # shellcheck disable=SC2086
 "$PYTHON" ../../../.agents/skills/carpocalypse2-port-verification/scripts/asm_extract.py \
-    v1db/actsupt.c,v1db/custsupt.c,v1db/modrend.c,v1db/modsupt.c,v1db/otable.c,v1db/prepmap.c,v1db/prepmatl.c,v1db/prepmesh.c,v1db/regsupt.c,v1db/render.c,pixelmap/genclip.c,pixelmap/pmmemops.c,fw/assocarr.c,fw/brlists.c,fw/bswap.c,fw/register.c,fw/resource.c \
+    v1db/actsupt.c,v1db/custsupt.c,v1db/modrend.c,v1db/modsupt.c,v1db/otable.c,v1db/prepmap.c,v1db/prepmatl.c,v1db/prepmesh.c,v1db/regsupt.c,v1db/render.c,pixelmap/genclip.c,pixelmap/pmmem.c,pixelmap/pmmemops.c,fw/assocarr.c,fw/brlists.c,fw/bswap.c,fw/register.c,fw/resource.c \
     BrActorSearchMany Matrix4PerspectiveNew CameraToScreenMatrix4 ActorToBounds \
     BrOriginToScreenXYZO BrPointToScreenXYZO BrPointToScreenXYZOMany BrZsScreenZToDepth BrScreenZToCamera BrScreenXYZToCamera \
     makeMeshFromBounds \
@@ -35,7 +35,7 @@ set -f
     Smoothing SmoothingCreased CopyVertex CopyFace IsMaterialTransparent RegenerateFaceNormals RegenerateVertexNormals BrModelUpdate \
     BrModelAddMany BrModelRemoveMany \
     BrDbModelRender sceneRenderAdd \
-    PixelmapLineClip \
+    PixelmapLineClip _M_br_device_pixelmap_mem_line \
     pm_mem_copy_bits pm_mem_set_colour pm_mem_read_colour \
     BrAssociativeArraySetEntry BrAssociativeArrayRemoveEntry \
     BrInsert BrSimpleAddHead BrSimpleInsert \
@@ -104,6 +104,9 @@ src = src.replace("\r\n__declspec(naked) void ASM_BrActorSearchMany", "\r\n" + e
 # v1db is data that the asm also takes the `offset` of, so the extractor declares it as a function; VS
 # 2019 / 2022 x86 then crashes (C1001) on `mov cx, word ptr [v1db+0x94]`.
 src = src.replace("void v1db(void);", "extern char v1db[];")
+# _M_br_device_pixelmap_mem_line reads pmTypeInfo (the pixel-type table) as data, which the extractor
+# does not declare; it is the C table, so the asm and C sides read the same pixel sizes.
+src = src.replace("extern char v1db[];", "extern char v1db[];\r\nextern char pmTypeInfo[];", 1)
 
 # Keep the jump-table relocator's name unique across suites.
 src = src.replace("ASM_RelocateJumpTables", "ASM_BrV1dbRelocateJumpTables")

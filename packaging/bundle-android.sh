@@ -261,6 +261,7 @@ elif [[ -f "$BUILD_DIR/CMakeCache.txt" ]]; then
         case "$(uname -s)" in
             Linux)  HOST_TAG="linux-x86_64" ;;
             Darwin) HOST_TAG="darwin-x86_64" ;;
+            MINGW*|MSYS*|CYGWIN*) HOST_TAG="windows-x86_64" ;;  # Git Bash on Windows
             *)      HOST_TAG="" ;;
         esac
         if [[ -n "$NDK_TARGET" && -n "$HOST_TAG" ]]; then
@@ -275,7 +276,8 @@ fi
 
 # An APK missing a library the native code links against installs cleanly and
 # then dies at load time, which is a worse failure than not building at all.
-if grep -aq 'libc++_shared\.so' "$LIB_PATH" 2>/dev/null \
+# libSDL3.so is checked too: a C-only game library has no DT_NEEDED on it, but SDL3 does.
+if grep -aq 'libc++_shared\.so' "$LIB_PATH" "$SDL3_LIB" 2>/dev/null \
    && [[ ! -f "$STAGING/lib/$ARCH/libc++_shared.so" ]]; then
     echo "bundle-android: $LIB_PATH links against libc++_shared.so, which could" >&2
     echo "  not be located from the build directory. Pass it explicitly with" >&2

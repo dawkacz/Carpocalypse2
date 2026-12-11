@@ -55,6 +55,7 @@
 
 #include <brender/brender.h>
 
+#include <limits.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -1141,6 +1142,59 @@ static void test_asm_timers_end_frame(void) {
 
 /* GetOpponentStatus: wasted / on the grid / stunned / confused take priority, then the objective decides.
  * The original's jump table maps get_near_player (4) to "trying to get to you" and frozen (7) to "frozen". */
+/* Draws one line on a cleared 16x16 RGB565 pixelmap and checks it: both endpoints lit, exactly
+ * max(|dx|, |dy|) + 1 pixels lit, and every lit pixel within one pixel of the ideal line. */
+static void check_pixelmap_line(br_pixelmap* pm, int x1, int y1, int x2, int y2) {
+    int x;
+    int y;
+    int lit = 0;
+    int far_off = 0;
+    int dx = x2 - x1;
+    int dy = y2 - y1;
+    int expected = (abs(dx) > abs(dy) ? abs(dx) : abs(dy)) + 1;
+    const br_uint_16* row;
+
+    BrPixelmapFill(pm, 0);
+    BrPixelmapLine(pm, x1, y1, x2, y2, 0xffff);
+    for (y = 0; y < pm->height; y++) {
+        row = (const br_uint_16*)((const br_uint_8*)pm->pixels + y * pm->row_bytes);
+        for (x = 0; x < pm->width; x++) {
+            if (row[x] != 0) {
+                /* Distance from the ideal line, scaled by its length: |cross| / len <= 1. */
+                long cross = (long)dx * (y - y1) - (long)dy * (x - x1);
+
+                lit++;
+                if ((double)cross * cross > (double)(dx * dx + dy * dy)) {
+                    far_off++;
+                }
+            }
+        }
+    }
+    row = (const br_uint_16*)((const br_uint_8*)pm->pixels + y1 * pm->row_bytes);
+    ExpectTrue("line start lit", row[x1] != 0);
+    row = (const br_uint_16*)((const br_uint_8*)pm->pixels + y2 * pm->row_bytes);
+    ExpectTrue("line end lit", row[x2] != 0);
+    ExpectInt("line pixel count", lit, expected);
+    ExpectInt("pixels off the line", far_off, 0);
+}
+
+static void test_portable_pixelmap_line_any_angle(void) {
+    /* Invariant: BrPixelmapLine on a memory pixelmap draws lines at any angle, in either direction.
+     * Regression: the C line drawer kept dy positive, so the y step never fired and every line came out
+     * horizontal (the minimap's opponent and checkpoint direction lines never pointed anywhere). */
+    br_pixelmap* pm = BrPixelmapAllocate(BR_PMT_RGB_565, 16, 16, NULL, 0);
+
+    check_pixelmap_line(pm, 0, 0, 15, 15);  /* diagonal */
+    check_pixelmap_line(pm, 15, 15, 0, 0);  /* diagonal, reversed */
+    check_pixelmap_line(pm, 1, 2, 14, 6);   /* shallow */
+    check_pixelmap_line(pm, 3, 14, 6, 1);   /* steep, upwards */
+    check_pixelmap_line(pm, 12, 3, 2, 9);   /* shallow, leftwards and down */
+    check_pixelmap_line(pm, 4, 5, 11, 5);   /* horizontal */
+    check_pixelmap_line(pm, 7, 13, 7, 2);   /* vertical */
+    check_pixelmap_line(pm, 8, 8, 8, 8);    /* single point */
+    BrPixelmapFree(pm);
+}
+
 static void test_portable_opponent_status(void) {
     static const struct {
         tOpponent_objective_type objective;
@@ -1482,6 +1536,18 @@ static void test_portable_text_clever_width(void) {
     ExpectInt("font switch", DRTextCleverWidth(&gFonts[0], text), 5 + 1 + 7);
 }
 
+/* Clever-text font switches are bytes >= 0x80 that the game tests as `c < 0` on plain char
+ * (DRPixelmapCleverText). That only works where char is signed, as on the original's x86; ARM builds
+ * get -fsigned-char from CMake. Regression: on Android every HUD string was drawn in its first (blue)
+ * font, so the orange numbers (credits, kills) turned blue. */
+static void test_portable_plain_char_is_signed(void) {
+    char switch_byte = (char)0x81;
+
+    ExpectInt("CHAR_MIN is negative", CHAR_MIN < 0, 1);
+    ExpectInt("font switch byte reads as negative", switch_byte < 0, 1);
+    ExpectInt("it selects gFonts[127]", -switch_byte, 127);
+}
+
 /* CalcGrafDataIndex picks the first graf data entry with the current screen size. */
 static void test_portable_calc_graf_data_index(void) {
     tGraf_data backup[2];
@@ -1811,6 +1877,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(asm_rotated_feathered_copy),
     C2_TEST(asm_timers_start_frame),
     C2_TEST(asm_timers_end_frame),
+    C2_TEST(portable_pixelmap_line_any_angle),
     C2_TEST(portable_opponent_status),
     C2_TEST(portable_cockpit_hands_index),
     C2_TEST(portable_rotated_copy_precision),
@@ -1818,6 +1885,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_timers_start_frame_index_alias),
     C2_TEST(portable_new_text_headup_no_slot),
     C2_TEST(portable_text_clever_width),
+    C2_TEST(portable_plain_char_is_signed),
     C2_TEST(portable_calc_graf_data_index),
     C2_TEST(portable_rectangle_masked_copy),
     C2_TEST(portable_pixel_doubler),
