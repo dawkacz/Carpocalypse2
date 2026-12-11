@@ -528,27 +528,27 @@ void C2_HOOK_FASTCALL FUN_004c89f0(uintptr_t pOwner) {
 // FUNCTION: CARMA2_HW 0x004ead00
 void C2_NAKED C2_HOOK_FASTCALL Explode(tExplosion_animation* pExplosion_animation, br_actor* pActor, br_bounds3* pBounds, br_vector3* pPos) {
 #ifndef CARPOCALYPSE2_MATCHING
+    /* Spawns the sprites of every group of pExplosion_animation around pActor. Each sprite is offset, in pActor's
+     * model space, by a random magnitude in [min_factor * bounds.max, max_factor * bounds.max] per axis with a
+     * random sign, plus pPos (optional) and the group offset. A sprite takes the first never-used slot
+     * (start == 0), otherwise the next finished slot after gNext_explosion_slot; with none free it is dropped. */
     int i;
     int j;
     int k;
     int count;
     tU32 now;
     tExplosion_animation_group* group;
-    float sx;
-    float sy;
-    float sz;
-    float rx;
-    float ry;
-    float rz;
+    float min_x, max_x;
+    float min_y, max_y;
+    float min_z, max_z;
     float px;
     float py;
     float pz;
     float scaling;
     int frametime;
-    int start_delay;
+    tU32 start;
     int angle;
     tExplosion* slot;
-    int slot_idx;
     int slot_index;
 
     now = GetTotalTime();
@@ -557,34 +557,26 @@ void C2_NAKED C2_HOOK_FASTCALL Explode(tExplosion_animation* pExplosion_animatio
     }
     for (i = 0; i < pExplosion_animation->count_groups; i++) {
         group = &pExplosion_animation->groups[i];
-        count = IRandomBetween(group->min_count, group->max_count);
-        sx = FRandomBetween(group->min_xyz_factor.v[0] * pBounds->min.v[0], group->max_xyz_factor.v[0] * pBounds->max.v[0]);
-        sy = FRandomBetween(group->min_xyz_factor.v[1] * pBounds->min.v[1], group->max_xyz_factor.v[1] * pBounds->max.v[1]);
-        sz = FRandomBetween(group->min_xyz_factor.v[2] * pBounds->min.v[2], group->max_xyz_factor.v[2] * pBounds->max.v[2]);
-        if (count <= 0) {
-            continue;
-        }
+        count = IRandomBetween((tS16)group->min_count, (tS16)group->max_count);
+        /* Both ends scale bounds.max (0x004ead41: [esi+0xc/0x10/0x14]), never bounds.min. */
+        min_x = group->min_xyz_factor.v[0] * pBounds->max.v[0];
+        max_x = group->max_xyz_factor.v[0] * pBounds->max.v[0];
+        min_y = group->min_xyz_factor.v[1] * pBounds->max.v[1];
+        max_y = group->max_xyz_factor.v[1] * pBounds->max.v[1];
+        min_z = group->min_xyz_factor.v[2] * pBounds->max.v[2];
+        max_z = group->max_xyz_factor.v[2] * pBounds->max.v[2];
         for (j = 0; j < count; j++) {
-            rx = FRandomBetween(sx, sx);
-            if (!PercentageChance(50)) {
-                rx = -rx;
-            }
-            ry = FRandomBetween(sy, sy);
-            if (!PercentageChance(50)) {
-                ry = -ry;
-            }
-            rz = FRandomBetween(sz, sz);
-            if (!PercentageChance(50)) {
-                rz = -rz;
-            }
+            /* Each sprite draws its own offset, so a group spreads out instead of stacking on one point. */
+            px = FRandomBetween(min_x, max_x);
+            px *= PercentageChance(50) ? 1.f : -1.f;
+            py = FRandomBetween(min_y, max_y);
+            py *= PercentageChance(50) ? 1.f : -1.f;
+            pz = FRandomBetween(min_z, max_z);
+            pz *= PercentageChance(50) ? 1.f : -1.f;
             if (pPos != NULL) {
-                px = rx + pPos->v[0];
-                py = ry + pPos->v[1];
-                pz = rz + pPos->v[2];
-            } else {
-                px = rx;
-                py = ry;
-                pz = rz;
+                px += pPos->v[0];
+                py += pPos->v[1];
+                pz += pPos->v[2];
             }
             px += group->offset.v[0];
             py += group->offset.v[1];
@@ -595,48 +587,51 @@ void C2_NAKED C2_HOOK_FASTCALL Explode(tExplosion_animation* pExplosion_animatio
                 angle = 0;
             }
             scaling = FRandomBetween(group->min_scaling_factor, group->max_scaling_factor);
-            frametime = IRandomBetween(group->min_frametime_ms, group->max_frametime_ms);
-            start_delay = IRandomBetween(group->min_start_delay_ms, group->max_start_delay_ms);
+            frametime = IRandomBetween((tS16)group->min_frametime_ms, (tS16)group->max_frametime_ms);
+            start = now + IRandomBetween((tS16)group->min_start_delay_ms, (tS16)group->max_start_delay_ms);
             slot = NULL;
             for (k = 0; k < (int)CARPOCALYPSE2_ASIZE(gExplosions); k++) {
                 if (gExplosions[k].start == 0) {
                     slot = &gExplosions[k];
                     slot_index = k;
-                    slot_idx = 1;
                     break;
                 }
             }
             if (slot == NULL) {
-                for (k = 0; k < (int)CARPOCALYPSE2_ASIZE(gExplosions); k++) {
-                    gNext_explosion_slot++;
-                    if (gNext_explosion_slot >= (int)CARPOCALYPSE2_ASIZE(gExplosions)) {
-                        gNext_explosion_slot = 0;
+                /* Only ResetExplosions zeroes start, so after 50 sprites in a race every slot is reused from here:
+                 * scan once round from gNext_explosion_slot + 1 for a FINISHED slot (0x004eaf4e). */
+                k = gNext_explosion_slot;
+                do {
+                    k++;
+                    if (k >= (int)CARPOCALYPSE2_ASIZE(gExplosions)) {
+                        k = 0;
                     }
-                    slot = &gExplosions[gNext_explosion_slot];
-                    if (slot->finished == 0) {
-                        slot_index = gNext_explosion_slot;
+                    if (gExplosions[k].finished != 0) {
+                        gNext_explosion_slot = k;
+                        slot = &gExplosions[k];
+                        slot_index = k;
                         break;
                     }
-                }
-                if (k >= (int)CARPOCALYPSE2_ASIZE(gExplosions)) {
-                    continue;
+                } while (k != gNext_explosion_slot);
+                if (slot == NULL) {
+                    return;
                 }
             }
-            slot->start = now + start_delay;
+            slot->start = start;
             slot->period = frametime;
-            slot->count_frames = group->count_frames;
-            slot->finished = 0;
+            slot->count_frames = (tU8)group->count_frames;
+            slot->field_0x14 = (float)(scaling * gDouble_0058aeb8);
             slot->collision_actor = pActor;
-            slot->field_0x14 = scaling * (1.0 / WORLD_SCALE);
+            slot->finished = 0;
             slot->field_0x8 = 0xff;
-            slot->angle = angle;
+            for (k = 0; k < group->count_frames; k++) {
+                slot->frames[k].opacity = group->frames[k].opacity;
+                slot->frames[k].map = group->frames[k].map;
+            }
             slot->field_0x1c.v[0] = px;
             slot->field_0x1c.v[1] = py;
             slot->field_0x1c.v[2] = pz;
-            for (k = 0; k < group->count_frames; k++) {
-                slot->frames[k].map = group->frames[k].map;
-                slot->frames[k].opacity = group->frames[k].opacity;
-            }
+            slot->angle = (br_angle)angle;
             PipeSingleExplosion(slot_index, slot);
         }
     }

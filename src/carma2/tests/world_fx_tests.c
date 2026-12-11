@@ -878,6 +878,73 @@ static void test_reset_explosions(void) {
     }
 }
 
+extern int gNext_explosion_slot;
+
+/* Invariant: Explode (0x004ead00) reuses FINISHED slots once all 50 have been used (only ResetExplosions zeroes
+ * start), scanning from gNext_explosion_slot + 1; with every slot still playing the sprite is dropped. Each sprite
+ * is offset by [min, max] factor * bounds.max (bounds.min is ignored) with a random sign. The old port took an
+ * unfinished slot instead, so after 50 sprites per race no explosion (barrels, pickups, wrecks) appeared again. */
+static void test_explode_reuses_finished_slots(void) {
+    tExplosion_animation_frame frame;
+    tExplosion_animation_group group;
+    tExplosion_animation animation;
+    br_bounds3 bounds;
+    br_actor actor;
+    int i;
+
+    memset(&group, 0, sizeof(group));
+    memset(&actor, 0, sizeof(actor));
+    frame.opacity = 100.f;
+    frame.map = (br_pixelmap*)&frame;
+    group.min_count = group.max_count = 1;
+    group.count_frames = 1;
+    group.min_frametime_ms = group.max_frametime_ms = 40;
+    group.min_scaling_factor = group.max_scaling_factor = 1.f;
+    BrVector3Set(&group.min_xyz_factor, .5f, .5f, .5f);
+    BrVector3Set(&group.max_xyz_factor, .5f, .5f, .5f);
+    group.frames = &frame;
+    animation.count_groups = 1;
+    animation.groups = &group;
+    BrVector3Set(&bounds.min, -100.f, -100.f, -100.f);
+    BrVector3Set(&bounds.max, 2.f, 4.f, 6.f);
+    SetTotalTime(1000);
+
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gExplosions); i++) {
+        gExplosions[i].start = 1;
+        gExplosions[i].finished = 0;
+    }
+    gExplosions[3].finished = 1;
+    gExplosions[9].finished = 1;
+    gNext_explosion_slot = 3;
+    Explode(&animation, &actor, &bounds, NULL);
+    ExpectInt("next finished slot after the cursor", gNext_explosion_slot, 9);
+    ExpectInt("slot 9 restarted", (int)gExplosions[9].start, 1000);
+    ExpectInt("slot 9 playing", gExplosions[9].finished, 0);
+    ExpectInt("slot 3 untouched", (int)gExplosions[3].start, 1);
+    ExpectInt("frame copied", gExplosions[9].frames[0].map == frame.map, 1);
+    ExpectInt("actor stored", gExplosions[9].collision_actor == &actor, 1);
+    ExpectNear("x offset from bounds.max", fabs(gExplosions[9].field_0x1c.v[0]), 1.0, 1e-6);
+    ExpectNear("y offset from bounds.max", fabs(gExplosions[9].field_0x1c.v[1]), 2.0, 1e-6);
+    ExpectNear("z offset from bounds.max", fabs(gExplosions[9].field_0x1c.v[2]), 3.0, 1e-6);
+
+    /* Wraps past slot 49 back to slot 3. */
+    Explode(&animation, &actor, &bounds, NULL);
+    ExpectInt("wrapped to slot 3", gNext_explosion_slot, 3);
+    ExpectInt("slot 3 restarted", (int)gExplosions[3].start, 1000);
+
+    /* Every slot playing: nothing is overwritten and the cursor stays. */
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gExplosions); i++) {
+        gExplosions[i].start = 1;
+        gExplosions[i].finished = 0;
+    }
+    Explode(&animation, &actor, &bounds, NULL);
+    ExpectInt("no slot: cursor kept", gNext_explosion_slot, 3);
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gExplosions); i++) {
+        ExpectInt("no slot: start kept", (int)gExplosions[i].start, 1);
+    }
+    ResetExplosions();
+}
+
 /* Invariant: StretchMark (0x004ea2c0) lays a skid quad along from->to: X axis = the segment, Y axis = the surface
  * normal, Z axis = segment x normal scaled to the texture step, position = the midpoint, and the U coordinates run
  * from start/step to (start + length)/step. A segment shorter than 0.001 collapses the quad to a 0.001 speck. */
@@ -1451,6 +1518,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(do_wobble_camera),
     C2_TEST(munge_sky_vs),
     C2_TEST(reset_explosions),
+    C2_TEST(explode_reuses_finished_slots),
     C2_TEST(stretch_mark),
     C2_TEST(smoothificate_materials),
     C2_TEST(queue_wasted_message),
