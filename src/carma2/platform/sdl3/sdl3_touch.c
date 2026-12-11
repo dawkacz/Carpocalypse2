@@ -39,6 +39,7 @@
 typedef struct tC2_touch_finger {
     SDL_FingerID id;
     tC2_touch_pad pad;
+    tC2_touch_pad slide_pad; /* extra pad pressed with pad: USE while a gas finger is over it (C2TouchSlidePad) */
     float x; /* UI-normalised (race) or window-normalised (menu pointer) */
     float y;
     float start_y;
@@ -140,6 +141,7 @@ static tC2_touch_finger* touch_find_finger(SDL_FingerID id, int create) {
     gTouch_fingers[free_slot].id = id;
     gTouch_fingers[free_slot].active = 1;
     gTouch_fingers[free_slot].pad = kC2_touch_pad_none;
+    gTouch_fingers[free_slot].slide_pad = kC2_touch_pad_none;
     gTouch_fingers[free_slot].x = 0.f;
     gTouch_fingers[free_slot].y = 0.f;
     gTouch_fingers[free_slot].start_y = 0.f;
@@ -155,6 +157,7 @@ static void touch_release_finger(tC2_touch_finger* finger) {
     }
     finger->active = 0;
     finger->pad = kC2_touch_pad_none;
+    finger->slide_pad = kC2_touch_pad_none;
 }
 
 /* Map a window-normalised finger into the active layout's space (hit / draw space): the whole window in
@@ -186,6 +189,44 @@ static void touch_finger_to_ui(float nx, float ny, float* out_ux, float* out_uy)
     }
     if (out_uy != NULL) {
         *out_uy = uy;
+    }
+}
+
+/* Set the state flag of one button pad (not the stick, which needs the finger position). */
+static void touch_press_button(tC2_touch_pad pad) {
+    switch (pad) {
+    case kC2_touch_pad_accel:
+        gTouch_accel = 1;
+        break;
+    case kC2_touch_pad_brake:
+        gTouch_brake = 1;
+        break;
+    case kC2_touch_pad_handbrake:
+        gTouch_handbrake = 1;
+        break;
+    case kC2_touch_pad_camera:
+        gTouch_camera = 1;
+        break;
+    case kC2_touch_pad_pause:
+        gTouch_pause = 1;
+        break;
+    case kC2_touch_pad_repair:
+        gTouch_repair = 1;
+        break;
+    case kC2_touch_pad_reset:
+        gTouch_reset = 1;
+        break;
+    case kC2_touch_pad_powerup:
+        gTouch_powerup = 1;
+        break;
+    case kC2_touch_pad_inv_prev:
+        gTouch_inv_prev = 1;
+        break;
+    case kC2_touch_pad_inv_next:
+        gTouch_inv_next = 1;
+        break;
+    default:
+        break;
     }
 }
 
@@ -231,37 +272,9 @@ static void touch_recompute_state(void) {
             }
             break;
         }
-        case kC2_touch_pad_accel:
-            gTouch_accel = 1;
-            break;
-        case kC2_touch_pad_brake:
-            gTouch_brake = 1;
-            break;
-        case kC2_touch_pad_handbrake:
-            gTouch_handbrake = 1;
-            break;
-        case kC2_touch_pad_camera:
-            gTouch_camera = 1;
-            break;
-        case kC2_touch_pad_pause:
-            gTouch_pause = 1;
-            break;
-        case kC2_touch_pad_repair:
-            gTouch_repair = 1;
-            break;
-        case kC2_touch_pad_reset:
-            gTouch_reset = 1;
-            break;
-        case kC2_touch_pad_powerup:
-            gTouch_powerup = 1;
-            break;
-        case kC2_touch_pad_inv_prev:
-            gTouch_inv_prev = 1;
-            break;
-        case kC2_touch_pad_inv_next:
-            gTouch_inv_next = 1;
-            break;
         default:
+            touch_press_button(f->pad);
+            touch_press_button(f->slide_pad);
             break;
         }
     }
@@ -345,6 +358,7 @@ int SDL3TouchHandleEvent(const SDL_Event* event) {
             return 0;
         }
         finger->pad = pad;
+        finger->slide_pad = kC2_touch_pad_none;
         finger->x = ux;
         finger->y = uy;
         finger->start_y = uy;
@@ -364,9 +378,17 @@ int SDL3TouchHandleEvent(const SDL_Event* event) {
             return 1;
         }
         touch_finger_to_ui(event->tfinger.x, event->tfinger.y, &finger->x, &finger->y);
-        /* Stick tracks the finger; buttons stay latched to their original pad. */
+        /* Stick tracks the finger. Buttons stay latched to their original pad; a gas finger also
+         * presses USE while over the powerup pad (C2TouchSlidePad). */
         if (finger->pad == kC2_touch_pad_steer) {
             touch_recompute_state();
+        } else {
+            tC2_touch_pad slide = C2TouchSlidePad(finger->pad,
+                C2TouchHitTestDrawn(gTouch_active_layout, finger->x, finger->y, gTouch_ui_w, gTouch_ui_h));
+            if (slide != finger->slide_pad) {
+                finger->slide_pad = slide;
+                touch_recompute_state();
+            }
         }
         return 1;
 
