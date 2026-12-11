@@ -243,10 +243,16 @@ void StoredSDL3GPURENDRenderGroup(br_geometry_stored* self, br_renderer* rendere
          * their immediate order. */
         /* Fire lighting (C2_FIRE_LIGHT): the game's fire point lights also light unlit main-view surfaces.
          * Not blended ones: fire sprites would light their own faint texels into a visible quad. */
-        model.fire_glow = hVideo->mainScene && !depth_off && !blending_on;
+        /* The sky curtain (depth.c DepthEffectSky) is moved onto the camera every frame: in view space it
+         * is the draw whose origin is the camera. It is a backdrop at the far plane, not a surface in the
+         * world, so it neither receives nor casts sun shadows, takes no AO and no fire light. */
+        br_boolean on_camera = model.model_view.m[3][0] * model.model_view.m[3][0] + model.model_view.m[3][1] * model.model_view.m[3][1]
+            + model.model_view.m[3][2] * model.model_view.m[3][2] < 1e-4f;
+        model.fire_glow = hVideo->mainScene && !depth_off && !blending_on && !on_camera;
         /* Sun shadows (C2_SHADOWS): every depth-tested surface of the main view receives them. */
-        if (hVideo->shadowScene && hVideo->shadowSun && !depth_off) {
+        if (hVideo->shadowScene && hVideo->shadowSun && !depth_off && !on_camera) {
             model.shadow_matrix = hVideo->shadowMatrix;
+            model.shadow_matrix_far = hVideo->shadowMatrixFar;
             model.shadow_mode = SHADOW_MODE_RECEIVE;
         }
 
@@ -277,13 +283,12 @@ void StoredSDL3GPURENDRenderGroup(br_geometry_stored* self, br_renderer* rendere
         if (!queued && hVideo->shadowScene && !hVideo->shadowRendered) {
             /* Solid draws wait for the shadow map (drawn from them at the scene's end). Anything else
              * drawn now must stay after the solid draws already waiting, so those go out first. */
-            if (!blending_on && !depth_off) {
-                queued = SDL3GPUREND_QueueShadowed(hVideo, pipeline, self->vbo, self->vboOffset,
-                    self->ibo, self->iboOffset, texture, sampler, groupinfo->count,
-                    (uint32_t)(groupinfo->offset / sizeof(br_uint_16)), &model);
-            } else if (hVideo->opaqueCount > 0) {
-                SDL3GPUREND_FlushShadowed(hVideo);
-            }
+            /* Every draw is recorded in game order, the solid ones as shadow casters. Building the map
+             * at the first blended or depth-off draw instead left everything drawn after it out of the
+             * map, so shadows came and went with the column order as the camera turned. */
+            queued = SDL3GPUREND_QueueShadowed(hVideo, pipeline, self->vbo, self->vboOffset,
+                self->ibo, self->iboOffset, texture, sampler, groupinfo->count,
+                (uint32_t)(groupinfo->offset / sizeof(br_uint_16)), &model, !blending_on && !depth_off && !on_camera);
         }
 
         if (!queued) {

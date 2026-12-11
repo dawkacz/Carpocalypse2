@@ -1093,6 +1093,51 @@ static void test_sdl3gpu_shadow_sun_direction(void) {
     ExpectInt("zero up is rejected", C2ShadowSunDirection(below, zero, s), 0);
 }
 
+/* The far cascade and off-screen caster reach: C2ShadowMatrix is C2ShadowMatrixAhead at C2_SHADOW_AHEAD,
+ * and an object counts as a possible caster only near the near box centre (C2_SHADOW_CASTER_REACH ranges). */
+static void test_sdl3gpu_shadow_cascade_and_reach(void) {
+    float to_sun[3] = { 0.3f, 0.8f, 0.2f };
+    float a[16], b[16];
+    float range = 10.f;
+    float centre_box[3] = { 0.f, 0.f, -C2_SHADOW_AHEAD * 10.f };
+    float behind[3] = { 0.f, 0.f, 6.f };     /* 13.5 from the box centre: inside 15 */
+    float far_behind[3] = { 0.f, 0.f, 20.f }; /* 27.5 away */
+    float p[3] = { 1.f, -2.f, -20.f }, pa[3], pb[3];
+    int i, same = 1;
+
+    C2ShadowMatrix(to_sun, range, a);
+    C2ShadowMatrixAhead(to_sun, range, C2_SHADOW_AHEAD, b);
+    for (i = 0; i < 16; i++)
+        same &= a[i] == b[i];
+    ExpectInt("default box = ahead variant", same, 1);
+
+    /* A bigger box maps the same far point closer to its centre. */
+    C2ShadowMatrixAhead(to_sun, range * 3.f, C2_SHADOW_AHEAD, b);
+    C2ShadowApply(a, p, pa);
+    C2ShadowApply(b, p, pb);
+    ExpectInt("far point outside the near box", fabsf(pa[0]) > 1.f || fabsf(pa[1]) > 1.f, 1);
+    ExpectInt("far point inside the far box", fabsf(pb[0]) < 1.f && fabsf(pb[1]) < 1.f, 1);
+
+    ExpectInt("box centre reaches", C2ShadowCasterInReach(centre_box, 0.f, range), 1);
+    ExpectInt("just behind the camera reaches", C2ShadowCasterInReach(behind, 0.f, range), 1);
+    ExpectInt("far behind does not", C2ShadowCasterInReach(far_behind, 0.f, range), 0);
+    ExpectInt("a big object far behind does", C2ShadowCasterInReach(far_behind, 13.f, range), 1);
+    ExpectInt("no range, no reach", C2ShadowCasterInReach(centre_box, 1.f, 0.f), 0);
+
+    /* Box test: an overhead sun (shadow x/y = view x/-z), so a point above the box casts into it,
+     * one beside it only when its radius (or the slack) reaches in, and one below the box does not. */
+    {
+        float sun_up[3] = { 0.f, 1.f, 0.f }, mb[16];
+        float above[3] = { 0.f, 30.f, -7.5f }, beside[3] = { 12.f, 0.f, -7.5f }, below[3] = { 0.f, -500.f, -7.5f };
+        C2ShadowMatrix(sun_up, range, mb);
+        ExpectInt("high above the box casts", C2ShadowCasterInBox(mb, above, 0.f, range, 0.f), 1);
+        ExpectInt("beside, too small", C2ShadowCasterInBox(mb, beside, 1.f, range, 0.f), 0);
+        ExpectInt("beside, big enough", C2ShadowCasterInBox(mb, beside, 3.f, range, 0.f), 1);
+        ExpectInt("beside, within slack", C2ShadowCasterInBox(mb, beside, 0.f, range, 0.25f), 1);
+        ExpectInt("below the box does not", C2ShadowCasterInBox(mb, below, 1.f, range, 0.f), 0);
+    }
+}
+
 static void test_sdl3gpu_shadow_matrix(void) {
     const float range = 10.f;
     float to_sun[3] = { 0.3f, 2.f, -0.5f }; /* any length: BRender bakes intensity into it */
@@ -2162,6 +2207,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(fw_and_std_leaves),
     C2_TEST(sdl3gpu_mipgen_colour_key),
     C2_TEST(sdl3gpu_shadow_matrix),
+    C2_TEST(sdl3gpu_shadow_cascade_and_reach),
     C2_TEST(sdl3gpu_shadow_sun_direction),
     C2_TEST(sdl3gpu_ao_rect),
 #if defined(_M_IX86)

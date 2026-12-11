@@ -93,6 +93,7 @@ layout(std140) uniform br_model_state
     float ao_radius;    /* AO sample radius, view units */
     float ao_strength;  /* AO darkening at full occlusion; 0 = none */
     uint fire_glow;     /* point lights also light this unlit surface (fire lighting) */
+    mat4 shadow_matrix_far; /* view space -> far shadow cascade clip (right half of shadow_map) */
 };
 
 ##ifdef SDL3GPU
@@ -131,6 +132,7 @@ out vec3 rawNormal;
 layout(location = 6) out vec3 v_frag_pos;
 layout(location = 7) out float v_view_z;
 layout(location = 8) out vec3 v_shadow; /* shadow-map clip position (shadow_mode 1) */
+layout(location = 9) out vec3 v_shadow_far; /* far-cascade clip position (shadow_mode 1) */
 ##else
 out vec3 v_frag_pos;
 out float v_view_z;
@@ -401,6 +403,7 @@ void main()
     pos.z = (pos.z + pos.w) * 0.5;
 
     v_shadow = (shadow_matrix * position).xyz;
+    v_shadow_far = (shadow_matrix_far * position).xyz;
     if (shadow_mode == 2u) {
         // Shadow-map pass: the same geometry seen along the sun (orthographic, z already 0..1).
         pos = vec4(v_shadow, 1.0);

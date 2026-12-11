@@ -88,6 +88,7 @@ layout(std140) uniform br_model_state
     float ao_radius;    /* AO sample radius, view units */
     float ao_strength;  /* AO darkening at full occlusion; 0 = none */
     uint fire_glow;     /* point lights also light this unlit surface (fire lighting) */
+    mat4 shadow_matrix_far; /* view space -> far shadow cascade clip (right half of shadow_map) */
 };
 
 ##ifdef SDL3GPU
@@ -114,6 +115,7 @@ in vec3 rawNormal;
 layout(location = 6) in vec3 v_frag_pos;
 layout(location = 7) in float v_view_z;
 layout(location = 8) in vec3 v_shadow;
+layout(location = 9) in vec3 v_shadow_far;
 ##else
 in vec3 v_frag_pos;
 in float v_view_z;
@@ -130,21 +132,35 @@ layout(set = 2, binding = 0) uniform sampler2D main_texture;
 /* Sun shadow map (depth compare sampler); a 1x1 dummy when shadows are off. */
 layout(set = 2, binding = 1) uniform sampler2DShadow shadow_map;
 
-/* Fraction of light reaching this fragment, 0 (shadowed) .. 1 (lit): 3x3 PCF on the
- * hardware 2x2 compare, faded out toward the edge of the shadow box. */
-float sunVisibility()
+/* One cascade's lit fraction: 3x3 PCF on the hardware 2x2 compare. s: that cascade's clip position;
+ * half: 0 = near cascade (left half of the map), 1 = far cascade (right half). Taps stay inside the
+ * cascade's half so the two never bleed into each other. */
+float cascadeVisibility(vec3 s, float half_index, float bias)
 {
-    vec3 s = v_shadow;
-    float edge = max(abs(s.x), abs(s.y));
-    if (edge >= 1.0 || s.z <= 0.0 || s.z >= 1.0)
-        return 1.0;
-    vec2 st = vec2(s.x * 0.5 + 0.5, 0.5 - s.y * 0.5);
     vec2 texel = 1.0 / vec2(textureSize(shadow_map, 0));
+    vec2 st = clamp(vec2(s.x * 0.5 + 0.5, 0.5 - s.y * 0.5), vec2(3.0 * texel.x, texel.y), vec2(1.0 - 3.0 * texel.x, 1.0 - texel.y));
+    st.x = (st.x + half_index) * 0.5;
     float lit = 0.0;
     for (int y = -1; y <= 1; ++y)
         for (int x = -1; x <= 1; ++x)
-            lit += texture(shadow_map, vec3(st + vec2(float(x), float(y)) * texel, s.z - 0.0015));
-    return mix(lit / 9.0, 1.0, smoothstep(0.8, 1.0, edge));
+            lit += texture(shadow_map, vec3(st + vec2(float(x), float(y)) * texel, s.z - bias));
+    return lit / 9.0;
+}
+
+/* Fraction of sunlight reaching this fragment, 0 (shadowed) .. 1 (lit). The sharp near cascade
+ * hands over to the coarse far one toward its edge; the far one fades out at its own edge. */
+float sunVisibility()
+{
+    float near_edge = max(abs(v_shadow.x), abs(v_shadow.y));
+    float far_edge = max(abs(v_shadow_far.x), abs(v_shadow_far.y));
+    bool near_in = near_edge < 1.0 && v_shadow.z > 0.0 && v_shadow.z < 1.0;
+    bool far_in = far_edge < 1.0 && v_shadow_far.z > 0.0 && v_shadow_far.z < 1.0;
+    float far_lit = 1.0;
+    if (far_in && (!near_in || near_edge > 0.8))
+        far_lit = mix(cascadeVisibility(v_shadow_far, 1.0, 0.0008), 1.0, smoothstep(0.85, 1.0, far_edge));
+    if (!near_in)
+        return far_lit;
+    return mix(cascadeVisibility(v_shadow, 0.0, 0.0015), far_lit, smoothstep(0.8, 1.0, near_edge));
 }
 /* Linear camera depth (-view z) of the scene's solid draws, at half resolution (C2_SSAO); a 1x1
  * dummy when it is not sampled. */
@@ -378,7 +394,7 @@ void main() {
     /* After the shadow and AO darkening, so a fire lights its own shaded corner (and its own sprite).
      * Lit surfaces (cars) already get the point lights in the vertex shader. */
     if (fire_glow != 0u && lighting == 0u) {
-        fragColour.rgb += textureColour.rgb * fireGlow();
+        fragColour.rgb += textureColour.rgb * fireGlow() * 2.0; /* a light colour tops out at 255: double it */
     }
 ##endif
 

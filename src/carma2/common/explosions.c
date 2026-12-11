@@ -242,15 +242,19 @@ void C2_HOOK_FASTCALL UpdateFireLights(void) {
         {
             br_light* data = light->type_data;
             const tFire_light_candidate* fire = &fires[chosen[i]];
-            float s = fire->strength > 1.f ? 1.f : fire->strength;
+            /* Explosions hold full brightness for the first third of their animation, then fade. */
+            float s = is_explosion[chosen[i]] ? fire->strength * 1.5f : fire->strength;
             /* Explosions reach further than a burning wreck. Radii in world units (the commonrend
              * shader: full strength inside attenuation_c, linear fade to zero at attenuation_q). */
-            float outer = is_explosion[chosen[i]] ? 5.f : 3.f;
+            float outer = is_explosion[chosen[i]] ? 9.f : 4.f;
+            float inner = is_explosion[chosen[i]] ? 1.5f : 0.75f;
 
             data->type = BR_LIGHT_POINT;
+            if (s > 1.f)
+                s = 1.f;
             data->colour = BR_COLOUR_RGB((int)(255.f * s), (int)(150.f * s), (int)(60.f * s));
-            data->attenuation_c = 0.5f;
-            data->attenuation_l = 1.f / (outer - 0.5f);
+            data->attenuation_c = inner;
+            data->attenuation_l = 1.f / (outer - inner);
             data->attenuation_q = outer;
             BrMatrix34Translate(&light->t.t.mat, fire->pos.v[0], fire->pos.v[1], fire->pos.v[2]);
         }
