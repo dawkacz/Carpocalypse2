@@ -70,6 +70,11 @@ void SDL3GPUREND_SetShadows(int size);
  * far plane. Larger covers more of the track at a lower resolution. */
 void SDL3GPUREND_SetShadowRange(float range);
 
+/* Screen-space ambient occlusion for the main 3D view: non-zero darkens creases, corners and the ground
+ * under cars, the unlit track included; 0 = off (the original look). Read when the device opens, so
+ * call it before BrDevBeginVar. */
+void SDL3GPUREND_SetSSAO(int enabled);
+
 /* Non-zero: static textures get a full mip chain built on the CPU with a colour-key-aware filter, so
  * distant surfaces stop shimmering (and C2_ANISOTROPY has levels to work with). 0 = one level, the
  * original look. Read at texture upload, so call it before textures load (before BrDevBeginVar). */

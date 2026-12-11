@@ -83,7 +83,10 @@ layout(std140) uniform br_model_state
     float alpha;
     uint prelit;
     mat4 shadow_matrix; /* view space -> shadow-map clip (SDL3 GPU sun shadows) */
-    uint shadow_mode;   /* 0 off, 1 receive shadows, 2 shadow-map depth pass */
+    uint shadow_mode;   /* 0 off, 1 receive shadows, 2 shadow-map depth pass, 3 AO depth pass */
+    vec4 ao_rect;       /* scene viewport inside the AO depth texture (u0, v0, du, dv) */
+    float ao_radius;    /* AO sample radius, view units */
+    float ao_strength;  /* AO darkening at full occlusion; 0 = none */
 };
 
 ##ifdef SDL3GPU
@@ -141,6 +144,47 @@ float sunVisibility()
         for (int x = -1; x <= 1; ++x)
             lit += texture(shadow_map, vec3(st + vec2(float(x), float(y)) * texel, s.z - 0.0015));
     return mix(lit / 9.0, 1.0, smoothstep(0.8, 1.0, edge));
+}
+/* Linear camera depth (-view z) of the scene's solid draws, at half resolution (C2_SSAO); a 1x1
+ * dummy when it is not sampled. */
+layout(set = 2, binding = 2) uniform sampler2D ao_depth;
+
+/* Ambient light reaching this fragment, 0 (fully occluded) .. 1: 16 samples in the normal-facing
+ * hemisphere of radius ao_radius, each tested against the AO depth texture. Unblurred, so the
+ * golden-angle spiral spins per pixel by interleaved gradient noise, whose even spread reads as
+ * fine texture rather than grain. */
+float ambientOcclusion()
+{
+    vec3 n = normal.xyz;
+    if (dot(n, n) < 1e-6)
+        return 1.0;
+    n = normalize(n);
+    vec3 p = position.xyz;
+    /* Two-sided track faces: use the side facing the camera. */
+    if (dot(n, p) > 0.0)
+        n = -n;
+    vec3 t = normalize(abs(n.y) < 0.99 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
+    vec3 b = cross(n, t);
+    float spin = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) * 6.2831853;
+    float occ = 0.0;
+    for (int i = 0; i < 16; ++i) {
+        float f = (float(i) + 0.5) / 16.0;
+        float ang = spin + float(i) * 2.3999632;
+        float r = sqrt(f);
+        vec3 dir = t * (cos(ang) * r) + b * (sin(ang) * r) + n * sqrt(1.0 - f);
+        vec3 s = p + dir * (ao_radius * mix(0.15, 1.0, f * f));
+        vec4 c = projection * vec4(s, 1.0);
+        if (c.w <= 1e-4)
+            continue;
+        vec2 ndc = c.xy / c.w;
+        vec2 suv = ao_rect.xy + vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * ao_rect.zw;
+        float scene = texture(ao_depth, suv).r;
+        /* Occluded when the scene is in front of the sample point; geometry far in front (a car
+         * passing the camera) fades out instead of shading everything behind it. */
+        if (scene < -s.z - 0.02 * ao_radius)
+            occ += smoothstep(0.0, 1.0, ao_radius / max(abs(-p.z - scene), 1e-4));
+    }
+    return 1.0 - occ / 16.0;
 }
 ##else
 uniform sampler2D main_texture;
@@ -259,14 +303,14 @@ void main() {
     vec4 textureColour;
 
 ##ifdef SDL3GPU
-    if (shadow_mode == 2u) {
-        // Shadow-map pass: depth only; keyed (cut-out) texels cast no shadow.
+    if (shadow_mode == 2u || shadow_mode == 3u) {
+        // Depth passes (sun shadow map, AO camera depth): keyed (cut-out) texels are holes.
         if (!disable_texture) {
             vec4 t = texture(main_texture, uv);
             if ((!disable_colour_key && t.rgb == vec3(0)) || t.a < 0.5)
                 discard;
         }
-        fragColour = vec4(0.0);
+        fragColour = vec4(-position.z, 0.0, 0.0, 1.0);
         return;
     }
 ##endif
@@ -297,6 +341,9 @@ void main() {
     if (shadow_mode == 1u) {
         // Blocked sunlight keeps ~45% of the colour: the original track art already bakes in its ambient.
         fragColour.rgb *= mix(0.45, 1.0, sunVisibility());
+    }
+    if (ao_strength > 0.0) {
+        fragColour.rgb *= mix(1.0, ambientOcclusion(), ao_strength);
     }
 ##endif
 

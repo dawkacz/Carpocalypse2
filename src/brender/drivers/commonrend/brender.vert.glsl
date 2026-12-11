@@ -88,7 +88,10 @@ layout(std140) uniform br_model_state
     float alpha;
     uint prelit;
     mat4 shadow_matrix; /* view space -> shadow-map clip (SDL3 GPU sun shadows) */
-    uint shadow_mode;   /* 0 off, 1 receive shadows, 2 shadow-map depth pass */
+    uint shadow_mode;   /* 0 off, 1 receive shadows, 2 shadow-map depth pass, 3 AO depth pass */
+    vec4 ao_rect;       /* scene viewport inside the AO depth texture (u0, v0, du, dv) */
+    float ao_radius;    /* AO sample radius, view units */
+    float ao_strength;  /* AO darkening at full occlusion; 0 = none */
 };
 
 ##ifdef SDL3GPU

@@ -1058,6 +1058,24 @@ static void test_sdl_raster_depth_step(void) {
  * sun-side end and the far end of the box land in [0, 1]; degenerate input is rejected. */
 /* The shadow sun keeps the track light's heading but sits C2_SHADOW_SUN_ELEVATION above the
  * horizon, even when the light points from below it; a light straight up gives an overhead sun. */
+/* The AO depth texture is half the window: a viewport maps to the same window fraction of it,
+ * offsets included, and an empty texture is rejected. */
+static void test_sdl3gpu_ao_rect(void) {
+    float r[4];
+
+    ExpectTrue("full window", C2AoRect(0.f, 0.f, 1280.f, 720.f, 640, 360, r));
+    ExpectNear("full u0", r[0], 0.f, 1e-6f);
+    ExpectNear("full v0", r[1], 0.f, 1e-6f);
+    ExpectNear("full du", r[2], 1.f, 1e-6f);
+    ExpectNear("full dv", r[3], 1.f, 1e-6f);
+    ExpectTrue("letterboxed view", C2AoRect(160.f, 90.f, 960.f, 540.f, 640, 360, r));
+    ExpectNear("offset u0", r[0], 0.125f, 1e-6f);
+    ExpectNear("offset v0", r[1], 0.125f, 1e-6f);
+    ExpectNear("offset du", r[2], 0.75f, 1e-6f);
+    ExpectNear("offset dv", r[3], 0.75f, 1e-6f);
+    ExpectInt("empty texture", C2AoRect(0.f, 0.f, 10.f, 10.f, 0, 5, r), 0);
+}
+
 static void test_sdl3gpu_shadow_sun_direction(void) {
     const float up[3] = { 0.f, 2.f, 0.f };
     const float below[3] = { 3.f, -1.f, 0.f };
@@ -2145,6 +2163,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(sdl3gpu_mipgen_colour_key),
     C2_TEST(sdl3gpu_shadow_matrix),
     C2_TEST(sdl3gpu_shadow_sun_direction),
+    C2_TEST(sdl3gpu_ao_rect),
 #if defined(_M_IX86)
     C2_TEST(asm_actsupt_and_custsupt),
     C2_TEST(asm_models_otable_and_prepmesh),

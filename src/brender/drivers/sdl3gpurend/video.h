@@ -286,10 +286,21 @@ typedef struct _VIDEO {
     SDL_GPUSampler* shadowSampler;      /* depth-compare sampler for both */
     SDL_GPUGraphicsPipeline* shadowPipe;
     int shadowSize;
-    int shadowScene;                    /* the current scene receives sun shadows */
+    int shadowScene;                    /* the current scene records its solid draws (sun shadows and/or AO) */
+    int shadowSun;                      /* ... and receives sun shadows (a directional light and a map) */
     float shadowDir[3]; /* view-space vector toward the sun, set at scene begin */
     int shadowRendered;                 /* its map is drawn: later draws go straight to the frame */
     br_matrix4 shadowMatrix;            /* view space -> shadow-map clip for this scene */
+    /* Ambient occlusion (C2_SSAO): before the replay, the recorded solid draws also write their linear
+     * camera depth into aoTexture (half the window size; aoDepth is its depth buffer), which the
+     * replayed draws sample around themselves. NULL when AO is off. */
+    SDL_GPUTexture* aoTexture;
+    SDL_GPUTexture* aoDepth;
+    SDL_GPUTexture* aoDummy;            /* 1x1 bound to the AO slot when aoTexture is not sampled */
+    SDL_GPUSampler* aoSampler;          /* nearest, clamp */
+    SDL_GPUGraphicsPipeline* aoPipe;
+    int aoWidth;
+    int aoHeight;
     struct sdl3_transparent_draw* opaque;
     int opaqueCount;
     int opaqueCap;

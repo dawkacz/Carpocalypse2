@@ -35,6 +35,13 @@ Unintentional non-exact matches are not listed here. They belong in the generate
 - **Why:** a presentation upgrade requested for the port. It changes no game state or logic, only how the frame is shaded, and the game's own car shadows still work (Shift+F8 cycles them).
 - **Pinned by:** `sdl3gpu_shadow_matrix` and `sdl3gpu_shadow_sun_direction` in `brender_v1db_tests.c` (box placement, depth direction, extents, sun height), `portable_render_shadows_skipped_for_sun_shadows` in `hud_tests.c` and the `C2ParseShadowMapSize` checks in `controls_tests.c`.
 
+### SDL3 GPU ambient occlusion
+
+- **Where:** not game code. The port's SDL3 GPU renderer: the AO camera-depth pass in `SDL3GPUREND_FlushShadowed` (`src/brender/drivers/sdl3gpurend/video.c`, sharing the sun shadows' recording of solid draws), the AO targets in `CreateOffscreenTargets` / `CreateShadowResources`, `C2AoRect` and the `C2_AO_*` constants in `src/brender/drivers/commonrend/shadowmath.h`, `ambientOcclusion()` and `shadow_mode` 3 in `brender.frag.glsl`, switched in `open_sdl3gpu_screen` (`src/carma2/platform/sdl3/sdl3_hwrend.c`). The original has no ambient occlusion.
+- **What differs:** by default (`C2_SSAO=0` turns it off) the main 3D view's solid draws also write their linear camera depth into a half-size texture (single-sampled, so it works with MSAA), and when replayed each fragment tests 16 points in its normal-facing hemisphere (radius 0.35 view units) against it, darkening up to 75% where they are buried: creases, wall bases, kerbs and the ground under cars, the unlit track included. Blended and later draws (glass, water, effects, HUD) get none. Unblurred: the samples spin per pixel on interleaved gradient noise.
+- **Why:** a presentation upgrade requested for the port, alongside the sun shadows. It changes no game state or logic, only how the frame is shaded.
+- **Pinned by:** `sdl3gpu_ao_rect` in `brender_v1db_tests.c` (viewport to AO texture mapping) and the `C2_SSAO` default checks in `controls_tests.c`.
+
 Candidates to document when they are decided:
 
 - Action Replay movie export: the SDL3 QuickTime `.MOV` writer (`sdlmovie.c`, see `movie_tests.c`) is a deviation if it is replaced by a more modern format.

@@ -40,6 +40,8 @@ static void WaitFence(SDL_GPUDevice* device, SDL_GPUFence* fence) {
 
 int SDL3GPUREND_UploadBufferToBuffer(HVIDEO hVideo, SDL_GPUBuffer* buffer, const void* hostData, size_t size);
 
+static int g_sdl3gpurend_ssao; /* C2_SSAO, defined with its setter below */
+
 static int CreateOffscreenTargets(HVIDEO hVideo) {
     SDL_GPUTextureCreateInfo ti = {0};
     ti.type = SDL_GPU_TEXTURETYPE_2D;
@@ -75,10 +77,34 @@ static int CreateOffscreenTargets(HVIDEO hVideo) {
         BR_FATAL("SDL3GPU: Failed to create depth texture.");
         return 0;
     }
+
+    /* AO camera depth at half size, single-sampled whatever C2_MSAA is (multisampled textures cannot
+     * be sampled). Not fatal: without it the scene simply has no AO. */
+    if (g_sdl3gpurend_ssao) {
+        ti.width = hVideo->windowWidth / 2 > 0 ? hVideo->windowWidth / 2 : 1;
+        ti.height = hVideo->windowHeight / 2 > 0 ? hVideo->windowHeight / 2 : 1;
+        ti.sample_count = SDL_GPU_SAMPLECOUNT_1;
+        ti.format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
+        ti.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        hVideo->aoTexture = SDL3_CreateGPUTexture(hVideo->device, &ti);
+        ti.format = SDL_GPU_TEXTUREFORMAT_D16_UNORM;
+        ti.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+        hVideo->aoDepth = SDL3_CreateGPUTexture(hVideo->device, &ti);
+        if (!hVideo->aoTexture || !hVideo->aoDepth) {
+            BrLogPrintf("SDL3GPU: ambient occlusion unavailable (%s)\n", SDL_GetError());
+            if (hVideo->aoTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->aoTexture); hVideo->aoTexture = NULL; }
+            if (hVideo->aoDepth) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->aoDepth); hVideo->aoDepth = NULL; }
+        } else {
+            hVideo->aoWidth = (int)ti.width;
+            hVideo->aoHeight = (int)ti.height;
+        }
+    }
     return 1;
 }
 
 static void ReleaseOffscreenTargets(HVIDEO hVideo) {
+    if (hVideo->aoTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->aoTexture); hVideo->aoTexture = NULL; }
+    if (hVideo->aoDepth) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->aoDepth); hVideo->aoDepth = NULL; }
     if (hVideo->msaaColorTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->msaaColorTexture); hVideo->msaaColorTexture = NULL; }
     if (hVideo->depthTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->depthTexture); hVideo->depthTexture = NULL; }
     if (hVideo->transferTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->transferTexture); hVideo->transferTexture = NULL; }
@@ -111,6 +137,13 @@ void SDL3GPUREND_SetShadows(int size) {
 
 void SDL3GPUREND_SetShadowRange(float range) {
     g_sdl3gpurend_shadow_range = range;
+}
+
+/* Set by the platform before the device opens (C2_SSAO): ambient occlusion on/off. */
+static int g_sdl3gpurend_ssao = 0;
+
+void SDL3GPUREND_SetSSAO(int enabled) {
+    g_sdl3gpurend_ssao = enabled != 0;
 }
 
 void SDL3GPUREND_SetMSAA(int samples) {
@@ -218,6 +251,54 @@ static int CreateShadowResources(HVIDEO hVideo, const SDL_GPUVertexBufferDescrip
     if (!hVideo->shadowSampler || !hVideo->shadowDummy)
         return 0;
 
+    /* AO: a plain nearest sampler and 1x1 dummy for the AO slot, which the brender fragment shader
+     * always declares; the camera-depth pipeline only when C2_SSAO is on. */
+    {
+        SDL_GPUSamplerCreateInfo ai = {0};
+        SDL_GPUTextureCreateInfo di = ti;
+        ai.min_filter = SDL_GPU_FILTER_NEAREST;
+        ai.mag_filter = SDL_GPU_FILTER_NEAREST;
+        ai.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+        ai.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        ai.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        ai.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        hVideo->aoSampler = SDL3_CreateGPUSampler(hVideo->device, &ai);
+        di.format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
+        di.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+        hVideo->aoDummy = SDL3_CreateGPUTexture(hVideo->device, &di);
+        if (!hVideo->aoSampler || !hVideo->aoDummy)
+            return 0;
+    }
+    if (g_sdl3gpurend_ssao) {
+        SDL_GPUColorTargetDescription target = {0};
+        SDL_GPUGraphicsPipelineCreateInfo ci = {0};
+        target.format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
+        ci.vertex_shader = hVideo->brenderVertShader;
+        ci.fragment_shader = hVideo->brenderFragShader;
+        ci.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+        ci.vertex_input_state.num_vertex_buffers = 1;
+        ci.vertex_input_state.vertex_buffer_descriptions = bindingDesc;
+        ci.vertex_input_state.num_vertex_attributes = attrCount;
+        ci.vertex_input_state.vertex_attributes = attrDescs;
+        ci.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+        ci.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+        ci.rasterizer_state.front_face = SDL_GPU_FRONTFACE_CLOCKWISE;
+        ci.rasterizer_state.enable_depth_clip = true;
+        ci.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+        ci.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+        ci.depth_stencil_state.enable_depth_test = true;
+        ci.depth_stencil_state.enable_depth_write = true;
+        ci.target_info.num_color_targets = 1;
+        ci.target_info.color_target_descriptions = &target;
+        ci.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D16_UNORM;
+        ci.target_info.has_depth_stencil_target = true;
+        hVideo->aoPipe = SDL3_CreateGPUGraphicsPipeline(hVideo->device, &ci);
+        if (!hVideo->aoPipe)
+            BrLogPrintf("SDL3GPU: ambient occlusion unavailable (%s)\n", SDL_GetError());
+        else
+            BrLogPrintf("SDL3GPU: ambient occlusion on\n");
+    }
+
     hVideo->shadowSize = g_sdl3gpurend_shadows;
     if (hVideo->shadowSize <= 0)
         return 1;
@@ -263,14 +344,28 @@ static int CreateShadowResources(HVIDEO hVideo, const SDL_GPUVertexBufferDescrip
 }
 
 static void ReleaseShadowResources(HVIDEO hVideo) {
+    if (hVideo->aoPipe) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->aoPipe); hVideo->aoPipe = NULL; }
+    if (hVideo->aoDummy) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->aoDummy); hVideo->aoDummy = NULL; }
+    if (hVideo->aoSampler) { SDL3_ReleaseGPUSampler(hVideo->device, hVideo->aoSampler); hVideo->aoSampler = NULL; }
     if (hVideo->shadowPipe) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->shadowPipe); hVideo->shadowPipe = NULL; }
     if (hVideo->shadowTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->shadowTexture); hVideo->shadowTexture = NULL; }
     if (hVideo->shadowDummy) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->shadowDummy); hVideo->shadowDummy = NULL; }
     if (hVideo->shadowSampler) { SDL3_ReleaseGPUSampler(hVideo->device, hVideo->shadowSampler); hVideo->shadowSampler = NULL; }
 }
 
-/* Binds the shadow slot of the current pass: the brender fragment shader declares it, so every pass
- * that can run it needs something bound there even when shadows are off. */
+/* Binds the AO depth slot of the current pass (the dummy when texture is NULL). */
+static void BindAoSlot(HVIDEO hVideo, SDL_GPUTexture* texture) {
+    SDL_GPUTextureSamplerBinding b;
+    if (!hVideo->currentPass || !hVideo->aoSampler)
+        return;
+    b.texture = texture ? texture : hVideo->aoDummy;
+    b.sampler = hVideo->aoSampler;
+    SDL3_BindGPUFragmentSamplers(hVideo->currentPass, SDL3GPUREND_FRAGMENT_SAMPLER_SLOT + 2, &b, 1);
+}
+
+/* Binds the shadow slot of the current pass, and the AO slot to its dummy: the brender fragment
+ * shader declares both, so every pass that can run it needs something bound there even when they
+ * are off. */
 static void BindShadowSlot(HVIDEO hVideo, SDL_GPUTexture* texture) {
     SDL_GPUTextureSamplerBinding b;
     if (!hVideo->currentPass || !hVideo->shadowSampler)
@@ -278,6 +373,7 @@ static void BindShadowSlot(HVIDEO hVideo, SDL_GPUTexture* texture) {
     b.texture = texture ? texture : hVideo->shadowDummy;
     b.sampler = hVideo->shadowSampler;
     SDL3_BindGPUFragmentSamplers(hVideo->currentPass, SDL3GPUREND_FRAGMENT_SAMPLER_SLOT + 1, &b, 1);
+    BindAoSlot(hVideo, NULL);
 }
 
 static int CreateDefaultTexture(HVIDEO hVideo) {
@@ -807,7 +903,7 @@ HVIDEO SDL3GPUREND_VideoOpen(HVIDEO hVideo, void* parent,
         goto cleanup;
 
     hVideo->brenderVertShader = SDL3GPUREND_CreateShader(hVideo, &brender[SDL3GPUREND_STAGE_VERTEX], SDL_GPU_SHADERSTAGE_VERTEX, 2);
-    hVideo->brenderFragShader = CreateShaderWithSamplers(hVideo, &brender[SDL3GPUREND_STAGE_FRAGMENT], SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2);
+    hVideo->brenderFragShader = CreateShaderWithSamplers(hVideo, &brender[SDL3GPUREND_STAGE_FRAGMENT], SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 3);
     hVideo->overlayVertShader = SDL3GPUREND_CreateShader(hVideo, &overlay[SDL3GPUREND_STAGE_VERTEX], SDL_GPU_SHADERSTAGE_VERTEX, 2);
     hVideo->overlayFragShader = SDL3GPUREND_CreateShader(hVideo, &overlay[SDL3GPUREND_STAGE_FRAGMENT], SDL_GPU_SHADERSTAGE_FRAGMENT, 2);
     if (!hVideo->brenderVertShader || !hVideo->brenderFragShader ||
@@ -1228,8 +1324,13 @@ void SDL3GPUREND_ShadowSceneBegin(HVIDEO hVideo, int main_view) {
 
     hVideo->shadowScene = 0;
     hVideo->shadowRendered = 0;
+    hVideo->shadowSun = 0;
     hVideo->opaqueCount = 0;
-    if (!hVideo->shadowTexture || !main_view)
+    if (!main_view)
+        return;
+    /* AO alone also needs the solid draws recorded (for its camera-depth pass). */
+    hVideo->shadowScene = hVideo->aoTexture != NULL && hVideo->aoPipe != NULL;
+    if (!hVideo->shadowTexture)
         return;
     n = sc->num_lights < SHADER_MAX_LIGHTS ? sc->num_lights : SHADER_MAX_LIGHTS;
     for (i = 0; i < n; i++) {
@@ -1243,6 +1344,7 @@ void SDL3GPUREND_ShadowSceneBegin(HVIDEO hVideo, int main_view) {
         /* The box itself is built at the flush: the game leaves the scene's yon at 0, and the far plane
          * is only known from the draws' projection. */
         hVideo->shadowScene = 1;
+        hVideo->shadowSun = 1;
         return;
     }
 }
@@ -1310,74 +1412,114 @@ static void ResetBindCache(HVIDEO hVideo) {
     hVideo->lastSampler = NULL;
 }
 
+/* Replays the recorded solid draws into the current pass, in game order. */
+static void ReplayOpaque(HVIDEO hVideo, int n) {
+    int i;
+    for (i = 0; i < n; i++) {
+        const sdl3_transparent_draw* d = &hVideo->opaque[i];
+        if (d->pipeline != hVideo->lastPipeline) {
+            SDL3_BindGPUGraphicsPipeline(hVideo->currentPass, d->pipeline);
+            hVideo->lastPipeline = d->pipeline;
+        }
+        DrawDeferred(hVideo, d, &d->model);
+    }
+}
+
+/* Draws the recorded solid draws (and the queued opaque cut-out blended ones, alpha >= 0.99) once more
+ * with the given pipeline and shadow_mode, in a pass the caller has begun. */
+static void DrawDepthPass(HVIDEO hVideo, int n, SDL_GPUGraphicsPipeline* pipe, uint32_t mode) {
+    int i;
+    ResetBindCache(hVideo);
+    SDL3_BindGPUGraphicsPipeline(hVideo->currentPass, pipe);
+    BindShadowSlot(hVideo, NULL); /* both slots to dummies: neither target may be sampled here */
+    for (i = 0; i < n + hVideo->transparentCount; i++) {
+        const sdl3_transparent_draw* d = i < n ? &hVideo->opaque[i] : &hVideo->transparent[i - n];
+        shader_data_model model;
+        if (i >= n && d->model.alpha < 0.99f)
+            continue;
+        model = d->model;
+        model.shadow_mode = mode;
+        DrawDeferred(hVideo, d, &model);
+    }
+}
+
 void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
     int i;
     int n = hVideo->opaqueCount;
-    SDL_GPURenderPass* pass;
+    int sun_ok = 0;
+    int ao_ok = 0;
+    float m[16];
+    float ao_rect[4];
 
     if (!hVideo->shadowScene || hVideo->shadowRendered)
         return;
     /* First, so the pass restarts below cannot re-enter through FlushTransparent. */
     hVideo->shadowRendered = 1;
     hVideo->opaqueCount = 0;
-    {
-        static float logged_range = -1.f;
-        float m[16];
-        float range = 0.f;
-        float sun[3];
-        int big = 0;
-        if (n > 0) {
+    if (n > 0 && hVideo->currentPass && hVideo->commandBuffer) {
+        /* Far plane from the perspective projection (BRender row vectors: z' = A z + B, w' = -z). */
+        float A = hVideo->opaque[0].model.projection.m[2][2];
+        float B = hVideo->opaque[0].model.projection.m[3][2];
+        float far_z = A != -1.f ? B / (A + 1.f) : 0.f;
+        if (hVideo->shadowSun) {
+            static float logged_range = -1.f;
+            float sun[3];
+            float range = g_sdl3gpurend_shadow_range > 0.f ? g_sdl3gpurend_shadow_range : far_z * C2_SHADOW_RANGE_OF_FAR;
+            int big = 0;
             /* World up: the Y row of the largest draw's model-view, i.e. track geometry, which the game
              * keeps world-aligned (cars and props tilt). */
             for (i = 1; i < n; i++)
                 if (hVideo->opaque[i].indexCount > hVideo->opaque[big].indexCount)
                     big = i;
-        }
-        if (n > 0) {
-            /* Far plane from the perspective projection (BRender row vectors: z' = A z + B, w' = -z). */
-            float A = hVideo->opaque[0].model.projection.m[2][2];
-            float B = hVideo->opaque[0].model.projection.m[3][2];
-            float far_z = A != -1.f ? B / (A + 1.f) : 0.f;
-            range = g_sdl3gpurend_shadow_range > 0.f ? g_sdl3gpurend_shadow_range : far_z * C2_SHADOW_RANGE_OF_FAR;
             if (range != logged_range && range > 0.f) {
                 logged_range = range;
                 BrLogPrintf("SDL3GPU: sun shadow box %.2f view units (far plane %.2f)\n", range, far_z);
             }
+            sun_ok = range > 0.f && C2ShadowSunDirection(hVideo->shadowDir, hVideo->opaque[big].model.model_view.m[1], sun) &&
+                     C2ShadowMatrix(sun, range, m);
         }
-        if (range <= 0.f || !C2ShadowSunDirection(hVideo->shadowDir, hVideo->opaque[big].model.model_view.m[1], sun) ||
-            !C2ShadowMatrix(sun, range, m) || !hVideo->currentPass || !hVideo->commandBuffer) {
-            /* No box this scene: queued and later draws must not sample a stale map. */
-            hVideo->shadowScene = 0;
-            for (i = 0; i < hVideo->transparentCount; i++)
-                hVideo->transparent[i].model.shadow_mode = SHADOW_MODE_OFF;
-            for (i = 0; i < n; i++)
-                hVideo->opaque[i].model.shadow_mode = SHADOW_MODE_OFF;
-            if (n > 0 && hVideo->currentPass) {
-                ResetBindCache(hVideo);
-                for (i = 0; i < n; i++) {
-                    const sdl3_transparent_draw* d = &hVideo->opaque[i];
-                    if (d->pipeline != hVideo->lastPipeline) {
-                        SDL3_BindGPUGraphicsPipeline(hVideo->currentPass, d->pipeline);
-                        hVideo->lastPipeline = d->pipeline;
-                    }
-                    DrawDeferred(hVideo, d, &d->model);
-                }
-            }
-            return;
-        }
+        ao_ok = hVideo->aoTexture != NULL && hVideo->aoPipe != NULL &&
+                C2AoRect(hVideo->sceneViewport.x, hVideo->sceneViewport.y, hVideo->sceneViewport.w, hVideo->sceneViewport.h,
+                    hVideo->aoWidth, hVideo->aoHeight, ao_rect);
+    }
+
+    if (sun_ok) {
         memcpy(&hVideo->shadowMatrix, m, sizeof(m));
         for (i = 0; i < n; i++)
             memcpy(&hVideo->opaque[i].model.shadow_matrix, m, sizeof(m));
         for (i = 0; i < hVideo->transparentCount; i++)
             memcpy(&hVideo->transparent[i].model.shadow_matrix, m, sizeof(m));
+    } else {
+        /* No sun this scene: queued and later draws must not sample a stale map. */
+        hVideo->shadowSun = 0;
+        for (i = 0; i < hVideo->transparentCount; i++)
+            hVideo->transparent[i].model.shadow_mode = SHADOW_MODE_OFF;
+        for (i = 0; i < n; i++)
+            hVideo->opaque[i].model.shadow_mode = SHADOW_MODE_OFF;
+    }
+    /* AO only on the replayed solid draws: the depth texture holds exactly them, and blended or later
+     * draws (glass, water, sparks, HUD) would be shaded by what lies behind them. */
+    if (ao_ok) {
+        for (i = 0; i < n; i++) {
+            sdl3_transparent_draw* d = &hVideo->opaque[i];
+            memcpy(d->model.ao_rect.v, ao_rect, sizeof(ao_rect));
+            d->model.ao_radius = C2_AO_RADIUS;
+            d->model.ao_strength = C2_AO_STRENGTH;
+        }
+    }
+    if (!sun_ok && !ao_ok) {
+        if (n > 0 && hVideo->currentPass) {
+            ResetBindCache(hVideo);
+            ReplayOpaque(hVideo, n);
+        }
+        return;
     }
 
     SDL3_EndGPURenderPass(hVideo->currentPass);
     hVideo->currentPass = NULL;
 
-    /* 1. Depth from the sun: the recorded solid draws plus the cut-out blended ones (fences, trees;
-     * see-through materials with alpha below 1 cast none). */
-    {
+    /* 1. Depth from the sun: cut-out blended draws (fences, trees) cast too; see-through ones do not. */
+    if (sun_ok) {
         SDL_GPUDepthStencilTargetInfo depth = {0};
         depth.texture = hVideo->shadowTexture;
         depth.clear_depth = 1.0f;
@@ -1385,27 +1527,43 @@ void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
         depth.store_op = SDL_GPU_STOREOP_STORE;
         depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
         depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-        pass = SDL3_BeginGPURenderPass(hVideo->commandBuffer, NULL, 0, &depth);
-    }
-    if (pass) {
-        hVideo->currentPass = pass;
-        ResetBindCache(hVideo);
-        SDL3_BindGPUGraphicsPipeline(pass, hVideo->shadowPipe);
-        BindShadowSlot(hVideo, NULL); /* the map is this pass's target: sample the dummy */
-        for (i = 0; i < n + hVideo->transparentCount; i++) {
-            const sdl3_transparent_draw* d = i < n ? &hVideo->opaque[i] : &hVideo->transparent[i - n];
-            shader_data_model model;
-            if (i >= n && d->model.alpha < 0.99f)
-                continue;
-            model = d->model;
-            model.shadow_mode = SHADOW_MODE_CASTER;
-            DrawDeferred(hVideo, d, &model);
+        hVideo->currentPass = SDL3_BeginGPURenderPass(hVideo->commandBuffer, NULL, 0, &depth);
+        if (hVideo->currentPass) {
+            DrawDepthPass(hVideo, n, hVideo->shadowPipe, SHADOW_MODE_CASTER);
+            SDL3_EndGPURenderPass(hVideo->currentPass);
+            hVideo->currentPass = NULL;
         }
-        SDL3_EndGPURenderPass(pass);
-        hVideo->currentPass = NULL;
     }
 
-    /* 2. Back to the frame, keeping its colour and depth, and replay the solid draws in game order. */
+    /* 2. Linear camera depth for AO, at half size, cleared to "nothing in front" (far beyond any yon). */
+    if (ao_ok) {
+        SDL_GPUColorTargetInfo color = {0};
+        SDL_GPUDepthStencilTargetInfo depth = {0};
+        SDL_GPUViewport vp = hVideo->sceneViewport;
+        SDL_Rect sc = hVideo->sceneScissor;
+        color.texture = hVideo->aoTexture;
+        color.clear_color.r = 1.0e6f;
+        color.load_op = SDL_GPU_LOADOP_CLEAR;
+        color.store_op = SDL_GPU_STOREOP_STORE;
+        depth.texture = hVideo->aoDepth;
+        depth.clear_depth = 1.0f;
+        depth.load_op = SDL_GPU_LOADOP_CLEAR;
+        depth.store_op = SDL_GPU_STOREOP_DONT_CARE;
+        depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+        depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+        hVideo->currentPass = SDL3_BeginGPURenderPass(hVideo->commandBuffer, &color, 1, &depth);
+        if (hVideo->currentPass) {
+            vp.x *= 0.5f; vp.y *= 0.5f; vp.w *= 0.5f; vp.h *= 0.5f;
+            sc.x /= 2; sc.y /= 2; sc.w = (sc.w + 1) / 2; sc.h = (sc.h + 1) / 2;
+            SDL3_SetGPUViewport(hVideo->currentPass, &vp);
+            SDL3_SetGPUScissor(hVideo->currentPass, &sc);
+            DrawDepthPass(hVideo, n, hVideo->aoPipe, SHADOW_MODE_AO_DEPTH);
+            SDL3_EndGPURenderPass(hVideo->currentPass);
+            hVideo->currentPass = NULL;
+        }
+    }
+
+    /* 3. Back to the frame, keeping its colour and depth, and replay the solid draws in game order. */
     {
         SDL_GPUColorTargetInfo color = {0};
         SDL_GPUDepthStencilTargetInfo depth = {0};
@@ -1425,15 +1583,9 @@ void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
     ResetBindCache(hVideo);
     SDL3_SetGPUViewport(hVideo->currentPass, &hVideo->sceneViewport);
     SDL3_SetGPUScissor(hVideo->currentPass, &hVideo->sceneScissor);
-    BindShadowSlot(hVideo, hVideo->shadowTexture);
-    for (i = 0; i < n; i++) {
-        const sdl3_transparent_draw* d = &hVideo->opaque[i];
-        if (d->pipeline != hVideo->lastPipeline) {
-            SDL3_BindGPUGraphicsPipeline(hVideo->currentPass, d->pipeline);
-            hVideo->lastPipeline = d->pipeline;
-        }
-        DrawDeferred(hVideo, d, &d->model);
-    }
+    BindShadowSlot(hVideo, sun_ok ? hVideo->shadowTexture : NULL);
+    BindAoSlot(hVideo, ao_ok ? hVideo->aoTexture : NULL);
+    ReplayOpaque(hVideo, n);
 }
 
 void SDL3GPUREND_FlushPostOverlay(HVIDEO hVideo) {
@@ -1577,7 +1729,7 @@ void SDL3GPUREND_BeginRenderPass(HVIDEO hVideo) {
     depth.clear_depth = 1.0f;
     depth.load_op = SDL_GPU_LOADOP_CLEAR;
     /* A shadowed scene restarts the pass mid-scene (SDL3GPUREND_FlushShadowed): keep its depth. */
-    depth.store_op = hVideo->shadowTexture ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
+    depth.store_op = (hVideo->shadowTexture || hVideo->aoTexture) ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
     depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
 
@@ -1623,7 +1775,7 @@ void SDL3GPUREND_ClearDepthAttachment(HVIDEO hVideo) {
     depth.clear_depth = 1.0f;
     depth.load_op = SDL_GPU_LOADOP_CLEAR;
     /* A shadowed scene restarts the pass mid-scene (SDL3GPUREND_FlushShadowed): keep its depth. */
-    depth.store_op = hVideo->shadowTexture ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
+    depth.store_op = (hVideo->shadowTexture || hVideo->aoTexture) ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
     depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
 
