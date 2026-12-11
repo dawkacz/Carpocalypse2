@@ -37,6 +37,7 @@
 #include "drivers/softrend/types.h"
 #include "drivers/softrend/zsrmacro.h"
 #include "drivers/commonrend/mipgen.h"
+#include "drivers/commonrend/shadowmath.h"
 #include "../platform/sdl3/sdl3_raster.h"
 
 #include <float.h>
@@ -1051,6 +1052,90 @@ static void test_sdl_raster_depth_step(void) {
 
 /* Invariant: fw/std leaves (BrNamePatternMatch, BrAssociativeArray grow+remove, BrRemHead/Tail,
  * BrSwapBlock, BrResSize/ClassIdentifier, BrBlockFill/Copy, BrIs*) preserve values and pointers. */
+/* C2_SHADOWS projection (drivers/commonrend/shadowmath.h). Invariants: the box centre sits ahead of
+ * the camera (view -z) in the middle of the map; moving toward the sun lowers the depth (casters are
+ * nearer the sun than what they shade); the box spans [-1, 1] across the beam; points between the
+ * sun-side end and the far end of the box land in [0, 1]; degenerate input is rejected. */
+/* The shadow sun keeps the track light's heading but sits C2_SHADOW_SUN_ELEVATION above the
+ * horizon, even when the light points from below it; a light straight up gives an overhead sun. */
+static void test_sdl3gpu_shadow_sun_direction(void) {
+    const float up[3] = { 0.f, 2.f, 0.f };
+    const float below[3] = { 3.f, -1.f, 0.f };
+    const float overhead[3] = { 0.f, 5.f, 0.f };
+    const float zero[3] = { 0.f, 0.f, 0.f };
+    float el = C2_SHADOW_SUN_ELEVATION * 3.14159265f / 180.f;
+    float s[3];
+
+    ExpectTrue("sun from a light below the horizon", C2ShadowSunDirection(below, up, s));
+    ExpectNear("heading kept (x)", s[0], cosf(el), 0.0001f);
+    ExpectNear("raised to the elevation (y)", s[1], sinf(el), 0.0001f);
+    ExpectNear("no sideways drift (z)", s[2], 0.f, 0.0001f);
+    ExpectTrue("overhead light", C2ShadowSunDirection(overhead, up, s));
+    ExpectNear("overhead stays overhead", s[1], 1.f, 0.0001f);
+    ExpectInt("zero up is rejected", C2ShadowSunDirection(below, zero, s), 0);
+}
+
+static void test_sdl3gpu_shadow_matrix(void) {
+    const float range = 10.f;
+    float to_sun[3] = { 0.3f, 2.f, -0.5f }; /* any length: BRender bakes intensity into it */
+    float len = sqrtf(0.09f + 4.f + 0.25f);
+    float m[16];
+    float centre[3] = { 0.f, 0.f, -C2_SHADOW_AHEAD * range };
+    float p[3], out[3], at_centre[3];
+    float zero[3] = { 0.f, 0.f, 0.f };
+    int i;
+
+    ExpectInt("zero direction rejected", C2ShadowMatrix(zero, range, m), 0);
+    ExpectInt("zero range rejected", C2ShadowMatrix(to_sun, 0.f, m), 0);
+    ExpectInt("valid input builds", C2ShadowMatrix(to_sun, range, m), 1);
+    ExpectNear("w row is (0,0,0,1)", m[3] + m[7] + m[11], 0.f, 1e-6f);
+    ExpectNear("w is 1", m[15], 1.f, 1e-6f);
+
+    C2ShadowApply(m, centre, at_centre);
+    ExpectNear("centre x", at_centre[0], 0.f, 1e-5f);
+    ExpectNear("centre y", at_centre[1], 0.f, 1e-5f);
+    ExpectNear("centre depth", at_centre[2], C2_SHADOW_TOWARD_SUN / (C2_SHADOW_TOWARD_SUN + 1.f), 1e-5f);
+
+    /* One range toward the sun: same map texel, smaller depth. */
+    for (i = 0; i < 3; i++) {
+        p[i] = centre[i] + to_sun[i] / len * range;
+    }
+    C2ShadowApply(m, p, out);
+    ExpectNear("toward the sun keeps x", out[0], 0.f, 1e-4f);
+    ExpectNear("toward the sun keeps y", out[1], 0.f, 1e-4f);
+    ExpectTrue("toward the sun is nearer", out[2] < at_centre[2]);
+    /* The sun-side end of the box is depth 0, the far end depth 1. */
+    for (i = 0; i < 3; i++) {
+        p[i] = centre[i] + to_sun[i] / len * range * C2_SHADOW_TOWARD_SUN;
+    }
+    C2ShadowApply(m, p, out);
+    ExpectNear("sun-side end is depth 0", out[2], 0.f, 1e-4f);
+    for (i = 0; i < 3; i++) {
+        p[i] = centre[i] - to_sun[i] / len * range;
+    }
+    C2ShadowApply(m, p, out);
+    ExpectNear("far end is depth 1", out[2], 1.f, 1e-4f);
+
+    /* Across the beam the box is +-range: a point one range sideways lands on the map edge. */
+    {
+        float side[3] = { m[0] * range, m[4] * range, m[8] * range }; /* the unit basis x axis */
+        for (i = 0; i < 3; i++) {
+            p[i] = centre[i] + side[i] * range;
+        }
+        C2ShadowApply(m, p, out);
+        ExpectNear("one range across is the edge", fabsf(out[0]) + fabsf(out[1]), 1.f, 1e-4f);
+    }
+
+    /* Sun straight overhead in view space still gives a valid basis. */
+    to_sun[0] = 0.f;
+    to_sun[1] = 1.f;
+    to_sun[2] = 0.f;
+    ExpectInt("overhead sun builds", C2ShadowMatrix(to_sun, range, m), 1);
+    C2ShadowApply(m, centre, out);
+    ExpectNear("overhead centre x", out[0], 0.f, 1e-5f);
+    ExpectTrue("overhead matrix finite", m[0] == m[0] && m[5] == m[5] && m[10] == m[10]);
+}
+
 /* C2_MIPMAPS mip builder (drivers/commonrend/mipgen.h). Invariant: colour-key
  * texels (rgb 0) never bleed into visible texels, mostly-key blocks stay exactly
  * key black (still discarded), and visible texels never round to rgb 0. */
@@ -2058,6 +2143,8 @@ static const tC2_test g_tests[] = {
     C2_TEST(sdl_raster_depth_step),
     C2_TEST(fw_and_std_leaves),
     C2_TEST(sdl3gpu_mipgen_colour_key),
+    C2_TEST(sdl3gpu_shadow_matrix),
+    C2_TEST(sdl3gpu_shadow_sun_direction),
 #if defined(_M_IX86)
     C2_TEST(asm_actsupt_and_custsupt),
     C2_TEST(asm_models_otable_and_prepmesh),

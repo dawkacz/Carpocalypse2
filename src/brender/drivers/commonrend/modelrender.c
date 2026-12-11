@@ -241,6 +241,12 @@ void StoredSDL3GPURENDRenderGroup(br_geometry_stored* self, br_renderer* rendere
          * SDL3GPUREND_QueueTransparent and are drawn back to front after the
          * scene's opaque geometry. Depth-off draws (HUD, dim quads, pratcam) keep
          * their immediate order. */
+        /* Sun shadows (C2_SHADOWS): every depth-tested surface of the main view receives them. */
+        if (hVideo->shadowScene && !depth_off) {
+            model.shadow_matrix = hVideo->shadowMatrix;
+            model.shadow_mode = SHADOW_MODE_RECEIVE;
+        }
+
         const state_stack* st = renderer->state.current;
         if (st->surface.force_front)
             SDL3GPUREND_FlushTransparent(hVideo); /* forced-front draws stay on top of the alpha queue */
@@ -264,6 +270,17 @@ void StoredSDL3GPURENDRenderGroup(br_geometry_stored* self, br_renderer* rendere
             queued = SDL3GPUREND_QueueTransparent(hVideo, pipeline, self->vbo, self->vboOffset,
                 self->ibo, self->iboOffset, texture, sampler, groupinfo->count,
                 (uint32_t)(groupinfo->offset / sizeof(br_uint_16)), &model, z / gp->nvertices);
+        }
+        if (!queued && hVideo->shadowScene && !hVideo->shadowRendered) {
+            /* Solid draws wait for the shadow map (drawn from them at the scene's end). Anything else
+             * drawn now must stay after the solid draws already waiting, so those go out first. */
+            if (!blending_on && !depth_off) {
+                queued = SDL3GPUREND_QueueShadowed(hVideo, pipeline, self->vbo, self->vboOffset,
+                    self->ibo, self->iboOffset, texture, sampler, groupinfo->count,
+                    (uint32_t)(groupinfo->offset / sizeof(br_uint_16)), &model);
+            } else if (hVideo->opaqueCount > 0) {
+                SDL3GPUREND_FlushShadowed(hVideo);
+            }
         }
 
         if (!queued) {

@@ -82,6 +82,8 @@ layout(std140) uniform br_model_state
     float fog_max;
     float alpha;
     uint prelit;
+    mat4 shadow_matrix; /* view space -> shadow-map clip (SDL3 GPU sun shadows) */
+    uint shadow_mode;   /* 0 off, 1 receive shadows, 2 shadow-map depth pass */
 };
 
 ##ifdef SDL3GPU
@@ -107,6 +109,7 @@ in vec3 rawNormal;
 ##ifdef SDL3GPU
 layout(location = 6) in vec3 v_frag_pos;
 layout(location = 7) in float v_view_z;
+layout(location = 8) in vec3 v_shadow;
 ##else
 in vec3 v_frag_pos;
 in float v_view_z;
@@ -120,6 +123,25 @@ out vec4 fragColour;
 
 ##ifdef SDL3GPU
 layout(set = 2, binding = 0) uniform sampler2D main_texture;
+/* Sun shadow map (depth compare sampler); a 1x1 dummy when shadows are off. */
+layout(set = 2, binding = 1) uniform sampler2DShadow shadow_map;
+
+/* Fraction of light reaching this fragment, 0 (shadowed) .. 1 (lit): 3x3 PCF on the
+ * hardware 2x2 compare, faded out toward the edge of the shadow box. */
+float sunVisibility()
+{
+    vec3 s = v_shadow;
+    float edge = max(abs(s.x), abs(s.y));
+    if (edge >= 1.0 || s.z <= 0.0 || s.z >= 1.0)
+        return 1.0;
+    vec2 st = vec2(s.x * 0.5 + 0.5, 0.5 - s.y * 0.5);
+    vec2 texel = 1.0 / vec2(textureSize(shadow_map, 0));
+    float lit = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+            lit += texture(shadow_map, vec3(st + vec2(float(x), float(y)) * texel, s.z - 0.0015));
+    return mix(lit / 9.0, 1.0, smoothstep(0.8, 1.0, edge));
+}
 ##else
 uniform sampler2D main_texture;
 ##endif
@@ -236,6 +258,18 @@ void doDistanceFog() {
 void main() {
     vec4 textureColour;
 
+##ifdef SDL3GPU
+    if (shadow_mode == 2u) {
+        // Shadow-map pass: depth only; keyed (cut-out) texels cast no shadow.
+        if (!disable_texture) {
+            vec4 t = texture(main_texture, uv);
+            if ((!disable_colour_key && t.rgb == vec3(0)) || t.a < 0.5)
+                discard;
+        }
+        fragColour = vec4(0.0);
+        return;
+    }
+##endif
     processClipPlanes();
 
     vec2 mappedUV = SurfaceMap(rawPosition, rawNormal, uv);
@@ -259,6 +293,12 @@ void main() {
     } else {
         fragColour.rgb = textureColour.rgb;
     }
+##ifdef SDL3GPU
+    if (shadow_mode == 1u) {
+        // Blocked sunlight keeps ~45% of the colour: the original track art already bakes in its ambient.
+        fragColour.rgb *= mix(0.45, 1.0, sunVisibility());
+    }
+##endif
 
     /* Perform gamma correction */
 #if ENABLE_GAMMA_CORRECTION

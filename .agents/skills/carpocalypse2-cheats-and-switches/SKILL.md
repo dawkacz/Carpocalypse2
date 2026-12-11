@@ -88,6 +88,8 @@ Fixing only the table lets Options-mode number keys run, and leaves the player s
 | `C2_ANISOTROPY` | SDL3 GPU anisotropic texture filtering, `2`–`16`; default `8`. Sharper road/walls at grazing angles. `0` = original bilinear |
 | `C2_MIPMAPS` | SDL3 GPU texture mipmaps, built so the black colour key never bleeds: distant road, signs and walls stop shimmering. Default on; `0` = original single level |
 | `C2_MSAA` | SDL3 GPU multisample anti-aliasing, `2`/`4`/`8`; default `4`. Smooth polygon edges, stepped down to what the GPU supports. `0` = original aliased edges |
+| `C2_SHADOWS` | SDL3 GPU sun shadows cast by everything onto everything in the race view: default on (2048 map); a size `512`–`8192` changes the map, `0` = original look (only the game's own car shadows) |
+| `C2_SHADOW_RANGE` | Half-width of the `C2_SHADOWS` box around the camera, in view units; default a tenth of the far plane. Bigger covers more track, blurrier |
 | `C2_BOOT_SPLASH=0` | Skip the loading screen shown while the game boots |
 | `C2_TOUCH_CONTROLS` | On-screen touch pads, `1` on / `0` off (default on only on Android) |
 | `C2_TOUCH_EDGE=0` | Keep the touch pads inside the 4:3 HUD rect instead of the screen edges |

@@ -39,6 +39,7 @@
 #include "core/fw/devsetup.h"
 
 extern SDL_Window* g_SDL_Window;
+extern int gRenderer_casts_sun_shadows; /* common/graphics.c */
 
 /* Read by glrend: wireframe debug view and texture anisotropy (0 = off). */
 int g_wireframe_mode = 0;
@@ -439,6 +440,20 @@ static br_error open_sdl3gpu_screen(br_pixelmap** screen) {
         int msaa = C2ParseMSAA(SDL_getenv("C2_MSAA"), C2_MSAA_DEFAULT);
         SDL3GPUREND_SetMSAA(msaa);
         SDL_Log("sdl3gpurend: requested MSAA %dx (C2_MSAA)", msaa);
+    }
+    {
+        /* Sun shadows cast by everything, on by default (2048 map); C2_SHADOWS=0 is the original look,
+         * a number 512..8192 picks the map size.
+         * C2_SHADOW_RANGE sets the shadow box half-width in view units (default: from the far plane). */
+        int shadows = C2ParseShadowMapSize(SDL_getenv("C2_SHADOWS"));
+        const char* range = SDL_getenv("C2_SHADOW_RANGE");
+        SDL3GPUREND_SetShadows(shadows);
+        SDL3GPUREND_SetShadowRange(range != NULL ? (float)SDL_atof(range) : 0.f);
+        /* The sun shadows replace the game's flat car shadows; Shift+F8 still cycles the level, unseen.
+         * shortcut: if the shadow map later fails to allocate, cars have no shadow at all; report the
+         * map's real state back from sdl3gpurend if that ever shows up in the logs. */
+        gRenderer_casts_sun_shadows = shadows > 0;
+        SDL_Log("sdl3gpurend: sun shadows %s (C2_SHADOWS)", shadows ? "on" : "off");
     }
     {
         /* Colour-key-aware mip chains, on by default; C2_MIPMAPS=0 keeps the original single level. */

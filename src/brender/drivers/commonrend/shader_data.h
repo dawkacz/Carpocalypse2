@@ -95,8 +95,16 @@ typedef struct shader_data_model {
     alignas(4) float fog_max;
     alignas(4) float alpha;
     alignas(4) uint32_t prelit;
+    /* Sun shadows (SDL3 GPU, C2_SHADOWS): view space -> shadow-map clip (commonrend/shadowmath.h). */
+    alignas(16) br_matrix4 shadow_matrix;
+    /* SHADOW_MODE_*: 0 off, 1 darken where the sun is blocked, 2 draw depth from the sun. */
+    alignas(4) uint32_t shadow_mode;
 
 } shader_data_model;
+
+#define SHADOW_MODE_OFF 0u
+#define SHADOW_MODE_RECEIVE 1u
+#define SHADOW_MODE_CASTER 2u
 
 #pragma pack(pop)
 
