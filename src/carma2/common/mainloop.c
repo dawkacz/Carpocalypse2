@@ -1177,6 +1177,9 @@ tRace_result C2_NAKED C2_HOOK_FASTCALL MainGameLoop(void) {
         MungeGlassFragments();
         AnimateSky();
         MungeExplosions();
+#ifndef CARPOCALYPSE2_MATCHING
+        UpdateFireLights(); /* port-only: C2_FIRE_LIGHT */
+#endif
         LastChanceForPedEffects();
         DoLODCarModels();
         MungeLightingEffects();

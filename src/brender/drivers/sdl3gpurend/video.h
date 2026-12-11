@@ -287,6 +287,7 @@ typedef struct _VIDEO {
     SDL_GPUGraphicsPipeline* shadowPipe;
     int shadowSize;
     int shadowScene;                    /* the current scene records its solid draws (sun shadows and/or AO) */
+    int mainScene;                      /* the current scene is the main 3D view (fire glow on its draws) */
     int shadowSun;                      /* ... and receives sun shadows (a directional light and a map) */
     float shadowDir[3]; /* view-space vector toward the sun, set at scene begin */
     int shadowRendered;                 /* its map is drawn: later draws go straight to the frame */

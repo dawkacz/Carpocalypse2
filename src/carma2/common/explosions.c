@@ -10,6 +10,7 @@
 #include "piping.h"
 
 #include "smashing.h"
+#include "spark.h"
 
 #include "utility.h"
 #include "world.h"
@@ -136,6 +137,125 @@ int C2_HOOK_FAKE_THISCALL PointOutOfSightNotAR(const br_vector3* pPoint, undefin
         return 1;
     }
     return PointOutOfSight(pPoint, pArg2, pMax_distance);
+}
+
+/* Port-only fire lighting: see explosions.h. */
+int gRenderer_fire_lights;
+
+static br_actor* gFire_lights[C2_FIRE_LIGHT_POOL];
+
+int C2_HOOK_FASTCALL SelectFireLights(const tFire_light_candidate* pFires, int pCount, const br_vector3* pEye, int pMax, int* pOut) {
+    int picked = 0;
+    int i;
+    int j;
+
+    for (i = 0; i < pCount; i++) {
+        br_vector3 d;
+        float dist;
+
+        if (!(pFires[i].strength > 0.f)) {
+            continue;
+        }
+        BrVector3Sub(&d, &pFires[i].pos, pEye);
+        dist = BrVector3LengthSquared(&d);
+        /* Insertion into the nearest-first list; a fire farther than all pMax kept ones is dropped. */
+        for (j = picked; j > 0; j--) {
+            br_vector3 e;
+            BrVector3Sub(&e, &pFires[pOut[j - 1]].pos, pEye);
+            if (BrVector3LengthSquared(&e) <= dist) {
+                break;
+            }
+            if (j < pMax) {
+                pOut[j] = pOut[j - 1];
+            }
+        }
+        if (j < pMax) {
+            pOut[j] = i;
+            if (picked < pMax) {
+                picked++;
+            }
+        }
+    }
+    return picked;
+}
+
+void C2_HOOK_FASTCALL UpdateFireLights(void) {
+    tFire_light_candidate fires[CARPOCALYPSE2_ASIZE(gExplosions) + CARPOCALYPSE2_ASIZE(gSmoke_column)];
+    int is_explosion[CARPOCALYPSE2_ASIZE(fires)];
+    int chosen[C2_FIRE_LIGHT_POOL];
+    int count = 0;
+    int picked = 0;
+    int i;
+    tU32 now;
+    br_vector3 eye;
+
+    if (gRenderer_fire_lights) {
+        now = GetTotalTime();
+        for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gExplosions); i++) {
+            const tExplosion* explosion = &gExplosions[i];
+            tU32 length;
+
+            if (explosion->start == 0 || explosion->finished || explosion->actor == NULL || explosion->actor->parent == NULL ||
+                now < explosion->start) {
+                continue;
+            }
+            length = explosion->period * explosion->count_frames;
+            fires[count].pos = explosion->actor->t.t.translate.t;
+            /* Brightest at the bang, fading out with the animation. */
+            fires[count].strength = length != 0 ? 1.f - (float)(now - explosion->start) / (float)length : 0.f;
+            is_explosion[count] = 1;
+            count++;
+        }
+        for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gSmoke_column); i++) {
+            br_actor* flame = gSmoke_column[i].flame_actor;
+
+            /* The flame actor is in the world only while the column burns (CreateSmokeColumn). */
+            if (flame == NULL || flame->parent == NULL) {
+                continue;
+            }
+            BrVector3Set(&fires[count].pos, flame->t.t.mat.m[3][0], flame->t.t.mat.m[3][1], flame->t.t.mat.m[3][2]);
+            /* A steady fire, flickering a little so the glow looks alive. */
+            fires[count].strength = 0.55f + 0.1f * (float)((now / 70u + (tU32)i * 37u) % 4u) / 3.f;
+            is_explosion[count] = 0;
+            count++;
+        }
+        BrVector3Set(&eye, gCamera_to_world.m[3][0], gCamera_to_world.m[3][1], gCamera_to_world.m[3][2]);
+        picked = SelectFireLights(fires, count, &eye, C2_FIRE_LIGHT_POOL, chosen);
+    }
+
+    for (i = 0; i < C2_FIRE_LIGHT_POOL; i++) {
+        br_actor* light = gFire_lights[i];
+
+        if (i >= picked) {
+            if (light != NULL && light->parent != NULL) {
+                BrActorRemove(light);
+            }
+            continue;
+        }
+        if (light == NULL) {
+            /* Enabled once and kept enabled: a light outside the world is skipped by BrSetupLights. */
+            light = gFire_lights[i] = BrActorAllocate(BR_ACTOR_LIGHT, NULL);
+            BrLightEnable(light);
+        }
+        {
+            br_light* data = light->type_data;
+            const tFire_light_candidate* fire = &fires[chosen[i]];
+            float s = fire->strength > 1.f ? 1.f : fire->strength;
+            /* Explosions reach further than a burning wreck. Radii in world units (the commonrend
+             * shader: full strength inside attenuation_c, linear fade to zero at attenuation_q). */
+            float outer = is_explosion[chosen[i]] ? 5.f : 3.f;
+
+            data->type = BR_LIGHT_POINT;
+            data->colour = BR_COLOUR_RGB((int)(255.f * s), (int)(150.f * s), (int)(60.f * s));
+            data->attenuation_c = 0.5f;
+            data->attenuation_l = 1.f / (outer - 0.5f);
+            data->attenuation_q = outer;
+            BrMatrix34Translate(&light->t.t.mat, fire->pos.v[0], fire->pos.v[1], fire->pos.v[2]);
+        }
+        if (light->parent == NULL) {
+            BrActorAdd(gNon_track_actor, light);
+        }
+    }
 }
 
 // FUNCTION: CARMA2_HW 0x004eaaf0

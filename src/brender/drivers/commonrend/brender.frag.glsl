@@ -41,7 +41,7 @@ layout(std140) uniform br_scene_state
 {
     vec4 eye_view; /* Eye position in view-space */
 
-    /* Same prefix as the vertex shader. This stage does not read the lights. */
+    /* Same prefix as the vertex shader. This stage reads the point lights for fire glow (SDL3 GPU). */
     vec4 clip_planes[MAX_CLIP_PLANES];
     uint num_clip_planes;
 
@@ -87,6 +87,7 @@ layout(std140) uniform br_model_state
     vec4 ao_rect;       /* scene viewport inside the AO depth texture (u0, v0, du, dv) */
     float ao_radius;    /* AO sample radius, view units */
     float ao_strength;  /* AO darkening at full occlusion; 0 = none */
+    uint fire_glow;     /* point lights also light this unlit surface (fire lighting) */
 };
 
 ##ifdef SDL3GPU
@@ -185,6 +186,35 @@ float ambientOcclusion()
             occ += smoothstep(0.0, 1.0, ao_radius / max(abs(-p.z - scene), 1e-4));
     }
     return 1.0 - occ / 16.0;
+}
+/* Light added by the scene's point lights (the game's fire light pool) to an unlit surface, with the
+ * vertex shader's falloff (full inside iclq.y, linear to zero at iclq.w). Near a fire everything is
+ * lit whichever way it faces (the flames surround it, and fire sprites face the camera); farther out
+ * only faces turned toward it. */
+vec3 fireGlow()
+{
+    vec3 glow = vec3(0.0);
+    vec3 n = normal.xyz;
+    bool has_normal = dot(n, n) > 1e-6;
+    if (has_normal) {
+        n = normalize(n);
+        if (dot(n, position.xyz) > 0.0)
+            n = -n;
+    }
+    for (uint i = 0u; i < num_lights; ++i) {
+        if (lights[i].colour.w != 0.0 || lights[i].position.w == 0.0 || lights[i].spot_angles != vec2(0.0) ||
+            lights[i].iclq.w <= 0.0)
+            continue;
+        vec3 d = lights[i].position.xyz - position.xyz;
+        float dist = length(d);
+        if (dist >= lights[i].iclq.w)
+            continue;
+        float att = dist > lights[i].iclq.y ? 1.0 - (dist - lights[i].iclq.y) * lights[i].iclq.z : 1.0;
+        float facing = has_normal ? max(dot(n, d / max(dist, 1e-4)), 0.0) : 1.0;
+        facing = mix(1.0, facing, smoothstep(0.0, 0.5 * lights[i].iclq.w, dist));
+        glow += lights[i].colour.rgb * max(att, 0.0) * facing;
+    }
+    return glow;
 }
 ##else
 uniform sampler2D main_texture;
@@ -344,6 +374,11 @@ void main() {
     }
     if (ao_strength > 0.0) {
         fragColour.rgb *= mix(1.0, ambientOcclusion(), ao_strength);
+    }
+    /* After the shadow and AO darkening, so a fire lights its own shaded corner (and its own sprite).
+     * Lit surfaces (cars) already get the point lights in the vertex shader. */
+    if (fire_glow != 0u && lighting == 0u) {
+        fragColour.rgb += textureColour.rgb * fireGlow();
     }
 ##endif
 

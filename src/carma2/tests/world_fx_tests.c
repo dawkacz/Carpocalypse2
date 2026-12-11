@@ -84,6 +84,37 @@ static void ResetOilSpillTable(br_actor* pActors, br_model* pModels[32]) {
 /* Invariant: QueueOilSpill2 (0x004a6c80) takes the first free slot; when the table is full it recycles the slot with
  * the lowest spill_time; a car that already spilled within the last 5000 ms is refused (no slot touched); the new
  * slot is armed with render_style NONE, spill_time = now + offset and sizes drawn from the supplied ranges. */
+/* The fire light pool goes to the fires nearest the camera, nearest first; burnt-out fires (strength 0)
+ * get none, and fewer fires than lights fill only as many lights. */
+static void test_select_fire_lights_nearest_first(void) {
+    tFire_light_candidate fires[5];
+    br_vector3 eye;
+    int out[3];
+    int picked;
+
+    BrVector3Set(&eye, 0.f, 0.f, 0.f);
+    BrVector3Set(&fires[0].pos, 9.f, 0.f, 0.f);
+    fires[0].strength = 1.f;
+    BrVector3Set(&fires[1].pos, 1.f, 0.f, 0.f);
+    fires[1].strength = 0.f; /* nearest, but burnt out */
+    BrVector3Set(&fires[2].pos, 0.f, 3.f, 0.f);
+    fires[2].strength = 0.5f;
+    BrVector3Set(&fires[3].pos, 0.f, 0.f, -2.f);
+    fires[3].strength = 0.7f;
+    BrVector3Set(&fires[4].pos, 5.f, 0.f, 0.f);
+    fires[4].strength = 0.2f;
+
+    picked = SelectFireLights(fires, 5, &eye, 3, out);
+    ExpectInt("three lights used", picked, 3);
+    ExpectInt("nearest live fire first", out[0], 3);
+    ExpectInt("then the next", out[1], 2);
+    ExpectInt("then the third", out[2], 4);
+
+    picked = SelectFireLights(fires, 2, &eye, 3, out);
+    ExpectInt("one live fire, one light", picked, 1);
+    ExpectInt("it is the live one", out[0], 0);
+}
+
 static void test_queue_oil_spill2_slot_selection(void) {
     static br_actor actors[32];
     static br_model* models[32];
@@ -1434,6 +1465,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(world_enum_callbacks),
     C2_TEST(rename_special_actor_number),
     C2_TEST(road_material_callback),
+    C2_TEST(select_fire_lights_nearest_first),
 };
 
 int main(int argc, char** argv) {
