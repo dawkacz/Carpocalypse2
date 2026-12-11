@@ -242,7 +242,7 @@ void StoredSDL3GPURENDRenderGroup(br_geometry_stored* self, br_renderer* rendere
          * scene's opaque geometry. Depth-off draws (HUD, dim quads, pratcam) keep
          * their immediate order. */
         /* Sun shadows (C2_SHADOWS): every depth-tested surface of the main view receives them. */
-        if (hVideo->shadowScene && !depth_off) {
+        if (hVideo->shadowScene && hVideo->shadowSun && !depth_off) {
             model.shadow_matrix = hVideo->shadowMatrix;
             model.shadow_mode = SHADOW_MODE_RECEIVE;
         }

@@ -456,6 +456,13 @@ static br_error open_sdl3gpu_screen(br_pixelmap** screen) {
         SDL_Log("sdl3gpurend: sun shadows %s (C2_SHADOWS)", shadows ? "on" : "off");
     }
     {
+        /* Screen-space ambient occlusion (creases, corners, under cars), on by default; C2_SSAO=0 is the
+         * original look. */
+        int ssao = C2AndroidWidescreenEnabled(SDL_getenv("C2_SSAO"), 1);
+        SDL3GPUREND_SetSSAO(ssao);
+        SDL_Log("sdl3gpurend: ambient occlusion %s (C2_SSAO)", ssao ? "on" : "off");
+    }
+    {
         /* Colour-key-aware mip chains, on by default; C2_MIPMAPS=0 keeps the original single level. */
         int mips = C2AndroidWidescreenEnabled(SDL_getenv("C2_MIPMAPS"), 1);
         SDL3GPUREND_SetMipmaps(mips);

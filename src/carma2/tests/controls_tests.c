@@ -1021,6 +1021,9 @@ static void test_render_target_scale(void) {
     /* C2_MIPMAPS uses the shared on/off parser with default on: only "0" turns it off. */
     ExpectInt("mipmaps unset is on", C2AndroidWidescreenEnabled(NULL, 1), 1);
     ExpectInt("mipmaps 0 is off", C2AndroidWidescreenEnabled("0", 1), 0);
+    /* C2_SSAO: the same parser, default on. */
+    ExpectInt("ssao unset is on", C2AndroidWidescreenEnabled(NULL, 1), 1);
+    ExpectInt("ssao 0 is off", C2AndroidWidescreenEnabled("0", 1), 0);
 
     ExpectInt("Android auto cap is 600 lines", C2_RENDER_SCALE_AUTO_MAX_HEIGHT, 600);
     C2RenderTargetSize(2400, 1080, NULL, C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);

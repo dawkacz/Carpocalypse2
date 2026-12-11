@@ -97,14 +97,22 @@ typedef struct shader_data_model {
     alignas(4) uint32_t prelit;
     /* Sun shadows (SDL3 GPU, C2_SHADOWS): view space -> shadow-map clip (commonrend/shadowmath.h). */
     alignas(16) br_matrix4 shadow_matrix;
-    /* SHADOW_MODE_*: 0 off, 1 darken where the sun is blocked, 2 draw depth from the sun. */
+    /* SHADOW_MODE_*: 0 off, 1 darken where the sun is blocked, 2 draw depth from the sun,
+     * 3 write linear camera depth for ambient occlusion. */
     alignas(4) uint32_t shadow_mode;
+    /* Ambient occlusion (SDL3 GPU, C2_SSAO): where the scene viewport sits in the AO depth texture
+     * (u0, v0, du, dv; C2AoRect), the sample radius in view units, and the darkening at full
+     * occlusion (0 = no AO on this draw). */
+    alignas(16) br_vector4 ao_rect;
+    alignas(4) float ao_radius;
+    alignas(4) float ao_strength;
 
 } shader_data_model;
 
 #define SHADOW_MODE_OFF 0u
 #define SHADOW_MODE_RECEIVE 1u
 #define SHADOW_MODE_CASTER 2u
+#define SHADOW_MODE_AO_DEPTH 3u
 
 #pragma pack(pop)
 

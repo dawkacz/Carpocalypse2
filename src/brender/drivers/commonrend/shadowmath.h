@@ -124,6 +124,27 @@ static inline int C2ShadowSunDirection(const float light_to[3], const float up[3
     return 1;
 }
 
+/* Ambient occlusion: hemisphere radius in view units, and the darkening at full occlusion. */
+#define C2_AO_RADIUS 0.35f
+#define C2_AO_STRENGTH 0.75f
+
+/*
+ * Where a scene viewport (x, y, w, h in window pixels, y down) lands in the AO depth texture, which
+ * is drawn at half the window size (ao_w x ao_h texels) with the viewport halved. out: u0, v0, du,
+ * dv, so a viewport-relative coordinate q in [0, 1]^2 samples at (u0 + q.x du, v0 + q.y dv).
+ * Returns 0 for an empty texture.
+ */
+static inline int C2AoRect(float x, float y, float w, float h, int ao_w, int ao_h, float out[4]) {
+    if (ao_w <= 0 || ao_h <= 0) {
+        return 0;
+    }
+    out[0] = x * 0.5f / (float)ao_w;
+    out[1] = y * 0.5f / (float)ao_h;
+    out[2] = w * 0.5f / (float)ao_w;
+    out[3] = h * 0.5f / (float)ao_h;
+    return 1;
+}
+
 /* Applies a C2ShadowMatrix result to a view-space point (w = 1). */
 static inline void C2ShadowApply(const float m[16], const float p[3], float out[3]) {
     int i;
