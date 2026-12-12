@@ -76,6 +76,14 @@ void C2_HOOK_FASTCALL CarHeadlightFrame(const br_vector3* pPos, br_matrix34* pOu
 /* Nonzero for the pedestrian blood-cloud animations, whose Explode sprites must not light anything. */
 int C2_HOOK_FASTCALL IsBloodExplosion(const tExplosion_animation* pAnimation);
 
+/* Port: the light an Explode sprite casts (UpdateFireLights), kept in the slot's spare byte field_0xb. */
+#define C2_EXPLOSION_LIGHT_FIRE 0 /* warm fire light */
+#define C2_EXPLOSION_LIGHT_NONE 1 /* none: blood clouds */
+#define C2_EXPLOSION_LIGHT_COLD 2 /* cold blue-white (~9000 K): the powerup pickup burst */
+
+/* Which C2_EXPLOSION_LIGHT_* an animation's sprites cast. */
+int C2_HOOK_FASTCALL ExplosionLightKind(const tExplosion_animation* pAnimation);
+
 /* Once per race frame, after UpdateFireLights: moves the car-light pool onto the C2_CAR_LIGHT_CARS
  * intact cars nearest the camera and takes unused lights out of the world. */
 void C2_HOOK_FASTCALL UpdateCarLights(void);

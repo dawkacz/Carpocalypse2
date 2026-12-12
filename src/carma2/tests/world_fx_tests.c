@@ -11,6 +11,7 @@
 #include "carpocalypse2_macros.h"
 #include "depth.h"
 #include "explosions.h"
+#include "powerups.h"
 #include "brucetrk.h"
 #include "globvars.h"
 #include "globvrpb.h"
@@ -193,6 +194,17 @@ static void test_blood_explosions_cast_no_light(void) {
     ExpectInt("medium blood", IsBloodExplosion(&gPed_medium_blood_cloud), 1);
     ExpectInt("small blood", IsBloodExplosion(&gPed_explosion_small_blood_cloud), 1);
     ExpectInt("car explosion lights", IsBloodExplosion(&gExplosion_pix_animation_groups), 0);
+}
+
+/* The slot's light kind: blood clouds none, the powerup pickup burst cold, anything else fire. */
+static void test_explosion_light_kind(void) {
+    extern tExplosion_animation gPed_medium_blood_cloud;
+    extern tExplosion_animation gExplosion_pix_animation_groups;
+
+    ExpectInt("blood casts none", ExplosionLightKind(&gPed_medium_blood_cloud), C2_EXPLOSION_LIGHT_NONE);
+    ExpectInt("pickup burst is cold", ExplosionLightKind(
+        &gPowerup_pickup_smashable.mode_data.shrapnel.connotations.special_effects.explosion_animation), C2_EXPLOSION_LIGHT_COLD);
+    ExpectInt("car explosion is fire", ExplosionLightKind(&gExplosion_pix_animation_groups), C2_EXPLOSION_LIGHT_FIRE);
 }
 
 static void test_queue_oil_spill2_slot_selection(void) {
@@ -1629,6 +1641,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(select_fire_lights_nearest_first),
     C2_TEST(car_light_placement),
     C2_TEST(blood_explosions_cast_no_light),
+    C2_TEST(explosion_light_kind),
     C2_TEST(eye_cover_fraction),
     C2_TEST(expand_column_range_for_shadows),
 };

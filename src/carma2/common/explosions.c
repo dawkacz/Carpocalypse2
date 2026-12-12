@@ -1,4 +1,5 @@
 #include "explosions.h"
+#include "powerups.h"
 
 #include "animation.h"
 #include "car.h"
@@ -201,7 +202,7 @@ void C2_HOOK_FASTCALL UpdateFireLights(void) {
             const tExplosion* explosion = &gExplosions[i];
             tU32 length;
 
-            if (explosion->start == 0 || explosion->finished || explosion->field_0xb || explosion->actor == NULL || explosion->actor->parent == NULL ||
+            if (explosion->start == 0 || explosion->finished || explosion->field_0xb == C2_EXPLOSION_LIGHT_NONE || explosion->actor == NULL || explosion->actor->parent == NULL ||
                 now < explosion->start) {
                 continue;
             }
@@ -209,7 +210,7 @@ void C2_HOOK_FASTCALL UpdateFireLights(void) {
             fires[count].pos = explosion->actor->t.t.translate.t;
             /* Brightest at the bang, fading out with the animation. */
             fires[count].strength = length != 0 ? 1.f - (float)(now - explosion->start) / (float)length : 0.f;
-            is_explosion[count] = 1;
+            is_explosion[count] = explosion->field_0xb == C2_EXPLOSION_LIGHT_COLD ? 2 : 1; /* 2: cold light */
             count++;
         }
         for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gSmoke_column); i++) {
@@ -251,15 +252,24 @@ void C2_HOOK_FASTCALL UpdateFireLights(void) {
             /* The shader lights per pixel with a gain of 1.5 (fireGlow): a full-strength explosion at 75%
              * floods its surroundings without turning them white. */
             float tint = is_explosion[chosen[i]] ? 0.75f : 1.f;
+            int cold = is_explosion[chosen[i]] == 2;
+            if (cold) {
+                /* The pickup burst is a short pulse: bright only at the start, gone by mid-animation, and
+                 * weaker than a fire at its peak. */
+                float f = fire->strength;
+                s = 0.6f * f * f * f * f;
+            }
             /* Explosions reach further than a burning wreck. Radii in world units (the commonrend
              * shader: full strength inside attenuation_c, linear fade to zero at attenuation_q). */
-            float outer = is_explosion[chosen[i]] ? 10.f : 5.f;
-            float inner = is_explosion[chosen[i]] ? 2.f : 1.f;
+            float outer = cold ? 6.f : is_explosion[chosen[i]] ? 10.f : 5.f;
+            float inner = cold ? 1.5f : is_explosion[chosen[i]] ? 2.f : 1.f;
 
             data->type = BR_LIGHT_POINT;
             if (s > 1.f)
                 s = 1.f;
-            data->colour = BR_COLOUR_RGB((int)(255.f * s * tint), (int)(150.f * s * tint), (int)(60.f * s * tint));
+            /* Fire is warm orange; the pickup burst a cold blue-white, about 9000 K. */
+            data->colour = cold ? BR_COLOUR_RGB((int)(200.f * s * tint), (int)(220.f * s * tint), (int)(255.f * s * tint))
+                                : BR_COLOUR_RGB((int)(255.f * s * tint), (int)(150.f * s * tint), (int)(60.f * s * tint));
             data->attenuation_c = inner;
             data->attenuation_l = 1.f / (outer - inner);
             data->attenuation_q = outer;
@@ -280,6 +290,17 @@ extern tExplosion_animation gPed_explosion_small_blood_cloud; /* pedestrn.c */
 int C2_HOOK_FASTCALL IsBloodExplosion(const tExplosion_animation* pAnimation) {
     return pAnimation == &gPed_large_blood_cloud || pAnimation == &gPed_medium_blood_cloud ||
         pAnimation == &gPed_explosion_small_blood_cloud;
+}
+
+int C2_HOOK_FASTCALL ExplosionLightKind(const tExplosion_animation* pAnimation) {
+    if (IsBloodExplosion(pAnimation)) {
+        return C2_EXPLOSION_LIGHT_NONE;
+    }
+    /* The pickup burst the track file stores on the powerup smashable (SmashCollectible, smashing.c). */
+    if (pAnimation == &gPowerup_pickup_smashable.mode_data.shrapnel.connotations.special_effects.explosion_animation) {
+        return C2_EXPLOSION_LIGHT_COLD;
+    }
+    return C2_EXPLOSION_LIGHT_FIRE;
 }
 static br_actor* gCar_lights[2 * C2_CAR_LIGHT_CARS];
 
@@ -886,9 +907,10 @@ void C2_NAKED C2_HOOK_FASTCALL Explode(tExplosion_animation* pExplosion_animatio
             slot->collision_actor = pActor;
             slot->finished = 0;
             slot->field_0x8 = 0xff;
-            /* Port: 1 marks a sprite that lights nothing (blood clouds; UpdateFireLights). The spare byte travels
+            /* Port: the sprite's C2_EXPLOSION_LIGHT_* (none for blood clouds, cold for the pickup burst;
+             * UpdateFireLights). The spare byte travels
              * with the slot into action replay. */
-            slot->field_0xb = IsBloodExplosion(pExplosion_animation);
+            slot->field_0xb = (tU8)ExplosionLightKind(pExplosion_animation);
             for (k = 0; k < group->count_frames; k++) {
                 slot->frames[k].opacity = group->frames[k].opacity;
                 slot->frames[k].map = group->frames[k].map;

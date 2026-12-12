@@ -95,6 +95,7 @@ layout(std140) uniform br_model_state
     uint fire_glow;     /* point and spot lights light this surface per pixel (fire and car lights) */
     float exposure_boost; /* eye adaptation: colour scaled by 1 + this; 0 = as drawn */
     float scene_grade;    /* main 3D view: less ambient, more sun, more contrast (PORT_*); 0 = as drawn */
+    uint fire_shadow;     /* 1 + index of the light with a fire shadow map (bottom half of shadow_map); 0 = none */
     mat4 shadow_matrix_far; /* view space -> far shadow cascade clip (right half of shadow_map) */
 };
 
@@ -432,6 +433,9 @@ void main()
         // nearer the sun than the box (tall buildings, a high deck over the camera) are flattened onto
         // its sun side instead of clipped away: they still block the sun for everything in the box.
         pos = vec4(v_shadow.xy, max(v_shadow.z, 0.0), 1.0);
+    } else if (shadow_mode == 4u) {
+        // Fire shadow face: perspective from the light (shadowmath.h C2FireFaceMatrix), depth 0..1.
+        pos = shadow_matrix * position;
     }
 ##endif
 

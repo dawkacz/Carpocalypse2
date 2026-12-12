@@ -284,6 +284,33 @@ void StoredSDL3GPURENDRenderGroup(br_geometry_stored* self, br_renderer* rendere
                 (uint32_t)(groupinfo->offset / sizeof(br_uint_16)), &model, z / gp->nvertices);
         }
         if (!queued && hVideo->shadowScene && !hVideo->shadowRendered) {
+            /* Fire shadows cull casters per face by a view-space sphere around this group. */
+            float bound[4] = { 0.f, 0.f, 0.f, -1.f };
+            const struct v11group* gp = groupinfo->group;
+            if (hVideo->fireLight && gp->nvertices != 0) {
+                float lo[3], hi[3], c[3], r2 = 0.f, scale = 0.f;
+                br_uint_16 v;
+                int k;
+                for (k = 0; k < 3; k++)
+                    lo[k] = hi[k] = gp->vertices[0].p.v[k];
+                for (v = 1; v < gp->nvertices; v++)
+                    for (k = 0; k < 3; k++) {
+                        float x = gp->vertices[v].p.v[k];
+                        lo[k] = x < lo[k] ? x : lo[k];
+                        hi[k] = x > hi[k] ? x : hi[k];
+                    }
+                for (k = 0; k < 3; k++) {
+                    float row = model.model_view.m[k][0] * model.model_view.m[k][0] + model.model_view.m[k][1] * model.model_view.m[k][1]
+                        + model.model_view.m[k][2] * model.model_view.m[k][2];
+                    c[k] = (lo[k] + hi[k]) * 0.5f;
+                    r2 += (hi[k] - c[k]) * (hi[k] - c[k]);
+                    scale = row > scale ? row : scale; /* largest axis scale squared */
+                }
+                for (k = 0; k < 3; k++) /* BRender row vectors: view = model * model_view */
+                    bound[k] = c[0] * model.model_view.m[0][k] + c[1] * model.model_view.m[1][k]
+                        + c[2] * model.model_view.m[2][k] + model.model_view.m[3][k];
+                bound[3] = sqrtf(r2 * scale);
+            }
             /* Solid draws wait for the shadow map (drawn from them at the scene's end). Anything else
              * drawn now must stay after the solid draws already waiting, so those go out first. */
             /* Every draw is recorded in game order, the solid ones as shadow casters. Building the map
@@ -291,7 +318,7 @@ void StoredSDL3GPURENDRenderGroup(br_geometry_stored* self, br_renderer* rendere
              * map, so shadows came and went with the column order as the camera turned. */
             queued = SDL3GPUREND_QueueShadowed(hVideo, pipeline, self->vbo, self->vboOffset,
                 self->ibo, self->iboOffset, texture, sampler, groupinfo->count,
-                (uint32_t)(groupinfo->offset / sizeof(br_uint_16)), &model, !blending_on && !depth_off && !on_camera);
+                (uint32_t)(groupinfo->offset / sizeof(br_uint_16)), &model, !blending_on && !depth_off && !on_camera, bound);
         }
 
         if (!queued) {

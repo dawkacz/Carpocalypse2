@@ -91,6 +91,7 @@ layout(std140) uniform br_model_state
     uint fire_glow;     /* point and spot lights light this surface per pixel (fire and car lights) */
     float exposure_boost; /* eye adaptation: colour scaled by 1 + this; 0 = as drawn */
     float scene_grade;    /* main 3D view: less ambient, more sun, more contrast (PORT_*); 0 = as drawn */
+    uint fire_shadow;     /* 1 + index of the light with a fire shadow map (bottom half of shadow_map); 0 = none */
     mat4 shadow_matrix_far; /* view space -> far shadow cascade clip (right half of shadow_map) */
 };
 
@@ -143,6 +144,7 @@ float cascadeVisibility(vec3 s, float half_index, float bias)
     vec2 texel = 1.0 / vec2(textureSize(shadow_map, 0));
     vec2 st = clamp(vec2(s.x * 0.5 + 0.5, 0.5 - s.y * 0.5), vec2(3.0 * texel.x, texel.y), vec2(1.0 - 3.0 * texel.x, 1.0 - texel.y));
     st.x = (st.x + half_index) * 0.5;
+    st.y *= 0.5; /* the cascades fill the top half; the fire light's faces the bottom */
     float lit = 0.0;
     for (int y = -1; y <= 1; ++y)
         for (int x = -1; x <= 1; ++x)
@@ -164,6 +166,20 @@ float sunVisibility()
     if (!near_in)
         return far_lit;
     return mix(cascadeVisibility(v_shadow, 0.0, 0.0015), far_lit, smoothstep(0.8, 1.0, near_edge));
+}
+/* Share of the near cascade's shadow cast by something close to the fragment, 0..1: the shadow test
+ * again with a bias that skips occluders within about C2_CONTACT_DEPTH of it, subtracted from the
+ * normal one. Picks out the ground right under and beside a car (and a wall's foot) for a darker
+ * contact shadow. shortcut: depth is in near-cascade units (box depth 4 ranges, ~0.7 world units at
+ * the default draw distance); scale by the range if contact shadows look off at other distances. */
+#define C2_CONTACT_DEPTH 0.02
+float contactShadow()
+{
+    float edge = max(abs(v_shadow.x), abs(v_shadow.y));
+    if (edge >= 1.0 || v_shadow.z <= 0.0 || v_shadow.z >= 1.0)
+        return 0.0;
+    float contact = cascadeVisibility(v_shadow, 0.0, C2_CONTACT_DEPTH) - cascadeVisibility(v_shadow, 0.0, 0.0015);
+    return max(contact, 0.0) * (1.0 - smoothstep(0.8, 1.0, edge));
 }
 /* Linear camera depth (-view z) of the scene's solid draws, at half resolution (C2_SSAO); a 1x1
  * dummy when it is not sampled. */
@@ -207,10 +223,10 @@ float ambientOcclusion()
          * road's depth, or the player's car, whose pixels the samples of ground well beside it land on, in
          * wedges that followed the camera. */
         float in_front = -s.z - scene;
-        if (in_front > 0.02 * ao_radius && in_front < ao_radius) {
+        if (in_front > 0.02 * ao_radius && in_front < 4.0 * ao_radius) {
             vec3 q = vec3(scene * (ndc.x + projection[2][0]) / projection[0][0],
                           scene * (ndc.y + projection[2][1]) / projection[1][1], -scene);
-            occ += 1.0 - smoothstep(0.6 * ao_radius, ao_radius, length(q - p));
+            occ += 1.0 - smoothstep(ao_radius, 4.0 * ao_radius, length(q - p));
         }
     }
     return 1.0 - occ / 16.0;
@@ -219,6 +235,46 @@ float ambientOcclusion()
  * vertex shader's falloff (full inside iclq.y, linear to zero at iclq.w). Near a fire everything is
  * lit whichever way it faces (the flames surround it, and fire sprites face the camera); farther out
  * only faces turned toward it. */
+/* Share of fire light `i` reaching this fragment, 0..1, from its shadow map: the six faces of
+ * shadowmath.h C2_FIRE_FACES, half the cascade size, 4 x 2 in the bottom half of shadow_map. The face
+ * choice and projection repeat C2FireFaceMatrix (near C2_FIRE_SHADOW_NEAR, far the light's reach). */
+float fireVisibility(uint i)
+{
+    if (fire_shadow != i + 1u)
+        return 1.0;
+    vec3 d = position.xyz - lights[i].position.xyz;
+    vec3 a = abs(d);
+    int face;
+    vec3 r, u, f;
+    if (a.x >= a.y && a.x >= a.z) {
+        face = d.x > 0.0 ? 0 : 1;
+        f = vec3(sign(d.x), 0.0, 0.0); r = vec3(0.0, 0.0, -f.x); u = vec3(0.0, 1.0, 0.0);
+    } else if (a.y >= a.z) {
+        face = d.y > 0.0 ? 2 : 3;
+        f = vec3(0.0, sign(d.y), 0.0); r = vec3(1.0, 0.0, 0.0); u = vec3(0.0, 0.0, -f.y);
+    } else {
+        face = d.z > 0.0 ? 4 : 5;
+        f = vec3(0.0, 0.0, sign(d.z)); r = vec3(f.z, 0.0, 0.0); u = vec3(0.0, 1.0, 0.0);
+    }
+    float near_z = 0.35; /* C2_FIRE_SHADOW_NEAR */
+    float far_z = lights[i].iclq.w;
+    float w = dot(d, f);
+    if (w <= near_z || w >= far_z)
+        return 1.0;
+    vec2 cell_texel = 4.0 / vec2(textureSize(shadow_map, 0)); /* one texel in a face's 0..1 */
+    vec2 uv = clamp(vec2(dot(d, r) / w * 0.5 + 0.5, 0.5 - dot(d, u) / w * 0.5), 1.5 * cell_texel, 1.0 - 1.5 * cell_texel);
+    vec2 st = (vec2(float(face % 4), float(face / 4)) + uv) * 0.25 + vec2(0.0, 0.5);
+    /* Compare a little nearer the light: a share of the distance, so the bias follows the depth's
+     * perspective precision and surfaces do not shadow themselves. */
+    float wc = max(w - 0.04 - 0.03 * w, near_z);
+    float z = far_z / (far_z - near_z) * (1.0 - near_z / wc);
+    vec2 texel = 1.0 / vec2(textureSize(shadow_map, 0));
+    float lit = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+            lit += texture(shadow_map, vec3(st + vec2(float(x), float(y)) * texel, z));
+    return lit / 9.0;
+}
 vec3 fireGlow()
 {
     vec3 glow = vec3(0.0);
@@ -243,7 +299,7 @@ vec3 fireGlow()
         if (lights[i].spot_angles != vec2(0.0)) /* headlights: inside the cone only (spotCone in brender.vert) */
             cone = smoothstep(lights[i].spot_angles.y, lights[i].spot_angles.x, dot(d / max(dist, 1e-4), normalize(lights[i].direction.xyz)));
         att = max(att, 0.0);
-        glow += lights[i].colour.rgb * att * att * facing * cone; /* squared: hot core, soft tail */
+        glow += lights[i].colour.rgb * att * att * facing * cone * fireVisibility(i); /* squared: hot core, soft tail */
     }
     return glow;
 }
@@ -403,6 +459,8 @@ void main() {
         // Blocked sunlight keeps ~60% of the colour: the original track art already bakes in its ambient,
         // and open areas must stay bright and vivid.
         fragColour.rgb *= mix(0.6, 1.0, sunVisibility());
+        // Close occluders (a car over the road) darken further, to about a third of the colour.
+        fragColour.rgb *= 1.0 - 0.45 * contactShadow();
     }
     if (ao_strength > 0.0) {
         fragColour.rgb *= mix(1.0, ambientOcclusion(), ao_strength);
