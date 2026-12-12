@@ -37,7 +37,7 @@ typedef struct shader_data_light {
     alignas(16) br_vector4 colour;
     /* (intensity, constant, linear, attenutation) */
     alignas(16) br_vector4 iclq;
-    /* (inner, outer), if (0.0, 0.0), then this is a point light. */
+    /* (cos inner, cos outer) of a spot light's cone; (0.0, 0.0) for a point light. */
     alignas(16) br_vector2 spot_angles;
 
     /* Pad out the structure to maintain alignment. */
@@ -109,6 +109,11 @@ typedef struct shader_data_model {
     /* Fire lighting (C2_FIRE_LIGHT): nonzero lets the scene's point lights (the game's fire light pool)
      * light this unlit surface too; set on the main 3D view's depth-tested draws. */
     alignas(4) uint32_t fire_glow;
+    /* Eye adaptation (C2_EYE_ADAPT): the colour is scaled by 1 + exposure_boost; 0 leaves it as drawn. */
+    alignas(4) float exposure_boost;
+    /* Port grading of the main 3D view (SDL3 GPU): nonzero trades some flat ambient light for sunlight and
+     * adds a little contrast (brender.vert / brender.frag PORT_*); 0 leaves the draw as the game made it. */
+    alignas(4) float scene_grade;
     /* Far sun-shadow cascade: view space -> its shadow-map clip (right half of the map). */
     alignas(16) br_matrix4 shadow_matrix_far;
 

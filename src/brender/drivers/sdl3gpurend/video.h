@@ -288,6 +288,11 @@ typedef struct _VIDEO {
     int shadowSize;
     int shadowScene;                    /* the current scene records its solid draws (sun shadows and/or AO) */
     int mainScene;                      /* the current scene is the main 3D view (fire glow on its draws) */
+    /* Eye adaptation (C2_EYE_ADAPT): each Present with a main view moves eyeBoost toward the boost for
+     * the roof over the camera (SDL3GPUREND_SetEyeCover; commonrend/shadowmath.h C2EyeAdaptStep). */
+    float eyeBoost;
+    int eyeMainDrawn;                   /* this frame drew a main 3D view */
+    Uint64 eyeTicks;                    /* SDL_GetTicks of the last adaptation step */
     int shadowSun;                      /* ... and receives sun shadows (a directional light and a map) */
     float shadowDir[3]; /* view-space vector toward the sun, set at scene begin */
     int shadowRendered;                 /* its map is drawn: later draws go straight to the frame */

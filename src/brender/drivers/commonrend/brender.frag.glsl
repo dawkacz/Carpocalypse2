@@ -14,6 +14,7 @@ precision lowp usampler2D;
 
 #define MAX_LIGHTS                   40 /* SHADER_MAX_LIGHTS: same block layout as the vertex shader */
 #define MAX_CLIP_PLANES              6
+#define PORT_CONTRAST                0.15 /* main 3D view (scene_grade) contrast: curve exponent - 1 */
 
 #define ENABLE_GAMMA_CORRECTION      0
 #define ENABLE_SIMULATE_8BIT_COLOUR  0
@@ -30,7 +31,7 @@ struct br_light
     vec4 half_;       /* (X, Y, Z, 0), normalised */
     vec4 colour;      /* (R, G, B, 0), normalised */
     vec4 iclq;        /* (intensity, constant, linear, attenutation) */
-    vec2 spot_angles; /* (inner, outer), if (0.0, 0.0), then this is a point light. */
+    vec2 spot_angles; /* (cos inner, cos outer) of a spot cone; (0.0, 0.0) for a point light. */
 };
 
 ##ifdef SDL3GPU
@@ -87,7 +88,9 @@ layout(std140) uniform br_model_state
     vec4 ao_rect;       /* scene viewport inside the AO depth texture (u0, v0, du, dv) */
     float ao_radius;    /* AO sample radius, view units */
     float ao_strength;  /* AO darkening at full occlusion; 0 = none */
-    uint fire_glow;     /* point lights also light this unlit surface (fire lighting) */
+    uint fire_glow;     /* point and spot lights light this surface per pixel (fire and car lights) */
+    float exposure_boost; /* eye adaptation: colour scaled by 1 + this; 0 = as drawn */
+    float scene_grade;    /* main 3D view: less ambient, more sun, more contrast (PORT_*); 0 = as drawn */
     mat4 shadow_matrix_far; /* view space -> far shadow cascade clip (right half of shadow_map) */
 };
 
@@ -172,12 +175,14 @@ layout(set = 2, binding = 2) uniform sampler2D ao_depth;
  * fine texture rather than grain. */
 float ambientOcclusion()
 {
-    vec3 n = normal.xyz;
-    if (dot(n, n) < 1e-6)
+    vec3 p = position.xyz;
+    /* The triangle's true facing, turned toward the camera. Smoothed vertex normals can lean far off the
+     * surface; flipping those by view direction swept a line across road triangles as the camera moved,
+     * and on one side of it the hemisphere pointed into the road, which then buried itself in wedges. */
+    vec3 n = cross(dFdx(p), dFdy(p));
+    if (dot(n, n) < 1e-12)
         return 1.0;
     n = normalize(n);
-    vec3 p = position.xyz;
-    /* Two-sided track faces: use the side facing the camera. */
     if (dot(n, p) > 0.0)
         n = -n;
     vec3 t = normalize(abs(n.y) < 0.99 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
@@ -196,10 +201,17 @@ float ambientOcclusion()
         vec2 ndc = c.xy / c.w;
         vec2 suv = ao_rect.xy + vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * ao_rect.zw;
         float scene = texture(ao_depth, suv).r;
-        /* Occluded when the scene is in front of the sample point; geometry far in front (a car
-         * passing the camera) fades out instead of shading everything behind it. */
-        if (scene < -s.z - 0.02 * ao_radius)
-            occ += smoothstep(0.0, 1.0, ao_radius / max(abs(-p.z - scene), 1e-4));
+        /* Occluded when the scene is in front of the sample point by less than the radius, and only by
+         * geometry within the radius of this fragment in 3D (the occluder's view position is rebuilt from
+         * its depth). Screen-space lineups otherwise darkened open road: a bridge's far edge at nearly the
+         * road's depth, or the player's car, whose pixels the samples of ground well beside it land on, in
+         * wedges that followed the camera. */
+        float in_front = -s.z - scene;
+        if (in_front > 0.02 * ao_radius && in_front < ao_radius) {
+            vec3 q = vec3(scene * (ndc.x + projection[2][0]) / projection[0][0],
+                          scene * (ndc.y + projection[2][1]) / projection[1][1], -scene);
+            occ += 1.0 - smoothstep(0.6 * ao_radius, ao_radius, length(q - p));
+        }
     }
     return 1.0 - occ / 16.0;
 }
@@ -218,8 +230,7 @@ vec3 fireGlow()
             n = -n;
     }
     for (uint i = 0u; i < num_lights; ++i) {
-        if (lights[i].colour.w != 0.0 || lights[i].position.w == 0.0 || lights[i].spot_angles != vec2(0.0) ||
-            lights[i].iclq.w <= 0.0)
+        if (lights[i].colour.w != 0.0 || lights[i].position.w == 0.0 || lights[i].iclq.w <= 0.0)
             continue;
         vec3 d = lights[i].position.xyz - position.xyz;
         float dist = length(d);
@@ -228,7 +239,11 @@ vec3 fireGlow()
         float att = dist > lights[i].iclq.y ? 1.0 - (dist - lights[i].iclq.y) * lights[i].iclq.z : 1.0;
         float facing = has_normal ? max(dot(n, d / max(dist, 1e-4)), 0.0) : 1.0;
         facing = mix(1.0, facing, smoothstep(0.0, 0.5 * lights[i].iclq.w, dist));
-        glow += lights[i].colour.rgb * max(att, 0.0) * facing;
+        float cone = 1.0;
+        if (lights[i].spot_angles != vec2(0.0)) /* headlights: inside the cone only (spotCone in brender.vert) */
+            cone = smoothstep(lights[i].spot_angles.y, lights[i].spot_angles.x, dot(d / max(dist, 1e-4), normalize(lights[i].direction.xyz)));
+        att = max(att, 0.0);
+        glow += lights[i].colour.rgb * att * att * facing * cone; /* squared: hot core, soft tail */
     }
     return glow;
 }
@@ -385,16 +400,29 @@ void main() {
     }
 ##ifdef SDL3GPU
     if (shadow_mode == 1u) {
-        // Blocked sunlight keeps ~45% of the colour: the original track art already bakes in its ambient.
-        fragColour.rgb *= mix(0.45, 1.0, sunVisibility());
+        // Blocked sunlight keeps ~60% of the colour: the original track art already bakes in its ambient,
+        // and open areas must stay bright and vivid.
+        fragColour.rgb *= mix(0.6, 1.0, sunVisibility());
     }
     if (ao_strength > 0.0) {
         fragColour.rgb *= mix(1.0, ambientOcclusion(), ao_strength);
     }
-    /* After the shadow and AO darkening, so a fire lights its own shaded corner (and its own sprite).
-     * Lit surfaces (cars) already get the point lights in the vertex shader. */
-    if (fire_glow != 0u && lighting == 0u) {
-        fragColour.rgb += textureColour.rgb * fireGlow() * 2.0; /* a light colour tops out at 255: double it */
+    /* After the shadow and AO darkening, so a fire lights its own shaded corner. Per pixel on lit
+     * surfaces too (most tracks are lit): track triangles are far larger than a light's reach, so
+     * per-vertex point lighting missed them; the vertex shader skips these lights when fire_glow is set. */
+    if (fire_glow != 0u) {
+        fragColour.rgb += textureColour.rgb * fireGlow() * 1.5; /* PORT_LIGHT_GAIN in brender.vert: colours top out at 255 */
+    }
+    /* Eye adaptation: dark views opened up; bright parts saturate, as they do for an adapted eye. */
+    fragColour.rgb *= 1.0 + exposure_boost;
+    /* Main-view contrast around mid grey (PORT_CONTRAST): a power curve on each side of 0.5, so darks get
+     * deeper in proportion (shadow detail stays, a linear stretch crushed dark walls to black) and lights
+     * brighter likewise. */
+    if (scene_grade != 0.0) {
+        vec3 c = clamp(fragColour.rgb, 0.0, 1.0);
+        vec3 lo = 0.5 * pow(c * 2.0, vec3(1.0 + PORT_CONTRAST));
+        vec3 hi = 1.0 - 0.5 * pow((1.0 - c) * 2.0, vec3(1.0 + PORT_CONTRAST));
+        fragColour.rgb = mix(lo, hi, step(0.5, c));
     }
 ##endif
 

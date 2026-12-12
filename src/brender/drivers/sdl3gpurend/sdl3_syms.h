@@ -72,6 +72,7 @@
     X(EndGPUCopyPass, void, (SDL_GPUCopyPass* copy_pass))                   \
     X(EndGPURenderPass, void, (SDL_GPURenderPass* render_pass))             \
     X(GetError, const char*, (void))                                        \
+    X(GetTicks, Uint64, (void))                                             \
     X(GetGPUShaderFormats, SDL_GPUShaderFormat, (SDL_GPUDevice* device))    \
     X(GetGPUSwapchainTextureFormat, SDL_GPUTextureFormat,                   \
       (SDL_GPUDevice* device, SDL_Window* window))                          \

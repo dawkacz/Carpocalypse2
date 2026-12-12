@@ -53,4 +53,31 @@ int C2_HOOK_FASTCALL SelectFireLights(const tFire_light_candidate* pFires, int p
  * burning-car flames (warm, fading with the explosion), and takes unused lights out of the world. */
 void C2_HOOK_FASTCALL UpdateFireLights(void);
 
+/* Port-only car lights (C2_CAR_LIGHTS): headlights (a faint spot) and brake lights (a red point light,
+ * only while braking) on the cars nearest the camera, placed on the car model's own lamp faces. Nonzero:
+ * UpdateCarLights runs. */
+extern int gRenderer_car_lights;
+
+/* Cars that get lights; each uses two pool lights. */
+#define C2_CAR_LIGHT_CARS 3
+
+/* Nonzero for a car material that is a lamp: its name holds "lit", "light", "tail" or "brake", any case
+ * (EALITR, 37backlit, SKFLITL, clights, wbhlite, BGBRAKE, Jktailt...). The car data has no other light marks. */
+int C2_HOOK_FASTCALL IsCarLightMaterialName(const char* pName);
+
+/* Clusters a car's lamp-face centres (pPoints, car space; cars face -z) into front and rear lamps: points
+ * ahead of pMid_z within 15% of pLength of the frontmost, and behind it within 15% of the rearmost. Writes
+ * the cluster centres to pFront / pRear. Returns bit 0 if front lamps exist, bit 1 if rear lamps do. */
+int C2_HOOK_FASTCALL CarLightSpotsFromPoints(const br_vector3* pPoints, int pCount, float pMid_z, float pLength, br_vector3* pFront, br_vector3* pRear);
+
+/* Model-space headlight frame at pPos: its -z axis (a BRender spot's beam) points forward, 8 degrees down. */
+void C2_HOOK_FASTCALL CarHeadlightFrame(const br_vector3* pPos, br_matrix34* pOut);
+
+/* Nonzero for the pedestrian blood-cloud animations, whose Explode sprites must not light anything. */
+int C2_HOOK_FASTCALL IsBloodExplosion(const tExplosion_animation* pAnimation);
+
+/* Once per race frame, after UpdateFireLights: moves the car-light pool onto the C2_CAR_LIGHT_CARS
+ * intact cars nearest the camera and takes unused lights out of the world. */
+void C2_HOOK_FASTCALL UpdateCarLights(void);
+
 #endif // CARPOCALYPSE2_EXPLOSIONS_H

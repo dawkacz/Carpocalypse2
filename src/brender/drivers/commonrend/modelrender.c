@@ -249,6 +249,9 @@ void StoredSDL3GPURENDRenderGroup(br_geometry_stored* self, br_renderer* rendere
         br_boolean on_camera = model.model_view.m[3][0] * model.model_view.m[3][0] + model.model_view.m[3][1] * model.model_view.m[3][1]
             + model.model_view.m[3][2] * model.model_view.m[3][2] < 1e-4f;
         model.fire_glow = hVideo->mainScene && !depth_off && !blending_on && !on_camera;
+        /* Eye adaptation (C2_EYE_ADAPT): every 3D draw of the main view, sky included; not the HUD. */
+        model.exposure_boost = hVideo->mainScene && !depth_off ? hVideo->eyeBoost : 0.f;
+        model.scene_grade = hVideo->mainScene && !depth_off ? 1.f : 0.f;
         /* Sun shadows (C2_SHADOWS): every depth-tested surface of the main view receives them. */
         if (hVideo->shadowScene && hVideo->shadowSun && !depth_off && !on_camera) {
             model.shadow_matrix = hVideo->shadowMatrix;

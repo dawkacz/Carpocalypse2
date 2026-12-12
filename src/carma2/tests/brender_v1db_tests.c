@@ -1095,6 +1095,29 @@ static void test_sdl3gpu_shadow_sun_direction(void) {
 
 /* The far cascade and off-screen caster reach: C2ShadowMatrix is C2ShadowMatrixAhead at C2_SHADOW_AHEAD,
  * and an object counts as a possible caster only near the near box centre (C2_SHADOW_CASTER_REACH ranges). */
+/* Eye adaptation: open sky keeps boost 0, a full roof gives the cap, in between is proportional; the eye
+ * opens up slowly and closes faster, and never overshoots its target. */
+static void test_sdl3gpu_eye_adaptation(void) {
+    float b;
+    int i;
+
+    ExpectNear("open sky untouched", C2EyeTargetBoost(0.f), 0.0, 1e-6);
+    ExpectNear("half roofed", C2EyeTargetBoost(0.5f), 0.5 * C2_EYE_MAX_BOOST, 1e-6);
+    ExpectNear("tunnel capped", C2EyeTargetBoost(1.f), C2_EYE_MAX_BOOST, 1e-6);
+    ExpectNear("over 1 capped", C2EyeTargetBoost(3.f), C2_EYE_MAX_BOOST, 1e-6);
+    ExpectNear("negative is open", C2EyeTargetBoost(-1.f), 0.0, 1e-6);
+    ExpectNear("no time, no change", C2EyeAdaptStep(0.2f, 0.6f, 0.f), 0.2, 1e-6);
+    /* After one dark time constant the eye is ~63% open; closing is faster than opening. */
+    ExpectNear("opens over its time constant", C2EyeAdaptStep(0.f, 0.6f, C2_EYE_DARK_SECONDS), 0.6 * (1.0 - 0.36788), 1e-4);
+    ExpectTrue("closes faster than it opens", 0.6f - C2EyeAdaptStep(0.6f, 0.f, 0.1f) > C2EyeAdaptStep(0.f, 0.6f, 0.1f));
+    b = 0.f;
+    for (i = 0; i < 600; i++) { /* 10 s: over 8 time constants */
+        b = C2EyeAdaptStep(b, 0.5f, 1.f / 60.f);
+        ExpectTrue("never overshoots", b <= 0.5f + 1e-6f);
+    }
+    ExpectNear("settles on the target", b, 0.5, 1e-3);
+}
+
 static void test_sdl3gpu_shadow_cascade_and_reach(void) {
     float to_sun[3] = { 0.3f, 0.8f, 0.2f };
     float a[16], b[16];
@@ -2208,6 +2231,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(sdl3gpu_mipgen_colour_key),
     C2_TEST(sdl3gpu_shadow_matrix),
     C2_TEST(sdl3gpu_shadow_cascade_and_reach),
+    C2_TEST(sdl3gpu_eye_adaptation),
     C2_TEST(sdl3gpu_shadow_sun_direction),
     C2_TEST(sdl3gpu_ao_rect),
 #if defined(_M_IX86)

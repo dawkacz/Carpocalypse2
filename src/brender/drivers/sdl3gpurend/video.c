@@ -27,6 +27,21 @@
 #define SDL3GPUREND_OVERLAY_QUAD_VERTS   4
 #define SDL3GPUREND_OVERLAY_QUAD_INDICES 6
 
+/* Set by the platform before the device opens (C2_EYE_ADAPT). */
+static int g_sdl3gpurend_eye_adapt = 0;
+
+void SDL3GPUREND_SetEyeAdaptation(int enabled) {
+    g_sdl3gpurend_eye_adapt = enabled;
+}
+
+/* How much of the sky above the camera is roofed over, 0..1 (set each frame by the platform). */
+static float g_sdl3gpurend_eye_cover = 0.f;
+
+void SDL3GPUREND_SetEyeCover(float cover) {
+    g_sdl3gpurend_eye_cover = cover;
+}
+
+
 static HVIDEO g_sdl3gpurend_video = NULL;
 static void (*g_sdl3gpurend_external_cb)(void* cmd, void* ud) = NULL;
 static void* g_sdl3gpurend_external_ud = NULL;
@@ -139,10 +154,18 @@ void SDL3GPUREND_SetShadowRange(float range) {
     g_sdl3gpurend_shadow_range = range;
 }
 
+static float g_sdl3gpurend_draw_distance = 1.f;
+
+void SDL3GPUREND_SetDrawDistance(float factor) {
+    g_sdl3gpurend_draw_distance = factor >= 1.f ? factor : 1.f;
+}
+
 float SDL3GPUREND_ShadowRange(float far_z) {
     if (!(far_z > 0.f))
         return 0.f;
-    return g_sdl3gpurend_shadow_range > 0.f ? g_sdl3gpurend_shadow_range : far_z * C2_SHADOW_RANGE_OF_FAR;
+    /* From the game's own far plane: a longer C2_DRAW_DISTANCE must not blur the near shadows. */
+    return g_sdl3gpurend_shadow_range > 0.f ? g_sdl3gpurend_shadow_range
+                                            : far_z / g_sdl3gpurend_draw_distance * C2_SHADOW_RANGE_OF_FAR;
 }
 
 /* Set by the platform before the device opens (C2_SSAO): ambient occlusion on/off. */
@@ -1338,6 +1361,7 @@ void SDL3GPUREND_ShadowSceneBegin(HVIDEO hVideo, int main_view) {
     hVideo->mainScene = main_view;
     if (!main_view)
         return;
+    hVideo->eyeMainDrawn = 1;
     /* AO alone also needs the solid draws recorded (for its camera-depth pass). */
     hVideo->shadowScene = hVideo->aoTexture != NULL && hVideo->aoPipe != NULL;
     if (!hVideo->shadowTexture)
@@ -1720,6 +1744,8 @@ void SDL3GPUREND_EnsureRecording(HVIDEO hVideo) {
     if (hVideo->ringUploadFence[f]) { WaitFence(hVideo->device, hVideo->ringUploadFence[f]); hVideo->ringUploadFence[f] = NULL; }
     if (hVideo->uploadFence[f]) { WaitFence(hVideo->device, hVideo->uploadFence[f]); hVideo->uploadFence[f] = NULL; }
 
+    hVideo->eyeMainDrawn = 0;
+
     /* Re-map the transfer buffers for this frame slot. */
     if (hVideo->dynVboTransfer[f] && !hVideo->dynVboMapped[f])
         hVideo->dynVboMapped[f] = SDL3_MapGPUTransferBuffer(hVideo->device, hVideo->dynVboTransfer[f], false);
@@ -1889,6 +1915,20 @@ int SDL3GPUREND_Present(HVIDEO hVideo) {
             if (!hVideo->ringUploadFence[f])
                 BR_FATAL("SDL3GPU: Failed to submit ring upload.");
         }
+    }
+
+    /* Eye adaptation: step toward the boost the roof over the camera asks for (more roof, wider open). */
+    if (g_sdl3gpurend_eye_adapt && hVideo->eyeMainDrawn) {
+        Uint64 now = SDL3_GetTicks();
+        float seconds = hVideo->eyeTicks != 0 ? (float)(now - hVideo->eyeTicks) / 1000.f : 0.f;
+
+        if (seconds > 0.25f)
+            seconds = 0.25f; /* a long pause (menu, load) must not jump the eye */
+        hVideo->eyeBoost = C2EyeAdaptStep(hVideo->eyeBoost, C2EyeTargetBoost(g_sdl3gpurend_eye_cover), seconds);
+        hVideo->eyeTicks = now;
+    } else if (!hVideo->eyeMainDrawn) {
+        hVideo->eyeBoost = 0.f; /* menus and other screens: the eye starts fresh in the next race */
+        hVideo->eyeTicks = 0;
     }
 
     /* 2. Blit the offscreen frame into the swapchain and submit the main

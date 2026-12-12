@@ -48,7 +48,8 @@ static void ProcessSceneLights(state_cache* cache, const state_light* lights) {
             BR_BLU(light->colour) / 255.0f, light->type == BRT_AMBIENT ? 1.0f : 0.0f);
 
         if (light->type == BRT_SPOT) {
-            BrVector2Set(&alp->spot_angles, BrAngleToRadian(light->spot_inner), BrAngleToRadian(light->spot_outer));
+            /* BrSetupLights (enables.c) already passes the cone as cosines (BR_COS of cone_inner/outer). */
+            BrVector2Set(&alp->spot_angles, light->spot_inner, light->spot_outer);
         } else {
             BrVector2Set(&alp->spot_angles, 0, 0);
         }
