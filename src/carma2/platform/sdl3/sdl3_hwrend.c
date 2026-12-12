@@ -40,7 +40,11 @@
 
 extern SDL_Window* g_SDL_Window;
 extern int gRenderer_casts_sun_shadows; /* common/graphics.c */
+extern float gRenderer_draw_distance;   /* common/graphics.c */
+extern int gRenderer_eye_adapt;         /* common/graphics.c */
+extern float gRenderer_eye_cover;       /* common/graphics.c */
 extern int gRenderer_fire_lights; /* common/explosions.c */
+extern int gRenderer_car_lights;  /* common/explosions.c */
 
 /* Read by glrend: wireframe debug view and texture anisotropy (0 = off). */
 int g_wireframe_mode = 0;
@@ -401,6 +405,7 @@ static void C2_HOOK_CDECL renderer_gpu_swap_buffers(br_pixelmap* pm) {
     (void)pm;
     /* sdl3gpurend already blitted into the swapchain and submitted; the
      * callback only runs the shared presentation bookkeeping. */
+    SDL3GPUREND_SetEyeCover(gRenderer_eye_cover); /* the roof the game found this frame, for the next */
     renderer_swap_done();
     renderer_frame_limit();
 }
@@ -464,11 +469,35 @@ static br_error open_sdl3gpu_screen(br_pixelmap** screen) {
         SDL_Log("sdl3gpurend: ambient occlusion %s (C2_SSAO)", ssao ? "on" : "off");
     }
     {
+        /* Draw distance: twice the game's own by default, so buildings stop vanishing at the far plane;
+         * C2_DRAW_DISTANCE=1 is the original. The sharp shadow box stays sized from the original distance. */
+        float draw = C2ParseDrawDistance(SDL_getenv("C2_DRAW_DISTANCE"));
+        gRenderer_draw_distance = draw;
+        SDL3GPUREND_SetDrawDistance(draw);
+        SDL_Log("sdl3gpurend: draw distance x%.2f (C2_DRAW_DISTANCE)", draw);
+    }
+    {
+        /* Eye adaptation: under a roof (tunnels, covered areas) the view opens up over a second, as the eye
+         * adjusts, and glares briefly on the way out; open sky is left as drawn, shade or not. On by default;
+         * C2_EYE_ADAPT=0 is the original look. */
+        int eye = C2AndroidWidescreenEnabled(SDL_getenv("C2_EYE_ADAPT"), 1);
+        gRenderer_eye_adapt = eye;
+        SDL3GPUREND_SetEyeAdaptation(eye);
+        SDL_Log("sdl3gpurend: eye adaptation %s (C2_EYE_ADAPT)", eye ? "on" : "off");
+    }
+    {
         /* Explosions and burning cars light their surroundings, on by default; C2_FIRE_LIGHT=0 is the
          * original look (fires glow but light nothing). */
         int fire = C2AndroidWidescreenEnabled(SDL_getenv("C2_FIRE_LIGHT"), 1);
         gRenderer_fire_lights = fire;
         SDL_Log("sdl3gpurend: fire lighting %s (C2_FIRE_LIGHT)", fire ? "on" : "off");
+    }
+    {
+        /* Headlights and brake lights light the road and other cars, on by default; C2_CAR_LIGHTS=0 is
+         * the original look (cars cast no light). */
+        int car_lights = C2AndroidWidescreenEnabled(SDL_getenv("C2_CAR_LIGHTS"), 1);
+        gRenderer_car_lights = car_lights;
+        SDL_Log("sdl3gpurend: car lights %s (C2_CAR_LIGHTS)", car_lights ? "on" : "off");
     }
     {
         /* Colour-key-aware mip chains, on by default; C2_MIPMAPS=0 keeps the original single level. */

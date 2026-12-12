@@ -139,8 +139,35 @@ static inline int C2ShadowSunDirection(const float light_to[3], const float up[3
 }
 
 /* Ambient occlusion: hemisphere radius in view units, and the darkening at full occlusion. */
-#define C2_AO_RADIUS 0.35f
-#define C2_AO_STRENGTH 0.75f
+#define C2_AO_RADIUS 0.25f
+#define C2_AO_STRENGTH 0.5f
+
+/*
+ * Eye adaptation (C2_EYE_ADAPT): the main 3D view is brightened by (1 + boost) under a roof, as if the eye
+ * opened up in a tunnel. It follows how much of the sky above the camera is roofed over (the game casts rays
+ * up through the track), not the picture's brightness: a shady street under open sky must not pump, while a
+ * tunnel with bright lamps still should. The eye takes C2_EYE_DARK_SECONDS to open up and
+ * C2_EYE_BRIGHT_SECONDS to close again, so driving out of a tunnel glares for a moment.
+ */
+#define C2_EYE_MAX_BOOST 0.6f
+#define C2_EYE_DARK_SECONDS 1.2f
+#define C2_EYE_BRIGHT_SECONDS 0.7f
+
+/* Boost wanted for a camera whose sky is pCover (0 open .. 1 fully roofed) covered. */
+static inline float C2EyeTargetBoost(float pCover) {
+    if (!(pCover > 0.f))
+        return 0.f;
+    return C2_EYE_MAX_BOOST * (pCover < 1.f ? pCover : 1.f);
+}
+
+/* Moves pBoost toward pTarget over pSeconds of game time: slowly when opening up, quickly when closing. */
+static inline float C2EyeAdaptStep(float pBoost, float pTarget, float pSeconds) {
+    float tau = pTarget > pBoost ? C2_EYE_DARK_SECONDS : C2_EYE_BRIGHT_SECONDS;
+
+    if (pSeconds <= 0.f)
+        return pBoost;
+    return pBoost + (pTarget - pBoost) * (1.f - expf(-pSeconds / tau));
+}
 
 /*
  * Where a scene viewport (x, y, w, h in window pixels, y down) lands in the AO depth texture, which
@@ -202,6 +229,77 @@ static inline void C2ShadowApply(const float m[16], const float p[3], float out[
     for (i = 0; i < 3; i++) {
         out[i] = m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i];
     }
+}
+
+/*
+ * Fire shadows (C2_SHADOWS with the game's fire lights): the brightest nearby fire light also gets a
+ * shadow map, its six 90-degree faces packed 4 x 2 into the bottom half of the shadow texture (the
+ * sun's two cascades fill the top half). brender.frag (fireVisibility) repeats this face choice.
+ */
+/* Casters nearer the light than this (world/view units) are clipped: the burning car around its own
+ * flames must not shadow everything. */
+#define C2_FIRE_SHADOW_NEAR 0.35f
+/* Only point lights reaching at least this far count as fires (brake lights reach 0.8 car lengths). */
+#define C2_FIRE_SHADOW_MIN_RADIUS 2.f
+
+/* Face k looks along C2_FIRE_FACES[k][2] (+x, -x, +y, -y, +z, -z), with [0] its right and [1] its up. */
+static const float C2_FIRE_FACES[6][3][3] = {
+    { { 0, 0, -1 }, { 0, 1, 0 }, { 1, 0, 0 } },
+    { { 0, 0, 1 }, { 0, 1, 0 }, { -1, 0, 0 } },
+    { { 1, 0, 0 }, { 0, 0, -1 }, { 0, 1, 0 } },
+    { { 1, 0, 0 }, { 0, 0, 1 }, { 0, -1, 0 } },
+    { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
+    { { -1, 0, 0 }, { 0, 1, 0 }, { 0, 0, -1 } },
+};
+
+/*
+ * Whether a caster's view-space bounding sphere (centre, radius) can show in fire shadow face `face`
+ * of a light at `light` reaching `far_z`: within the reach, and not wholly outside any of the face's
+ * four 90-degree side planes. Lets the six fire passes skip most of the scene.
+ */
+static inline int C2FireCasterInFace(int face, const float light[3], float far_z, const float centre[3], float radius) {
+    const float(*b)[3] = C2_FIRE_FACES[face];
+    float d[3], f, r, u, slack;
+    int c;
+
+    if (radius < 0.f)
+        return 1; /* bounds unknown */
+    for (c = 0; c < 3; c++)
+        d[c] = centre[c] - light[c];
+    if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > (far_z + radius) * (far_z + radius))
+        return 0;
+    f = b[2][0] * d[0] + b[2][1] * d[1] + b[2][2] * d[2];
+    r = b[0][0] * d[0] + b[0][1] * d[1] + b[0][2] * d[2];
+    u = b[1][0] * d[0] + b[1][1] * d[1] + b[1][2] * d[2];
+    slack = radius * 1.41421356f; /* side planes' normals are (f -/+ r) / sqrt(2) */
+    return f - r >= -slack && f + r >= -slack && f - u >= -slack && f + u >= -slack;
+}
+
+/*
+ * View space -> clip of fire shadow face `face` (0..5) for a light at view-space `light`: a 90-degree
+ * perspective from near to far with depth 0..1 (SDL3 GPU / Vulkan), out in the same column-major
+ * layout as C2ShadowMatrix. Returns 0 for a bad face or range.
+ */
+static inline int C2FireFaceMatrix(int face, const float light[3], float near_z, float far_z, float out[16]) {
+    const float(*b)[3];
+    float a, bz;
+    int r, c;
+
+    if (face < 0 || face > 5 || !(near_z > 0.f) || !(far_z > near_z))
+        return 0;
+    b = C2_FIRE_FACES[face];
+    a = far_z / (far_z - near_z);
+    bz = -far_z * near_z / (far_z - near_z);
+    for (r = 0; r < 4; r++) {
+        /* Rows: right, up, depth, w = distance along the face axis. */
+        const float* axis = b[r == 0 ? 0 : r == 1 ? 1 : 2];
+        float scale = r == 2 ? a : 1.f;
+        float t = -(axis[0] * light[0] + axis[1] * light[1] + axis[2] * light[2]);
+        for (c = 0; c < 3; c++)
+            out[c * 4 + r] = axis[c] * scale;
+        out[12 + r] = t * scale + (r == 2 ? bz : 0.f);
+    }
+    return 1;
 }
 
 #endif

@@ -1095,6 +1095,29 @@ static void test_sdl3gpu_shadow_sun_direction(void) {
 
 /* The far cascade and off-screen caster reach: C2ShadowMatrix is C2ShadowMatrixAhead at C2_SHADOW_AHEAD,
  * and an object counts as a possible caster only near the near box centre (C2_SHADOW_CASTER_REACH ranges). */
+/* Eye adaptation: open sky keeps boost 0, a full roof gives the cap, in between is proportional; the eye
+ * opens up slowly and closes faster, and never overshoots its target. */
+static void test_sdl3gpu_eye_adaptation(void) {
+    float b;
+    int i;
+
+    ExpectNear("open sky untouched", C2EyeTargetBoost(0.f), 0.0, 1e-6);
+    ExpectNear("half roofed", C2EyeTargetBoost(0.5f), 0.5 * C2_EYE_MAX_BOOST, 1e-6);
+    ExpectNear("tunnel capped", C2EyeTargetBoost(1.f), C2_EYE_MAX_BOOST, 1e-6);
+    ExpectNear("over 1 capped", C2EyeTargetBoost(3.f), C2_EYE_MAX_BOOST, 1e-6);
+    ExpectNear("negative is open", C2EyeTargetBoost(-1.f), 0.0, 1e-6);
+    ExpectNear("no time, no change", C2EyeAdaptStep(0.2f, 0.6f, 0.f), 0.2, 1e-6);
+    /* After one dark time constant the eye is ~63% open; closing is faster than opening. */
+    ExpectNear("opens over its time constant", C2EyeAdaptStep(0.f, 0.6f, C2_EYE_DARK_SECONDS), 0.6 * (1.0 - 0.36788), 1e-4);
+    ExpectTrue("closes faster than it opens", 0.6f - C2EyeAdaptStep(0.6f, 0.f, 0.1f) > C2EyeAdaptStep(0.f, 0.6f, 0.1f));
+    b = 0.f;
+    for (i = 0; i < 600; i++) { /* 10 s: over 8 time constants */
+        b = C2EyeAdaptStep(b, 0.5f, 1.f / 60.f);
+        ExpectTrue("never overshoots", b <= 0.5f + 1e-6f);
+    }
+    ExpectNear("settles on the target", b, 0.5, 1e-3);
+}
+
 static void test_sdl3gpu_shadow_cascade_and_reach(void) {
     float to_sun[3] = { 0.3f, 0.8f, 0.2f };
     float a[16], b[16];
@@ -1136,6 +1159,58 @@ static void test_sdl3gpu_shadow_cascade_and_reach(void) {
         ExpectInt("beside, within slack", C2ShadowCasterInBox(mb, beside, 0.f, range, 0.25f), 1);
         ExpectInt("below the box does not", C2ShadowCasterInBox(mb, below, 1.f, range, 0.f), 0);
     }
+}
+
+/* Fire shadow faces: each maps a point along its own axis to the face centre with w = the distance
+ * along it, right/up offsets to +x/+y over w, and depth 0 at the near plane and 1 at the far one,
+ * as brender.frag's fireVisibility reproduces. */
+static void test_sdl3gpu_fire_face_matrix(void) {
+    const float light[3] = { 1.f, -2.f, 3.f };
+    const float near_z = C2_FIRE_SHADOW_NEAR, far_z = 5.f;
+    float m[16];
+    int k;
+
+    ExpectInt("bad face rejected", C2FireFaceMatrix(6, light, near_z, far_z, m), 0);
+    ExpectInt("far must pass near", C2FireFaceMatrix(0, light, near_z, near_z, m), 0);
+    for (k = 0; k < 6; k++) {
+        const float(*b)[3] = C2_FIRE_FACES[k];
+        float p[3], clip[3], w;
+        int c;
+
+        ExpectInt("face builds", C2FireFaceMatrix(k, light, near_z, far_z, m), 1);
+        /* 2 along the face axis, 0.5 to its right. */
+        for (c = 0; c < 3; c++)
+            p[c] = light[c] + 2.f * b[2][c] + 0.5f * b[0][c];
+        C2ShadowApply(m, p, clip);
+        w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+        ExpectNear("w is the distance along the face", w, 2.f, 1e-5f);
+        ExpectNear("right offset over w", clip[0] / w, 0.25f, 1e-5f);
+        ExpectNear("no up offset", clip[1] / w, 0.f, 1e-5f);
+        ExpectNear("depth matches the shader", clip[2] / w, far_z / (far_z - near_z) * (1.f - near_z / 2.f), 1e-5f);
+        for (c = 0; c < 3; c++)
+            p[c] = light[c] + near_z * b[2][c] + 0.1f * b[1][c];
+        C2ShadowApply(m, p, clip);
+        ExpectNear("depth 0 at the near plane", clip[2], 0.f, 1e-5f);
+        ExpectNear("up offset is +y", clip[1], 0.1f, 1e-5f);
+    }
+}
+
+/* Fire caster culling: a sphere counts for a face only inside the light's reach and the face's
+ * 90-degree view (with its radius as slack); unknown bounds always count. */
+static void test_sdl3gpu_fire_caster_in_face(void) {
+    const float light[3] = { 0.f, 0.f, 0.f };
+    const float ahead_x[3] = { 3.f, 0.5f, 0.f };
+    const float behind_x[3] = { -3.f, 0.f, 0.f };
+    const float side[3] = { 1.f, 3.f, 0.f };
+    const float far_away[3] = { 20.f, 0.f, 0.f };
+
+    ExpectInt("in front of +x face", C2FireCasterInFace(0, light, 5.f, ahead_x, 0.2f), 1);
+    ExpectInt("behind +x face", C2FireCasterInFace(0, light, 5.f, behind_x, 0.2f), 0);
+    ExpectInt("behind but shown in -x face", C2FireCasterInFace(1, light, 5.f, behind_x, 0.2f), 1);
+    ExpectInt("outside the +x side plane", C2FireCasterInFace(0, light, 5.f, side, 0.2f), 0);
+    ExpectInt("a big sphere reaches over the side plane", C2FireCasterInFace(0, light, 5.f, side, 2.f), 1);
+    ExpectInt("beyond the reach", C2FireCasterInFace(0, light, 5.f, far_away, 1.f), 0);
+    ExpectInt("unknown bounds drawn", C2FireCasterInFace(0, light, 5.f, far_away, -1.f), 1);
 }
 
 static void test_sdl3gpu_shadow_matrix(void) {
@@ -2207,7 +2282,10 @@ static const tC2_test g_tests[] = {
     C2_TEST(fw_and_std_leaves),
     C2_TEST(sdl3gpu_mipgen_colour_key),
     C2_TEST(sdl3gpu_shadow_matrix),
+    C2_TEST(sdl3gpu_fire_face_matrix),
+    C2_TEST(sdl3gpu_fire_caster_in_face),
     C2_TEST(sdl3gpu_shadow_cascade_and_reach),
+    C2_TEST(sdl3gpu_eye_adaptation),
     C2_TEST(sdl3gpu_shadow_sun_direction),
     C2_TEST(sdl3gpu_ao_rect),
 #if defined(_M_IX86)

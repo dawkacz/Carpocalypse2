@@ -5468,9 +5468,16 @@ void C2_HOOK_FASTCALL DoACompleteRenderPass(int pMirror, br_matrix34* pCamera_to
         br_scalar old_aspect = camera_data->aspect;
 
         camera_data->aspect *= PDSetWidescreenWorld(1);
-        DoARenderPass(pCamera_to_world, pCamera, pScreen, pDepth, 1.f, 1, 1, 1);
+        /* port: C2_DRAW_DISTANCE. The yon factor scales the camera's far plane for this pass only, so the
+         * track columns (RenderTrack) and models reach further; fog (DepthCueingShiftToDistance) keeps the
+         * game's gCamera_yon. */
+        DoARenderPass(pCamera_to_world, pCamera, pScreen, pDepth, gRenderer_draw_distance, 1, 1, 1);
         PDSetWidescreenWorld(0);
         camera_data->aspect = old_aspect;
+    } else if (pMirror) {
+        /* port: the mirror reaches as far as the forward view, so the sky (rebuilt on a far-plane change in
+         * DepthEffectSky) is not rebuilt twice every frame. */
+        DoARenderPass(pCamera_to_world, pCamera, pScreen, pDepth, gRenderer_draw_distance, 0, 0, 0);
     } else
 #endif
     DoARenderPass(pCamera_to_world, pCamera, pScreen, pDepth, 1.f, !pMirror, !pMirror, !pMirror);
@@ -7653,6 +7660,51 @@ void C2_NAKED C2_HOOK_FASTCALL DRPixelmapCopyMapBlack(br_pixelmap* pDest, br_pix
 /* Port-only: set by the platform when the renderer draws real sun shadows (sdl3gpurend, C2_SHADOWS),
  * so the flat projected car shadows would double up. 0 keeps the original behaviour. */
 int gRenderer_casts_sun_shadows;
+
+float gRenderer_draw_distance = 1.f;
+
+int gRenderer_eye_adapt;
+float gRenderer_eye_cover;
+
+/* Rays cast up from the camera for the roof test: straight up and four tilted 20 degrees off vertical
+ * (unit length; scaled by C2_EYE_ROOF_REACH). Tilted ones stay short of the buildings across a street. */
+static const br_vector3 gEye_roof_rays[C2_EYE_ROOF_RAYS] = {
+    { { 0.f, 1.f, 0.f } },
+    { { 0.342f, 0.94f, 0.f } },
+    { { -0.342f, 0.94f, 0.f } },
+    { { 0.f, 0.94f, 0.342f } },
+    { { 0.f, 0.94f, -0.342f } },
+};
+
+float EyeCoverFraction(const br_scalar* pT, int pCount) {
+    int hits = 0;
+    int i;
+
+    for (i = 0; i < pCount; i++) {
+        if (pT[i] <= 1.f) { /* FindFace: hit within the ray's length */
+            hits++;
+        }
+    }
+    return pCount > 0 ? (float)hits / (float)pCount : 0.f;
+}
+
+void UpdateEyeCover(void) {
+    br_scalar t[C2_EYE_ROOF_RAYS];
+    br_vector3 dir;
+    br_vector3 normal;
+    br_material* material;
+    int i;
+
+    if (!gRenderer_eye_adapt || gTrack_actor == NULL) {
+        gRenderer_eye_cover = 0.f;
+        return;
+    }
+    for (i = 0; i < C2_EYE_ROOF_RAYS; i++) {
+        BrVector3Scale(&dir, &gEye_roof_rays[i], C2_EYE_ROOF_REACH);
+        FindFace((br_vector3*)gCamera_to_world.m[3], &dir, &normal, &t[i], &material);
+    }
+    gRenderer_eye_cover = EyeCoverFraction(t, C2_EYE_ROOF_RAYS);
+}
 
 // FUNCTION: CARMA2_HW 0x004e74d0
 void C2_HOOK_FASTCALL RenderShadows(br_actor* pWorld, tTrack_spec* pTrack_spec, br_actor* pCamera, br_matrix34* pCamera_to_world_transform) {

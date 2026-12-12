@@ -75,6 +75,17 @@ void SDL3GPUREND_SetShadowRange(float range);
  * call it before BrDevBeginVar. */
 void SDL3GPUREND_SetSSAO(int enabled);
 
+/* Eye adaptation (C2_EYE_ADAPT): nonzero brightens the main 3D view over a second or so under a roof
+ * (tunnels, covered areas; commonrend/shadowmath.h C2EyeTargetBoost). Set before the device opens. */
+void SDL3GPUREND_SetEyeAdaptation(int enabled);
+
+/* How much of the sky above the camera is roofed over this frame, 0 (open) .. 1 (tunnel). */
+void SDL3GPUREND_SetEyeCover(float cover);
+
+/* The game's forward view reaches this many times its own draw distance (C2_DRAW_DISTANCE). The near sun-
+ * shadow box is sized from the original distance (far plane / this), so shadows stay as sharp. */
+void SDL3GPUREND_SetDrawDistance(float factor);
+
 /* Non-zero: static textures get a full mip chain built on the CPU with a colour-key-aware filter, so
  * distant surfaces stop shimmering (and C2_ANISOTROPY has levels to work with). 0 = one level, the
  * original look. Read at texture upload, so call it before textures load (before BrDevBeginVar). */

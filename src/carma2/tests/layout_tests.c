@@ -87,6 +87,20 @@ static void test_types_64bit_layout(void) {
         offsetof(tRepair_animation, field_0x8) >= offsetof(tRepair_animation, field_0x4) + sizeof(tU32));
 }
 
+/* Regression: a detached bit's tCrush_info is driven as a tNon_car_spec (MoveAndCollideNonCar / MoveNonCar), so the
+ * fields both read must share offsets on every target. On x64 dt used to overlap the upper half of car, giving a
+ * ~7e-43 s gravity step: torn-off parts flew in straight lines. */
+static void test_crush_info_matches_non_car(void) {
+    ExpectInt("driver", (int)offsetof(tCrush_info, driver), (int)offsetof(tNon_car_spec, driver));
+    ExpectInt("actor", (int)offsetof(tCrush_info, actor), (int)offsetof(tNon_car_spec, actor));
+    ExpectInt("car_ID", (int)offsetof(tCrush_info, car_ID), (int)offsetof(tNon_car_spec, car_ID));
+    ExpectInt("field_0xc4 is dt", (int)offsetof(tCrush_info, field_0xc4), (int)offsetof(tNon_car_spec, dt));
+    ExpectInt("car is field_0xc8", (int)offsetof(tCrush_info, car), (int)offsetof(tNon_car_spec, field_0xc8));
+    ExpectInt("field_0xdc is tumble_factor", (int)offsetof(tCrush_info, field_0xdc), (int)offsetof(tNon_car_spec, tumble_factor));
+    ExpectInt("field_0xe0 is tumble_threshold", (int)offsetof(tCrush_info, field_0xe0), (int)offsetof(tNon_car_spec, tumble_threshold));
+    ExpectTrue("flags lies inside tCrush_info", offsetof(tNon_car_spec, flags) + sizeof(tU32) <= sizeof(tCrush_info));
+}
+
 /* Material callbacks handed to ForEveryCarMaterial must have the tMaterialMaybeUpdate_cbfn signature
  * (int return) so the call through the pointer reads the right return register on every ABI. */
 static void test_material_callback_signatures(void) {
@@ -114,6 +128,7 @@ static const tC2_test g_tests[] = {
 
     C2_TEST(x86_offsets_of_named_fields),
     C2_TEST(types_64bit_layout),
+    C2_TEST(crush_info_matches_non_car),
     C2_TEST(material_callback_signatures),
     C2_TEST(world_callback_signatures),
 };

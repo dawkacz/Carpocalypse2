@@ -4912,7 +4912,13 @@ typedef struct {
     br_actor* actor;
     undefined field_0x14[0x6c];
     tU16 car_ID;
-    undefined field_0x82[0x42];
+    /* Detached bits are driven as non-cars (MoveNonCar casts this to tNon_car_spec), so the run up to
+     * field_0xc4 mirrors tNon_car_spec's pointer (shrapnel_materials) to keep field_0xc4 on its dt and car on
+     * its field_0xc8 on 64-bit too. Otherwise x64 read dt from car's upper half (about 7e-43 s) and the bits
+     * flew without gravity. */
+    undefined field_0x82[2];
+    void* field_0x84[3];
+    undefined field_0x90[0x34];
     float field_0xc4;
     tCar_spec* car;
     undefined field_0xcc[0x10];

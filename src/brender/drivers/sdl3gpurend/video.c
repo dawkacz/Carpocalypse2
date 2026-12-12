@@ -27,6 +27,21 @@
 #define SDL3GPUREND_OVERLAY_QUAD_VERTS   4
 #define SDL3GPUREND_OVERLAY_QUAD_INDICES 6
 
+/* Set by the platform before the device opens (C2_EYE_ADAPT). */
+static int g_sdl3gpurend_eye_adapt = 0;
+
+void SDL3GPUREND_SetEyeAdaptation(int enabled) {
+    g_sdl3gpurend_eye_adapt = enabled;
+}
+
+/* How much of the sky above the camera is roofed over, 0..1 (set each frame by the platform). */
+static float g_sdl3gpurend_eye_cover = 0.f;
+
+void SDL3GPUREND_SetEyeCover(float cover) {
+    g_sdl3gpurend_eye_cover = cover;
+}
+
+
 static HVIDEO g_sdl3gpurend_video = NULL;
 static void (*g_sdl3gpurend_external_cb)(void* cmd, void* ud) = NULL;
 static void* g_sdl3gpurend_external_ud = NULL;
@@ -139,10 +154,18 @@ void SDL3GPUREND_SetShadowRange(float range) {
     g_sdl3gpurend_shadow_range = range;
 }
 
+static float g_sdl3gpurend_draw_distance = 1.f;
+
+void SDL3GPUREND_SetDrawDistance(float factor) {
+    g_sdl3gpurend_draw_distance = factor >= 1.f ? factor : 1.f;
+}
+
 float SDL3GPUREND_ShadowRange(float far_z) {
     if (!(far_z > 0.f))
         return 0.f;
-    return g_sdl3gpurend_shadow_range > 0.f ? g_sdl3gpurend_shadow_range : far_z * C2_SHADOW_RANGE_OF_FAR;
+    /* From the game's own far plane: a longer C2_DRAW_DISTANCE must not blur the near shadows. */
+    return g_sdl3gpurend_shadow_range > 0.f ? g_sdl3gpurend_shadow_range
+                                            : far_z / g_sdl3gpurend_draw_distance * C2_SHADOW_RANGE_OF_FAR;
 }
 
 /* Set by the platform before the device opens (C2_SSAO): ambient occlusion on/off. */
@@ -308,9 +331,10 @@ static int CreateShadowResources(HVIDEO hVideo, const SDL_GPUVertexBufferDescrip
     hVideo->shadowSize = g_sdl3gpurend_shadows;
     if (hVideo->shadowSize <= 0)
         return 1;
-    /* Two cascades side by side: near on the left, far on the right. */
+    /* Two sun cascades side by side in the top half (near left, far right); the fire light's six
+     * faces, half-size, 4 x 2 in the bottom half. */
     ti.width = (Uint32)hVideo->shadowSize * 2;
-    ti.height = (Uint32)hVideo->shadowSize;
+    ti.height = (Uint32)hVideo->shadowSize * 2;
     hVideo->shadowTexture = SDL3_CreateGPUTexture(hVideo->device, &ti);
 
     {
@@ -1203,6 +1227,7 @@ typedef struct sdl3_transparent_draw {
     float view_z;
     int seq; /* queue order: keeps equal depths in game order */
     int caster; /* shadowed scenes: solid, so it goes into the sun and AO depth passes */
+    float bound[4]; /* view-space bounding sphere (x, y, z, radius) for fire shadow culling; radius < 0 = unknown */
     shader_data_model model;
 } sdl3_transparent_draw;
 
@@ -1230,6 +1255,7 @@ bool SDL3GPUREND_QueueTransparent(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeli
     d->indexCount = indexCount;
     d->firstIndex = firstIndex;
     d->view_z = view_z;
+    d->bound[3] = -1.f;
     d->seq = hVideo->transparentCount;
     d->model = *model;
     hVideo->transparentCount++;
@@ -1333,16 +1359,40 @@ void SDL3GPUREND_ShadowSceneBegin(HVIDEO hVideo, int main_view) {
     hVideo->shadowScene = 0;
     hVideo->shadowRendered = 0;
     hVideo->shadowSun = 0;
+    hVideo->fireLight = 0;
     hVideo->shadowUpValid = 0; /* set by the caller after this, from the renderer's matrices */
     hVideo->opaqueCount = 0;
     hVideo->mainScene = main_view;
     if (!main_view)
         return;
+    hVideo->eyeMainDrawn = 1;
     /* AO alone also needs the solid draws recorded (for its camera-depth pass). */
     hVideo->shadowScene = hVideo->aoTexture != NULL && hVideo->aoPipe != NULL;
     if (!hVideo->shadowTexture)
         return;
     n = sc->num_lights < SHADER_MAX_LIGHTS ? sc->num_lights : SHADER_MAX_LIGHTS;
+    {
+        /* The fire that lights the most around the camera: largest reach past its distance. Point
+         * lights only (car headlights are spots), and big ones (not brake lights). */
+        float best = 0.f;
+        for (i = 0; i < n; i++) {
+            const shader_data_light* l = &sc->lights[i];
+            float score;
+            if (l->colour.v[3] != 0.f || l->position.v[3] == 0.f || l->spot_angles.v[0] != 0.f ||
+                l->spot_angles.v[1] != 0.f || l->iclq.v[3] < C2_FIRE_SHADOW_MIN_RADIUS)
+                continue;
+            score = l->iclq.v[3] - sqrtf(l->position.v[0] * l->position.v[0] +
+                l->position.v[1] * l->position.v[1] + l->position.v[2] * l->position.v[2]);
+            if (score > best) {
+                best = score;
+                hVideo->fireLight = (int)i + 1;
+                memcpy(hVideo->fireLightPos, l->position.v, sizeof(hVideo->fireLightPos));
+                hVideo->fireLightRadius = l->iclq.v[3];
+            }
+        }
+        if (hVideo->fireLight)
+            hVideo->shadowScene = 1;
+    }
     for (i = 0; i < n; i++) {
         const shader_data_light* l = &sc->lights[i];
         /* Directional: no ambient flag (colour.w) and no position (position.w), as brender.vert tests. */
@@ -1362,7 +1412,7 @@ void SDL3GPUREND_ShadowSceneBegin(HVIDEO hVideo, int main_view) {
 bool SDL3GPUREND_QueueShadowed(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
     SDL_GPUBuffer* vbo, size_t vboOffset, SDL_GPUBuffer* ibo, size_t iboOffset,
     SDL_GPUTexture* texture, SDL_GPUSampler* sampler, uint32_t indexCount, uint32_t firstIndex,
-    const shader_data_model* model, int caster) {
+    const shader_data_model* model, int caster, const float* bound) {
     sdl3_transparent_draw* d = AppendDeferredDraw(&hVideo->opaque, &hVideo->opaqueCount, &hVideo->opaqueCap);
     if (d == NULL)
         return false;
@@ -1378,6 +1428,10 @@ bool SDL3GPUREND_QueueShadowed(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
     d->view_z = 0.f;
     d->seq = hVideo->opaqueCount - 1;
     d->caster = caster;
+    if (bound)
+        memcpy(d->bound, bound, sizeof(d->bound));
+    else
+        d->bound[3] = -1.f;
     d->model = *model;
     return true;
 }
@@ -1438,8 +1492,9 @@ static void ReplayOpaque(HVIDEO hVideo, int n) {
 
 /* Draws the recorded solid draws (and the queued opaque cut-out blended ones, alpha >= 0.99) once more
  * with the given pipeline and shadow_mode, in a pass the caller has begun. caster_matrix, when set,
- * replaces each draw's shadow_matrix (the far shadow cascade). */
-static void DrawDepthPass(HVIDEO hVideo, int n, SDL_GPUGraphicsPipeline* pipe, uint32_t mode, const br_matrix4* caster_matrix) {
+ * replaces each draw's shadow_matrix (the far shadow cascade, a fire face). fire_face >= 0 skips draws
+ * whose bounds cannot show in that face of the fire light (C2FireCasterInFace). */
+static void DrawDepthPass(HVIDEO hVideo, int n, SDL_GPUGraphicsPipeline* pipe, uint32_t mode, const br_matrix4* caster_matrix, int fire_face) {
     int i;
     ResetBindCache(hVideo);
     SDL3_BindGPUGraphicsPipeline(hVideo->currentPass, pipe);
@@ -1448,6 +1503,8 @@ static void DrawDepthPass(HVIDEO hVideo, int n, SDL_GPUGraphicsPipeline* pipe, u
         const sdl3_transparent_draw* d = i < n ? &hVideo->opaque[i] : &hVideo->transparent[i - n];
         shader_data_model model;
         if (i < n ? !d->caster : d->model.alpha < 0.99f)
+            continue;
+        if (fire_face >= 0 && !C2FireCasterInFace(fire_face, hVideo->fireLightPos, hVideo->fireLightRadius, d->bound, d->bound[3]))
             continue;
         model = d->model;
         model.shadow_mode = mode;
@@ -1462,6 +1519,7 @@ void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
     int n = hVideo->opaqueCount;
     int sun_ok = 0;
     int ao_ok = 0;
+    int fire_ok = 0;
     float m[16];
     float m_far[16];
     float ao_rect[4];
@@ -1511,6 +1569,7 @@ void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
                      C2ShadowMatrix(sun, range, m) &&
                      C2ShadowMatrixAhead(sun, far_z * C2_SHADOW_FAR_RANGE_OF_FAR, C2_SHADOW_AHEAD, m_far);
         }
+        fire_ok = hVideo->fireLight != 0;
         ao_ok = hVideo->aoTexture != NULL && hVideo->aoPipe != NULL &&
                 C2AoRect(hVideo->sceneViewport.x, hVideo->sceneViewport.y, hVideo->sceneViewport.w, hVideo->sceneViewport.h,
                     hVideo->aoWidth, hVideo->aoHeight, ao_rect);
@@ -1548,7 +1607,11 @@ void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
             d->model.ao_strength = C2_AO_STRENGTH;
         }
     }
-    if (!sun_ok && !ao_ok) {
+    for (i = 0; i < n + hVideo->transparentCount; i++) {
+        sdl3_transparent_draw* d = i < n ? &hVideo->opaque[i] : &hVideo->transparent[i - n];
+        d->model.fire_shadow = fire_ok ? (uint32_t)hVideo->fireLight : 0u;
+    }
+    if (!sun_ok && !ao_ok && !fire_ok) {
         if (n > 0 && hVideo->currentPass) {
             ResetBindCache(hVideo);
             ReplayOpaque(hVideo, n);
@@ -1560,7 +1623,7 @@ void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
     hVideo->currentPass = NULL;
 
     /* 1. Depth from the sun: cut-out blended draws (fences, trees) cast too; see-through ones do not. */
-    if (sun_ok) {
+    if (sun_ok || fire_ok) {
         SDL_GPUDepthStencilTargetInfo depth = {0};
         depth.texture = hVideo->shadowTexture;
         depth.clear_depth = 1.0f;
@@ -1572,11 +1635,26 @@ void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
         if (hVideo->currentPass) {
             /* Each cascade into its half; the caster pass projects with shadow_matrix. */
             SDL_GPUViewport vp = {0.f, 0.f, (float)hVideo->shadowSize, (float)hVideo->shadowSize, 0.f, 1.f};
-            SDL3_SetGPUViewport(hVideo->currentPass, &vp);
-            DrawDepthPass(hVideo, n, hVideo->shadowPipe, SHADOW_MODE_CASTER, NULL);
-            vp.x = (float)hVideo->shadowSize;
-            SDL3_SetGPUViewport(hVideo->currentPass, &vp);
-            DrawDepthPass(hVideo, n, hVideo->shadowPipe, SHADOW_MODE_CASTER, &hVideo->shadowMatrixFar);
+            int k;
+            if (sun_ok) {
+                SDL3_SetGPUViewport(hVideo->currentPass, &vp);
+                DrawDepthPass(hVideo, n, hVideo->shadowPipe, SHADOW_MODE_CASTER, NULL, -1);
+                vp.x = (float)hVideo->shadowSize;
+                SDL3_SetGPUViewport(hVideo->currentPass, &vp);
+                DrawDepthPass(hVideo, n, hVideo->shadowPipe, SHADOW_MODE_CASTER, &hVideo->shadowMatrixFar, -1);
+            }
+            /* The fire's six faces, each half the cascade size, 4 x 2 below the cascades. */
+            for (k = 0; fire_ok && k < 6; k++) {
+                br_matrix4 face;
+                float cell = (float)(hVideo->shadowSize / 2);
+                if (!C2FireFaceMatrix(k, hVideo->fireLightPos, C2_FIRE_SHADOW_NEAR, hVideo->fireLightRadius, face.m[0]))
+                    break;
+                vp.x = (float)(k % 4) * cell;
+                vp.y = (float)hVideo->shadowSize + (float)(k / 4) * cell;
+                vp.w = vp.h = cell;
+                SDL3_SetGPUViewport(hVideo->currentPass, &vp);
+                DrawDepthPass(hVideo, n, hVideo->shadowPipe, SHADOW_MODE_FIRE_CASTER, &face, k);
+            }
             SDL3_EndGPURenderPass(hVideo->currentPass);
             hVideo->currentPass = NULL;
         }
@@ -1604,7 +1682,7 @@ void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
             sc.x /= 2; sc.y /= 2; sc.w = (sc.w + 1) / 2; sc.h = (sc.h + 1) / 2;
             SDL3_SetGPUViewport(hVideo->currentPass, &vp);
             SDL3_SetGPUScissor(hVideo->currentPass, &sc);
-            DrawDepthPass(hVideo, n, hVideo->aoPipe, SHADOW_MODE_AO_DEPTH, NULL);
+            DrawDepthPass(hVideo, n, hVideo->aoPipe, SHADOW_MODE_AO_DEPTH, NULL, -1);
             SDL3_EndGPURenderPass(hVideo->currentPass);
             hVideo->currentPass = NULL;
         }
@@ -1630,7 +1708,7 @@ void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
     ResetBindCache(hVideo);
     SDL3_SetGPUViewport(hVideo->currentPass, &hVideo->sceneViewport);
     SDL3_SetGPUScissor(hVideo->currentPass, &hVideo->sceneScissor);
-    BindShadowSlot(hVideo, sun_ok ? hVideo->shadowTexture : NULL);
+    BindShadowSlot(hVideo, sun_ok || fire_ok ? hVideo->shadowTexture : NULL);
     BindAoSlot(hVideo, ao_ok ? hVideo->aoTexture : NULL);
     ReplayOpaque(hVideo, n);
 }
@@ -1719,6 +1797,8 @@ void SDL3GPUREND_EnsureRecording(HVIDEO hVideo) {
     if (hVideo->frameFence[f]) { WaitFence(hVideo->device, hVideo->frameFence[f]); hVideo->frameFence[f] = NULL; }
     if (hVideo->ringUploadFence[f]) { WaitFence(hVideo->device, hVideo->ringUploadFence[f]); hVideo->ringUploadFence[f] = NULL; }
     if (hVideo->uploadFence[f]) { WaitFence(hVideo->device, hVideo->uploadFence[f]); hVideo->uploadFence[f] = NULL; }
+
+    hVideo->eyeMainDrawn = 0;
 
     /* Re-map the transfer buffers for this frame slot. */
     if (hVideo->dynVboTransfer[f] && !hVideo->dynVboMapped[f])
@@ -1889,6 +1969,20 @@ int SDL3GPUREND_Present(HVIDEO hVideo) {
             if (!hVideo->ringUploadFence[f])
                 BR_FATAL("SDL3GPU: Failed to submit ring upload.");
         }
+    }
+
+    /* Eye adaptation: step toward the boost the roof over the camera asks for (more roof, wider open). */
+    if (g_sdl3gpurend_eye_adapt && hVideo->eyeMainDrawn) {
+        Uint64 now = SDL3_GetTicks();
+        float seconds = hVideo->eyeTicks != 0 ? (float)(now - hVideo->eyeTicks) / 1000.f : 0.f;
+
+        if (seconds > 0.25f)
+            seconds = 0.25f; /* a long pause (menu, load) must not jump the eye */
+        hVideo->eyeBoost = C2EyeAdaptStep(hVideo->eyeBoost, C2EyeTargetBoost(g_sdl3gpurend_eye_cover), seconds);
+        hVideo->eyeTicks = now;
+    } else if (!hVideo->eyeMainDrawn) {
+        hVideo->eyeBoost = 0.f; /* menus and other screens: the eye starts fresh in the next race */
+        hVideo->eyeTicks = 0;
     }
 
     /* 2. Blit the offscreen frame into the swapchain and submit the main

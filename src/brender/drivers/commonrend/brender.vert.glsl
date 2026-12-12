@@ -33,7 +33,7 @@ struct br_light
     vec4 half_;       /* (X, Y, Z, 0), normalised */
     vec4 colour;      /* (R, G, B, 0), normalised */
     vec4 iclq;        /* (intensity, constant, linear, attenutation) */
-    vec2 spot_angles; /* (inner, outer), if (0.0, 0.0), then this is a point light. */
+    vec2 spot_angles; /* (cos inner, cos outer) of a spot cone; (0.0, 0.0) for a point light. */
 };
 
 ##ifdef SDL3GPU
@@ -92,7 +92,10 @@ layout(std140) uniform br_model_state
     vec4 ao_rect;       /* scene viewport inside the AO depth texture (u0, v0, du, dv) */
     float ao_radius;    /* AO sample radius, view units */
     float ao_strength;  /* AO darkening at full occlusion; 0 = none */
-    uint fire_glow;     /* point lights also light this unlit surface (fire lighting) */
+    uint fire_glow;     /* point and spot lights light this surface per pixel (fire and car lights) */
+    float exposure_boost; /* eye adaptation: colour scaled by 1 + this; 0 = as drawn */
+    float scene_grade;    /* main 3D view: less ambient, more sun, more contrast (PORT_*); 0 = as drawn */
+    uint fire_shadow;     /* 1 + index of the light with a fire shadow map (bottom half of shadow_map); 0 = none */
     mat4 shadow_matrix_far; /* view space -> far shadow cascade clip (right half of shadow_map) */
 };
 
@@ -150,6 +153,15 @@ bool directLightExists;
     }
 
 #define SPECULAR_POWER(l) (_dot * (l)) / (power - (power * _dot) + _dot)
+
+/* Brightness of the port's point and spot lights relative to their 0..255 colour (see below). */
+#define PORT_LIGHT_GAIN 1.5
+/* Main-view grading (scene_grade): the game's white sun plus its material ambient saturate most faces to
+ * flat full brightness. Ambient keeps PORT_AMBIENT_SCALE of itself and the sun gets PORT_SUN_SCALE, so faces
+ * turned away from the sun read darker and sunlit ones may lift their texture up to PORT_LIT_MAX. */
+#define PORT_AMBIENT_SCALE 0.85
+#define PORT_SUN_SCALE 1.35
+#define PORT_LIT_MAX 1.2
 
 float calculateAttenuation(in br_light alp, in float dist)
 {
@@ -270,19 +282,28 @@ vec3 lightingColourPointAtten(in vec4 p, in vec4 n, in br_light alp)
             outColour += SPECULAR_POWER(ks);
     }
 #endif
-    return outColour * atten;
+    /* The game's own lights are all directional; point and spot lights are the port's (fire, car
+     * lights, C2_FIRE_LIGHT / C2_CAR_LIGHTS), whose colour tops out at 255: PORT_LIGHT_GAIN lifts them. */
+    return outColour * atten * PORT_LIGHT_GAIN;
+}
+
+/* Spot cone: 1 inside the inner cone, fading to 0 at the outer one. The beam runs along -direction
+ * (BRender passes the light's +z axis; a spot shines down its -z). spot_angles holds the cosines. */
+float spotCone(in vec4 p, in br_light alp)
+{
+    vec3 to_light = normalize(alp.position.xyz - p.xyz);
+    float c = dot(to_light, normalize(alp.direction.xyz));
+    return smoothstep(alp.spot_angles.y, alp.spot_angles.x, c);
 }
 
 vec3 lightingColourSpot(in vec4 p, in vec4 n, in br_light alp)
 {
-    /* Croc doesn't use spot lights */
-    return vec3(0);
+    return lightingColourPoint(p, n, alp) * spotCone(p, alp);
 }
 
 vec3 lightingColourSpotAtten(in vec4 p, in vec4 n, in br_light alp)
 {
-    /* Croc doesn't use spot lights */
-    return vec3(0);
+    return lightingColourPointAtten(p, n, alp) * spotCone(p, alp);
 }
 
 vec4 fragmain()
@@ -321,7 +342,7 @@ vec4 fragmain()
             directLightExists = true;
             directLightColour += lightingColourDirect(position, normal, lights[i]);
 #endif
-        } else {
+        } else if (fire_glow == 0u) { /* else lit per pixel by fireGlow (brender.frag) */
             if (lights[i].spot_angles == vec2(0.0, 0.0)) {
                 if (lights[i].iclq.zw == vec2(0)) {
 #if !DEBUG_DISABLE_LIGHT_POINT
@@ -343,10 +364,13 @@ vec4 fragmain()
         }
     }
 
-    lightColour += directLightColour;
+    if (scene_grade != 0.0) /* everything but the sun scales as ambient */
+        lightColour = lightColour * PORT_AMBIENT_SCALE + directLightColour * PORT_SUN_SCALE;
+    else
+        lightColour += directLightColour;
     lightColour *= _colour;
 
-    lightColour = clamp(lightColour, 0.0, 1.0);
+    lightColour = clamp(lightColour, 0.0, scene_grade != 0.0 ? PORT_LIT_MAX : 1.0);
     return vec4(lightColour, surface_colour.a);
 #endif
 }
@@ -405,8 +429,13 @@ void main()
     v_shadow = (shadow_matrix * position).xyz;
     v_shadow_far = (shadow_matrix_far * position).xyz;
     if (shadow_mode == 2u) {
-        // Shadow-map pass: the same geometry seen along the sun (orthographic, z already 0..1).
-        pos = vec4(v_shadow, 1.0);
+        // Shadow-map pass: the same geometry seen along the sun (orthographic, z already 0..1). Casters
+        // nearer the sun than the box (tall buildings, a high deck over the camera) are flattened onto
+        // its sun side instead of clipped away: they still block the sun for everything in the box.
+        pos = vec4(v_shadow.xy, max(v_shadow.z, 0.0), 1.0);
+    } else if (shadow_mode == 4u) {
+        // Fire shadow face: perspective from the light (shadowmath.h C2FireFaceMatrix), depth 0..1.
+        pos = shadow_matrix * position;
     }
 ##endif
 

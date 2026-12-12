@@ -288,8 +288,16 @@ typedef struct _VIDEO {
     int shadowSize;
     int shadowScene;                    /* the current scene records its solid draws (sun shadows and/or AO) */
     int mainScene;                      /* the current scene is the main 3D view (fire glow on its draws) */
+    /* Eye adaptation (C2_EYE_ADAPT): each Present with a main view moves eyeBoost toward the boost for
+     * the roof over the camera (SDL3GPUREND_SetEyeCover; commonrend/shadowmath.h C2EyeAdaptStep). */
+    float eyeBoost;
+    int eyeMainDrawn;                   /* this frame drew a main 3D view */
+    Uint64 eyeTicks;                    /* SDL_GetTicks of the last adaptation step */
     int shadowSun;                      /* ... and receives sun shadows (a directional light and a map) */
     float shadowDir[3]; /* view-space vector toward the sun, set at scene begin */
+    int fireLight;          /* 1 + scene light index of the fire with a shadow map this scene; 0 = none */
+    float fireLightPos[3];  /* its view-space position */
+    float fireLightRadius;  /* its reach (attenuation_q), the far plane of its shadow faces */
     int shadowRendered;                 /* its map is drawn: later draws go straight to the frame */
     br_matrix4 shadowMatrix;            /* view space -> near-cascade clip for this scene */
     br_matrix4 shadowMatrixFar;         /* view space -> far-cascade clip (right half of shadowTexture) */
@@ -417,7 +425,7 @@ float SDL3GPUREND_ShadowRange(float far_z);
 bool SDL3GPUREND_QueueShadowed(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
     SDL_GPUBuffer* vbo, size_t vboOffset, SDL_GPUBuffer* ibo, size_t iboOffset,
     SDL_GPUTexture* texture, SDL_GPUSampler* sampler, uint32_t indexCount, uint32_t firstIndex,
-    const shader_data_model* model, int caster);
+    const shader_data_model* model, int caster, const float* bound);
 
 /* Draws the shadow map from the recorded solid draws (and the cut-out blended ones queued so far),
  * then replays the solid draws into the frame. Once per scene; later calls do nothing. Ends and
