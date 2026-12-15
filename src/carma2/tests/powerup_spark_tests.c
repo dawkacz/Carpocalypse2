@@ -46,12 +46,15 @@
  */
 
 #include "carpocalypse2_macros.h"
+#include "car.h"
 #include "controls.h"
 #include "drmem.h"
 #include "globvars.h"
 #include "globvrpb.h"
 #include "init.h"
 #include "loading.h"
+#include "phil.h"
+#include "physics.h"
 #include "powerup.h"
 #include "powerups.h"
 #include "spark.h"
@@ -1650,6 +1653,103 @@ static void test_munge_repulse_rays_spring(void) {
     BrActorFree(non_track);
 }
 
+extern int gPHIL_enabled; /* phil.c */
+
+static int C2_HOOK_FASTCALL NoFacesInBox(tBounds* pBounds, tFace_ref* pFaces, int pMax, tWorld_callbacks* pCallbacks) {
+    return 0;
+}
+
+/* ShitMine (0x004dd700) sets a mine moving: it starts beside the car (behind it for the mine powerup, ahead
+ * for the mortar) with the powerup's speed plus the car's, and is handed to the physics as an active object.
+ * The port's stand-in never activated it, so the mine hung frozen in the air. Also: with all 20 slots taken
+ * the mine closest to blowing up is reused, and a network client lays none. */
+static void test_shit_mine_launches(void) {
+    static int mine_ints[1] = { 0 };
+    static int mortar_ints[1] = { 1 };
+    static float mine_floats[8] = { 5.f, 2.f, 10.f, 2.f, 2.f, .7f, .5f, .6f };
+    static float mortar_floats[8] = { 5.f, 2.f, 10.f, 2.f, 2.f, .7f, .5f, -3.f };
+    static tCar_spec car;
+    tPowerup powerups[2];
+    tPowerup* saved_powerups = gPowerup_array;
+    tWorld_callbacks saved_callbacks = gWorld_callbacks;
+    br_actor* saved_non_track = gNon_track_actor;
+    br_actor* saved_track = gTrack_actor;
+    br_model* model = BrModelAllocate(NULL, 0, 0);
+    tPhysics_object* body;
+    int i;
+
+    BrVector3Set(&model->bounds.min, -.05f, -.05f, -.05f);
+    BrVector3Set(&model->bounds.max, .05f, .05f, .05f);
+    gPHIL_enabled = 0; /* physics running: 1 makes the PHIL calls do nothing */
+    gWorld_callbacks.find_faces_in_box = NoFacesInBox;
+    gWorld_callbacks.new_face_list = NULL;
+    gNon_track_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    gTrack_actor = BrActorAllocate(BR_ACTOR_NONE, NULL); /* no ground: the physics looks for water under a new object */
+    memset(gShit_mines, 0, sizeof(gShit_mines));
+    for (i = 0; i < 20; i++) {
+        gShit_mines[i].flags = 4;
+        gShit_mines[i].collision_info = MungeSphereObject(model, 1.f);
+        gShit_mines[i].collision_info->flags_0x238 = 0x40;
+        gShit_mines[i].collision_info->owner = &gShit_mines[i];
+    }
+    memset(powerups, 0, sizeof(powerups));
+    powerups[0].integer_params = mine_ints;
+    powerups[0].float_params = mine_floats;
+    powerups[1].integer_params = mortar_ints;
+    powerups[1].float_params = mortar_floats;
+    gPowerup_array = powerups;
+
+    memset(&car, 0, sizeof(car));
+    body = MungeSphereObject(model, 1.f);
+    BrVector3Set(&body->bb1.min, -.3f, -.1f, -.5f);
+    BrVector3Set(&body->bb1.max, .3f, .1f, .5f);
+    BrMatrix34Translate(&body->transform_matrix, 10.f, 0.f, 20.f);
+    BrVector3Set(&body->v, 1.f, 0.f, 0.f);
+    car.collision_info = body;
+    car.car_master_actor = body->actor;
+
+    gNet_mode = eNet_mode_client;
+    ExpectInt("client: index returned", ShitMine(&powerups[0], &car), 0);
+    ExpectInt("client: no mine laid", gShit_mines[0].flags & 1, 0);
+    gNet_mode = eNet_mode_none;
+
+    ExpectInt("mine: index returned", ShitMine(&powerups[0], &car), 0);
+    ExpectInt("mine: laid, fuse lit, not a mortar", gShit_mines[0].flags, 5);
+    ExpectInt("mine: fuse (ms)", (int)((gShit_mines[0].next_think_time - GetTotalTime() + 50) / 100), 50);
+    ExpectInt("mine: listed in the physics", gShit_mines[0].collision_info->field_0x239, 1);
+    ExpectInt("mine: active", gShit_mines[0].collision_info->flags & 0x20, 0);
+    ExpectTrue("mine: in the scene", gShit_mines[0].collision_info->actor->parent == gNon_track_actor);
+    ExpectNear("mine: behind the car", gShit_mines[0].collision_info->transform_matrix.m[3][2], 20.65, 1e-4);
+    ExpectNear("mine: keeps the car's speed", gShit_mines[0].collision_info->v.v[0], 1., 1e-5);
+    ExpectNear("mine: thrown up", gShit_mines[0].collision_info->v.v[1], .5, 1e-5);
+    ExpectNear("mine: thrown backwards", gShit_mines[0].collision_info->v.v[2], .6, 1e-5);
+
+    ExpectInt("mortar: index returned", ShitMine(&powerups[1], &car), 1);
+    ExpectInt("mortar: takes the next slot", gShit_mines[1].flags, 0x45);
+    ExpectNear("mortar: ahead of the car", gShit_mines[1].collision_info->transform_matrix.m[3][2], 19.35, 1e-4);
+    ExpectNear("mortar: thrown forwards", gShit_mines[1].collision_info->v.v[2], -3., 1e-5);
+
+    for (i = 0; i < 20; i++) {
+        gShit_mines[i].flags = 5;
+        gShit_mines[i].field_0x35 = 0;
+        gShit_mines[i].next_think_time = GetTotalTime() + (i == 7 ? 1000 : 3000);
+    }
+    ShitMine(&powerups[0], &car);
+    for (i = 0; i < 20; i++) {
+        ExpectInt("all taken: the one about to blow up is reused", gShit_mines[i].field_0x35, i == 7);
+    }
+
+    for (i = 0; i < 20; i++) {
+        PHILRemoveObject(gShit_mines[i].collision_info);
+    }
+    gPHIL_enabled = 1;
+    memset(gShit_mines, 0, sizeof(gShit_mines));
+    gPowerup_array = saved_powerups;
+    gWorld_callbacks = saved_callbacks;
+    gNon_track_actor = saved_non_track;
+    gTrack_actor = saved_track;
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(asm_may_queue_powerup_respawn),
     C2_TEST(asm_remove_repulse_links_for_car),
@@ -1680,6 +1780,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(add_repulse_link_stores_victim_pointer),
     C2_TEST(restore_car_pixelmaps),
     C2_TEST(munge_repulse_rays_spring),
+    C2_TEST(shit_mine_launches),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */
