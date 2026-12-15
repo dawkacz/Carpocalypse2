@@ -2085,9 +2085,8 @@ void C2_NAKED C2_HOOK_FASTCALL FRONTEND_CreateMenuButton(tFrontend_brender_item*
     }
     if (pMap == NULL) {
         pFrontend_brender_item->field_0x10 = BrPixelmapAllocate(BR_PMT_RGBA_4444, 8, 8, NULL, 0);
-        /* 0x80 is ARGB4444 with a zero alpha nibble, so the plate is discarded.
-         * Opaque black; the material opacity supplies the dark tint. */
-        BrPixelmapFill(pFrontend_brender_item->field_0x10, 0xF000);
+        /* ARGB4444 with a zero alpha nibble: a text item's plate is invisible. */
+        BrPixelmapFill(pFrontend_brender_item->field_0x10, 0x80);
         pFrontend_brender_item->field_0xc = BrPixelmapAllocate(BR_PMT_RGBA_4444, 8, 8, NULL, 0);
         BrPixelmapCopy(pFrontend_brender_item->field_0xc, pFrontend_brender_item->field_0x10);
         pFrontend_brender_item->field_0xc->identifier = BrResStrDup(pFrontend_brender_item->field_0xc, pText);
