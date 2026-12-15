@@ -1678,6 +1678,117 @@ static void test_portable_set_faded_palette(void) {
     gRender_palette = NULL;
 }
 
+/* DRPixelmapText draws through the polygon font, as the original does. For the race timer (font 5) that puts
+ * a drawn 11-wide colon between the 27-wide digits, so the digits land on the "88:88" behind them. */
+static void test_portable_timer_text_uses_polyfont(void) {
+    static const char text[] = "2:46";
+    static br_material materials[256];
+    static br_actor actors[4];
+    static const int expected_x[4] = { 100, 126, 136, 162 };
+    tPolyFont* font = &gPoly_fonts[kPolyfont_ingame_big_timer];
+    br_actor root;
+    br_actor* saved_root = gString_root_actor;
+    int saved_count = gCount_polyfont_glyph_actors;
+    int saved_render = gRender_poly_text;
+    int saved_id = gFonts[5].id;
+    int i;
+
+    memset(&root, 0, sizeof(root));
+    memset(actors, 0, sizeof(actors));
+    memset(font, 0, sizeof(*font));
+    font->available = 1;
+    font->interCharacterSpacing = -1;
+    font->widthOfBlank = 8;
+    for (i = '0'; i <= ':'; i++) {
+        font->glyphs[i].used = 1;
+        font->glyphs[i].glyph_width = i == ':' ? 11 : 27;
+        /* Already bound to this glyph (character | font << 8), so no texture page is needed. */
+        materials[i].user = (void*)(uintptr_t)(i | (kPolyfont_ingame_big_timer << 8));
+        font->glyphs[i].material = &materials[i];
+    }
+    for (i = 0; i < 4; i++) {
+        gPolyfont_glyph_actors[i] = &actors[i];
+    }
+    gString_root_actor = &root;
+    gCount_polyfont_glyph_actors = 0;
+    gRender_poly_text = 0;
+    gFonts[5].id = 5;
+    gDRFont_to_polyfont_mapping[5] = kPolyfont_ingame_big_timer; /* BuildFonts scrambles it */
+
+    DRPixelmapText(NULL, 100, 13, &gFonts[5], text, 0);
+    ExpectInt("every character is drawn, the colon too", gCount_polyfont_glyph_actors, 4);
+    for (i = 0; i < 4; i++) {
+        ExpectInt("character x", (int)actors[i].t.t.translate.t.v[0], expected_x[i]);
+        ExpectInt("character material", actors[i].material == &materials[(int)text[i]], 1);
+        gPolyfont_glyph_actors[i] = NULL;
+    }
+    gString_root_actor = saved_root;
+    gCount_polyfont_glyph_actors = saved_count;
+    gRender_poly_text = saved_render;
+    gFonts[5].id = saved_id;
+    memset(font, 0, sizeof(*font));
+}
+
+/* A glyph quad narrower than its texture cell is that many units wide and maps the same share of the cell:
+ * the texels keep their size and the next glyph in the page stays out of reach. */
+static void test_portable_glyph_quad_width(void) {
+    tPolyFont* font = &gPoly_fonts[kPolyfont_ingame_big_timer];
+    const struct v11model* prepared;
+    br_model* model;
+    float max_u = 0.f;
+    int i;
+
+    memset(font, 0, sizeof(*font));
+    font->fontSize = 32;
+    model = CreateFontCharacterModel(kPolyfont_ingame_big_timer, '4', 8, 32, "test");
+    ExpectInt("quad width", (int)model->bounds.max.v[0], 8);
+    ExpectInt("quad height", (int)model->bounds.min.v[1], -32);
+    prepared = model->prepared;
+    for (i = 0; i < prepared->groups[0].nvertices; i++) {
+        if (prepared->groups[0].vertices[i].map.v[0] > max_u) {
+            max_u = prepared->groups[0].vertices[i].map.v[0];
+        }
+    }
+    ExpectInt("quarter of the cell mapped (percent)", (int)(max_u * 100.f + 0.5f), 25);
+    BrModelRemove(model);
+    memset(font, 0, sizeof(*font));
+}
+
+/* The last row is dropped from the quad only when it holds no ink (a cedilla can reach it). */
+static void test_portable_glyph_quad_height(void) {
+    tU16 px[2 * 2] = { 0xffff, 0xffff, 0x0000, 0x0000 };
+    br_pixelmap map;
+
+    memset(&map, 0, sizeof(map));
+    map.pixels = px;
+    map.row_bytes = 2 * 2;
+    ExpectInt("empty last row", GlyphQuadHeight(&map, 2), 1);
+    px[3] = 0x1fff;
+    ExpectInt("ink in the last row", GlyphQuadHeight(&map, 2), 2);
+}
+
+/* Only the fully clear texels of the given cell turn transparent white: soft edges keep their alpha, the
+ * neighbouring cells are left alone, and a page without an alpha channel is not touched. */
+static void test_portable_whiten_clear_texels(void) {
+    static const tU16 before[4 * 2] = { 0x0000, 0x7fff, 0x0000, 0xffff, 0x0f0f, 0xffff, 0x0000, 0x0000 };
+    static const tU16 after[4 * 2] = { 0x0fff, 0x7fff, 0x0000, 0xffff, 0x0fff, 0xffff, 0x0000, 0x0000 };
+    tU16 px[4 * 2];
+    br_pixelmap page;
+
+    memset(&page, 0, sizeof(page));
+    page.pixels = px;
+    page.width = 4;
+    page.height = 2;
+    page.row_bytes = 4 * 2;
+    memcpy(px, before, sizeof(px));
+    page.type = BR_PMT_RGB_565;
+    WhitenClearTexels(&page, 0, 0, 2);
+    ExpectInt("565 page untouched", memcmp(px, before, sizeof(px)), 0);
+    page.type = BR_PMT_RGBA_4444;
+    WhitenClearTexels(&page, 0, 0, 2);
+    ExpectInt("clear texels of the left cell whitened", memcmp(px, after, sizeof(px)), 0);
+}
+
 /* --- Polygon-font pack files (font.c): PolyPixPackFileSize --- */
 
 /* Write pLen bytes of a counting pattern to a fresh temporary file and rewind
@@ -1906,6 +2017,10 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_rectangle_masked_copy),
     C2_TEST(portable_pixel_doubler),
     C2_TEST(portable_set_faded_palette),
+    C2_TEST(portable_timer_text_uses_polyfont),
+    C2_TEST(portable_glyph_quad_width),
+    C2_TEST(portable_glyph_quad_height),
+    C2_TEST(portable_whiten_clear_texels),
     C2_TEST(portable_pack_file_size_rejects_directory),
     C2_TEST(portable_pack_file_size_regular_file),
     C2_TEST(portable_pack_file_size_rejects_short_files),

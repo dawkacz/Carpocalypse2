@@ -28,6 +28,13 @@ Unintentional non-exact matches are not listed here. They belong in the generate
 - **Why:** a presentation upgrade for modern displays and resolutions. It changes no game state or logic, only how textures and edges are sampled.
 - **Pinned by:** `sdl3gpu_mipgen_colour_key` in `brender_v1db_tests.c` (colour key never bleeds, mostly-key blocks stay discardable), and the `C2ParseAnisotropy` / `C2ParseMSAA` / `C2_MIPMAPS` default checks in `controls_tests.c`.
 
+### Polygon-font quads cut to the glyph, and smoothed
+
+- **Where:** `CreatePolyFont` (0x004643f0), `CreateFontCharacterModel`, `CreatePolyMaterial` and `WhitenClearTexels` in `src/carma2/common/font.c` (port-only `#ifndef CARPOCALYPSE2_MATCHING` code).
+- **What differs:** the original draws every glyph as a quad the size of its whole texture cell. The port's quad is only as wide as the glyph's own pixels, leaves out an empty last row, and maps just that part of the cell, so the visible texels are the same. Font materials also use a smoothing (linear) sampler, and clear texels are stored as transparent white instead of black.
+- **Why:** with MSAA (see above) and smoothing, pixels on the quad's right and bottom edges sample slightly past it. Past a full cell lies the next glyph in the page, which showed as thin stray lines beside and below HUD text. The original draws at 640x480, one texel per pixel; at higher resolutions unfiltered letters turn blocky, and filtering against black clear texels would give them a dark outline.
+- **Pinned by:** `portable_glyph_quad_width`, `portable_glyph_quad_height` and `portable_whiten_clear_texels` in `hud_tests.c`.
+
 ### SDL3 GPU sun shadows
 
 - **Where:** not game code. The port's SDL3 GPU renderer: `SDL3GPUREND_ShadowSceneBegin` / `SDL3GPUREND_QueueShadowed` / `SDL3GPUREND_FlushShadowed` and `CreateShadowResources` in `src/brender/drivers/sdl3gpurend/video.c`, the deferral in `StoredSDL3GPURENDRenderGroup` (`src/brender/drivers/commonrend/modelrender.c`), the projection in `src/brender/drivers/commonrend/shadowmath.h`, `shadow_mode` in `brender.vert.glsl` / `brender.frag.glsl`, switched in `open_sdl3gpu_screen` (`src/carma2/platform/sdl3/sdl3_hwrend.c`). The original only draws flat car shadows (`RenderShadows`, `CARMA2_HW` `graphics.c`), which are unchanged.
