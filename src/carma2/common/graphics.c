@@ -5740,7 +5740,8 @@ void C2_NAKED C2_HOOK_FASTCALL DrawMapSmallBlip(br_pixelmap* pScreen, tU32 pTime
         if (gBack_screen->type == BR_PMT_INDEX_8) {
             ((br_uint_8*)pScreen->pixels)[(int)map_pos.v[1] * pScreen->row_bytes + (int)map_pos.v[0]] = pColour;
         } else {
-            ((br_uint_16*)pScreen->pixels)[(int)map_pos.v[1] * pScreen->row_bytes + (int)map_pos.v[0]] = PaletteEntry16Bit(gRender_palette, pColour);
+            /* row_bytes is in bytes: offset the row as bytes, then index 16-bit pixels (original: y*row_bytes + x*2). */
+            ((br_uint_16*)((br_uint_8*)pScreen->pixels + (int)map_pos.v[1] * pScreen->row_bytes))[(int)map_pos.v[0]] = PaletteEntry16Bit(gRender_palette, pColour);
         }
         if (gMap_view == 2) {
             PossibleUnlock(1);

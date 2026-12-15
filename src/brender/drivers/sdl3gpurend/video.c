@@ -351,8 +351,11 @@ static int CreateShadowResources(HVIDEO hVideo, const SDL_GPUVertexBufferDescrip
         ci.rasterizer_state.front_face = SDL_GPU_FRONTFACE_CLOCKWISE;
         ci.rasterizer_state.enable_depth_clip = true;
         ci.rasterizer_state.enable_depth_bias = true;
+        /* Small and clamped: a large slope bias on faces steep to the light pushed a box's depth far behind
+         * it, so its shadow started away from its base and looked shifted (peter-panning). */
         ci.rasterizer_state.depth_bias_constant_factor = 2.0f;
-        ci.rasterizer_state.depth_bias_slope_factor = 4.0f;
+        ci.rasterizer_state.depth_bias_slope_factor = 1.0f;
+        ci.rasterizer_state.depth_bias_clamp = 0.0005f;
         ci.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
         ci.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
         ci.depth_stencil_state.enable_depth_test = true;
