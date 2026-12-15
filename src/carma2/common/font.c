@@ -1371,6 +1371,8 @@ void C2_HOOK_FASTCALL CreatePolyFontWithTimerFix(int pFont, const char* pName, f
     }
 }
 
+/* Quad for one glyph, pWidth x pHeight screen units with its top-left at the origin. The glyph's texture
+ * cell is fontSize square; a smaller quad maps only the cell's left pWidth columns and top pHeight rows. */
 br_model* C2_HOOK_FASTCALL CreateFontCharacterModel(int pIndex, int pAscii, int pWidth, int pHeight, const char* pName) {
     br_model* model;
 
@@ -1398,9 +1400,9 @@ br_model* C2_HOOK_FASTCALL CreateFontCharacterModel(int pIndex, int pAscii, int 
     BrVector3Set(&model->vertices[2].p, 0.f, (float) -pHeight, -1.2f);
     BrVector3Set(&model->vertices[3].p, (float) pWidth, (float) -pHeight, -1.2f);
     BrVector2Set(&model->vertices[0].map, 0.0f, 0.0f);
-    BrVector2Set(&model->vertices[1].map, 1.0f, 0.0f);
-    BrVector2Set(&model->vertices[2].map, 0.0f, 1.0f);
-    BrVector2Set(&model->vertices[3].map, 1.0f, 1.0f);
+    BrVector2Set(&model->vertices[1].map, (float)pWidth / (float)gPoly_fonts[pIndex].fontSize, 0.0f);
+    BrVector2Set(&model->vertices[2].map, 0.0f, (float)pHeight / (float)gPoly_fonts[pIndex].fontSize);
+    BrVector2Set(&model->vertices[3].map, (float)pWidth / (float)gPoly_fonts[pIndex].fontSize, (float)pHeight / (float)gPoly_fonts[pIndex].fontSize);
     ColourVertices(model, pIndex);
     model->flags &= ~(BR_MODF_KEEP_ORIGINAL | BR_MODF_UPDATEABLE);
     BrModelAdd(model);
@@ -2057,6 +2059,40 @@ static br_pixelmap* PolyPixGetGlyphMap(tPolyPixSet* ps, int ascii) {
 }
 #endif
 
+#ifndef CARPOCALYPSE2_MATCHING
+/* Height for a glyph's quad: its pSize cell, less the last row when that row of pMap (16-bit) is empty. */
+int C2_HOOK_FASTCALL GlyphQuadHeight(const br_pixelmap* pMap, int pSize) {
+    const tU16* row = (const tU16*)((const char*)pMap->pixels + (pSize - 1) * pMap->row_bytes);
+    int x;
+
+    for (x = 0; x < pSize; x++) {
+        if (row[x] != 0) {
+            return pSize;
+        }
+    }
+    return pSize - 1;
+}
+
+/* Makes the fully transparent texels of a glyph's cell (pSize square at pX, pY of an ARGB4444 page)
+ * transparent white. The glyphs are white with soft alpha edges and get their colour from the quad's
+ * vertices; a smoothing sampler would mix black clear texels into those edges as a dark outline. */
+void C2_HOOK_FASTCALL WhitenClearTexels(br_pixelmap* pPage, int pX, int pY, int pSize) {
+    int x, y;
+
+    if (pPage->type != BR_PMT_RGBA_4444) {
+        return;
+    }
+    for (y = pY; y < pY + pSize; y++) {
+        tU16* row = (tU16*)((char*)pPage->pixels + y * pPage->row_bytes);
+        for (x = pX; x < pX + pSize; x++) {
+            if ((row[x] >> 12) == 0) {
+                row[x] = 0x0fff;
+            }
+        }
+    }
+}
+#endif
+
 // FUNCTION: CARMA2_HW 0x004643f0
 void C2_NAKED C2_HOOK_FASTCALL CreatePolyFont(const char* pName, int pSize, int pIndex) {
 #ifndef CARPOCALYPSE2_MATCHING
@@ -2148,54 +2184,29 @@ void C2_NAKED C2_HOOK_FASTCALL CreatePolyFont(const char* pName, int pSize, int 
                 fflush(stdout);
                 BrFailure("BLOODY FONTS :(");
             } else {
-#ifndef CARPOCALYPSE2_MATCHING
-                /* Tint the glyph with this font slot's border colours
-                 * (bilinear across the four corners) before packing, so the
-                 * text colour matches the retail vertex-colour modulation
-                 * without relying on the software vertex pipeline. */
-                {
-                    int px, py;
-                    tRGBColour* tl = &gPoly_font_border_colours[pIndex].tl;
-                    tRGBColour* tr = &gPoly_font_border_colours[pIndex].tr;
-                    tRGBColour* bl = &gPoly_font_border_colours[pIndex].bl;
-                    tRGBColour* br = &gPoly_font_border_colours[pIndex].br;
-                    for (py = 0; py < pSize; py++) {
-                        for (px = 0; px < pSize; px++) {
-                            tU16 v;
-                            int r, g, b;
-                            float fx = (pSize > 1) ? (float)px / (pSize - 1) : 0.f;
-                            float fy = (pSize > 1) ? (float)py / (pSize - 1) : 0.f;
-                            v = *(tU16*)((char*)map->pixels + py * map->row_bytes + px * 2);
-                            if ((v >> 12) == 0) {
-                                continue;
-                            }
-                            /* multiply, mirroring the retail vertex-colour
-                             * modulation (texel * border colour / 255) */
-                            r = (int)((((tl->r * (1-fx) + tr->r * fx) * (1-fy)) + ((bl->r * (1-fx) + br->r * fx) * fy)) * ((v >> 8 & 0xF) * 17) / 255.f);
-                            g = (int)((((tl->g * (1-fx) + tr->g * fx) * (1-fy)) + ((bl->g * (1-fx) + br->g * fx) * fy)) * ((v >> 4 & 0xF) * 17) / 255.f);
-                            b = (int)((((tl->b * (1-fx) + br->b * fx) * (1-fy)) + ((bl->b * (1-fx) + br->b * fx) * fy)) * ((v & 0xF) * 17) / 255.f);
-                            if (r > 255) r = 255;
-                            if (g > 255) g = 255;
-                            if (b > 255) b = 255;
-                            v = (tU16)(0xF000 | ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4));
-                            *(tU16*)((char*)map->pixels + py * map->row_bytes + px * 2) = v;
-                        }
-                    }
-                }
-#endif
                 DRPixelmapRectangleCopy(
                         gTexture_maps[gSize_font_texture_pages],
                         tex_x, tex_y,
                         map,
                         0, 0,
                         pSize, pSize);
+#ifndef CARPOCALYPSE2_MATCHING
+                WhitenClearTexels(gTexture_maps[gSize_font_texture_pages], tex_x, tex_y, pSize);
+#endif
                 BrMapUpdate(gTexture_maps[gSize_font_texture_pages], BR_MAPU_ALL);
                 gPoly_fonts[pIndex].glyphs[ascii].index = gSize_font_texture_pages;
                 gPoly_fonts[pIndex].glyphs[ascii].used = 1;
                 BrVector2Set(&gPoly_fonts[pIndex].glyphs[ascii].texCoord, (float) tex_x / 64.0f, (float)tex_y  / 64.0f);
                 gPoly_fonts[pIndex].glyphs[ascii].glyph_width = FindCharacterWidth(map);
                 gPoly_fonts[pIndex].glyphs[ascii].material = NULL;
+#ifndef CARPOCALYPSE2_MATCHING
+                /* Only as wide as the glyph's ink, and without an empty last row: smoothing and MSAA sample a
+                 * little past the quad's edges, and past a full cell lies the next glyph, which showed as
+                 * stray lines beside and below the text. */
+                gPoly_fonts[pIndex].glyphs[ascii].model = CreateFontCharacterModel(pIndex, ascii, gPoly_fonts[pIndex].glyphs[ascii].glyph_width, GlyphQuadHeight(map, pSize), pName);
+#else
                 gPoly_fonts[pIndex].glyphs[ascii].model = CreateFontCharacterModel(pIndex, ascii, pSize, pSize, pName);
+#endif
                 tex_x += pSize;
                 if (tex_x >= 64) {
                     tex_y += pSize;
@@ -2893,6 +2904,10 @@ br_material* C2_HOOK_FASTCALL CreatePolyMaterial(int pTexture_id) {
         BrFailure("Could not create font material");
     }
     material->flags = BR_MATF_FORCE_FRONT | BR_MATF_ALWAYS_VISIBLE | BR_MATF_SMOOTH | BR_MATF_PRELIT;
+#ifndef CARPOCALYPSE2_MATCHING
+    /* The original draws at 640x480, one texel per pixel; scaled up, unfiltered letters turn blocky. */
+    material->flags |= BR_MATF_MAP_INTERPOLATION;
+#endif
     material->colour_map = gTexture_maps[pTexture_id];
     BrMaterialAdd(material);
     return material;
@@ -4121,95 +4136,12 @@ int C2_HOOK_FASTCALL GetPolyFontIndexToReplaceDRfontWith(const tDR_font* pFont) 
     return gDRFont_to_polyfont_mapping[pFont->id];
 }
 
+/* Draws pText left-justified at (pX, pY) in 640x480 screen units with the polygon font that replaces pFont.
+ * pPixelmap and pRight_edge are unused, as in the original. */
 // FUNCTION: CARMA2_HW 0x00465a70
 void C2_HOOK_FASTCALL DRPixelmapText(br_pixelmap* pPixelmap, int pX, int pY, const tDR_font* pFont, const char* pText, int pRight_edge) {
-#ifndef CARPOCALYPSE2_MATCHING
-    /* Direct software text renderer: reads glyph pixels from the font
-     * pixelmap and writes them onto pPixelmap. Bypasses the 3D pipeline
-     * so text works without a full BRender renderer. */
-    if (pFont == NULL || pFont->images == NULL || pFont->images->pixels == NULL) {
-        return;
-    }
 
-    {
-        br_pixelmap* font_pm = pFont->images;
-        int char_h = pFont->height;
-        int font_stride = font_pm->row_bytes / 2; /* in u16 units for P16 */
-        int x, y, i;
-        /* Carma fonts stack the glyphs vertically in a column (one
-         * char_h-tall band per glyph); wide maps instead lay the glyphs
-         * out in a horizontal strip. */
-        int vertical = (font_pm->height > font_pm->width);
-        /* In the vertical layout each glyph is offset one pixel to the
-         * right inside its char_h-tall band. */
-        int col_off = (vertical && font_pm->width > 1) ? 1 : 0;
-
-        for (i = 0; pText[i] != '\0'; i++) {
-            unsigned char c = pText[i];
-            int char_index;
-            int char_x;
-            int char_w;
-
-            if (c >= 'a' && c <= 'z') c = c - 'a' + 'A';
-            char_index = c - pFont->offset;
-            if (char_index < 0 || char_index >= pFont->num_entries) {
-                pX += pFont->spacing > 0 ? pFont->spacing : 8;
-                continue;
-            }
-
-            /* Per-character width from width table or default */
-            if (pFont->width > 0) {
-                char_w = pFont->width;
-            } else if (char_index < (int)CARPOCALYPSE2_ASIZE(pFont->width_table)) {
-                char_w = pFont->width_table[char_index];
-            } else {
-                char_w = 8;
-            }
-            if (char_w <= 0) char_w = 8;
-
-            char_x = 0;
-            {
-                int ci;
-                for (ci = 0; ci < char_index; ci++) {
-                    int w = (pFont->width > 0) ? pFont->width :
-                        (ci < (int)CARPOCALYPSE2_ASIZE(pFont->width_table) ? pFont->width_table[ci] : 8);
-                    if (w <= 0) w = 8;
-                    char_x += w;
-                }
-            }
-
-            {
-                int fy_base = vertical ? char_index * char_h : 0;
-                int fx_base = vertical ? col_off : char_x;
-                int e;
-                for (e = 0; e < char_h && pY + e < pPixelmap->height; e++) {
-                    int fy = fy_base + e;
-                    if (fy < 0 || fy >= font_pm->height) continue;
-                    for (x = 0; x < char_w && pX + x < pPixelmap->width; x++) {
-                        int fx = fx_base + x;
-                        if (fx < 0 || fx >= font_pm->width) continue;
-
-                        {
-                            br_uint_16 src_pixel = ((br_uint_16*)font_pm->pixels)[fy * font_stride + fx];
-                            /* Skip transparent/black pixels */
-                            if (src_pixel == 0) continue;
-
-                            int dx = pX + x;
-                            int dy = pY + e;
-                            if (dx >= 0 && dx < pPixelmap->width && dy >= 0 && dy < pPixelmap->height) {
-                                ((br_uint_16*)pPixelmap->pixels)[dy * (pPixelmap->row_bytes / 2) + dx] = src_pixel;
-                            }
-                        }
-                    }
-                }
-            }
-
-            pX += char_w + pFont->spacing;
-        }
-    }
-#else
     PolyFontText(pText, pX, pY, GetPolyFontIndexToReplaceDRfontWith(pFont), eJust_left, gRender_poly_text);
-#endif
 }
 
 // FUNCTION: CARMA2_HW 0x00465aa0
