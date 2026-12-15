@@ -1678,6 +1678,40 @@ static void test_portable_set_faded_palette(void) {
     gRender_palette = NULL;
 }
 
+/* DrawMapSmallBlip (the ped/powerup map dot) on a 16-bit screen lands at byte y*row_bytes + x*2, as in the
+ * original; it used to index 16-bit pixels by y*row_bytes and put every dot on the wrong row (or off the map). */
+static void test_portable_map_small_blip_16bit(void) {
+    static br_colour pal_px[256];
+    br_pixelmap pal, screen;
+    tU16 screen_px[4 * 3];
+    br_vector3 pos;
+    int saved_view = gMap_view;
+    int i;
+
+    memset(&pal, 0, sizeof(pal));
+    memset(&screen, 0, sizeof(screen));
+    memset(screen_px, 0, sizeof(screen_px));
+    pal.pixels = pal_px;
+    pal_px[52] = 0x00ffffffu;
+    screen.pixels = screen_px;
+    screen.type = BR_PMT_RGB_565;
+    screen.width = 4;
+    screen.height = 3;
+    screen.row_bytes = 4 * 2;
+    gBack_screen = &screen;
+    gRender_palette = &pal;
+    gMap_view = 1;
+    BrMatrix34Identity(&gCurrent_race.map_transformation);
+    BrVector3Set(&pos, 1.5f, 2.5f, 0.f);
+    DrawMapSmallBlip(&screen, 0, &pos, 52);
+    for (i = 0; i < 4 * 3; i++) {
+        ExpectInt("only (1,2) is drawn", screen_px[i] != 0, i == 2 * 4 + 1);
+    }
+    gMap_view = saved_view;
+    gBack_screen = NULL;
+    gRender_palette = NULL;
+}
+
 /* --- Polygon-font pack files (font.c): PolyPixPackFileSize --- */
 
 /* Write pLen bytes of a counting pattern to a fresh temporary file and rewind
@@ -1906,6 +1940,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_rectangle_masked_copy),
     C2_TEST(portable_pixel_doubler),
     C2_TEST(portable_set_faded_palette),
+    C2_TEST(portable_map_small_blip_16bit),
     C2_TEST(portable_pack_file_size_rejects_directory),
     C2_TEST(portable_pack_file_size_regular_file),
     C2_TEST(portable_pack_file_size_rejects_short_files),
