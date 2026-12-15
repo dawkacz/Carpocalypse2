@@ -4,6 +4,7 @@
  * LoadMenuSettings rejects a file whose item count differs from count_items.
  * Runs without game data, a window, a renderer or an input device. */
 #include "frontend_network.h"
+#include "interface.h"
 #include "interface-main.h"
 #include "interface-netsync.h"
 #include "interface-network.h"
@@ -16,6 +17,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+
+extern br_actor* gFrontend_actor; /* interface.c */
 
 /* Upper bound on distinct menus; the game has about 15. */
 #define MAX_MENUS 64
@@ -146,14 +149,35 @@ static void test_key_ends_mouse_mode(void) {
     ExpectInt("DOWN (85)", FRONTEND_KeyEndsMouseMode(85), 1);
 }
 
+/* Invariant: the plate behind a menu item without an image is fully transparent, as in the original. The
+ * port filled it with opaque black, which showed as a dark box behind every menu text. */
+static void test_text_item_plate_is_transparent(void) {
+    tFrontend_brender_item item;
+    const br_uint_16* texels;
+    int i;
+    int visible = 0;
+
+    memset(&item, 0, sizeof(item));
+    gFrontend_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    FRONTEND_CreateMenuButton(&item, 10, 20, 30, 40, 0, NULL, "Quit");
+    ExpectInt("plate type", item.material->colour_map->type, BR_PMT_RGBA_4444);
+    texels = item.material->colour_map->pixels;
+    for (i = 0; i < 8 * 8; i++) {
+        visible += (texels[i] >> 12) != 0;
+    }
+    ExpectInt("texels with any alpha", visible, 0);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(formerly_disabled_specs_are_defined),
     C2_TEST(network_menu_links),
     C2_TEST(network_options_buttons_go_back),
     C2_TEST(every_reachable_menu_is_defined),
     C2_TEST(key_ends_mouse_mode),
+    C2_TEST(text_item_plate_is_transparent),
 };
 
 int main(int argc, char** argv) {
+    BrV1dbBeginWrapper_Float();
     return C2_RUN_TESTS("frontend", g_tests, argc, argv, NULL);
 }
