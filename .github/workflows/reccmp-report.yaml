@@ -16,6 +16,9 @@ permissions:
 
 env:
   RECCMP_TARGET: CARMA2_HW
+  # Pinned: a new reccmp release can score unchanged code differently, which
+  # hides real changes in the report. Raise it in a commit of its own.
+  RECCMP_VERSION: 0.1.12
   RECCMP_SYMBOL_COUNT: 5162 # FIXME: remove once reccmp supports symbol count in reccmp-project.yml
 
 jobs:
@@ -51,7 +54,7 @@ jobs:
       - name: Install reccmp
         shell: sh
         run: |
-          python -m pip -q install reccmp
+          python -m pip -q install "reccmp==${RECCMP_VERSION}"
 
       - name: Download original binary
         shell: sh

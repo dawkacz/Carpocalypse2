@@ -7658,6 +7658,7 @@ void C2_NAKED C2_HOOK_FASTCALL DRPixelmapCopyMapBlack(br_pixelmap* pDest, br_pix
 #endif
 }
 
+#ifndef CARPOCALYPSE2_MATCHING
 /* Port-only: set by the platform when the renderer draws real sun shadows (sdl3gpurend, C2_SHADOWS),
  * so the flat projected car shadows would double up. 0 keeps the original behaviour. */
 int gRenderer_casts_sun_shadows;
@@ -7706,6 +7707,7 @@ void UpdateEyeCover(void) {
     }
     gRenderer_eye_cover = EyeCoverFraction(t, C2_EYE_ROOF_RAYS);
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x004e74d0
 void C2_HOOK_FASTCALL RenderShadows(br_actor* pWorld, tTrack_spec* pTrack_spec, br_actor* pCamera, br_matrix34* pCamera_to_world_transform) {

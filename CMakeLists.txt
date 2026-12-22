@@ -215,6 +215,19 @@ if(NOT CARPOCALYPSE2_MATCHING AND NOT CARPOCALYPSE2_PLATFORM_WIN32)
     endif()
 endif()
 
+# c2_forbid_mixed_declarations(<target>)
+#
+# Makes a declaration after a statement an error in <target>. For the targets
+# the matching build compiles too: Visual C++ 5 is a C89 compiler and rejects
+# it, but that build is not part of the pull request CI, so without this the
+# exact build breaks unnoticed (UpdateFireLights did). No-op with MSVC, which
+# has no such warning, and in the matching build itself.
+function(c2_forbid_mixed_declarations TARGET)
+    if(NOT MSVC)
+        target_compile_options(${TARGET} PRIVATE "$<$<COMPILE_LANGUAGE:C>:-Werror=declaration-after-statement>")
+    endif()
+endfunction()
+
 if(KEEP_ACTIVE_IN_BACKGROUND)
     add_compile_definitions(KEEP_ACTIVE_IN_BACKGROUND)
 endif()

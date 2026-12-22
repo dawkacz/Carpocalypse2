@@ -253,16 +253,17 @@ void C2_HOOK_FASTCALL UpdateFireLights(void) {
              * floods its surroundings without turning them white. */
             float tint = is_explosion[chosen[i]] ? 0.75f : 1.f;
             int cold = is_explosion[chosen[i]] == 2;
+            /* Explosions reach further than a burning wreck. Radii in world units (the commonrend
+             * shader: full strength inside attenuation_c, linear fade to zero at attenuation_q). */
+            float outer = cold ? 6.f : is_explosion[chosen[i]] ? 10.f : 5.f;
+            float inner = cold ? 1.5f : is_explosion[chosen[i]] ? 2.f : 1.f;
+
             if (cold) {
                 /* The pickup burst is a short pulse: bright only at the start, gone by mid-animation, and
                  * weaker than a fire at its peak. */
                 float f = fire->strength;
                 s = 0.6f * f * f * f * f;
             }
-            /* Explosions reach further than a burning wreck. Radii in world units (the commonrend
-             * shader: full strength inside attenuation_c, linear fade to zero at attenuation_q). */
-            float outer = cold ? 6.f : is_explosion[chosen[i]] ? 10.f : 5.f;
-            float inner = cold ? 1.5f : is_explosion[chosen[i]] ? 2.f : 1.f;
 
             data->type = BR_LIGHT_POINT;
             if (s > 1.f)

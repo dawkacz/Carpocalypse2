@@ -180,6 +180,10 @@ void C2_HOOK_FASTCALL SetAllShapeStatusFlags(tCar_crush_network_shapes* pShapes)
 
 void C2_HOOK_FASTCALL DeallocateAllTransientBitmaps(void);
 
+#ifndef CARPOCALYPSE2_MATCHING
+/* Hidden from the matching build, declarations included: these extra symbols alone made Visual C++ 5
+ * allocate registers differently in DoACompleteRenderPass (0x004e54f0), which cost its exact match. */
+
 /* Port-only: nonzero skips the flat car shadows (RenderShadows) because the renderer casts sun shadows. */
 extern int gRenderer_casts_sun_shadows;
 
@@ -201,6 +205,7 @@ float EyeCoverFraction(const br_scalar* pT, int pCount);
 
 /* Port-only: updates gRenderer_eye_cover from the camera position (gCamera_to_world). */
 void UpdateEyeCover(void);
+#endif
 
 void C2_HOOK_FASTCALL SetShadowLevel(tShadow_level pLevel);
 
