@@ -21,10 +21,12 @@ added:
 | `src/carma2/common/explosions.c` | declaration after a statement | a compile error in the gcc and clang builds |
 
 With both fixed, all 347 build steps pass under Visual C++ 5 (run on Linux through Wine) and the EXE links.
-Compared with the last good build, the machine code of one function with a reccmp score changed:
-`DoACompleteRenderPass`, where two registers are swapped. A new reccmp report is still needed.
+The 22 December report is the baseline: 4,084 functions at 100%. The 5 December report had 4,085; the one lost
+is `DoACompleteRenderPass` (now 96.6%), where two registers are swapped. Its own code did not change. The cause
+is the port-only declarations added to `graphics.h` in `c239689`: Visual C++ 5 can pick different registers
+when a header gains symbols, so port declarations must stay out of what the exact build includes.
 
-**"Exact" means per function, not a byte-identical EXE.** The 5 December report has 4,085 functions at
+**"Exact" means per function, not a byte-identical EXE.** The baseline report has 4,084 functions at
 100%, out of 4,864 compared and 5,162 in the game. Functions are also linked in a different order from the
 original. This plan keeps that result; it does not improve it.
 
