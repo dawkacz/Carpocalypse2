@@ -7,6 +7,7 @@ targets:
       - src/carma2/common
       - src/carma2/platform
       - src/carma2/s3
+      - src/original
       - external/dummyqt
     data-sources:
       - reccmp/carma2_hw-ascii.csv
