@@ -202,6 +202,9 @@ if(NOT CARPOCALYPSE2_MATCHING)
         # Pointer globals re-declared as int in another file (64-bit truncation, e.g. gEffects_outlet).
         add_test(NAME extern_decl_tests
                  COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/../tests/extern_decl_tests.py")
+        # Plain C99 `inline` in sources the matching build (Visual C++ 5) compiles too.
+        add_test(NAME matching_inline_tests
+                 COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/../tests/matching_inline_tests.py")
     endif()
     # Shared assertion helpers and runner for every c2_*_tests executable (tests/test_harness.h).
     add_library(c2_test_harness STATIC ../tests/test_harness.c)

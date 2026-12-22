@@ -11,16 +11,18 @@
 
 ## Where the code stands
 
-**The exact build is broken.** `reccmp-report` has failed on every push to `main` since 6 December.
-The last good report is from 5 December. Two causes are known, both in code we added:
+**The exact build broke on 6 December and compiles again with the two fixes below.** `reccmp-report` failed
+on every push to `main` in between, so the last good report is from 5 December. Both causes were in code we
+added:
 
-| Where | Problem for Visual C++ 5 |
-|---|---|
-| `src/brender/drivers/softrend/zsrmacro.h:51` | plain `inline` |
-| `src/carma2/common/explosions.c:264` | declaration after a statement (car and fire lights) |
+| Where | Problem for Visual C++ 5 | Now caught on pull requests by |
+|---|---|---|
+| `src/brender/drivers/softrend/zsrmacro.h` | plain `inline` | the `matching_inline_tests` test |
+| `src/carma2/common/explosions.c` | declaration after a statement | a compile error in the gcc and clang builds |
 
-The build stops at the first failing file, so there may be others. A search for these two problems in the
-source files changed since the last good build found no more (`win32.c` could not be checked for the second).
+With both fixed, all 347 build steps pass under Visual C++ 5 (run on Linux through Wine) and the EXE links.
+Compared with the last good build, the machine code of one function with a reccmp score changed:
+`DoACompleteRenderPass`, where two registers are swapped. A new reccmp report is still needed.
 
 **"Exact" means per function, not a byte-identical EXE.** The 5 December report has 4,085 functions at
 100%, out of 4,864 compared and 5,162 in the game. Functions are also linked in a different order from the
@@ -195,7 +197,7 @@ Each step is its own pull request and must pass its check before the next starts
 
 | # | Step | Check |
 |---|---|---|
-| 0 | Fix the exact build. Make it a required check on pull requests. | new reccmp report as the baseline |
+| 0 | Fix the exact build (code fixed). Make it a required check on pull requests (to do; Wine on a Linux runner can compile it). | new reccmp report as the baseline |
 | 1 | Try the assembly switch on one function. | its reccmp score is unchanged |
 | 2 | Move directories. Inside C files, change only `#include` paths. Update CMake, `reccmp-project.yml`, scripts, skills. | same scores, tests pass |
 | 3 | Extract the assembly with a script. | same scores, identical port object files |

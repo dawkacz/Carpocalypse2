@@ -53,7 +53,10 @@ gameplay objects and checkpoint gate stay inside them; see `scripts/testdata/REA
 `vehicle_asset_tests` (the Blender vehicle bodies), `vehicle_handling_tests` (the synthetic vehicles'
 tuned grip and power, `scripts/testdata/test_handling.py`) and `android_apk_assets_tests` (LOADSCRN
 splash under every graf tree, APK manifest DATA/-only paths, host first-run extract simulation — no
-device or retail data; see `packaging/android/README.md`).
+device or retail data; see `packaging/android/README.md`), and `matching_inline_tests` (no plain `inline`
+in sources the matching build compiles: Visual C++ 5 only knows `__inline`). Its other common break, a
+declaration after a statement, is a compile error in the gcc and clang builds
+(`c2_forbid_mixed_declarations` in the top `CMakeLists.txt`).
 
 ## Kinds of tests
 

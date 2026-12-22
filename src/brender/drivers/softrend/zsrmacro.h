@@ -47,8 +47,11 @@ enum {
  * int, becomes INT_MIN and indexes far outside the table. This port-only
  * version picks the same bucket for every depth retail handles and sends NaN
  * to bucket 0 and huge depths to the last bucket instead (issue #62: a NaN
- * camera position crashed the software renderer here). */
-static inline int SoftrendOrderTableBucket(br_scalar pDepth, br_scalar pScale, int pSize) {
+ * camera position crashed the software renderer here).
+ *
+ * __inline, not inline: heap.c includes this header in the matching build too,
+ * and Visual C++ 5 has no plain inline in C. */
+static __inline int SoftrendOrderTableBucket(br_scalar pDepth, br_scalar pScale, int pSize) {
     br_scalar f;
 
     if (!(pDepth >= 0.f)) {

@@ -314,6 +314,8 @@ if(NOT CARPOCALYPSE2_MATCHING)
     endif()
 endif()
 
+c2_forbid_mixed_declarations(c2_common)
+
 if(NOT MSVC)
     # The sources keep Visual C++'s #pragma auto_inline / inline_depth /
     # optimize because the matching build needs them for codegen; gcc and
