@@ -55,6 +55,9 @@ endif()
 if(CARPOCALYPSE2_MATCHING)
     include_directories("${PROJECT_SOURCE_DIR}/src/msvc500/include")
     add_compile_definitions(-DCARPOCALYPSE2_MATCHING)
+    # Functions whose C does not match yet: compile their original assembly
+    # (src/original/asm, one file per function) in place of the C body.
+    add_compile_definitions(C2_USE_ASM)
     add_compile_options(-Gr) # __fastcall calling convention
 endif()
 

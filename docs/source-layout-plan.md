@@ -70,14 +70,16 @@ Each assembly body moves to its own file. The C file keeps only a switch:
 
 ```c
 #ifdef C2_USE_ASM
-#include "asm/game/oil/004a6c50_ResetOilSpills.c"
+#include "asm/game/oil/004a7530_GetOilFrictionFactors.c"
 #else
-// FUNCTION: CARMA2_C 0x004a6c50
-void C2_HOOK_FASTCALL ResetOilSpills(void) {
+// FUNCTION: CARMA2_C 0x004a7530
+void C2_HOOK_FASTCALL GetOilFrictionFactors(tCar_spec* pCar, /* ... */) {
     /* the C reimplementation */
 }
 #endif
 ```
+
+This one is real: it is the function moved in step 1. `C2_USE_ASM` is set by the matching build.
 
 The assembly has to stay in the same translation unit. In a separate one, Visual C++ 5 would see the C body
 and could inline it into callers that match today.
@@ -201,7 +203,7 @@ Each step is its own pull request and must pass its check before the next starts
 | # | Step | Check |
 |---|---|---|
 | 0 | Fix the exact build (code fixed). Make it a required check on pull requests (to do; Wine on a Linux runner can compile it). | new reccmp report as the baseline |
-| 1 | Try the assembly switch on one function. | its reccmp score is unchanged |
+| 1 | Try the assembly switch on one function (done: `GetOilFrictionFactors`). | its reccmp score is unchanged |
 | 2 | Move directories. Inside C files, change only `#include` paths. Update CMake, `reccmp-project.yml`, scripts, skills. | same scores, tests pass |
 | 3 | Extract the assembly with a script. | same scores, identical port object files |
 | 4 | Add `C2_FN`, `overrides.h` and the profiles. Move out devtools, the movie writer and the mods in the table above. | same scores, classic has no mod symbols |
@@ -210,13 +212,21 @@ Each step is its own pull request and must pass its check before the next starts
 | 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |
 | 8 | Turn on `exact-c` and the fidelity test. | see below |
 
+**Step 3 has a known problem to solve.** Moving all 1,063 functions of `common/` and `s3/` at once builds with
+Visual C++ 5, and reccmp still finds every function, but 16 others compile differently although their text is
+the same. Thirteen have no original address. Two would lose their 100% score: `HasThisSuffix` and
+`GetAdditionalFileName`. A third, `RenderRecordedSmokeCircles`, is at 96.9% today. The compiler breaks ties
+between registers differently when the file around a function changes. Move the assembly one source file at a
+time, compare the machine code after each, and handle `world2.c`, `world3.c` and `spark.c` separately.
+
 Steps 2 and 3 conflict with every open branch. Merge or rebase pull requests first (#134 is open now).
 Step 3 can be re-run on a branch instead of resolving conflicts by hand. List both commits in
 `.git-blame-ignore-revs`. Merges from Link4Electronics/Carpocalypse2, if you still take them, would need the
 same script run on their side first.
 
 Step 3 also has to update the tools that read `__asm` blocks from the C files: `asm_extract.py`,
-`naked_status.py`, `clang32_benches.sh` and the `regen_asm_*.sh` scripts. Step 4 rewrites the boundary rules
+`naked_status.py`, `clang32_benches.sh` and the `regen_asm_*.sh` scripts. Until then `naked_status.py` does not
+count the function moved in step 1. Step 4 rewrites the boundary rules
 in `AGENTS.md`, which name today's directories.
 
 Step 7 comes late because it is separating our code from our code. It does not affect how pure
@@ -261,9 +271,13 @@ A prototype split was run on a copy of the tree, outside the repository.
 | reccmp's parser on the split tree | same 4,802 `CARMA2_HW` addresses, no duplicates |
 | `C2_FN` with gcc and clang, `-O0` and `-O2` | same-file callers reach the mod; exact and classic objects identical |
 
-**Not tested:** anything with Visual C++ 5, which needs Windows. The open question is whether reccmp still
-finds a function whose body comes from an included file. Step 1 answers it on one function before anything
-large moves.
+Step 1 added these, with Visual C++ 5 under Wine:
 
-If it does not, the fallback is to generate the combined C files at build time, for the exact build only.
-The directory layout stays the same.
+| Check | Result |
+|---|---|
+| One function moved: machine code before and after | 5,876 of 5,876 functions identical |
+| One function moved: port object file (gcc) | identical |
+| reccmp's marker lookup, run without the original EXE | all 4,611 line-matched markers find the same function |
+| Same lookup without `src/original` in `reccmp-project.yml` | the moved function is not found, so the entry is needed |
+| Editing an assembly file | recompiles the C file that includes it |
+| All of `common/` and `s3/` moved, on a copy | builds; 16 functions change, see step 3 |
