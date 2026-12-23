@@ -17,6 +17,7 @@
  */
 #include "sdl3_hwrend.h"
 
+#include "gpu_options.h"
 #include "sdl3.h"
 #include "sdl3_android_display.h"
 
@@ -43,8 +44,6 @@
 extern SDL_Window* g_SDL_Window;
 extern int gRenderer_casts_sun_shadows; /* game/graphics.c */
 extern float gRenderer_draw_distance;   /* game/graphics.c */
-extern int gRenderer_eye_adapt;         /* game/graphics.c */
-extern float gRenderer_eye_cover;       /* game/graphics.c */
 
 /* Read by glrend: wireframe debug view and texture anisotropy (0 = off). */
 int g_wireframe_mode = 0;
@@ -401,11 +400,15 @@ static br_error open_gl_screen(br_pixelmap** screen) {
 
 /* ------------------------------------------------------------ sdl3gpurend --- */
 
+/* What the mods ask of the renderer: nothing in the classic build. */
+static tGpu_options g_gpu_options;
+
 static void C2_HOOK_CDECL renderer_gpu_swap_buffers(br_pixelmap* pm) {
     (void)pm;
     /* sdl3gpurend already blitted into the swapchain and submitted; the
      * callback only runs the shared presentation bookkeeping. */
-    SDL3GPUREND_SetEyeCover(gRenderer_eye_cover); /* the roof the game found this frame, for the next */
+    C2_SEAM(GpuFrameShown);
+    SDL3GPUREND_SetEyeCover(g_gpu_options.eye_cover);
     renderer_swap_done();
     renderer_frame_limit();
 }
@@ -476,17 +479,10 @@ static br_error open_sdl3gpu_screen(br_pixelmap** screen) {
         SDL3GPUREND_SetDrawDistance(draw);
         SDL_Log("sdl3gpurend: draw distance x%.2f (C2_DRAW_DISTANCE)", draw);
     }
-    {
-        /* Eye adaptation: under a roof (tunnels, covered areas) the view opens up over a second, as the eye
-         * adjusts, and glares briefly on the way out; open sky is left as drawn, shade or not. On by default;
-         * C2_EYE_ADAPT=0 is the original look. */
-        int eye = C2AndroidWidescreenEnabled(SDL_getenv("C2_EYE_ADAPT"), 1);
-        gRenderer_eye_adapt = eye;
-        SDL3GPUREND_SetEyeAdaptation(eye);
-        SDL_Log("sdl3gpurend: eye adaptation %s (C2_EYE_ADAPT)", eye ? "on" : "off");
-    }
     /* Mods that need this renderer read their settings. */
     C2_SEAM(GpuRendererOpens);
+    SDL3GPUREND_SetEyeAdaptation(g_gpu_options.eye_adaptation);
+    SDL_Log("sdl3gpurend: eye adaptation %s", g_gpu_options.eye_adaptation ? "on" : "off");
     {
         /* Colour-key-aware mip chains, on by default; C2_MIPMAPS=0 keeps the original single level. */
         int mips = C2AndroidWidescreenEnabled(SDL_getenv("C2_MIPMAPS"), 1);

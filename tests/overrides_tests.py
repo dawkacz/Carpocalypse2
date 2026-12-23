@@ -47,7 +47,7 @@ class Overrides(unittest.TestCase):
         cls.entries = re.findall(r"^#define C2_FN_(\w+) C2_BY_(MODS|PORT)\((\w+)\)$", cls.table, re.M)
         cls.marked = [(name, path) for path, text in cls.original.items() if path != MARKER_HEADER
                       for name in re.findall(r"\bC2_FN\((\w+)\)", text)]
-        cls.seam_entries = re.findall(r"^#define C2_SEAM_(\w+) C2_IN_(MODS|PORT)\((\w+)\([\w, ]*\)\)$", cls.table, re.M)
+        cls.seam_entries = re.findall(r"^#define C2_SEAM_(\w+) C2_IN_(MODS|PORT)\((\w+)\([\w&, ]*\)\)$", cls.table, re.M)
         cls.seam_files = {path: text for path, text in {**cls.original, **cls.side["PORT"]}.items()
                           if path != MARKER_HEADER}
         cls.seams = [name for text in cls.seam_files.values()

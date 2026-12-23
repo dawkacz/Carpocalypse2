@@ -11,8 +11,8 @@ flames are unlit sprites, and cars have no lights.
 
 ## Fire lights
 
-- **Where:** wraps `MungeExplosions` (0x004eaaf0, `src/original/game/explosions.c`), which runs once per race frame:
-  `UpdateFireLights` and `SelectFireLights` in `lights.c`. The drawing is part of the renderer: `fireGlow()` and
+- **Where:** wraps `MungeExplosions` (0x004eaaf0, `src/original/game/explosions.c`), which runs once per race frame.
+  The wrapper is in `src/mods/attach.c`; `UpdateFireLights` and `SelectFireLights` are in `lights.c`. The drawing is part of the renderer: `fireGlow()` and
   `fire_glow` in `brender.frag.glsl`, set in `StoredSDL3GPURENDRenderGroup` (`modelrender.c`, both in
   `src/port/render/commonrend/`).
 - **What differs:** a pool of 6 point lights moves each frame onto the visible explosions and burning-car flames

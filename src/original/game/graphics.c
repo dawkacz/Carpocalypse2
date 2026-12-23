@@ -2030,49 +2030,6 @@ void C2_HOOK_FASTCALL DRPixelmapCopyMapBlack(br_pixelmap* pDest, br_pixelmap* pS
 int gRenderer_casts_sun_shadows;
 
 float gRenderer_draw_distance = 1.f;
-
-int gRenderer_eye_adapt;
-float gRenderer_eye_cover;
-
-/* Rays cast up from the camera for the roof test: straight up and four tilted 20 degrees off vertical
- * (unit length; scaled by C2_EYE_ROOF_REACH). Tilted ones stay short of the buildings across a street. */
-static const br_vector3 gEye_roof_rays[C2_EYE_ROOF_RAYS] = {
-    { { 0.f, 1.f, 0.f } },
-    { { 0.342f, 0.94f, 0.f } },
-    { { -0.342f, 0.94f, 0.f } },
-    { { 0.f, 0.94f, 0.342f } },
-    { { 0.f, 0.94f, -0.342f } },
-};
-
-float EyeCoverFraction(const br_scalar* pT, int pCount) {
-    int hits = 0;
-    int i;
-
-    for (i = 0; i < pCount; i++) {
-        if (pT[i] <= 1.f) { /* FindFace: hit within the ray's length */
-            hits++;
-        }
-    }
-    return pCount > 0 ? (float)hits / (float)pCount : 0.f;
-}
-
-void UpdateEyeCover(void) {
-    br_scalar t[C2_EYE_ROOF_RAYS];
-    br_vector3 dir;
-    br_vector3 normal;
-    br_material* material;
-    int i;
-
-    if (!gRenderer_eye_adapt || gTrack_actor == NULL) {
-        gRenderer_eye_cover = 0.f;
-        return;
-    }
-    for (i = 0; i < C2_EYE_ROOF_RAYS; i++) {
-        BrVector3Scale(&dir, &gEye_roof_rays[i], C2_EYE_ROOF_REACH);
-        FindFace((br_vector3*)gCamera_to_world.m[3], &dir, &normal, &t[i], &material);
-    }
-    gRenderer_eye_cover = EyeCoverFraction(t, C2_EYE_ROOF_RAYS);
-}
 #endif
 
 // FUNCTION: CARMA2_HW 0x004e74d0

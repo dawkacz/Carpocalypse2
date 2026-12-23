@@ -124,7 +124,7 @@ target_link_libraries(c2_movie_tests PRIVATE c2_movie)
 
 # The mods' own suites, in tests/mods. The classic build has neither the mods nor these.
 if(CARPOCALYPSE2_MODS)
-    foreach(mod devtools lights)
+    foreach(mod devtools eye_adaptation lights)
         c2_add_test_suite(mods/${mod})
         target_include_directories(c2_${mod}_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/mods")
     endforeach()

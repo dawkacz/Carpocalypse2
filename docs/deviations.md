@@ -19,6 +19,7 @@ fields:
   and the F12 collision overlay, in `DoARenderPass` (0x004e5680) and around `DoCollisions` (0x004ba6b0).
 - [Fire and car lights](../src/mods/lights/MOD.md): around `MungeExplosions` (0x004eaaf0) and in `Explode`
   (0x004ead00).
+- [Eye adaptation](../src/mods/eye_adaptation/MOD.md): around `MungeExplosions` (0x004eaaf0).
 
 ## Entries
 
@@ -56,13 +57,6 @@ fields:
 - **What differs:** by default (`C2_SSAO=0` turns it off) the main 3D view's solid draws also write their linear camera depth into a half-size texture (single-sampled, so it works with MSAA), and when replayed each fragment tests 16 points in the hemisphere over its triangle's true facing (from screen derivatives; smoothed vertex normals flipped toward the camera made road triangles bury themselves in camera-following wedges) (radius 0.25 view units) against it, darkening up to 50% where they are buried: creases, wall bases, kerbs and the ground under cars, the unlit track included. A sample only counts as buried when the surface in front of it is less than four radii in front, fading out as that surface lies one to four radii from the fragment in 3D (its view position is rebuilt from the depth texture). Screen-space lineups otherwise darkened open road: a bridge's far edge at nearly the road's depth, or the player's car, whose pixels the samples of ground well beside it landed on, in bands and wedges that followed the camera. Blended and later draws (glass, water, effects, HUD) get none. Unblurred: the samples spin per pixel on interleaved gradient noise.
 - **Why:** a presentation upgrade requested for the port, alongside the sun shadows. It changes no game state or logic, only how the frame is shaded.
 - **Pinned by:** `sdl3gpu_ao_rect` in `brender_v1db_tests.c` (viewport to AO texture mapping) and the `C2_SSAO` default checks in `controls_tests.c`.
-
-### SDL3 GPU eye adaptation
-
-- **Where:** `UpdateEyeCover` / `EyeCoverFraction` and `gRenderer_eye_cover` (`src/original/game/graphics.c`, port-only, called from the main loop outside the matching build); the step in `SDL3GPUREND_Present` (`src/port/render/sdl3gpurend/video.c`), `C2EyeTargetBoost` / `C2EyeAdaptStep` and the `C2_EYE_*` constants in `src/port/render/commonrend/shadowmath.h`, `exposure_boost` in `brender.frag.glsl` (set in `modelrender.c`); switched in `open_sdl3gpu_screen` and handed over each frame in `renderer_gpu_swap_buffers` (`src/port/sdl3/sdl3_hwrend.c`). The original has no exposure control.
-- **What differs:** by default (`C2_EYE_ADAPT=0` turns it off) the game casts five rays 2.5 world units up from the camera through the track (`FindFace`: one straight up, four tilted 20°) every frame; the fraction that hit a roof sets the main view's brightening, up to 1.6x in a tunnel. The eye opens up over about 1.2 s and closes again over about 0.7 s, so driving out of a tunnel glares for a moment. Open sky gives no boost, shade or not: an earlier version metered the picture's brightness, which pumped in shady streets and could not tell a tunnel with lamps from daylight. The HUD and 2D screens are never touched, and the eye starts fresh after any screen without a 3D view.
-- **Why:** a presentation upgrade requested for the port. It changes no game state or logic.
-- **Pinned by:** `sdl3gpu_eye_adaptation` in `brender_v1db_tests.c` (open sky untouched, proportional to cover, cap, open-slow/close-fast, no overshoot) and `eye_cover_fraction` in `world_fx_tests.c`.
 
 ### SDL3 GPU main-view grading (less ambient, more sun, more contrast)
 

@@ -103,11 +103,12 @@ Wrapping needs one marker on the original definition:
 /* src/original/game/explosions.c */
 void C2_HOOK_FASTCALL C2_FN(MungeExplosions)(void) { ... }
 
-/* src/mods/lights/lights.c */
+/* src/mods/attach.c */
 void C2_HOOK_FASTCALL MungeExplosions(void) {
     MungeExplosions__original();
     UpdateFireLights();
     UpdateCarLights();
+    UpdateEyeCover();
 }
 
 /* src/overrides.h: the complete list of what we changed */
@@ -115,8 +116,7 @@ void C2_HOOK_FASTCALL MungeExplosions(void) {
 void C2_HOOK_FASTCALL C2_BY_MODS(MungeExplosions)(void);
 ```
 
-This is a sketch; `PollCarControls` (test drive) works like this today. The second line in `overrides.h` lets the
-compiler check the original and the mod against the same declaration.
+The second line in `overrides.h` lets the compiler check the original and the mod against the same declaration.
 
 A seam also has its entry there. This is the collision overlay's:
 
@@ -140,11 +140,14 @@ recorder in `port/movie/` today, fixes in `port/fixes/` later.
 A function has one wrapper. When several mods need the same one (lights and eye adaptation both follow
 `MungeExplosions`), the wrapper lives in `src/mods/attach.c` and calls each mod in a fixed order.
 
+A mod asks the SDL3 GPU renderer for something through `tGpu_options` (`src/port/sdl3/gpu_options.h`), which the port
+offers at the seams `GpuRendererOpens` and `GpuFrameShown`. All zero is the original look.
+
 ## Directory layout
 
 This is the goal. `original/`, `port/sdl3/`, `port/render/`, `port/movie/`, `mods/devtools/`, `mods/lights/`,
-`tests/port/` and `tests/mods/` exist. The other suites are still directly in `tests/` because they mix the layers.
-The other directories come with the steps that fill them.
+`mods/eye_adaptation/`, `tests/port/` and `tests/mods/` exist. The other suites are still directly in `tests/` because
+they mix the layers. The other directories come with the steps that fill them.
 
 ```
 src/
@@ -204,7 +207,7 @@ These are the changes to original functions found so far.
 | Sun shadows: off-screen casters | `RenderTrack` 0x0040d7c0 | seam |
 | Fire and car lights (done) | `MainGameLoop` 0x00492980 | wrap `MungeExplosions` |
 | No light from blood clouds (done) | `Explode` 0x004ead00 | seam |
-| Eye adaptation | `MainGameLoop` 0x00492980 | wrap `MungeExplosions` |
+| Eye adaptation (done) | `MainGameLoop` 0x00492980 | wrap `MungeExplosions` |
 | Smooth fonts: material | `CreatePolyMaterial` 0x00464cf0 | wrap |
 | Smooth fonts: glyph size | `CreatePolyFont` 0x004643f0 | seam |
 | Test drive (done) | `PollCarControls` 0x00443e80 | wrap |
@@ -233,7 +236,7 @@ Each step is its own pull request and must pass its check before the next starts
 | 1 | Try the assembly switch on one function (done: `GetOilFrictionFactors`). | its reccmp score is unchanged |
 | 2 | Move directories (done). Inside C files, only `#include` paths and paths in comments change. Update CMake, `reccmp-project.yml`, scripts, skills. | same scores, tests pass |
 | 3 | Extract the assembly with a script (done: `scripts/extract_asm.py`). | same scores, identical port object files |
-| 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug), the movie writer (done) and the mods in the table above (done: lights), with their tests, one pull request each. | same scores, classic has no mod symbols |
+| 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug), the movie writer (done) and the mods in the table above (done: lights, eye adaptation), with their tests, one pull request each. | same scores, classic has no mod symbols |
 | 5 | Move Android code to `android/`, with its tests. | APK builds, sideload checklist passes |
 | 6 | Review the remaining mixed spots by hand: 287 in 88 files. | same scores; the lint below passes |
 | 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |

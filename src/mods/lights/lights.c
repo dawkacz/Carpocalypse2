@@ -7,7 +7,6 @@
 #include "car.h"
 #include "carpocalypse2_macros.h"
 #include "errors.h"
-#include "explosions.h"
 #include "globvars.h"
 #include "powerups.h"
 #include "smash.h"
@@ -27,14 +26,6 @@ void C2_HOOK_FASTCALL Lights_RendererOpens(void) {
     gFire_lights_on = Mods_SwitchedOn("C2_FIRE_LIGHT");
     gCar_lights_on = Mods_SwitchedOn("C2_CAR_LIGHTS");
     dr_dprintf("Fire lights %s (C2_FIRE_LIGHT), car lights %s (C2_CAR_LIGHTS)", gFire_lights_on ? "on" : "off", gCar_lights_on ? "on" : "off");
-}
-
-/* Wraps the original (0x004eaaf0), which moves the explosion sprites once per race frame: the lights follow what it
- * shows this frame. */
-void C2_HOOK_FASTCALL MungeExplosions(void) {
-    MungeExplosions__original();
-    UpdateFireLights();
-    UpdateCarLights();
 }
 
 static br_actor* gFire_lights[C2_FIRE_LIGHT_POOL];

@@ -96,19 +96,6 @@ static void test_expand_column_range_for_shadows(void) {
     ExpectInt("clamped at the last column", hi, 19);
 }
 
-/* Eye adaptation roof test: the cover is the fraction of up-rays that hit within their length (FindFace
- * t <= 1; no hit reports 100). Open sky gives 0, a tunnel 1, a ray ending exactly on a roof counts. */
-static void test_eye_cover_fraction(void) {
-    br_scalar open[C2_EYE_ROOF_RAYS] = { 100.f, 100.f, 100.f, 100.f, 100.f };
-    br_scalar tunnel[C2_EYE_ROOF_RAYS] = { 0.4f, 0.5f, 0.5f, 0.6f, 0.6f };
-    br_scalar edge[C2_EYE_ROOF_RAYS] = { 1.f, 1.01f, 100.f, 0.2f, 100.f };
-
-    ExpectNear("open sky", EyeCoverFraction(open, C2_EYE_ROOF_RAYS), 0.0, 1e-6);
-    ExpectNear("tunnel", EyeCoverFraction(tunnel, C2_EYE_ROOF_RAYS), 1.0, 1e-6);
-    ExpectNear("two of five", EyeCoverFraction(edge, C2_EYE_ROOF_RAYS), 0.4, 1e-6);
-    ExpectNear("no rays", EyeCoverFraction(open, 0), 0.0, 1e-6);
-}
-
 /* Invariant: QueueOilSpill2 (0x004a6c80) takes the first free slot; when the table is full it recycles the slot with
  * the lowest spill_time; a car that already spilled within the last 5000 ms is refused (no slot touched); the new
  * slot is armed with render_style NONE, spill_time = now + offset and sizes drawn from the supplied ranges. */
@@ -1543,7 +1530,6 @@ static const tC2_test g_tests[] = {
     C2_TEST(world_enum_callbacks),
     C2_TEST(rename_special_actor_number),
     C2_TEST(road_material_callback),
-    C2_TEST(eye_cover_fraction),
     C2_TEST(expand_column_range_for_shadows),
 };
 
