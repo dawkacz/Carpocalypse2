@@ -90,7 +90,7 @@ Fixing only the table lets Options-mode number keys run, and leaves the player s
 | `C2_MSAA` | SDL3 GPU multisample anti-aliasing, `2`/`4`/`8`; default `4`. Smooth polygon edges, stepped down to what the GPU supports. `0` = original aliased edges |
 | `C2_SHADOWS` | SDL3 GPU sun shadows cast by everything onto everything in the race view: default on (2048 map); a size `512`–`8192` changes the map, `0` = original look (only the game's own car shadows) |
 | `C2_SHADOW_RANGE` | Half-width of the `C2_SHADOWS` box around the camera, in view units; default a quarter of the far plane. Bigger covers more track, blurrier |
-| `C2_CLASSIC=1` | Turns off every change of ours that has moved to `src/mods` and is on by default: so far the fire and car lights, eye adaptation, widescreen and draw distance. A mod's own variable still wins |
+| `C2_CLASSIC=1` | Turns off every change of ours that has moved to `src/mods` and is on by default: so far the fire and car lights, eye adaptation, widescreen, draw distance and sun shadows. A mod's own variable still wins |
 | `C2_FIRE_LIGHT` | Explosions and burning cars light their surroundings (warm point lights; SDL3 GPU lights every surface with them per pixel): default on, `0` = original look |
 | `C2_CAR_LIGHTS` | Faint headlights and red brake lights (while braking) on the lamp polygons of the 3 cars nearest the camera; cars with painted-on lamps get brake lights only: default on, `0` = original look |
 | `C2_SSAO` | SDL3 GPU screen-space ambient occlusion in the race view (creases, wall bases, contact shadows under cars): default on, `0` = original look |

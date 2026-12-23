@@ -2,6 +2,7 @@
 #include "draw_distance/draw_distance.h"
 #include "eye_adaptation/eye_adaptation.h"
 #include "lights/lights.h"
+#include "sun_shadows/sun_shadows.h"
 #include "widescreen/widescreen.h"
 
 #include "c2_fn.h"
@@ -46,4 +47,5 @@ void C2_HOOK_FASTCALL Mods_GpuRendererOpens(struct tGpu_options* pOptions) {
     Lights_RendererOpens();
     EyeAdaptation_RendererOpens(pOptions);
     DrawDistance_RendererOpens(pOptions);
+    SunShadows_RendererOpens(pOptions);
 }

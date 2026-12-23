@@ -2002,14 +2002,8 @@ void C2_HOOK_FASTCALL DRPixelmapCopyMapBlack(br_pixelmap* pDest, br_pixelmap* pS
 }
 #endif
 
-#ifndef CARPOCALYPSE2_MATCHING
-/* Port-only: set by the platform when the renderer draws real sun shadows (sdl3gpurend, C2_SHADOWS),
- * so the flat projected car shadows would double up. 0 keeps the original behaviour. */
-int gRenderer_casts_sun_shadows;
-#endif
-
 // FUNCTION: CARMA2_HW 0x004e74d0
-void C2_HOOK_FASTCALL RenderShadows(br_actor* pWorld, tTrack_spec* pTrack_spec, br_actor* pCamera, br_matrix34* pCamera_to_world_transform) {
+void C2_HOOK_FASTCALL C2_FN(RenderShadows)(br_actor* pWorld, tTrack_spec* pTrack_spec, br_actor* pCamera, br_matrix34* pCamera_to_world_transform) {
     int cat;
     int i;
     int car_count;
@@ -2020,11 +2014,6 @@ void C2_HOOK_FASTCALL RenderShadows(br_actor* pWorld, tTrack_spec* pTrack_spec, 
     if (gShadow_level == eShadow_none) {
         return;
     }
-#ifndef CARPOCALYPSE2_MATCHING
-    if (gRenderer_casts_sun_shadows) {
-        return;
-    }
-#endif
     for (cat = eVehicle_self;; ++cat) {
         int max;
         if (gShadow_level == eShadow_everyone) {

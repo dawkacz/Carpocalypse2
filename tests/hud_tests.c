@@ -1899,24 +1899,6 @@ static void test_portable_pack_file_size_rejects_short_files(void) {
     }
 }
 
-/* --- Car shadows (graphics.c) --- */
-
-/* With the renderer casting sun shadows, RenderShadows draws no flat car shadow at any level: it returns
- * before touching the world, track or camera (NULL here would crash). Off, it keeps the original path. */
-static void test_portable_render_shadows_skipped_for_sun_shadows(void) {
-    extern tShadow_level gShadow_level;
-    tShadow_level saved = gShadow_level;
-
-    gRenderer_casts_sun_shadows = 1;
-    gShadow_level = eShadow_everyone;
-    RenderShadows(NULL, NULL, NULL, NULL);
-    gRenderer_casts_sun_shadows = 0;
-    gShadow_level = eShadow_none;
-    RenderShadows(NULL, NULL, NULL, NULL);
-    gShadow_level = saved;
-    ExpectTrue("no flat car shadow drawn while sun shadows are on", 1);
-}
-
 /* --- DR fonts (font.c): LoadFont --- */
 
 /* Invariant: with no TWT archive and no TIFF, LoadFont loads the loose FONTS/<NAME>.PIX and .TXT. The failed
@@ -2012,7 +1994,6 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_pack_file_size_regular_file),
     C2_TEST(portable_pack_file_size_rejects_short_files),
     C2_TEST(portable_load_font_loose_pix),
-    C2_TEST(portable_render_shadows_skipped_for_sun_shadows),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

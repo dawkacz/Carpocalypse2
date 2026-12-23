@@ -82,20 +82,6 @@ static void ResetOilSpillTable(br_actor* pActors, br_model* pModels[32]) {
     }
 }
 
-/* Sun shadows widen RenderTrack's column range around the camera column, never shrink it, and stay
- * inside the track. */
-static void test_expand_column_range_for_shadows(void) {
-    tU8 lo = 5, hi = 9;
-
-    ExpandColumnRangeForShadows(&lo, &hi, 6, 3, 20);
-    ExpectInt("widened below", lo, 3);
-    ExpectInt("view range kept above", hi, 9);
-    ExpandColumnRangeForShadows(&lo, &hi, 1, 4, 20);
-    ExpectInt("clamped at 0", lo, 0);
-    ExpandColumnRangeForShadows(&lo, &hi, 18, 5, 20);
-    ExpectInt("clamped at the last column", hi, 19);
-}
-
 /* Invariant: QueueOilSpill2 (0x004a6c80) takes the first free slot; when the table is full it recycles the slot with
  * the lowest spill_time; a car that already spilled within the last 5000 ms is refused (no slot touched); the new
  * slot is armed with render_style NONE, spill_time = now + offset and sizes drawn from the supplied ranges. */
@@ -1530,7 +1516,6 @@ static const tC2_test g_tests[] = {
     C2_TEST(world_enum_callbacks),
     C2_TEST(rename_special_actor_number),
     C2_TEST(road_material_callback),
-    C2_TEST(expand_column_range_for_shadows),
 };
 
 int main(int argc, char** argv) {

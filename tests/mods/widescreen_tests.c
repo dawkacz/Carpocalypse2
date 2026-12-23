@@ -15,8 +15,7 @@
 #include "draw_distance/draw_distance.h"
 #include "widescreen/widescreen.h"
 
-#include "core/v1db/dbsetup.h"
-
+#include "stand_in_renderer.h"
 #include "test_harness.h"
 
 #include <brender/brender.h>
@@ -79,74 +78,6 @@ static void C2_HOOK_CDECL RecordScene(br_renderer* pRenderer) {
             scene->tints |= 1u << i;
         }
     }
-}
-
-static br_error C2_HOOK_CDECL IgnorePart(br_renderer* pRenderer, br_token pPart, br_int_32 pIndex, br_token pToken, uintptr_t pValue) {
-    (void)pRenderer, (void)pPart, (void)pIndex, (void)pToken, (void)pValue;
-    return 0;
-}
-
-static br_error C2_HOOK_CDECL IgnoreParts(br_renderer* pRenderer, br_token pPart, br_int_32 pIndex, br_token_value* pValues, br_int_32* pCount) {
-    (void)pRenderer, (void)pPart, (void)pIndex, (void)pValues, (void)pCount;
-    return 0;
-}
-
-/* No material gets a stored state. */
-static br_error C2_HOOK_CDECL StoreNothing(br_renderer* pRenderer, br_renderer_state_stored** pStored, br_uint_32 pMask, br_token_value* pValues) {
-    (void)pRenderer, (void)pStored, (void)pMask, (void)pValues;
-    return 0;
-}
-
-/* Every query reads as zeros. */
-static br_error C2_HOOK_CDECL QueryZeros(br_renderer* pRenderer, br_token pPart, br_int_32 pIndex, br_uint_32* pExtra, br_uint_32* pBuffer, br_size_t pSize, br_token pToken) {
-    (void)pRenderer, (void)pPart, (void)pIndex, (void)pExtra, (void)pToken;
-    memset(pBuffer, 0, pSize);
-    return 0;
-}
-
-static br_error C2_HOOK_CDECL IgnoreInvert(br_renderer* pRenderer) {
-    (void)pRenderer;
-    return 0;
-}
-
-static br_error C2_HOOK_CDECL IgnoreNumber(br_renderer* pRenderer, br_uint_32 pNumber) {
-    (void)pRenderer, (void)pNumber;
-    return 0;
-}
-
-static br_error C2_HOOK_CDECL IgnoreMatrix(br_renderer* pRenderer, br_matrix34_f* pMatrix) {
-    (void)pRenderer, (void)pMatrix;
-    return 0;
-}
-
-static br_error C2_HOOK_CDECL IgnoreFlush(br_renderer* pRenderer, br_boolean pWait) {
-    (void)pRenderer, (void)pWait;
-    return 0;
-}
-
-/* Puts the stand-in renderer in place: enough for scenes without any model in them. */
-static void UseSceneRecorder(void) {
-    static br_renderer_dispatch dispatch;
-    static br_renderer renderer;
-    static br_order_table order_table;
-    static int buckets;
-
-    dispatch._partSet = IgnorePart;
-    dispatch._partSetMany = IgnoreParts;
-    dispatch._partQueryBuffer = QueryZeros;
-    dispatch._modelInvert = IgnoreInvert;
-    dispatch._modelMulF = IgnoreMatrix;
-    dispatch._modelPopPushMulF = IgnoreMatrix;
-    dispatch._statePush = IgnoreNumber;
-    dispatch._statePop = IgnoreNumber;
-    dispatch._stateDefault = IgnoreNumber;
-    dispatch._stateStoredNew = StoreNothing;
-    dispatch._flush = IgnoreFlush;
-    dispatch._sceneBegin = RecordScene;
-    renderer.dispatch = &dispatch;
-    v1db.renderer = &renderer;
-    v1db.format_buckets = (void*)&buckets;
-    v1db.default_order_table = &order_table;
 }
 
 /* A camera under a world of its own, like the game's race camera: 4:3, seeing 50 units far. */
@@ -538,6 +469,6 @@ static const tC2_test g_tests[] = {
 
 int main(int argc, char** argv) {
     BrV1dbBeginWrapper_Float();
-    UseSceneRecorder();
+    UseStandInRenderer(RecordScene, NULL);
     return C2_RUN_TESTS("widescreen", g_tests, argc, argv, NULL);
 }

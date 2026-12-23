@@ -124,10 +124,11 @@ target_link_libraries(c2_movie_tests PRIVATE c2_movie)
 
 # The mods' own suites, in tests/mods. The classic build has neither the mods nor these.
 if(CARPOCALYPSE2_MODS)
-    foreach(mod devtools draw_distance eye_adaptation lights widescreen)
+    foreach(mod devtools draw_distance eye_adaptation lights sun_shadows widescreen)
         c2_add_test_suite(mods/${mod})
         target_include_directories(c2_${mod}_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/mods")
     endforeach()
-    # Its stand-in for the renderer goes into BRender's own state.
+    # The stand-in for the renderer (stand_in_renderer.h) goes into BRender's own state.
+    target_link_libraries(c2_sun_shadows_tests PRIVATE BRender::DDI)
     target_link_libraries(c2_widescreen_tests PRIVATE BRender::DDI)
 endif()
