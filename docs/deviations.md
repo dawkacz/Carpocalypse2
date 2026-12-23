@@ -104,7 +104,17 @@ fields:
 - **Why:** the port's widescreen view (`C2_WIDESCREEN`, `graphics.c`) widens the camera aspect for the forward pass only. The curtain built at start-up for 4:3 then ended short of the 16:9 edges, leaving black wedges at the sides of the sky. The original never changes the aspect mid-race, so this only fires for the port's widening.
 - **Pinned by:** not unit-tested (needs a camera and the sky model); seen in game at 16:9.
 
+### Action Replay movies without QuickTime
+
+- **Where:** `InitQuickTimeStuff` (0x004e1700), `InitMovie` (0x004e0f20), `CreateMovie` (0x004e0fe0), `GenerateOneMovieFrame` (0x004e1c70), `FreeOffQTshite` (part of 0x004e1da0) and the end of `MovieStopRecordingIfNecessary` (0x004e1a20). The recorder is `src/port/movie/recorder.c`, the file writer `sdlmovie.c` next to it. Also part of the classic build.
+- **What differs:** the original records with QuickTime 3, into a temporary file that it flattens into `<stem><NNN>.MOV` at the end. The port writes the same kind of file itself: one 16-bit video track, 55 ms per frame, no sound (the original has none either). In detail:
+  - Only the Animation and "raw" compressors exist. The others (video, jpeg, cinepak, ...) record with Animation. The "quality" option is only stored in the file, because Animation loses nothing.
+  - There is no `QTTMP` temporary file. A recording aborted by an error leaves a playable movie of the frames so far, and the next one gets a new number.
+  - A banner picture that is missing or not 320x200 is skipped, where the original quits the game.
+  - A build without SDL3 (the Win32 platform) cannot record, and the record button stays disabled.
+- **Why:** QuickTime for Windows no longer exists on today's machines, and never did on the other platforms.
+- **Pinned by:** `tests/port/movie_tests.c`.
+
 Candidates to document when they are decided:
 
-- Action Replay movie export: the SDL3 QuickTime `.MOV` writer (`sdlmovie.c`, see `movie_tests.c`) is a deviation if it is replaced by a more modern format.
 - Original game bugs that are fixed rather than reproduced: record the original bug and the fixed behaviour.

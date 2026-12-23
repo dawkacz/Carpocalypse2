@@ -13,10 +13,6 @@
 
 #include "platform.h"
 
-#ifndef CARPOCALYPSE2_MATCHING
-#include "sdlmovie.h"
-#endif
-
 #include <QTML.h>
 #include <Movies.h>
 
@@ -28,6 +24,7 @@
 
 #include <TextUtils.h>
 
+#include "c2_fn.h"
 #include "c2_string.h"
 
 extern Movie gQuicktime_movie;
@@ -109,34 +106,6 @@ char gDefault_quick_time_compressor[] = "animation";
 
 // FreeOffQTshite
 
-/*
- * Finishes the current recording: shows the "post processing" message, writes the closing banner frames and
- * closes the movie output.  Does nothing unless a recording is in progress (state 4), exactly like the original
- * MovieStopRecordingIfNecessary at 0x004e1a20, which this implements for non-matching builds.  Always returns 1.
- *
- * Original: after the banner it ended the QuickTime image sequence and media edits, inserted the media into
- * the track, flattened the movie into `<stem><counter>.MOV` and deleted the temporary movie file.  Here the
- * frames already went into the final `.MOV` as they were captured, so closing the writer (MovieFinishOutput,
- * which appends the `moov` index) is all that is left.
- * The matching build does this work in MovieStopRecordingIfNecessary's asm and never calls this function.
- */
-int C2_HOOK_FASTCALL MovieStopRecordingAndSave(void) {
-#ifndef CARPOCALYPSE2_MATCHING
-    if (gNext_replay_record_state != 4) {
-        return 1;
-    }
-    ShowStatusMessage(eMiscString_post_processing, eMiscString_please_wait);
-    /* State 20 makes MovieRecordFrame ignore the frames rendered here, so they are not captured. */
-    gNext_replay_record_state = 20;
-    RenderAFrame(1);
-    RenderAFrame(1);
-    gNext_replay_record_state = 5;
-    WriteBannerFrame();
-    gNext_replay_record_state = 0;
-    MovieFinishOutput();
-#endif
-    return 1;
-}
 
 
 
@@ -174,17 +143,10 @@ extern char gMatchString_0065ef90[];
 extern char gMatchString_0065efa8[];
 #endif
 // FUNCTION: CARMA2_HW 0x004e1700
-void C2_HOOK_CDECL InitQuickTimeStuff(void) {
+void C2_HOOK_CDECL C2_FN(InitQuickTimeStuff)(void) {
     OSErr err;
 
     gQuickTime_initialized = 0;
-#ifndef CARPOCALYPSE2_MATCHING
-    /* Movie recording no longer needs QuickTime: non-matching builds write the movie with the SDL3 writer
-     * (sdlmovie.c), whereas external/dummyqt's InitializeQTML only ever reports failure, which used to leave
-     * the Action Replay record button permanently disabled.  Only a build without SDL3 keeps it disabled. */
-    (void)err;
-    gQuickTime_initialized = C2SdlMovie_IsAvailable();
-#else
     err = InitializeQTML(0);
     if (err == noErr) {
         err = EnterMovies();
@@ -192,7 +154,6 @@ void C2_HOOK_CDECL InitQuickTimeStuff(void) {
             gQuickTime_initialized = 1;
         }
     }
-#endif
     gQuick_time_temp_path[0] = '\0';
     gQuick_time_movie_path_stub[0] = '\0';
     gQuick_time_banner_texture_name[0] = '\0';
@@ -531,8 +492,22 @@ unsigned int C2_HOOK_CDECL FUN_00575360(void) {
 #include "asm/game/movie/004e1a20_MovieStopRecordingIfNecessary.c"
 #else
 // FUNCTION: CARMA2_C 0x004e1a20
+/* Finishes the recording in progress (state 4), if any: shows the "post processing" message, records the closing
+ * banner and saves the movie.  Always returns 1.
+ * The banner and the QuickTime calls that save the movie are only in the assembly so far.  They end the image
+ * sequence and the media edits, insert the media into the track, flatten the movie into `<stem><counter>.MOV` and
+ * delete the temporary file.  The recorder in src/port/movie does its part at the marked point. */
 int C2_HOOK_FASTCALL MovieStopRecordingIfNecessary(void) {
-    MovieStopRecordingAndSave();
+    if (gNext_replay_record_state == 4) {
+        ShowStatusMessage(eMiscString_post_processing, eMiscString_please_wait);
+        /* State 20 makes MovieRecordFrame ignore the frames rendered here, so they are not captured. */
+        gNext_replay_record_state = 20;
+        RenderAFrame(1);
+        RenderAFrame(1);
+        gNext_replay_record_state = 5;
+        C2_SEAM(MovieSave);
+        gNext_replay_record_state = 0;
+    }
     KillStatusMessage();
     return 1;
 }

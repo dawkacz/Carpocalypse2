@@ -1,7 +1,8 @@
 # Joins the source layers: original/ is the 1998 game, port/ is what runs it on
 # today's machines, mods/ is what we changed on purpose. The rule is that
 # original/ never includes from the others: it reaches the platform through
-# original/include/platform.h, and mods attach through overrides.h.
+# original/include/platform.h, and mods and the port's own replacements attach
+# through overrides.h.
 # See docs/source-layout-plan.md.
 
 # The exact build includes the original assembly from src/original/asm/<source without .c>/ in the C sources.
@@ -40,6 +41,9 @@ endif()
 add_subdirectory(original/include)
 add_subdirectory(original/game)
 add_subdirectory(original/s3)
+if(NOT CARPOCALYPSE2_MATCHING)
+    add_subdirectory(port/movie)
+endif()
 if(CARPOCALYPSE2_MODS)
     add_subdirectory(mods)
 endif()

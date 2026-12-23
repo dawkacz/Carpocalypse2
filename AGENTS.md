@@ -5,10 +5,10 @@
 | Directory | Holds |
 |---|---|
 | `src/original/` | the reimplemented 1998 game: `game/`, `s3/`, `brender/`, `win32/`, `include/`, `asm/` |
-| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers) |
+| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers), `movie/` (replay movies without QuickTime) |
 | `src/mods/` | what we changed on purpose, one directory each with a `MOD.md` |
-| `src/overrides.h` | the list of original functions that a mod wraps, replaces or adds to |
-| `tests/` | the ctest suites; a mod's suite is in `tests/mods/` |
+| `src/overrides.h` | the list of original functions that a mod or the port wraps, replaces or adds to |
+| `tests/` | the ctest suites; a mod's suite is in `tests/mods/`, one for port code in `tests/port/` |
 
 A function whose C does not match the original yet has a second body, the original assembly, in
 `src/original/asm/<source without .c>/<address>_<name>.c`. The exact build compiles that one
@@ -20,7 +20,12 @@ To change what an original function does, do not edit it. Mark its definition `C
 (`src/original/include/c2_fn.h`), add it to `src/overrides.h`, and define `<name>` in a mod, which can
 call `<name>__original`. Prefer calling the original over copying it. `src/mods/devtools/testdrive.c`
 is an example. When the change has to act in the middle of the function, put `C2_SEAM(<name>);` there and
-name the mod's function in `src/overrides.h`, as for the collision overlay. The classic build (`cmake --preset classic`) leaves the mods out, so it has to keep working.
+name the mod's function in `src/overrides.h`, as for the collision overlay. The classic build
+(`cmake --preset classic`) leaves the mods out, so it has to keep working.
+
+When the original cannot work on today's machines, the replacement goes to `src/port/`, with `C2_BY_PORT` or
+`C2_IN_PORT` in `src/overrides.h`. It is part of every build but the exact one. `src/port/movie/recorder.c` is
+an example.
 
 `src/original/` never includes from `src/port/` or `src/mods/`: it reaches the platform only through
 `src/original/include/platform.h`. Some port code is still inside `src/original/`
@@ -81,7 +86,7 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `controls_tests.c`: controls, key polling, and joystick helpers (`controls.c`, `input.c`, `joystick.c`).
    - `hud_tests.c`: headups, cockpit hands, fonts, graf data, 2D pixelmap copies/fades, shadow clip planes, and frame timers (`displays.c`, `font.c`, `grafdata.c`, `graphics.c`/`graphics2.c` 2D leaves, `timer.c`).
    - `frontend_tests.c`: front-end menu specs, links between menus, and menu handler helpers (`interface-*.c`, `frontend_*.c`).
-   - `movie_tests.c`: Action Replay movie export, i.e. the SDL3 QuickTime `.MOV` writer (Animation/raw codec, container, sample tables) and the recorder state machine (`sdlmovie.c`, `video.c`, `movie.c`).
+   - `port/movie_tests.c`: Action Replay movie export, i.e. the SDL3 QuickTime `.MOV` writer (Animation/raw codec, container, sample tables) the recorder on top of it (`src/port/movie`), and the game's state machine around both (`video.c`, `movie.c`).
    - `s3_tests.c`: S3 audio engine and sound dispatch (`s3/src/*.c`, `sound.c`).
    - `math_util_tests.c`: fast trig, matrix rotations, BRender math, and string/path/random helpers (`trig.c`, `utility.c`, BRender core math).
    - `brender_v1db_tests.c`: BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`).

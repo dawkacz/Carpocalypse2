@@ -42,7 +42,6 @@ extern char gQuick_time_banner_texture_name[256];
 // FreeOffQTshite
 
 extern void C2_HOOK_CDECL InitQuickTimeStuff(void);
-extern int C2_HOOK_FASTCALL MovieStopRecordingAndSave(void);
 
 
 

@@ -1,7 +1,7 @@
 # Carpocalypse2 tests
 
-Every suite is one executable, `c2_<name>_tests`, built from `<name>_tests.c` (a mod's from
-`mods/<name>_tests.c`) and registered with CTest as `<name>_tests`. All suites link `c2_common` and BRender and run without game data, a window, a renderer, an
+Every suite is one executable, `c2_<name>_tests`, built from `<name>_tests.c` (or from
+`mods/<name>_tests.c` or `port/<name>_tests.c`) and registered with CTest as `<name>_tests`. All suites link `c2_common` and BRender and run without game data, a window, a renderer, an
 audio device or a socket.
 
 ```sh
@@ -36,12 +36,17 @@ One suite per subsystem. Put a test in the suite of the source module it exercis
 | `controls` | joystick index cycling, actor-list callbacks, nearest-pedestrian search, key polling, headup text lists, Android touch-pad layout/hit-test (incl. widescreen UI mapping, reverse always-DEC + brake exclusivity, repair/reset KEYMAP codes) and menu-pointer helpers, APK DATA manifest line policy (`controls.c`, `input.c`, `joystick.c`, `platform/sdl3/sdl3_touch_layout.h`, `sdl3_android_data_layout.h`) |
 | `hud` | headups and opponent status, cockpit hands, DR font widths, graf data, 2D pixelmap copies and fades, shadow clip planes, frame timers (`displays.c`, `font.c`, `grafdata.c`, `graphics.c` / `graphics2.c` 2D leaves, `timer.c`) |
 | `frontend` | front-end menu specs (`tFrontend_spec` tables in `interface-*.c`) and menu handler helpers (`frontend_*.c`) |
-| `movie` | Action Replay movie export: QuickTime Animation codec, `.MOV` container written through SDL3's `SDL_IOStream` (`sdlmovie.c`), recorder state machine and frame pacing (`video.c`, `movie.c`) |
 | `s3` | S3 audio engine: 3D, channels, outlets, samples, sound sources, DRS3 dispatch (`s3/src/*.c`, `sound.c`) |
 | `math_util` | fast trig, matrix rotations, BRender core math, string/path/random/timer helpers (`trig.c`, `utility.c`, `brender/core/math`) |
 | `brender_v1db` | BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`) |
 | `layout` | cross-module struct layout and callback-signature (ABI) checks |
 | `loading` | pack files and VFS streams, text-line readers, file encoding, save records, gzip skipping, option key names (`packfile.c`, `loading.c`, `loading1.c`, `loadsave.c`, `loadtif_zlib.c`, `drfile.c`, `options.c`) |
+
+Code of the port has its suites in `tests/port`, built with every build that can run tests:
+
+| Suite | Covers |
+| --- | --- |
+| `port/movie` | Action Replay movie export: QuickTime Animation codec, `.MOV` container written through SDL3's `SDL_IOStream` (`sdlmovie.c`), the recorder (`recorder.c`), and the game's state machine and frame pacing around it (`video.c`, `movie.c`) |
 
 Each mod in `src/mods` has its own suite in `tests/mods`, built only when the mods are (`CARPOCALYPSE2_MODS`):
 

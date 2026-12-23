@@ -11,9 +11,6 @@
 #include "loading.h"
 
 #include "movie.h"
-#ifndef CARPOCALYPSE2_MATCHING
-#include "sdlmovie.h"
-#endif
 
 #include "platform.h"
 #include "utility.h"
@@ -27,6 +24,7 @@
 
 #include <string.h>
 
+#include "c2_fn.h"
 #include "c2_string.h"
 // GLOBAL: CARMA2_HW 0x006a0c24
 extern int gQuickTime_initialized;
@@ -103,29 +101,6 @@ tU32 gRecording_time;
 
 // GLOBAL: CARMA2_HW 0x006baa28
 int gRecording_mouse_disabled;
-
-#ifndef CARPOCALYPSE2_MATCHING
-/*
- * Portable Action Replay movie output (non-matching builds only).
- *
- * The original recorder compressed each frame with QuickTime and flattened them into one `.MOV` at the end.
- * Non-matching builds have no QuickTime (external/dummyqt only reports failure), so recording goes through
- * sdlmovie.c instead, which writes the same kind of file through SDL3's SDL_IOStream:
- * `<gQuick_time_movie_path_stub><NNN>.MOV`, a QuickTime movie with one 16-bit video track at 55 ms per frame,
- * coded with QuickTime Animation (or uncompressed for the "raw" compressor option).
- * Intentional departures from the QuickTime path, collected here:
- *  - only the Animation and "raw" compressors exist; the others (video, jpeg, cinepak, ...) record with
- *    Animation, and the "quality" option is only stored as metadata (Animation is coded losslessly);
- *  - the 'QTTMP' temporary movie file and its `.#Res` resource file no longer exist: frames go straight into
- *    the final file, so a take aborted by an error still leaves a playable movie of the frames recorded so far
- *    and the movie counter advances so the next take gets a new name;
- *  - there is no audio track, exactly like the original (its track was video-only);
- *  - a build without SDL3 (Win32 platform) has no movie export, and the record button stays disabled.
- */
-static tC2_sdl_movie* gMovie_output;
-/* Size in bytes of the buffer currently held in gQuicktime_frame_pixels, so a resolution change reallocates it. */
-static size_t gMovie_frame_buffer_bytes;
-#endif
 
 
 #ifdef CARPOCALYPSE2_MATCHING
@@ -326,37 +301,8 @@ void C2_HOOK_FASTCALL TidyMovieARDisplay(void) {
     gNext_replay_record_state = state;
 }
 
-#ifndef CARPOCALYPSE2_MATCHING
-/*
- * Completes the current movie file, if any (writes its `moov` index and closes it), and releases the writer.
- * The movie counter advances only when at least one frame was written, so an abort before the first frame does
- * not burn a movie number (and leaves no file: sdlmovie.c creates it on the first frame).  Safe to call when no
- * recording is open (the error path and the normal stop both reach it).
- */
-void C2_HOOK_FASTCALL MovieFinishOutput(void) {
-    if (gMovie_output == NULL) {
-        return;
-    }
-    if (C2SdlMovie_FrameCount(gMovie_output) > 0) {
-        gQuicktime_movie_counter++;
-    }
-    if (C2SdlMovie_Close(gMovie_output) != 0) {
-        dr_dprintf("Action Replay movie: could not finish the movie file");
-    }
-    gMovie_output = NULL;
-}
-
-/* Number of frames written to the movie being recorded, or 0 when no movie is open. */
-int C2_HOOK_FASTCALL MovieOutputFrameCount(void) {
-    return C2SdlMovie_FrameCount(gMovie_output);
-}
-#endif
-
 /* Tears down the recorder after an aborted recording (state 10 of MovieRecordFrame). */
-void C2_HOOK_FASTCALL FreeOffQTshite(void) {
-#ifndef CARPOCALYPSE2_MATCHING
-    MovieFinishOutput();
-#else
+void C2_HOOK_FASTCALL C2_FN(FreeOffQTshite)(void) {
     tPath_name path;
 
     if (gQuicktime_movie_file != 0) {
@@ -378,7 +324,6 @@ void C2_HOOK_FASTCALL FreeOffQTshite(void) {
         DisposeHandle(gQuicktime_compressed_frame_handle);
         gQuicktime_compressed_frame_handle = NULL;
     }
-#endif
 }
 
 // FUNCTION: CARMA2_HW 0x004e2140
@@ -400,112 +345,38 @@ int C2_HOOK_FASTCALL GetMovieHeight(void) {
 }
 
 // FUNCTION: CARMA2_HW 0x004e0f20
-OSErr C2_HOOK_FASTCALL InitMovie(void) {
+OSErr C2_HOOK_FASTCALL C2_FN(InitMovie)(void) {
 
     gQuicktime_rect.top = 0;
     gQuicktime_rect.left = 0;
     gQuicktime_rect.right = GetMovieWidth();
     gQuicktime_rect.bottom = GetMovieHeight();
-#ifndef CARPOCALYPSE2_MATCHING
-    /* There is no QuickTime movie file to create.  The original fell back to the application directory when
-     * its configured paths were unusable; keep that fallback for the output stem so an empty setting still
-     * records somewhere sensible. */
-    if (gQuick_time_movie_path_stub[0] == '\0') {
-        PathCat(gQuick_time_movie_path_stub, gApplication_path, "MOVIE");
-    }
-    return noErr;
-#endif
     if (CreateMovieFile(&gQt_file_spec, sigMoviePlayer, smCurrentScript, createMovieFileDeleteCurFile, &gQuicktime_movie_file, &gQuicktime_movie) != noErr) {
         PathCat(gQuick_time_temp_path, gApplication_path, "QTTMP");
         PathCat(gQuick_time_movie_path_stub, gApplication_path, "MOVIE");
         return CreateMovieFile(&gQt_file_spec, sigMoviePlayer, smCurrentScript, createMovieFileDeleteCurFile, &gQuicktime_movie_file, &gQuicktime_movie);
     }
+#ifndef CARPOCALYPSE2_MATCHING
+    return noErr; /* the original has no return here: eax still holds CreateMovieFile's result */
+#endif
 }
 
 #ifdef C2_USE_ASM
 #include "asm/game/video/004e0fe0_CreateMovie.c"
 #else
 // FUNCTION: CARMA2_C 0x004e0fe0
-/* Starts a replay-to-movie recording.  Returns 0 on success, non-zero on any error (the caller then shows
- * "movie error" and aborts).
- *
- * Original: created the QuickTime video track, media, frame pixmap and compression buffers, then wrote the
- * banner frames.  Non-matching builds: allocate the 555 frame buffer (resized if the resolution changed since
- * the previous take), open the SDL3 movie writer on `<gQuick_time_movie_path_stub><3-digit counter>.MOV` (the
- * original's "%s%3.3d.MOV" name) with the codec picked by gQuickTime_compressor_code, and write the banner
- * frames.  Fails at once when the build has no movie writer (no SDL3). */
-int C2_HOOK_FASTCALL CreateMovie(void) {
-    int width;
-    int height;
-    size_t frame_bytes;
-    char path[C2_MOVIE_PATH_MAX];
-    tC2_movie_settings settings;
-
-    if (!C2SdlMovie_IsAvailable()) {
-        return 1;
-    }
-
-    width = GetMovieWidth();
-    height = GetMovieHeight();
-    if (width <= 0 || height <= 0 || width > C2_MOVIE_MAX_DIMENSION || height > C2_MOVIE_MAX_DIMENSION) {
-        return 1;
-    }
-    frame_bytes = (size_t)width * (size_t)height * sizeof(br_uint_16);
-    if (gQuicktime_frame_pixels != NULL && gMovie_frame_buffer_bytes != frame_bytes) {
-        BrMemFree(gQuicktime_frame_pixels);
-        gQuicktime_frame_pixels = NULL;
-    }
-    if (gQuicktime_frame_pixels == NULL) {
-        gQuicktime_frame_pixels = BrMemAllocate(frame_bytes, 0xfd);
-        if (gQuicktime_frame_pixels == NULL) {
-            return 1;
-        }
-        gMovie_frame_buffer_bytes = frame_bytes;
-    }
-    /* The original left the fresh buffer uninitialised; clear it so any rows the 8-bit converter does not
-     * cover (it only fills 200 rows) come out black rather than as random heap contents. */
-    memset(gQuicktime_frame_pixels, 0, frame_bytes);
-
-    MovieFinishOutput();
-    if (snprintf(path, sizeof(path), "%s%03d.MOV", gQuick_time_movie_path_stub, gQuicktime_movie_counter) >= (int)sizeof(path)) {
-        return 1;
-    }
-    C2SdlMovie_DefaultSettings(&settings);
-    settings.codec = C2SdlMovie_CodecForCompressor((uint32_t)gQuickTime_compressor_code);
-    if (settings.codec != (uint32_t)gQuickTime_compressor_code && gQuickTime_compressor_code != 0) {
-        dr_dprintf("Action Replay movie: compressor '%s' is not available, recording with Animation", gQuick_time_compressor);
-    }
-    /* gQuickTime_quality_code is -1 until the record button has resolved the "quality" option. */
-    if (gQuickTime_quality_code >= 0 && gQuickTime_quality_code <= 0x400) {
-        settings.quality = (uint32_t)gQuickTime_quality_code;
-    }
-    settings.mac_time = C2SdlMovie_CurrentMacTime();
-    gMovie_output = C2SdlMovie_Open(path, width, height, &settings);
-    if (gMovie_output == NULL) {
-        return 1;
-    }
-    if (WriteBannerFrame() != 0) {
-        MovieFinishOutput();
-        return 1;
-    }
-    return 0;
+/* Starts a replay-to-movie recording: creates the QuickTime track, media, frame pixmap and compression buffers, and
+ * records the banner.  Returns 0 on success, non-zero on any error (the caller then shows "movie error" and aborts).
+ * Only the assembly does this so far: there is no C reimplementation, so this one reports an error.  Every build
+ * except the exact one uses the recorder in src/port/movie. */
+int C2_HOOK_FASTCALL C2_FN(CreateMovie)(void) {
+    return 1;
 }
 #endif
 
 // FUNCTION: CARMA2_HW 0x004e1c70
-/* Captures the current frame.  Returns 0 on success, non-zero on error (the recorder then aborts).
- * Non-matching builds convert the screen to the shared 555 frame buffer and append it to the movie through
- * the SDL3 writer (which codes it as one QuickTime sample); the QuickTime frame pixmap, compressor and media
- * sample are not involved. */
-short C2_HOOK_FASTCALL GenerateOneMovieFrame(br_pixelmap* pScreen) {
-#ifndef CARPOCALYPSE2_MATCHING
-    if (gMovie_output == NULL) {
-        return 1;
-    }
-    /* FUN_004e1400 takes the lock itself; file I/O must not run while the screen is locked. */
-    FUN_004e1400(NULL, pScreen);
-    return C2SdlMovie_WriteFrame555BE(gMovie_output, gQuicktime_frame_pixels) != 0;
-#else
+/* Captures the current frame.  Returns 0 on success, non-zero on error (the recorder then aborts). */
+short C2_HOOK_FASTCALL C2_FN(GenerateOneMovieFrame)(br_pixelmap* pScreen) {
     int frame_flags;
     int pixmap_width;
     int frame_size;
@@ -544,7 +415,6 @@ short C2_HOOK_FASTCALL GenerateOneMovieFrame(br_pixelmap* pScreen) {
     }
     PossibleUnlock(1);
     return 0;
-#endif
 }
 
 /* The original movie had a single video track and no audio, and its recorder never called a sound hook, so
@@ -553,57 +423,6 @@ void C2_HOOK_FASTCALL TrapS3SoundOutput(void) {
 }
 
 void C2_HOOK_FASTCALL FreeS3SoundOutput(void) {
-}
-
-/*
- * Writes the "Action Replay" banner at the start and end of a recording (original code at 0x004e1250, reached
- * from CreateMovie and from MovieStopRecordingIfNecessary).  Loads the banner pixelmap named by
- * gQuick_time_banner_texture_name (disabled when gQuick_time_banner_number is 0), converts it into the shared
- * 555 frame buffer and emits it as 18 identical frames, i.e. about one second of movie.  Returns 0 on success
- * or when there is no banner, non-zero if a frame could not be written.
- *
- * Departures from the original (non-matching builds): a banner that is missing or not 320x200 is skipped with a
- * log line where the original called BrFailure and killed the game; the banner pixelmap is freed afterwards
- * where the original leaked it.  Like the original's `gQuicktime_frame_flags = 1`, the frame after the banner
- * (or after the call, when there is no banner) is forced to be a key frame.
- */
-int C2_HOOK_FASTCALL WriteBannerFrame(void) {
-#ifndef CARPOCALYPSE2_MATCHING
-    enum { kBanner_frame_count = 18 };
-    br_pixelmap* banner;
-    int i;
-
-    if (gMovie_output == NULL || gQuicktime_frame_pixels == NULL) {
-        return 0;
-    }
-    C2SdlMovie_RequestKeyFrame(gMovie_output);
-    if (gQuick_time_banner_number == 0) {
-        return 0;
-    }
-    banner = LoadPixelmap(gQuick_time_banner_texture_name);
-    if (banner == NULL) {
-        return 0;
-    }
-    if (banner->width != 320 || banner->height != 200) {
-        dr_dprintf("Banner '%s' is %dx%d, expected 320x200: skipping it", gQuick_time_banner_texture_name, (int)banner->width, (int)banner->height);
-        BrPixelmapFree(banner);
-        return 0;
-    }
-    memset(gQuicktime_frame_pixels, 0, gMovie_frame_buffer_bytes);
-    FUN_004e1400(NULL, banner);
-    BrPixelmapFree(banner);
-    /* The first banner frame is a key frame (requested above); the 17 repeats code as empty delta frames. */
-    for (i = 0; i < kBanner_frame_count; i++) {
-        if (C2SdlMovie_WriteFrame555BE(gMovie_output, gQuicktime_frame_pixels) != 0) {
-            return 1;
-        }
-    }
-    C2SdlMovie_RequestKeyFrame(gMovie_output);
-    return 0;
-#else
-    // Placeholder implementation - the matching build's CreateMovie asm carries the banner code inline.
-    return 0;
-#endif
 }
 
 #ifdef C2_USE_ASM

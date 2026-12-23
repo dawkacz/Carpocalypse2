@@ -5,9 +5,10 @@
  *
  *     void C2_HOOK_FASTCALL C2_FN(PollCarControls)(tU32 pTime_difference) {
  *
- * The exact build sees the bare name. Any other build looks the function up in src/overrides.h. When the change is
- * part of that build, this definition is compiled as `name__original` and the change defines `name`, so every caller
- * reaches the change, including callers in the same file. Otherwise the marker is the bare name here too.
+ * The exact build sees the bare name. Any other build looks the function up in src/overrides.h. When the change (in
+ * src/mods or src/port) is part of that build, this definition is compiled as `name__original` and the change defines
+ * `name`, so every caller reaches the change, including callers in the same file. Otherwise the marker is the bare name
+ * here too.
  *
  * Only the definition gets the marker. Declarations and calls keep using the plain name.
  *
