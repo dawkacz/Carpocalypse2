@@ -117,7 +117,10 @@ c2_add_test_suite(brender_v1db ASM asm_brender_v1db.c)
 target_link_libraries(c2_brender_v1db_tests PRIVATE BRender::DDI)
 c2_add_test_suite(layout)
 c2_add_test_suite(loading ASM asm_loading_leaves.c)
-c2_add_test_suite(movie)
+
+# Suites of the port's own code, in tests/port.
+c2_add_test_suite(port/movie)
+target_link_libraries(c2_movie_tests PRIVATE c2_movie)
 
 # The mods' own suites, in tests/mods. The classic build has neither the mods nor these.
 if(CARPOCALYPSE2_MODS)

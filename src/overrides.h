@@ -2,7 +2,7 @@
 #define C2_OVERRIDES_H
 
 /* The complete list of original functions that this project wraps, replaces or adds to. It is the only place where the game in
- * src/original and our changes in src/mods meet. The exact build does not include it.
+ * src/original meets our changes in src/mods and the port's replacements in src/port. The exact build does not include it.
  *
  * tests/overrides_tests.py checks the entries. One for a wrapped or replaced function has two lines:
  *
@@ -15,7 +15,9 @@
  * One for a point inside a function (C2_SEAM(<name>)) names the function of ours that runs there, and declares it:
  *
  *     #define C2_SEAM_<name> C2_IN_MODS(<function>())
- *     void C2_HOOK_... <function>(void); */
+ *     void C2_HOOK_... <function>(void);
+ *
+ * What the port replaces uses C2_BY_PORT and C2_IN_PORT instead. */
 
 #include "carpocalypse2_types.h"
 
@@ -34,6 +36,11 @@
 #define C2_IN_MODS(call) ((void)0)
 #endif
 
+/* The same for what the port replaces because the original cannot work on today's machines: also part of the classic
+ * build. */
+#define C2_BY_PORT(name) name##__original
+#define C2_IN_PORT(call) call
+
 /* controls.c, 0x00443e80: the test-drive autopilot replaces the controls that were just read
  * (mods/devtools/testdrive.c). */
 #define C2_FN_PollCarControls C2_BY_MODS(PollCarControls)
@@ -49,5 +56,21 @@ void C2_HOOK_FASTCALL C2_BY_MODS(DoCollisions)(tPhysics_object** pObject_list, t
 void C2_HOOK_FASTCALL CollisionDebug_Draw(void);
 #define C2_SEAM_RenderPassText C2_IN_MODS(CollisionDebug_DrawText())
 void C2_HOOK_FASTCALL CollisionDebug_DrawText(void);
+
+/* movie.c and video.c: Action Replay movies are recorded without QuickTime (port/movie/recorder.c). In order: enabling
+ * the record button (0x004e1700), preparing the movie file (0x004e0f20), starting (0x004e0fe0), one frame (0x004e1c70),
+ * cleaning up after an error (part of 0x004e1da0), and saving, in MovieStopRecordingIfNecessary (0x004e1a20). */
+#define C2_FN_InitQuickTimeStuff C2_BY_PORT(InitQuickTimeStuff)
+void C2_HOOK_CDECL C2_BY_PORT(InitQuickTimeStuff)(void);
+#define C2_FN_InitMovie C2_BY_PORT(InitMovie)
+short C2_HOOK_FASTCALL C2_BY_PORT(InitMovie)(void);
+#define C2_FN_CreateMovie C2_BY_PORT(CreateMovie)
+int C2_HOOK_FASTCALL C2_BY_PORT(CreateMovie)(void);
+#define C2_FN_GenerateOneMovieFrame C2_BY_PORT(GenerateOneMovieFrame)
+short C2_HOOK_FASTCALL C2_BY_PORT(GenerateOneMovieFrame)(br_pixelmap* pScreen);
+#define C2_FN_FreeOffQTshite C2_BY_PORT(FreeOffQTshite)
+void C2_HOOK_FASTCALL C2_BY_PORT(FreeOffQTshite)(void);
+#define C2_SEAM_MovieSave C2_IN_PORT(MovieSaveRecording())
+void C2_HOOK_FASTCALL MovieSaveRecording(void);
 
 #endif

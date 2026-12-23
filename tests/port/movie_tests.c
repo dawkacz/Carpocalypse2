@@ -1,4 +1,4 @@
-/* Action Replay movie export tests (sdlmovie.c, and the portable recorder in video.c / movie.c).
+/* Action Replay movie export tests (src/port/movie), and the game's recorder state machine around it (video.c, movie.c).
  *
  * Non-matching builds record replays as a QuickTime `.MOV` (Animation or raw 16-bit video) written through SDL3's
  * SDL_IOStream. Three layers:
@@ -13,13 +13,14 @@
  *     MovieRecordFrame's frame pacing and error path, driven with a synthetic 8-bit screen and palette.
  *
  * Nothing needs game data, a window, a renderer or SDL_Init; the banner (a data file) and
- * MovieStopRecordingAndSave's two RenderAFrame calls (a renderer) are the parts that cannot run here. Movie files
+ * MovieStopRecordingIfNecessary's two RenderAFrame calls (a renderer) are the parts that cannot run here. Movie files
  * are written into the working directory and removed again. Layers 2 and 3 need SDL3 (C2_HAVE_SDL3_MOVIE). */
 #include "globvars.h"
 #include "globvrpb.h"
 #include "grafdata.h"
 #include "movie.h"
 #include "platform.h"
+#include "recorder.h"
 #include "sdlmovie.h"
 #include "video.h"
 
@@ -1258,6 +1259,30 @@ static void test_recorder_stop_without_recording(void) {
     ExpectInt("counter unchanged", gQuicktime_movie_counter, 3);
 }
 
+/* Invariant: saving, which MovieStopRecordingIfNecessary does for a recording in progress, leaves a finished movie and
+ * no open writer, and the next take gets a new number. */
+static void test_recorder_saves_movie(void) {
+    static const char path[] = "c2_movie_test_save004.MOV";
+    tParsed_movie parsed;
+    uint16_t* frames;
+    uint8_t* data;
+
+    SetupRecorder(kScreenW, "c2_movie_test_save", 4);
+    ExpectInt("CreateMovie", CreateMovie(), 0);
+    FillScreen(3);
+    ExpectInt("frame", GenerateOneMovieFrame(&g_screen), 0);
+    MovieSaveRecording();
+    ExpectInt("writer released", MovieOutputFrameCount(), 0);
+    ExpectInt("counter advanced", gQuicktime_movie_counter, 5);
+    frames = LoadMovie(path, &parsed, &data);
+    if (ExpectTrue("valid movie", frames != NULL)) {
+        ExpectInt("width", parsed.width, kScreenW);
+    }
+    free(frames);
+    free(data);
+    remove(path);
+}
+
 #endif /* C2_HAVE_SDL3_MOVIE */
 
 static const tC2_test g_tests[] = {
@@ -1289,6 +1314,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(recorder_start_states),
     C2_TEST(recorder_error_aborts_and_recovers),
     C2_TEST(recorder_stop_without_recording),
+    C2_TEST(recorder_saves_movie),
 #endif
 };
 
