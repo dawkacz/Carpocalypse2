@@ -85,7 +85,7 @@ Threads repeatedly hitting the same one or two functions in the exe indicate the
 [listing.py](./scripts/listing.py) recompiles a single source file using the exact flags from `<build_dir>/build.ninja` with `/FAc` and prints the source line and assembly instructions around each hex offset:
 
 ```powershell
-python .agents/skills/carpocalypse2-runtime-debugging/scripts/listing.py build32 src\carma2\common\world3.c MungeTrackModel 0x2d8 0x2c0
+python .agents/skills/carpocalypse2-runtime-debugging/scripts/listing.py build32 src\original\game\world3.c MungeTrackModel 0x2d8 0x2c0
 ```
 
 - Rebuild first if the source changed since the crash/hang.

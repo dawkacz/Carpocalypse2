@@ -1,4 +1,4 @@
-# Car-damage test bench (`src/carma2/tests/damage_tests.c`)
+# Car-damage test bench (`tests/damage_tests.c`)
 
 `build32\c2_damage_tests.exe` runs each ported C function of the crush / detach / damage code next to
 its original asm on the same random but valid inputs, and compares everything either side can write.
@@ -111,7 +111,7 @@ stub after the instruction of interest in `asm_damage.c` (`pushad` / `popad` aro
 
 ## Regenerating the asm
 
-`sh src/carma2/tests/regen_asm_damage.sh`. Besides `asm_extract.py` it post-processes three things the
+`sh tests/regen_asm_damage.sh`. Besides `asm_extract.py` it post-processes three things the
 generic tool can't know:
 
 - `CrushCar` passes `offset CrushCarActorCbfn` to the native enumerator: that must stay the native C

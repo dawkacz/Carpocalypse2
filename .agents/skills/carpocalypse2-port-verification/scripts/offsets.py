@@ -18,8 +18,7 @@ import tempfile
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 VCVARS32 = r"C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Auxiliary\Build\vcvars32.bat"
 VCVARS64 = r"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
-INCLUDES = ["src/carma2/include", "src/brender/include", "src/carma2/hooks", "src/carma2/s3/include",
-            "src/carma2/common"]
+INCLUDES = ["src/original/include", "src/original/brender/include", "src/original/s3/include", "src/original/game"]
 
 
 def main():

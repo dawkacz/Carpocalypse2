@@ -1,7 +1,7 @@
 // Crush settings block of the synthetic DATA/GENERAL.TXT.
 //
 // scripts/testdata/make_boot_data.py copies the block below (START .. END) into
-// GENERAL.TXT, and src/carma2/tests/damage_tests.c reads this same file through
+// GENERAL.TXT, and tests/damage_tests.c reads this same file through
 // ReadCrushSettings, so the generated data and the regression tests cannot
 // drift apart. Order and types are fixed by ReadCrushSettings (crush1.c).
 //

@@ -60,7 +60,7 @@
 # packaging/prepare-android-assets.sh) so the first launch can extract a
 # playable tree without adb push. Pass --assets-dir to reuse a prepared
 # tree, or --no-bundled-data for a libs-only APK (retail DATA must then be
-# pushed by hand as before). Extract glue is platform/sdl3 only.
+# pushed by hand as before). Extract glue is src/port/sdl3 only.
 #
 # Produces (release key):
 #   <output-dir>/carpocalypse2-<version>-android-<arch>.apk

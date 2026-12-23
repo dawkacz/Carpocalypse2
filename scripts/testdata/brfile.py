@@ -18,7 +18,7 @@ returns ``bytes``; callers decide where to put them.
 import math
 import struct
 
-# Chunk ids (src/brender/core/v1db/chunkids.h).
+# Chunk ids (src/original/brender/core/v1db/chunkids.h).
 CHUNK_END = 0x00
 CHUNK_FILE_INFO = 0x12
 CHUNK_MATERIAL_INDEX = 0x16
@@ -88,7 +88,7 @@ def pixelmap_chunks(name, width, height, pixels, pm_type=BR_PMT_INDEX_8):
     for the wider types (RGB565 as 16-bit, RGBX888 as 0x00RRGGBB). Wide
     elements are stored big-endian; the loader byte-swaps each element
     (BrSwapBlock) back to native order. The header layout is
-    ``br_pixelmap_FM`` in src/brender/core/pixelmap/pmfile.c.
+    ``br_pixelmap_FM`` in src/original/brender/core/pixelmap/pmfile.c.
     """
     if pm_type not in _FILE_SIZE:
         raise ValueError("unsupported pixelmap type %d" % pm_type)

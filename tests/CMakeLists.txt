@@ -1,0 +1,110 @@
+# The regression suites and script checks run by ctest. Not part of the exact build. README.md lists the suites.
+
+if(CARPOCALYPSE2_FIX_BUGS)
+    add_definitions(-DCARPOCALYPSE2_FIX_BUGS)
+endif()
+
+# Regression tests for the C-vs-asm bench generator (entry-thunk calling convention, harvest checks).
+# Plain Python 3, no game data or compiler involved; skipped where there is no interpreter.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME asm_extract_tests
+             COMMAND ${Python3_EXECUTABLE} -W ignore "${CMAKE_CURRENT_SOURCE_DIR}/asm_extract_tests.py")
+    # The synthetic test map's perimeter woods, cliff and mountains (scripts/testdata/make_boot_data.py):
+    # a gap-free wall, gameplay objects and the checkpoint gate inside it. Pure geometry, no game data.
+    add_test(NAME testdata_boundary_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/testdata_boundary_tests.py")
+    # The Blender-authored vehicle bodies in assets/vehicles/ (scripts/testdata/blender/build_vehicles.py):
+    # crush vertex limit, collision box, clear of flaps/bumpers/panes, outward winding. Reads the committed
+    # OBJ exports; Blender itself is not needed.
+    add_test(NAME vehicle_asset_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_body_assets.py")
+    # The synthetic vehicles' tuned handling (scripts/testdata/vehicles/handling.py, written by
+    # tools/autotune_handling.py): every stem tuned, power at the red-line top speed, grip split, turning
+    # circles, car-file plumbing and the tuner's telemetry metrics. The tuning itself needs the game.
+    add_test(NAME vehicle_handling_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_handling.py")
+    # Damage/camera/suspension playtest helpers (scripts/testdata/tools/playtest_damage.py):
+    # telemetry summaries and the crash-grid rewrite. The live crash/ram/bumps runs need the game.
+    add_test(NAME vehicle_playtest_damage_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_playtest_damage.py")
+    # Android APK gameplay asset contract (LOADSCRN, manifest DATA/-only paths, host extract
+    # simulation). No device/emulator/retail data; packaging/android/host-assets-smoke.sh covers
+    # the slower full prepare-android-assets path.
+    add_test(NAME android_apk_assets_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/android_apk_assets_tests.py")
+    # Pointer globals re-declared as int in another file (64-bit truncation, e.g. gEffects_outlet).
+    add_test(NAME extern_decl_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/extern_decl_tests.py")
+    # Plain C99 `inline` in sources the matching build (Visual C++ 5) compiles too.
+    add_test(NAME matching_inline_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/matching_inline_tests.py")
+endif()
+# Shared assertion helpers and runner for every c2_*_tests executable (tests/test_harness.h).
+add_library(c2_test_harness STATIC test_harness.c)
+# c2_all_tests builds every suite: `cmake --build <dir> --target c2_all_tests && ctest --test-dir <dir>`.
+add_custom_target(c2_all_tests)
+
+# c2_add_test_suite(<name> [ASM <asm_*.c>...] [OPTIONAL_ASM <asm_*.c> <define>]... [MAP])
+#
+# Adds the c2_<name>_tests executable from tests/<name>_tests.c and registers it with CTest as <name>_tests.
+#   ASM           generated C-vs-asm bench sources that are committed (only active on _M_IX86 builds).
+#   OPTIONAL_ASM  pairs of a generated bench source and the define the suite tests for: these are generated
+#                 from the original executable by tests/regen_asm_*.sh and exist only on machines that have it,
+#                 so each is linked (and its define set) only when the file is present.
+#   MAP           also write an MSVC link map (used to locate the relocated asm jump tables).
+function(c2_add_test_suite NAME)
+    cmake_parse_arguments(PARSE_ARGV 1 SUITE "MAP" "" "ASM;OPTIONAL_ASM")
+    set(target c2_${NAME}_tests)
+    add_executable(${target} ${NAME}_tests.c ${SUITE_ASM})
+    while(SUITE_OPTIONAL_ASM)
+        list(POP_FRONT SUITE_OPTIONAL_ASM asm_source asm_define)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${asm_source}")
+            target_sources(${target} PRIVATE ${asm_source})
+            target_compile_definitions(${target} PRIVATE ${asm_define})
+        endif()
+    endwhile()
+    target_link_libraries(${target} PRIVATE c2_test_harness c2_common BRender::BRender)
+    # Port headers, as "sdl3/<name>.h" and "render/<driver>/<name>.h". Only the port and its tests see them.
+    target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/port")
+    if(MSVC AND SUITE_MAP)
+        target_link_options(${target} PRIVATE "-MAP:$<TARGET_FILE_DIR:${target}>/${target}.map")
+    endif()
+    if(CARPOCALYPSE2_PLATFORM_SDL3 AND UNIX AND NOT APPLE)
+        # The test executables pull in c2_platform's sdl3_casefix.c through
+        # c2_common, so its __wrap_* symbols need the matching --wrap flags to
+        # resolve __real_fopen/__real_open or the link fails on Linux.
+        target_link_options(${target} PRIVATE "-Wl,--wrap=fopen" "-Wl,--wrap=open" "-Wl,--wrap=open64")
+    endif()
+    add_test(NAME ${NAME}_tests COMMAND ${target})
+    add_dependencies(c2_all_tests ${target})
+endfunction()
+
+# One suite per subsystem; tests/README.md lists what each covers.
+c2_add_test_suite(physics MAP
+    ASM asm_check_single_face.c asm_apply_impulse.c asm_rotate_object.c asm_friction.c asm_physics_leaves.c)
+c2_add_test_suite(collision ASM asm_collision.c asm_hull.c)
+c2_add_test_suite(damage MAP ASM asm_damage.c asm_damage_leaves.c)
+# The damage suite reads the crush tuning of the synthetic test data (the very file
+# scripts/testdata/make_boot_data.py splices into GENERAL.TXT) to pin down what it does to a car.
+target_compile_definitions(c2_damage_tests PRIVATE
+    "C2_TEST_CRUSH_SETTINGS_FILE=\"${CMAKE_SOURCE_DIR}/scripts/testdata/crush_settings.txt\"")
+c2_add_test_suite(car)
+c2_add_test_suite(ai ASM asm_ai_leaves.c)
+c2_add_test_suite(pedestrn MAP ASM asm_pedestrn.c)
+c2_add_test_suite(powerup_spark ASM asm_powerups_spark.c)
+c2_add_test_suite(smash)
+c2_add_test_suite(world_fx OPTIONAL_ASM asm_wave4_f_elem.c C2_HAVE_ASM_WAVE4_F_ELEM)
+c2_add_test_suite(net OPTIONAL_ASM asm_net_leaves.c C2_HAVE_ASM_NET_LEAVES)
+c2_add_test_suite(replay)
+c2_add_test_suite(controls ASM asm_controls_leaves.c)
+c2_add_test_suite(hud ASM asm_hud_leaves.c)
+c2_add_test_suite(frontend)
+c2_add_test_suite(s3 OPTIONAL_ASM asm_wave4_f_s3.c C2_HAVE_ASM_WAVE4_F_S3)
+c2_add_test_suite(math_util ASM asm_trig.c asm_brender_math.c
+    OPTIONAL_ASM asm_utility_leaves.c C2_HAVE_ASM_UTILITY_LEAVES asm_wave4_f_math.c C2_HAVE_ASM_WAVE4_F_MATH)
+c2_add_test_suite(brender_v1db ASM asm_brender_v1db.c)
+target_link_libraries(c2_brender_v1db_tests PRIVATE BRender::DDI)
+c2_add_test_suite(layout)
+c2_add_test_suite(loading ASM asm_loading_leaves.c)
+c2_add_test_suite(movie)

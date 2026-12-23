@@ -125,7 +125,7 @@ kerbs, finish line, gates, opponent path graph and scenery) without starting the
 Checks without the game: `python3 scripts/testdata/test_track.py` (road shape and smoothness, hairpin,
 shortcut length, gate normals/order/spacing, five-gate limit, path graph connectivity and on-road
 sections, hills, camber and verge height, the underwater shortcut, the bridges, scenery clearance, ground materials, and the generated
-`TESTTRK.TXT`) and `python3 src/carma2/tests/testdata_boundary_tests.py` (perimeter still closed;
+`TESTTRK.TXT`) and `python3 tests/testdata_boundary_tests.py` (perimeter still closed;
 gameplay inside the cliff; woods ground flush with the wall).
 
 To check in the game (under Xvfb, `C2_RACE=TESTTRK.TXT C2_RENDERER=software`; the race starts ~15 s in):
@@ -292,7 +292,7 @@ Things worth knowing when extending it:
     use the same ground height, which is zero by the time the woods start.
     Shops sit near ring 26.8, so their footprints reach into the woods band; pines leave a gap there
     (the shed and then the cliff fill it), the same way they do beside a house.
-  - `src/carma2/tests/testdata_boundary_tests.py` (ctest `testdata_boundary_tests`) checks that the cliff
+  - `tests/testdata_boundary_tests.py` (ctest `testdata_boundary_tests`) checks that the cliff
     is gap-free at every height, thick, tall and past the ground's edge, that the woods leave no straight
     gap (except beside houses/sheds), that gameplay stays inside the cliff, and that every gate stays
     inside the woods.
@@ -411,7 +411,7 @@ How the engine reads them (`ReadMechanics`, `CalcEngineForce`, `CalcForce`):
 
 The autotuner (`tools/autotune_handling.py`) measures each stem in the running game. It generates the
 DATA tree with no opponents, puts the stem's mechanics into the player's car file, and lets the port's
-test-drive autopilot (`C2_TESTDRIVE`, `src/carma2/common/testdrive.c`, off unless the variable is set) drive
+test-drive autopilot (`C2_TESTDRIVE`, `src/original/game/testdrive.c`, off unless the variable is set) drive
 while it logs telemetry (`C2_TELEMETRY`). `launch` is full throttle down the start straight holding the
 heading, then full brakes. `circle` is full left lock from the right-hand kerb with the speed ramped up
 until the car slides off its circle. Each round it scales tan(friction angle) by the lateral-g error (damped:

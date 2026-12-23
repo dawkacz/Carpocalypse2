@@ -26,7 +26,7 @@ def main():
     pe = pefile.PE(exe, fast_load=True)
     base = pe.OPTIONAL_HEADER.ImageBase
     checked = bad = 0
-    for path in glob.glob(os.path.join(ROOT, "src", "carma2", "**", "*.c"), recursive=True):
+    for path in glob.glob(os.path.join(ROOT, "src", "original", "**", "*.c"), recursive=True):
         text = open(path, encoding="utf-8", errors="replace").read()
         for m in PATTERN.finditer(text):
             addr, typ, name, literal = int(m.group(1), 16), m.group(2), m.group(3), m.group(4).strip()

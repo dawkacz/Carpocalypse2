@@ -1,13 +1,25 @@
 # Carpocalypse2 Agent Guidelines
 
+## Source Layout (Default Behavior)
+
+| Directory | Holds |
+|---|---|
+| `src/original/` | the reimplemented 1998 game: `game/`, `s3/`, `brender/`, `win32/`, `include/`, `asm/` |
+| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers) |
+| `tests/` | the ctest suites |
+
+`src/original/` never includes from `src/port/`: it reaches the platform only through
+`src/original/include/platform.h`. Some port code is still inside `src/original/`
+([`docs/source-layout-plan.md`](docs/source-layout-plan.md) has the steps that move it out); do not add more.
+
 ## Android vs C reimplementation boundary (Default Behavior)
 
 Android **runs the same C game code** as the desktop SDL3 port (the shared
-`carpocalypse2` library built from `src/carma2/`). It is not a separate game
+`carpocalypse2` library built from `src/`). It is not a separate game
 fork. What must stay out of the C reimplementation tree is
 **Android-specific custom code**:
 
-1. **Shared C** (`src/carma2/common/`, matching/`CARPOCALYPSE2_MATCHING`
+1. **Shared C** (`src/original/game/`, matching/`CARPOCALYPSE2_MATCHING`
    ports, physics/collision/damage, reccmp): portable game logic only. Do
    not park Android-only UI, packaging, touch overlays, or store/path hacks
    there. Do not “fix” Android packaging by re-porting core C unless a
@@ -16,9 +28,9 @@ fork. What must stay out of the C reimplementation tree is
    (especially `packaging/android/`, `bundle-android.sh`,
    `prepare-android-assets.sh`), Android CI jobs/actions,
    `AndroidManifest.xml`, optional `packaging/android/java/`, and platform
-   glue under `src/carma2/platform/sdl3/` (input overlays, first-run
+   glue under `src/port/sdl3/` (input overlays, first-run
    synthesised DATA extract in `sdl3_android_data.c`, data path wiring).
-   Prefer overlays and bundler scripts over editing `common/`.
+   Prefer overlays and bundler scripts over editing `src/original/`.
 3. Store / Play Console / **retail**-in-APK legality stay out of the
    sideload path; synthesised `scripts/testdata` in APK assets is allowed.
    See `packaging/android/README.md` and `packaging/android/aab-sketch.md`.
@@ -40,7 +52,7 @@ The goal is to keep the reimplemented C game core as close as possible to **bina
 Whenever you fix a bug, port a function, or modify game logic, you MUST add or update unit tests to serve as regression tests:
 
 1. **Write a failing test first (when fixing a bug)** or add targeted behavioural/differential tests covering the fixed behaviour and its edge cases.
-2. **Place tests in the matching subsystem suite** under `src/carma2/tests/` (one `<name>_tests.c` → `c2_<name>_tests` per subsystem; `src/carma2/tests/README.md` has the details):
+2. **Place tests in the matching subsystem suite** under `tests/` (one `<name>_tests.c` → `c2_<name>_tests` per subsystem; `tests/README.md` has the details):
    - `physics_tests.c`: PHIL rigid-body simulation, forces, gravity, friction, and differential tests for `physics.c`.
    - `collision_tests.c`: raycasts, AABB/sphere/polyhedron/face intersections, bounds, and hull helpers (`finteray.c`, `raycast.c`, `hull.c`, `physics_collision.c`).
    - `damage_tests.c`: car crush, dent, detach, flap, and bend differential and portable tests (`crush.c`, `crush1.c`, `flap.c`).
@@ -61,7 +73,7 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `brender_v1db_tests.c`: BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`).
    - `layout_tests.c`: cross-module struct layout and callback-signature (ABI) checks; a check that belongs to one subsystem goes in that subsystem's suite.
    - `loading_tests.c`: pack files and VFS streams, text-line readers, file encoding, save records, and gzip skipping (`packfile.c`, `loading.c`, `loading1.c`, `loadsave.c`, `loadtif_zlib.c`, `drfile.c`, `options.c`).
-   Write tests with the shared `test_harness.h` (`C2_TEST`, `Expect*`, `C2_RUN_TESTS`). A new subsystem gets its own suite: one `c2_add_test_suite(<name>)` line in `src/carma2/platform/CMakeLists.txt`.
+   Write tests with the shared `test_harness.h` (`C2_TEST`, `Expect*`, `C2_RUN_TESTS`). A new subsystem gets its own suite: one `c2_add_test_suite(<name>)` line in `tests/CMakeLists.txt`.
 3. **Keep tests self-contained and portable**: tests must run via `ctest` without game data, a window, or a renderer, and compile cleanly on both 32-bit and 64-bit targets (guard x86-only inline asm differential tests with `#if defined(_M_IX86)`).
 4. **Verify before finishing**: build the `c2_all_tests` target and run `ctest --test-dir <build-dir> --output-on-failure` after your final edit.
 

@@ -31,14 +31,14 @@ than growing the pure-Python `scripts/testdata/` generators.
 | `memlib.py` | runtime-debugging | read live process memory, ASLR-aware |
 | `c2_trace.h` | gameplay-diagnostics | drop-in file tracing with categories, timestamps and caller addresses |
 | `resolve_trace.py` | gameplay-diagnostics | caller addresses in `c2_trace.log` → function names |
-| `src/carma2/tests/physics_tests.c` | gameplay-diagnostics | offline physics behaviour tests and C-vs-asm differential tests (`c2_physics_tests.exe`) |
-| `src/carma2/tests/damage_tests.c` | gameplay-diagnostics | car-damage C ports vs the original asm on the same inputs (`c2_damage_tests.exe`) |
-| `src/carma2/tests/collision_tests.c` | port-verification | collision and hull unit tests, plus C-vs-asm benches `asm_collision_leaves` and `asm_hull` (`c2_collision_tests.exe`) |
-| `src/carma2/tests/math_util_tests.c` | port-verification | trig, string, path and utility unit tests, plus the C-vs-asm trig bench `asm_*` (`c2_math_util_tests.exe`) |
-| `src/carma2/tests/car_tests.c` | — | car damage units, suspension, bounds, and APO unit tests (`c2_car_tests.exe`) |
-| `src/carma2/tests/smash_tests.c` | — | smashing, glass, repair-animation and collectible unit tests (`c2_smash_tests.exe`); every suite is listed in `src/carma2/tests/README.md` |
+| `tests/physics_tests.c` | gameplay-diagnostics | offline physics behaviour tests and C-vs-asm differential tests (`c2_physics_tests.exe`) |
+| `tests/damage_tests.c` | gameplay-diagnostics | car-damage C ports vs the original asm on the same inputs (`c2_damage_tests.exe`) |
+| `tests/collision_tests.c` | port-verification | collision and hull unit tests, plus C-vs-asm benches `asm_collision_leaves` and `asm_hull` (`c2_collision_tests.exe`) |
+| `tests/math_util_tests.c` | port-verification | trig, string, path and utility unit tests, plus the C-vs-asm trig bench `asm_*` (`c2_math_util_tests.exe`) |
+| `tests/car_tests.c` | — | car damage units, suspension, bounds, and APO unit tests (`c2_car_tests.exe`) |
+| `tests/smash_tests.c` | — | smashing, glass, repair-animation and collectible unit tests (`c2_smash_tests.exe`); every suite is listed in `tests/README.md` |
 | `asm_extract.py` | port-verification | original asm of functions into a compilable harness (closure, bridges, jump tables; `--exe` resolves original data addresses) |
-| `src/carma2/tests/regen_asm_*.sh` | port-verification | rebuild each bench's `asm_*.c` from the source (trig, collision, hull, physics leaves, damage) |
+| `tests/regen_asm_*.sh` | port-verification | rebuild each bench's `asm_*.c` from the source (trig, collision, hull, physics leaves, damage) |
 | `naked_status.py` | port-verification | naked functions per file and which C bodies a C-vs-asm bench covers; leaves first |
 | `check_constants.py` | port-verification | every `// GLOBAL` float/double constant vs the bytes in the original exe |
 | `capstone_disasm.py` | capstone-lift | one function of `CARMA2_HW.EXE` as asm, with calls, stack args and jump tables named (`pip install capstone pefile`) |

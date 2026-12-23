@@ -8,7 +8,7 @@ The matching build uses `__fastcall` and fake `__thiscall`. In native builds `C2
 
 - Seen with `PointOutOfSight(ptr, 0, dist)` called through a 2-argument cast. The result was random visibility, and in one case a loop that never ended.
 - Fix: call it directly with `CARPOCALYPSE2_THISCALL_EDX` / an explicit `0`, never through a cast.
-- Find them: `grep -n "((.*(\*)(" src/carma2/common/*.c`, then check each target's real prototype.
+- Find them: `grep -n "((.*(\*)(" src/original/game/*.c`, then check each target's real prototype.
 
 ## 2. An unsigned field holding "-1", and 1-based or inclusive loops
 
@@ -47,7 +47,7 @@ The original trusted slots that a port can now leave empty, such as the PHIL slo
 Ghidra-style ports declare `float local_114; float local_110; float local_10c;` and then pass `&local_114` to a callee that reads three floats. That only worked because the original compiler kept them adjacent on the stack. MSVC `/O2` places them anywhere, so the callee reads unrelated values.
 
 - Seen in `FUN_00424270` (face edge vs body): the face-edge direction came out as `(-100, 0, -50)` with a garbage z. That gave a sideways contact normal on flat ground, and cars were launched off bumps.
-- Find them: `python scripts/scalar_triples.py src/carma2/common/*.c`, then review each hit. Single `&t` outputs are fine, and so are locals kept in a `local_storage` struct.
+- Find them: `python scripts/scalar_triples.py src/original/game/*.c`, then review each hit. Single `&t` outputs are fine, and so are locals kept in a `local_storage` struct.
 - Fix: one `float v114[3]` per triple, with each use rewritten to `v114[i]`.
 
 ## 11. A comparison whose sign was flipped along with the variable

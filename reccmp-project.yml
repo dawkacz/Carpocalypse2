@@ -2,11 +2,6 @@ targets:
   CARMA2_HW:
     filename: CARMA2_HW.EXE
     source_root:
-      - src/brender
-      - src/carma2/hooks
-      - src/carma2/common
-      - src/carma2/platform
-      - src/carma2/s3
       - src/original
       - external/dummyqt
     data-sources:
@@ -19,6 +14,6 @@ targets:
       icon: reccmp/icons/carma2.png
   D3D:
     filename: d3d.bdd
-    source_root: src/brender/drivers/d3d
+    source_root: src/original/brender/drivers/d3d
     hash:
       sha256: 5722433d8b66f9b613a399618e48ff27256eb396cce8b9fa2a3032b91c32b55c

@@ -1,6 +1,6 @@
 """Find decompiler-port locals that are separate scalars but used as one vector/array.
 
-    python scalar_triples.py src/carma2/common/*.c
+    python scalar_triples.py src/original/game/*.c
 
 Ghidra-style ports often declare `float local_114; float local_110; float local_10c;` and then
 pass `&local_114` (or `(br_vector3*)&local_114`) to a function that reads three floats. That only

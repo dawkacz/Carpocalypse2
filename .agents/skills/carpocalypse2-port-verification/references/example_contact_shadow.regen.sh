@@ -1,6 +1,6 @@
 #!/bin/sh
 # TEMP DEBUG: regenerates contact_asm_shadow.c (the original asm used by contact_shadow.c).
-# Run from src/carma2/common. Delete together with contact_shadow.c / contact_asm_shadow.c.
+# Run from src/original/game. Delete together with contact_shadow.c / contact_asm_shadow.c.
 set -e
 python ../../../.agents/skills/carpocalypse2-port-verification/scripts/asm_extract.py \
     finteray.c,raycast.c,physics.c FUN_00425ca0 FUN_004228b0 FUN_00424270 --closure \

@@ -1,7 +1,7 @@
 """Pull the original asm of ported functions out of a source file into a compilable .c file.
 
-    python asm_extract.py src\\carma2\\common\\physics.c FUN_004c3b60 FUN_004c4850 -o asm_solver.c
-    python asm_extract.py src\\carma2\\common\\network.c ReceivedMessage --mode listing -o rm_listing.c
+    python asm_extract.py src\\original\\game\\physics.c FUN_004c3b60 FUN_004c4850 -o asm_solver.c
+    python asm_extract.py src\\original\\game\\network.c ReceivedMessage --mode listing -o rm_listing.c
 
 Each function's `#else __asm { ... }` block (the CARPOCALYPSE2_MATCHING version, i.e. the
 original game's code) becomes `__declspec(naked) void ASM_<name>(void)`. Calls between the
@@ -288,7 +288,7 @@ def original_memory(exe, va):
 
 MATCH_SYM = re.compile(r"\bgMatch([A-Za-z]*)_([0-9a-fA-F]{8})\b")
 DEFAULT_GLOBALS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..",
-                               "src", "carma2", "common", "matching_globals.c")
+                               "src", "original", "game", "matching_globals.c")
 MATCH_WIDTH = {"Float": 4, "Double": 8}  # bytes the asm reads through a gMatch<Kind>_ symbol (else 1)
 RAW_MEM = re.compile(r"(\[[^\]]*?)(?<![\w$])0x([0-9a-fA-F]{6,8})(?=\s*\])")
 
@@ -518,13 +518,13 @@ def main():
                          "zero-filled bytes where its own harvest had no data contradicts the others)")
     ap.add_argument("--orig-globals", metavar="FILE", default=DEFAULT_GLOBALS,
                     help="with --orig-from-benches: also take the original bytes of the gMatch* symbols from "
-                         "this file (default: src/carma2/common/matching_globals.c)")
+                         "this file (default: src/original/game/matching_globals.c)")
     ap.add_argument("--exe", metavar="PATH",
                     help="original CARMA2_HW.EXE: resolve original absolute data addresses (raw numbers, "
                          "_emit-encoded operands, matching-only gMatch*_ADDR symbols) to copies of its bytes")
     ap.add_argument("--orig-from-benches", metavar="GLOB", action="append",
                     help="no exe at hand: take original bytes from the ORIG_ windows already embedded in "
-                         "committed benches (e.g. '../tests/asm_*.c'); addresses outside them are listed "
+                         "committed benches (e.g. '../../../tests/asm_*.c'); addresses outside them are listed "
                          "and left raw. Prefer --exe whenever the exe is available")
     ap.add_argument("--entry", action="append", default=[], metavar="NAME=N[:cdecl|:callee]",
                     help="generate cdecl `int CALL_ASM_NAME(a1, a2, s1..sN)` that calls ASM_NAME with "

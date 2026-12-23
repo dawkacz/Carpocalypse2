@@ -1,6 +1,6 @@
 # Carmageddon II cheat table
 
-`gKev_keys` in `src/carma2/common/controls.c` is `code`, `code2`, function, argument. The source copies `code` into `code2`. The pairs below are the ones `KevKeyService` actually produces. Replace only `code2`.
+`gKev_keys` in `src/original/game/controls.c` is `code`, `code2`, function, argument. The source copies `code` into `code2`. The pairs below are the ones `KevKeyService` actually produces. Replace only `code2`.
 
 Rows marked recovered are strings found by search that hash to the retail pair. The game never stores the spelling, so they activate the cheat. They are not confirmed as the original words.
 
