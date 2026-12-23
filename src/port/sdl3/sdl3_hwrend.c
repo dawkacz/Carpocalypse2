@@ -20,6 +20,8 @@
 #include "sdl3.h"
 #include "sdl3_android_display.h"
 
+#include "c2_fn.h"
+
 #include <SDL3/SDL.h>
 
 #include <brender/brender.h>
@@ -43,8 +45,6 @@ extern int gRenderer_casts_sun_shadows; /* game/graphics.c */
 extern float gRenderer_draw_distance;   /* game/graphics.c */
 extern int gRenderer_eye_adapt;         /* game/graphics.c */
 extern float gRenderer_eye_cover;       /* game/graphics.c */
-extern int gRenderer_fire_lights; /* game/explosions.c */
-extern int gRenderer_car_lights;  /* game/explosions.c */
 
 /* Read by glrend: wireframe debug view and texture anisotropy (0 = off). */
 int g_wireframe_mode = 0;
@@ -485,20 +485,8 @@ static br_error open_sdl3gpu_screen(br_pixelmap** screen) {
         SDL3GPUREND_SetEyeAdaptation(eye);
         SDL_Log("sdl3gpurend: eye adaptation %s (C2_EYE_ADAPT)", eye ? "on" : "off");
     }
-    {
-        /* Explosions and burning cars light their surroundings, on by default; C2_FIRE_LIGHT=0 is the
-         * original look (fires glow but light nothing). */
-        int fire = C2AndroidWidescreenEnabled(SDL_getenv("C2_FIRE_LIGHT"), 1);
-        gRenderer_fire_lights = fire;
-        SDL_Log("sdl3gpurend: fire lighting %s (C2_FIRE_LIGHT)", fire ? "on" : "off");
-    }
-    {
-        /* Headlights and brake lights light the road and other cars, on by default; C2_CAR_LIGHTS=0 is
-         * the original look (cars cast no light). */
-        int car_lights = C2AndroidWidescreenEnabled(SDL_getenv("C2_CAR_LIGHTS"), 1);
-        gRenderer_car_lights = car_lights;
-        SDL_Log("sdl3gpurend: car lights %s (C2_CAR_LIGHTS)", car_lights ? "on" : "off");
-    }
+    /* Mods that need this renderer read their settings. */
+    C2_SEAM(GpuRendererOpens);
     {
         /* Colour-key-aware mip chains, on by default; C2_MIPMAPS=0 keeps the original single level. */
         int mips = C2AndroidWidescreenEnabled(SDL_getenv("C2_MIPMAPS"), 1);

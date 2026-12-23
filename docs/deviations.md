@@ -17,6 +17,8 @@ fields:
 
 - [Developer tools](../src/mods/devtools/MOD.md): the test-drive autopilot, around `PollCarControls` (0x00443e80),
   and the F12 collision overlay, in `DoARenderPass` (0x004e5680) and around `DoCollisions` (0x004ba6b0).
+- [Fire and car lights](../src/mods/lights/MOD.md): around `MungeExplosions` (0x004eaaf0) and in `Explode`
+  (0x004ead00).
 
 ## Entries
 
@@ -68,27 +70,6 @@ fields:
 - **What differs:** the game's white sun plus each material's ambient saturate most lit faces to flat full brightness. On the main view, everything but the directional (sun) light is scaled to 0.85 and the sun to 1.35, and a sunlit face may lift its texture up to 1.2x, so faces turned from the sun read darker and sunlit ones brighter. The final colour then gets a contrast curve around mid grey (each side raised to the power 1.15, so dark walls keep their detail instead of crushing to black). Mirrors, 2D screens and the HUD are drawn as before.
 - **Why:** requested for the port: the original looks flat under modern displays; the frame stays as bright overall (measured on City race 1: average 83 before, 89 after).
 - **Pinned by:** seen in game (shader constants; no unit test reaches the shaders).
-
-### Fire lighting (explosions and burning cars)
-
-- **Where:** port-only game code plus the SDL3 GPU renderer. `UpdateFireLights` / `SelectFireLights` and `gRenderer_fire_lights` in `src/original/game/explosions.c`, called after `MungeExplosions` (0x004eaaf0) in the race loop (`mainloop.c`, outside the matching build); `fireGlow()` and `fire_glow` in `brender.frag.glsl`, set in `StoredSDL3GPURENDRenderGroup` (`modelrender.c`); switched in `open_sdl3gpu_screen` (`sdl3_hwrend.c`). The original creates no lights for fires: explosions and flames are unlit sprites.
-- **What differs:** by default (`C2_FIRE_LIGHT=0` turns it off) a pool of 6 BRender point lights is moved each frame onto the visible explosions and burning-car flames nearest the camera: warm orange, explosions at full brightness for the first third of their animation, then fading, reaching 10 world units; flames flickering slightly and reaching 5. The powerup pickup burst (the explosion animation the track file stores on `gPowerup_pickup_smashable`) lights cold blue-white instead (about 9000 K), reaching 6, as a short pulse (60% at the bang, falling with the fourth power of the remaining animation, so nearly gone by its middle): `Explode` records each slot's light kind (`ExplosionLightKind`) in its spare byte `field_0xb`, pinned by `test_explosion_light_kind`. On the SDL3 GPU renderer every non-blended main-view surface, lit or unlit, takes these lights per pixel (`fireGlow()`, gain 1.5, squared falloff; kept low so a light never makes the daylit world around it look dim), after the sun shadow and AO darkening so a fire lights its own shaded corner; the vertex shader skips point and spot lights on those surfaces so they are not counted twice. Per-pixel matters because most tracks are drawn lit, and their triangles are far larger than a light's reach, so per-vertex lighting barely showed. Other renderers light lit materials through the normal BRender lighting. Unused pool lights are taken out of the world, so they never light anything. With sun shadows on, the fire light that reaches furthest past its distance from the camera (point lights reaching at least 2 units, so not brake lights) also casts shadows: the solid draws are drawn a third time, into six 90-degree perspective faces around it (the bottom half of the shadow texture, `C2FireFaceMatrix` in `commonrend/shadowmath.h`), and `fireGlow()` dims that light where a face shows something nearer to it. Casters within 0.35 units of the light are clipped, so the burning car around its own flames does not black everything out. Surfaces lit per vertex (cars) still take the fire unshadowed. Pinned by `test_sdl3gpu_fire_face_matrix`.
-- **Why:** a presentation upgrade requested for the port. It changes no game state or logic: the lights live under `gNon_track_actor` and only affect shading.
-- **Pinned by:** `select_fire_lights_nearest_first` in `world_fx_tests.c` (pool goes to the nearest live fires).
-
-### Car headlights and brake lights
-
-- **Where:** port-only game code plus the shared BRender shaders. `UpdateCarLights`, `IsCarLightMaterialName`, `CarLightSpotsFromPoints`, `CarHeadlightFrame` and `gRenderer_car_lights` in `src/original/game/explosions.c`, called after `UpdateFireLights` in the race loop (`mainloop.c`, outside the matching build); switched in `open_sdl3gpu_screen` (`sdl3_hwrend.c`). Spot lights in `brender.vert.glsl` (`spotCone`, `lightingColourSpot*`, stubs before) and `fireGlow()` in `brender.frag.glsl`; `ProcessSceneLights` (`commonrend/cache.c`) now passes the spot cone as the cosines `BrSetupLights` already supplies. The original creates no car lights.
-- **What differs:** by default (`C2_CAR_LIGHTS=0` turns it off) the 3 intact cars nearest the camera get lights on their own lamp polygons. These are the faces of every part of the car whose material name holds `lit`, `light`, `tail` or `brake` (EALITR, 37backlit, SKFLITL, clights, wbhlite, BGBRAKE, Jktailt...), clustered at the very front and rear. The front lamps carry one faint warm-white spot, aimed 8 degrees down with a 14 to 28 degree cone and a reach of six car lengths. It is kept faint because every track is daylit (all share the same `GLOBAL LIGHTING` data). While the car's `brake_force` is above zero, the rear lamps carry a red point light reaching 0.8 of a car length. Several cars, the Eagle among them, have their lamps painted into the body texture. Without front lamp polygons a car gets no headlight, since some cars really have none. Without rear lamp polygons the brake light sits at the middle of the body's rear face, 45% up, since almost every car has tail lights. At most 6 lights, which leaves room in BRender's 16 with the 6 fire lights and the track's own.
-- **Why:** a presentation upgrade requested for the port. It changes no game state or logic: the lights live under `gNon_track_actor` and only affect shading.
-- **Pinned by:** `car_light_placement` in `world_fx_tests.c` (lamp names, front/rear clustering, cars without lamps, beam direction).
-
-### Pedestrian blood clouds cast no fire light
-
-- **Where:** `Explode` (0x004ead00, `explosions.c`, port body outside the matching build) and `UpdateFireLights`.
-- **What differs:** `Explode` writes 1 (`C2_EXPLOSION_LIGHT_NONE`) into the spare byte `field_0xb` of an explosion slot spawned from a pedestrian blood-cloud animation (`IsBloodExplosion`), 2 for the powerup pickup burst (cold light) and 0 otherwise; the fire lighting skips slots marked 1. The byte travels with the slot into the action-replay pipe.
-- **Why:** pedestrian deaths use `Explode` like real explosions, so each kill flashed like a bang.
-- **Pinned by:** `blood_explosions_cast_no_light` in `world_fx_tests.c`.
 
 ### Doubled draw distance
 
