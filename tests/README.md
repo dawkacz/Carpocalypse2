@@ -53,8 +53,10 @@ Each mod in `src/mods` has its own suite in `tests/mods`, built only when the mo
 | Suite | Covers |
 | --- | --- |
 | `mods/devtools` | the test-drive autopilot (`testdrive.c`): steering helpers, and how it wraps `PollCarControls`; the F12 collision overlay (`collision_debug.c`): what it draws, and how it wraps `DoCollisions` |
+| `mods/draw_distance` | the draw distance (`draw_distance.c`): what `C2_DRAW_DISTANCE` stands for, its switches, and what the GPU renderer is told |
 | `mods/eye_adaptation` | eye adaptation (`eye_adaptation.c`): how much roof is over the camera, its switches, how it attaches to `MungeExplosions` and what the GPU renderer is told (`attach.c`) |
 | `mods/lights` | the fire and car lights (`lights.c`): which fires and cars get one and where, how they attach to `MungeExplosions` and `Explode`, and the switches, `C2_CLASSIC` included (`mods.c`) |
+| `mods/widescreen` | which race views get wider and reach further (`attach.c`), how the sky and the screen-wide tints follow, and the switches (`widescreen.c`); a stand-in renderer records the scenes that the original drawing functions start |
 
 `layout` is only for checks that span modules. A layout check that belongs to one subsystem (for example
 the `tCar_spec` pointer fields) goes in that subsystem's suite.

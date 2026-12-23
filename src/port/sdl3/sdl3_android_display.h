@@ -379,41 +379,6 @@ static inline int C2ParseMSAA(const char* c2_msaa_env, int default_samples) {
  * original look). "1" (or any value below 512) is the default size; larger values pick the largest
  * power of two not above the request, capped at 8192.
  */
-/*
- * Parses C2_DRAW_DISTANCE: how many times the game's own draw distance the forward view and mirror reach.
- * Unset or empty gives C2_DRAW_DISTANCE_DEFAULT; a plain decimal such as "1.5" is clamped to [1, 4]; "0",
- * "1" or anything that is not a plain number gives 1 (the original distance).
- */
-#define C2_DRAW_DISTANCE_DEFAULT 2.f
-static inline float C2ParseDrawDistance(const char* c2_draw_distance_env) {
-    const char* p = c2_draw_distance_env;
-    float value = 0.f;
-    float frac = 0.1f;
-    int digits = 0;
-
-    if (p == 0 || *p == '\0') {
-        return C2_DRAW_DISTANCE_DEFAULT;
-    }
-    while (*p >= '0' && *p <= '9') {
-        value = value * 10.f + (float)(*p - '0');
-        p++;
-        digits++;
-    }
-    if (*p == '.') {
-        p++;
-        while (*p >= '0' && *p <= '9') {
-            value += frac * (float)(*p - '0');
-            frac *= 0.1f;
-            p++;
-            digits++;
-        }
-    }
-    if (digits == 0 || *p != '\0' || value < 1.f) {
-        return 1.f;
-    }
-    return value > 4.f ? 4.f : value;
-}
-
 #define C2_SHADOWS_DEFAULT_SIZE 2048
 static inline int C2ParseShadowMapSize(const char* c2_shadows_env) {
     int value;

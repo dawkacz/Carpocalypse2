@@ -2,6 +2,7 @@
 
 extern br_scalar gCamera_yon;
 
+#include "c2_fn.h"
 #include "displays.h"
 #include "errors.h"
 #include "globvars.h"
@@ -671,7 +672,7 @@ void C2_HOOK_FASTCALL ChangeDepthEffect(void) {
 #include "asm/game/depth/00445cb0_DepthEffectSky.c"
 #else
 // FUNCTION: CARMA2_C 0x00445cb0
-void C2_HOOK_FASTCALL DepthEffectSky(br_pixelmap* pRender_buffer, br_pixelmap* pDepth_buffer, br_actor* pCamera, br_matrix34* pCamera_to_world) {
+void C2_HOOK_FASTCALL C2_FN(DepthEffectSky)(br_pixelmap* pRender_buffer, br_pixelmap* pDepth_buffer, br_actor* pCamera, br_matrix34* pCamera_to_world) {
     br_angle yaw;
     br_actor* actor;
 
@@ -683,18 +684,6 @@ void C2_HOOK_FASTCALL DepthEffectSky(br_pixelmap* pRender_buffer, br_pixelmap* p
             actor = gRearview_sky_actor;
         } else {
             actor = gForward_sky_actor;
-#ifndef CARPOCALYPSE2_MATCHING
-            {
-                /* port: widescreen widens the camera aspect for the forward pass only (graphics.c), so the
-                 * curtain built at start-up for 4:3 must be rebuilt when the aspect changes too, or its
-                 * ends show as black wedges at the sides of a 16:9 view. */
-                static br_scalar old_aspect;
-                if (old_aspect != ACTOR_CAMERA(gCamera)->aspect) {
-                    old_aspect = ACTOR_CAMERA(gCamera)->aspect;
-                    gOld_fov = -1;
-                }
-            }
-#endif
             if (gOld_fov != ACTOR_CAMERA(gCamera)->field_of_view || gOld_yon != ACTOR_CAMERA(gCamera)->yon_z) {
                 gOld_fov = ACTOR_CAMERA(gCamera)->field_of_view;
                 gOld_yon = ACTOR_CAMERA(gCamera)->yon_z;

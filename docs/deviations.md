@@ -20,15 +20,11 @@ fields:
 - [Fire and car lights](../src/mods/lights/MOD.md): around `MungeExplosions` (0x004eaaf0) and in `Explode`
   (0x004ead00).
 - [Eye adaptation](../src/mods/eye_adaptation/MOD.md): around `MungeExplosions` (0x004eaaf0).
+- [Widescreen](../src/mods/widescreen/MOD.md): around `DoARenderPass` (0x004e5680), `RenderTintedPolys` (0x004d8290) and
+  `DepthEffectSky` (0x00445cb0).
+- [Draw distance](../src/mods/draw_distance/MOD.md): around `DoARenderPass` (0x004e5680).
 
 ## Entries
-
-### Widescreen race view (Hor+)
-
-- **Where:** `DoACompleteRenderPass` (0x004e54f0) forward render pass in `src/original/game/graphics.c` (port-only `#ifndef CARPOCALYPSE2_MATCHING` block) and `tintedpoly.c`'s wide polys, driven by `PDSetWidescreenWorld` in `src/port/sdl3/sdl3_hwrend.c`.
-- **What differs:** the original always renders a 4:3 view. With a hardware renderer and an output wider than 4:3, the port multiplies the camera aspect by the extra width, keeping the vertical field of view and showing more at the sides. The 2D layer (HUD, menus, mirror, cockpit window) stays in the centred 4:3 rect. It is on by default on every platform; `C2_WIDESCREEN=0` restores the original pillarboxed 4:3 view. Alt+Enter toggles borderless fullscreen.
-- **Why:** a platform presentation choice: the game fills any window or fullscreen aspect without stretching.
-- **Pinned by:** `touch_widescreen_hitbox_mapping` and the `C2AndroidWidescreenEnabled` checks in `controls_tests.c`, plus the widescreen tinted-poly classification in `hud_tests.c`.
 
 ### SDL3 GPU texture mipmaps, anisotropic filtering and MSAA
 
@@ -64,20 +60,6 @@ fields:
 - **What differs:** the game's white sun plus each material's ambient saturate most lit faces to flat full brightness. On the main view, everything but the directional (sun) light is scaled to 0.85 and the sun to 1.35, and a sunlit face may lift its texture up to 1.2x, so faces turned from the sun read darker and sunlit ones brighter. The final colour then gets a contrast curve around mid grey (each side raised to the power 1.15, so dark walls keep their detail instead of crushing to black). Mirrors, 2D screens and the HUD are drawn as before.
 - **Why:** requested for the port: the original looks flat under modern displays; the frame stays as bright overall (measured on City race 1: average 83 before, 89 after).
 - **Pinned by:** seen in game (shader constants; no unit test reaches the shaders).
-
-### Doubled draw distance
-
-- **Where:** the forward-view and mirror calls of `DoARenderPass` (0x004e5680) in the render-scene code of `graphics.c` (port-only branch outside the matching build), `gRenderer_draw_distance`; `SDL3GPUREND_SetDrawDistance` / `SDL3GPUREND_ShadowRange` (`src/port/render/sdl3gpurend/video.c`); `C2ParseDrawDistance` (`sdl3_android_display.h`), switched in `open_sdl3gpu_screen` (`sdl3_hwrend.c`).
-- **What differs:** by default (`C2_DRAW_DISTANCE=1` is the original; up to 4) the full-width forward view and the mirror are drawn with the camera's far plane at twice the game's own (`DoARenderPass`'s yon factor, 1 in the original). Track columns (`RenderTrack`) and models reach twice as far, so buildings no longer drop out at the edge of the view. Fog keeps the game's distances: `DepthCueingShiftToDistance` reads `gCamera_yon`, which is unchanged. The near sun-shadow box is sized from the original far plane so shadows stay as sharp; the far cascade stretches to the new far plane. A narrower cockpit window and render-to-texture passes keep the original distance.
-- **Why:** a presentation upgrade requested for the port; on modern GPUs the original's short distance only shows as buildings popping out of the sky. It changes no game state or logic.
-- **Pinned by:** the `C2_DRAW_DISTANCE` parse checks in `controls_tests.c`; the view itself is seen in game.
-
-### Sky curtain rebuilt for the widescreen aspect
-
-- **Where:** `DepthEffectSky` (0x00445cb0, `depth.c`), port-only block outside the matching build.
-- **What differs:** the forward sky curtain is rebuilt (`MungeSkyModel`) when the camera aspect changes, as well as on the original's field-of-view and yon changes.
-- **Why:** the port's widescreen view (`C2_WIDESCREEN`, `graphics.c`) widens the camera aspect for the forward pass only. The curtain built at start-up for 4:3 then ended short of the 16:9 edges, leaving black wedges at the sides of the sky. The original never changes the aspect mid-race, so this only fires for the port's widening.
-- **Pinned by:** not unit-tested (needs a camera and the sky model); seen in game at 16:9.
 
 ### Action Replay movies without QuickTime
 
