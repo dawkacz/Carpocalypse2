@@ -46,7 +46,8 @@ jobs:
           # What is deliberately NOT here any more:
           #  - MSVC5 matching build: an exact duplicate of the reccmp-report
           #    workflow, which owns reccmp and the report. That workflow is
-          #    where the matching build lives (re-enable it there rather than
+          #    where the matching build lives, also as the pull request check
+          #    "Exact build (Visual C++ 5)" (change it there rather than
           #    adding a second copy back).
           #  - MinGW and MSVC x86 (original Win32 target, werror on): both
           #    tripped warnings-as-errors the tree still emits -- MinGW on

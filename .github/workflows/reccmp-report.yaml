@@ -1,5 +1,9 @@
 name: reccmp-report
 
+# Owns the exact (matching, Visual C++ 5) build. On main and manual dispatch it
+# builds, scores the result with reccmp and commits the report. On pull requests
+# it only builds: a check that the change still compiles with Visual C++ 5. It
+# then needs neither reccmp nor the original EXE, and commits nothing.
 on:
   push:
     branches:
@@ -8,6 +12,9 @@ on:
     # those commits so they do not retrigger a new run.
     paths-ignore:
       - "reccmp-report/**"
+  # No paths filter here: a required check that a filter skips never reports, and
+  # the pull request then waits for it for ever.
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -23,17 +30,23 @@ env:
 
 jobs:
   report:
-    name: Generate and publish reccmp report
+    # Branch protection finds the pull request check by this name.
+    name: ${{ github.event_name == 'pull_request' && 'Exact build (Visual C++ 5)' || 'Generate and publish reccmp report' }}
     runs-on: windows-2025-vs2026
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          # Only the publish step pushes, so a pull request build gets no write token.
+          persist-credentials: ${{ github.event_name != 'pull_request' }}
 
       - name: Fetch MSVC11 (Visual C++ 97 SP3)
         uses: actions/checkout@v6
         with:
           repository: archaic-msvc/msvc500sp3
           path: msvc500
+          persist-credentials: false
 
       - name: Setup MSVC11 (Visual C++ 97 SP3)
         shell: cmd
@@ -47,16 +60,19 @@ jobs:
         uses: ./.github/actions/setup-ninja
 
       - name: Setup Python
+        if: ${{ github.event_name != 'pull_request' }}
         uses: actions/setup-python@main
         with:
           python-version: 3.x
 
       - name: Install reccmp
+        if: ${{ github.event_name != 'pull_request' }}
         shell: sh
         run: |
           python -m pip -q install "reccmp==${RECCMP_VERSION}"
 
       - name: Download original binary
+        if: ${{ github.event_name != 'pull_request' }}
         shell: sh
         run: |
           mkdir originals
@@ -68,12 +84,14 @@ jobs:
           echo "9b896c2cbb170c01b3e9f904ce5e1808db29fe5b51184a5d55a6d19b1799b58d  originals/CARMA2_HW.EXE" | sha256sum -c -
 
       - name: Fetch latest report
+        if: ${{ github.event_name != 'pull_request' }}
         shell: sh
         # The first run has no previous report to diff against.
         run: |
           curl -fsSL -o prev-report.json https://raw.githubusercontent.com/${{ github.repository }}/refs/heads/main/reccmp-report/report.json || echo "No previous report found"
 
       - name: Detect originals
+        if: ${{ github.event_name != 'pull_request' }}
         shell: sh
         run: |
           reccmp-project detect --what original --search-path originals
@@ -85,10 +103,13 @@ jobs:
 
       - name: CMake (build)
         shell: sh
+        # -k 0: compile everything that can be, so that one failing file does not
+        # hide errors in the others.
         run: |
-          cmake --build build
+          cmake --build build -- -k 0
 
       - name: Run reccmp
+        if: ${{ github.event_name != 'pull_request' }}
         working-directory: build
         shell: bash
         run: |
@@ -106,6 +127,7 @@ jobs:
           cat reccmp-output.txt
 
       - name: Publish reccmp report
+        if: ${{ github.event_name != 'pull_request' }}
         shell: bash
         run: |
           mkdir -p reccmp-report
