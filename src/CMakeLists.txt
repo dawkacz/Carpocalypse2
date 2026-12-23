@@ -1,0 +1,220 @@
+# Joins the source layers: original/ is the 1998 game, port/ is what runs it on
+# today's machines. The rule is that original/ never includes from port/; it
+# reaches the platform through original/include/platform.h.
+# See docs/source-layout-plan.md.
+
+add_subdirectory(original/brender)
+if(NOT CARPOCALYPSE2_MATCHING)
+    add_subdirectory(port/render)
+endif()
+
+# After the BRender directories on purpose: BRender has its own switch
+# (BRENDER_FIX_BUGS), and its loader.c behaves differently with this one set.
+if(CARPOCALYPSE2_FIX_BUGS)
+    add_definitions(-DCARPOCALYPSE2_FIX_BUGS)
+endif()
+
+add_subdirectory(original/include)
+add_subdirectory(original/game)
+add_subdirectory(original/s3)
+
+# The platform layer behind platform.h: the original Win32 code or the SDL3 port.
+add_library(c2_platform STATIC
+    original/include/platform.h
+    original/include/carpocalypse2_logging.c
+)
+
+add_library(c2_platform_brender STATIC
+    original/include/platform.h
+)
+
+if(CARPOCALYPSE2_PLATFORM_WIN32)
+    target_sources(c2_platform_brender PRIVATE
+        original/win32/win32_br_platform.c
+    )
+    target_sources(c2_platform PRIVATE
+        original/win32/win32_ssdx.c
+        original/win32/win32_ssdx.h
+        original/win32/win32_sound.c
+        original/win32/win32_sound.h
+        original/win32/win32_dinput.c
+        original/win32/win32_dinput.h
+        original/win32/win32_pdinput.c
+        original/win32/win32_windows.c
+        original/win32/win32_windows.h
+        original/win32/win32.c
+        original/win32/win32.h
+        original/win32/win32net.c
+        original/win32/win32net.h
+        original/win32/winmain.c
+    )
+    target_compile_definitions(c2_platform
+        PUBLIC
+            DIRECTINPUT_VERSION=0x0500
+            DIRECTSOUND_VERSION=0x0500
+    )
+    find_library(DSOUND_LIBRARY NAMES dsound)
+    find_library(WINMM_LIBRARY NAMES winmm)
+    find_library(WS2_32_LIBRARY NAMES wsock32)
+    option(SOUND_ENABLED "Enable sound with DirectSound" ON)
+    target_link_libraries(c2_platform
+        PRIVATE
+            DirectX::dinput
+            DirectX::dxguid
+            winmm
+            wsock32
+            IForce2::IForce2
+    )
+    if(SOUND_ENABLED)
+        target_link_libraries(c2_platform PRIVATE dsound)
+        target_compile_definitions(c2_platform PRIVATE DSOUND_ENABLED)
+    endif()
+elseif(CARPOCALYPSE2_PLATFORM_SDL3)
+    target_sources(c2_platform_brender PRIVATE
+        port/sdl3/sdl3_br_platform.c
+        port/sdl3/sdl3_br_platform.h
+    )
+    target_link_libraries(c2_platform_brender PRIVATE SDL3::SDL3)
+    target_sources(c2_platform PRIVATE
+        port/sdl3/sdl3.c
+        port/sdl3/sdl3.h
+        port/sdl3/sdl3_hwrend.c
+        port/sdl3/sdl3_hwrend.h
+        port/sdl3/sdl3_input.c
+        port/sdl3/sdl3_input.h
+        port/sdl3/sdl3_touch.c
+        port/sdl3/sdl3_touch.h
+        port/sdl3/sdl3_audio.c
+        port/sdl3/sdl3_net.c
+        port/sdl3/sdl3_net.h
+        port/sdl3/sdl3_plib.c
+        port/sdl3/sdl3_rend.c
+        port/sdl3/sdl3_ssdx.c
+        port/sdl3/sdl3_ssdx.h
+    )
+    target_link_libraries(c2_platform PRIVATE SDL3::SDL3)
+    if(NOT CARPOCALYPSE2_MATCHING)
+        # BRender hardware drivers for the retail 3dfx path. sdl3gpurend is the
+        # default; glrend is opt-in with C2_RENDERER=gl. Both share
+        # render/commonrend.
+        target_link_libraries(c2_platform PRIVATE
+            BRender::Drivers::SDL3GPUREND
+            BRender::Drivers::GLRend
+        )
+    endif()
+    if(WIN32)
+        target_link_libraries(c2_platform PRIVATE ws2_32)
+    endif()
+    # sdl3_rend.c uses BRender DDI internals (core headers)
+    target_link_libraries(c2_platform PRIVATE BRender::ddi)
+    if(UNIX)
+        # Case-insensitive file name resolution (see port/sdl3/sdl3_casefix.c).
+        # macOS gets the resolver too: its case-sensitive volumes need it even
+        # though Apple's linker cannot interpose fopen()/open().
+        target_sources(c2_platform PRIVATE port/sdl3/sdl3_casefix.c)
+    endif()
+    # APK first-run DATA extract (Android body; stub elsewhere). Lives in
+    # port/sdl3 glue only — not under matching/reimpl game C trees.
+    # See packaging/prepare-android-assets.sh and packaging/bundle-android.sh.
+    target_sources(c2_platform PRIVATE
+        port/sdl3/sdl3_android_data.c
+        port/sdl3/sdl3_android_data.h
+    )
+else()
+    message(FATAL_ERROR "Unsupported platform")
+endif()
+
+if(CARPOCALYPSE2_PLATFORM_SDL3)
+    find_package(SDL3 REQUIRED CONFIG)
+endif()
+
+if(CARPOCALYPSE2_PLATFORM_WIN32)
+    # controls.c and joystick.c include "win32/win32_dinput.h".
+    target_include_directories(c2_platform
+        PUBLIC
+            "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/original>"
+    )
+endif()
+target_link_libraries(c2_platform
+    PUBLIC
+        BRender::Headers
+        c2_common
+        c2_hooks
+)
+target_link_libraries(c2_platform_brender
+    PUBLIC
+        BRender::Headers
+        c2_hooks
+)
+
+if(ANDROID)
+    # Android has no exec() entry point for this binary: an activity is
+    # launched from Java by SDL's SDLActivity, which dlopens a shared library
+    # and calls the SDL_main that SDL_main.h exports here. An executable would
+    # not link (no main) and could not be loaded even if it did, so the game
+    # is the library in this configuration.
+    #
+    # scripts/packaging/bundle-android.sh renames the result to libmain.so --
+    # SDLActivity.getLibraries() loads {"SDL3", "main"} -- and assembles the
+    # APK from packaging/android/AndroidManifest.xml plus SDL's Java sources.
+    # The output directory matches where CMAKE_RUNTIME_OUTPUT_DIRECTORY puts
+    # the executables (the build root), so the bundler finds
+    # build/libcarpocalypse2.so without searching the tree for it.
+    add_library(carpocalypse2 SHARED
+        $<TARGET_OBJECTS:c2_common>
+        $<TARGET_OBJECTS:c2_platform>
+        port/sdl3/main.c
+    )
+    set_target_properties(carpocalypse2 PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
+    )
+    target_link_libraries(carpocalypse2 PRIVATE SDL3::SDL3)
+else()
+    add_executable(carpocalypse2 WIN32
+        $<TARGET_OBJECTS:c2_common>
+        $<TARGET_OBJECTS:c2_platform>
+    )
+    if(CARPOCALYPSE2_PLATFORM_SDL3)
+        target_sources(carpocalypse2 PRIVATE port/sdl3/main.c)
+        target_link_libraries(carpocalypse2 PRIVATE SDL3::SDL3)
+    endif()
+endif()
+target_link_libraries(carpocalypse2 PRIVATE
+    BRender::BRender
+    c2_common
+    c2_platform
+)
+if(MSVC)
+    target_link_options(carpocalypse2 PRIVATE "-MAP:$<TARGET_FILE_DIR:carpocalypse2>/$<TARGET_FILE_BASE_NAME:carpocalypse2>.map")
+endif()
+
+if(CARPOCALYPSE2_PLATFORM_SDL3 AND UNIX AND NOT APPLE)
+    # Interpose fopen() with a case-insensitive resolver; the game requests its
+    # data files in Windows-style casing (see port/sdl3/sdl3_casefix.c). That file
+    # compiles its __wrap_* half only where CARPOCALYPSE2_CASEFIX_WRAP is set,
+    # since Apple's linker has no --wrap (macOS gets the resolver only).
+    target_compile_definitions(c2_platform PRIVATE CARPOCALYPSE2_CASEFIX_WRAP)
+    target_link_options(carpocalypse2 PRIVATE "-Wl,--wrap=fopen")
+    # The S3 sound layer opens data files with open()/open64() rather than
+    # fopen(), so route those through the same case-insensitive resolver too.
+    target_link_options(carpocalypse2 PRIVATE "-Wl,--wrap=open" "-Wl,--wrap=open64")
+endif()
+if(CARPOCALYPSE2_MATCHING)
+    add_dependencies(carpocalypse2 brender_driver_d3d)
+
+    set(CMAKE_C_FLAGS "/W3 /GX /DWIN32 /D_WINDOWS")
+    set(CMAKE_C_FLAGS_DEBUG "/Gm /Od /D_DEBUG /MLd")
+    set(CMAKE_C_FLAGS_RELEASE "/O0 /DNDEBUG /ML")
+    set(CMAKE_C_FLAGS_RELWITHDEBINFO "/DNDEBUG /ML")
+    set(CMAKE_C_FLAGS_MINSIZEREL "/DNDEBUG /ML")
+
+    # No optimizations for original/win32/win32_sound.c
+    set_property(SOURCE
+        "${CMAKE_CURRENT_SOURCE_DIR}/original/win32/win32_dinput.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/original/win32/win32_pdinput.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/original/win32/win32_ssdx.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/original/win32/win32.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/original/win32/win32net.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/original/win32/winmain.c"
+        APPEND PROPERTY COMPILE_OPTIONS "-O2;-Ob2")
+endif()

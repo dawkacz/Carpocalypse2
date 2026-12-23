@@ -12,14 +12,14 @@ codebase.
 
 | Layer | Where | Rule |
 |-------|-------|------|
-| Shared C game | `src/carma2/common/`, matching / `CARPOCALYPSE2_MATCHING` ports, physics/collision/damage, reccmp | Portable logic only. **No** Android-only custom code here. |
-| Android-specific | `packaging/` (this tree, `bundle-android.sh`, `prepare-android-assets.sh`), Android CI/actions, Manifest/icons, optional `packaging/android/java/`, glue under `src/carma2/platform/sdl3/` (incl. `sdl3_android_data.c`) | Touch overlays, APK/data path wiring, synthesised DATA assets, signing, sideload docs. |
+| Shared C game | `src/original/game/`, matching / `CARPOCALYPSE2_MATCHING` ports, physics/collision/damage, reccmp | Portable logic only. **No** Android-only custom code here. |
+| Android-specific | `packaging/` (this tree, `bundle-android.sh`, `prepare-android-assets.sh`), Android CI/actions, Manifest/icons, optional `packaging/android/java/`, glue under `src/port/sdl3/` (incl. `sdl3_android_data.c`) | Touch overlays, APK/data path wiring, synthesised DATA assets, signing, sideload docs. |
 
 **Also out of this sideload path:** Play Store listing, Play App Signing,
 privacy forms, and shipping **retail** assets inside the APK (BYO-retail
 stays as on desktop). Copyright-free synthesised testdata from
 `scripts/testdata` may be embedded for first-run smoke play. Prefer overlays
-and packaging scripts over editing `common/`.
+and packaging scripts over editing `src/original/`.
 
 ## Per-ABI APKs (not a fat APK)
 
@@ -105,7 +105,7 @@ unreliable on real ES 3.0 contexts).
    (some Android 11+ devices block this path; retail importer is planned).
 6. Relaunch: menus map touch onto the mouse/click path (tap to activate,
    drag for sliders). During a race, on-screen virtual pads (SDL3 glue under
-   `platform/sdl3/`) map steer/accel/brake/handbrake/repair/reset (recover)
+   `src/port/sdl3/`) map steer/accel/brake/handbrake/repair/reset (recover)
    plus camera/pause onto `KEYMAP_*.TXT` slots. With the default SDL3 GPU
    renderer the pads sit at the physical screen edges (steering at the left
    edge, gas/brake/handbrake at the right, pause/repair/reset and camera in the

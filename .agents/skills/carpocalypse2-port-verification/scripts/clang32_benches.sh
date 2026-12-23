@@ -34,7 +34,7 @@ TARGETS=${*:-c2_physics_tests c2_collision_tests c2_math_util_tests}
 mkdir -p "$WORK/src"
 rsync -a --delete --exclude '/build*' --exclude '/.git' "$ROOT/" "$WORK/src/"
 
-python3 - "$WORK/src/src/carma2/tests" <<'EOF'
+python3 - "$WORK/src/tests" <<'EOF'
 import glob, os, re, sys
 for path in glob.glob(os.path.join(sys.argv[1], "asm_*.c")):
     src = open(path, encoding="latin-1").read()

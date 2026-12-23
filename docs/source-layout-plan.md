@@ -1,6 +1,7 @@
 # Source layout plan: original, port, mods, Android
 
-**Status:** proposal. Nothing has been moved yet. Numbers were measured on `main` at `6df0f44`.
+**Status:** steps 0 to 2 are done: the directories exist, but our code is not yet out of the original files.
+Numbers were measured on `main` at `6df0f44`.
 
 ## Goal
 
@@ -17,8 +18,8 @@ added:
 
 | Where | Problem for Visual C++ 5 | Now caught before the exact build by |
 |---|---|---|
-| `src/brender/drivers/softrend/zsrmacro.h` | plain `inline` | the `matching_inline_tests` test |
-| `src/carma2/common/explosions.c` | declaration after a statement | a compile error in the gcc and clang builds |
+| `src/original/brender/drivers/softrend/zsrmacro.h` | plain `inline` | the `matching_inline_tests` test |
+| `src/original/game/explosions.c` | declaration after a statement | a compile error in the gcc and clang builds |
 
 With both fixed, all 347 build steps pass under Visual C++ 5 (run on Linux through Wine) and the EXE links.
 The 22 December report is the baseline: 4,085 functions at 100%, the same ones as on 5 December.
@@ -31,7 +32,7 @@ declarations. They are now hidden from the exact build, and the function is back
 100%, out of 4,864 compared and 5,162 in the game. Functions are also linked in a different order from the
 original. This plan keeps that result; it does not improve it.
 
-**About a third of the functions have two bodies in one file.** In `src/carma2/common`, 278,000 of the
+**About a third of the functions have two bodies in one file.** In `src/original/game`, 278,000 of the
 443,000 lines in `.c` files are x86 assembly copied from the EXE, for functions whose C does not match yet:
 
 ```c
@@ -48,7 +49,7 @@ So `#ifndef CARPOCALYPSE2_MATCHING` marks two different things today: the C reim
 functions, and our mods. That is why the two are hard to tell apart.
 
 It also hides a fidelity gap. For those 1,493 functions reccmp scores the assembly, not the C that players
-run. In `common/`, `naked_status.py` finds a C-vs-assembly bench for 246 of 1,011 of them.
+run. In `game/`, `naked_status.py` finds a C-vs-assembly bench for 246 of 1,011 of them.
 
 **Our code is linked into the exact EXE.** `testdrive.c`, `collision_debug.c` and the car and fire lights
 all compile in the matching build.
@@ -123,6 +124,9 @@ A function has one wrapper. When several mods need the same one (lights and eye 
 
 ## Directory layout
 
+This is the goal. After step 2, `original/`, `port/sdl3/` and `port/render/` exist, and `tests/` is still flat
+because its suites mix the layers. The other directories come with the steps that fill them.
+
 ```
 src/
   original/            the 1998 game, nothing of ours
@@ -130,7 +134,7 @@ src/
     s3/                  from carma2/s3
     brender/             from brender/core, include, softrend, d3d, ddi, dll
     win32/               from carma2/platform/win32
-    include/             from carma2/include and carma2/hooks
+    include/             from carma2/include and carma2/hooks, plus platform.h
     asm/                 one file per function, plus matching_globals.c
     msvc500/             from src/msvc500
   port/                same game, on today's machines
@@ -204,25 +208,26 @@ Each step is its own pull request and must pass its check before the next starts
 |---|---|---|
 | 0 | Fix the exact build (done). Run it on pull requests (done: "Exact build (Visual C++ 5)" in `reccmp-report.yaml`) and make that check required (repository settings). | new reccmp report as the baseline |
 | 1 | Try the assembly switch on one function (done: `GetOilFrictionFactors`). | its reccmp score is unchanged |
-| 2 | Move directories. Inside C files, change only `#include` paths. Update CMake, `reccmp-project.yml`, scripts, skills. | same scores, tests pass |
+| 2 | Move directories (done). Inside C files, only `#include` paths and paths in comments change. Update CMake, `reccmp-project.yml`, scripts, skills. | same scores, tests pass |
 | 3 | Extract the assembly with a script. | same scores, identical port object files |
-| 4 | Add `C2_FN`, `overrides.h` and the profiles. Move out devtools, the movie writer and the mods in the table above. | same scores, classic has no mod symbols |
-| 5 | Move Android code to `android/`. | APK builds, sideload checklist passes |
+| 4 | Add `C2_FN`, `overrides.h` and the profiles. Move out devtools, the movie writer and the mods in the table above, with their tests. | same scores, classic has no mod symbols |
+| 5 | Move Android code to `android/`, with its tests. | APK builds, sideload checklist passes |
 | 6 | Review the remaining mixed spots by hand: 287 in 88 files. | same scores; the lint below passes |
 | 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |
 | 8 | Turn on `exact-c` and the fidelity test. | see below |
 
-**Step 3 has a known problem to solve.** Moving all 1,063 functions of `common/` and `s3/` at once builds with
+**Step 3 has a known problem to solve.** Moving all 1,063 functions of `game/` and `s3/` at once builds with
 Visual C++ 5, and reccmp still finds every function, but 16 others compile differently although their text is
 the same. Thirteen have no original address. Two would lose their 100% score: `HasThisSuffix` and
 `GetAdditionalFileName`. A third, `RenderRecordedSmokeCircles`, is at 96.9% today. The compiler breaks ties
 between registers differently when the file around a function changes. Move the assembly one source file at a
 time, compare the machine code after each, and handle `world2.c`, `world3.c` and `spark.c` separately.
 
-Steps 2 and 3 conflict with every open branch. Merge or rebase pull requests first (#134 is open now).
-Step 3 can be re-run on a branch instead of resolving conflicts by hand. List both commits in
-`.git-blame-ignore-revs`. Merges from Link4Electronics/Carpocalypse2, if you still take them, would need the
-same script run on their side first.
+Step 3 conflicts with every open branch, so merge pull requests first. It can be re-run on a branch instead of
+resolving conflicts by hand. List its commit in `.git-blame-ignore-revs`; step 2 does not need that, because
+`git blame` follows moved files. A branch from before step 2 merges normally: git carries its changes over to
+the moved files. It puts new files into the new directory too, but stops and asks you to confirm. Merges from
+Link4Electronics/Carpocalypse2, if you still take them, would need the same script run on their side first.
 
 Step 3 also has to update the tools that read `__asm` blocks from the C files: `asm_extract.py`,
 `naked_status.py`, `clang32_benches.sh` and the `regen_asm_*.sh` scripts. Until then `naked_status.py` does not
@@ -240,7 +245,7 @@ A lint script in CI fails the build when `src/original/`:
 - mentions SDL, Android or `getenv`;
 - uses an `#if` outside a short allowed list;
 - defines a function with no original address, unless it is marked as a helper inlined by the original
-  (735 functions in `common/` and `s3/` have no address today and need sorting);
+  (735 functions in `game/` and `s3/` have no address today and need sorting);
 - has a `C2_FN` or seam that is missing from `overrides.h`.
 
 Each mod directory has a `MOD.md` with today's `docs/deviations.md` fields: where, what differs, why, and
@@ -280,4 +285,14 @@ Step 1 added these, with Visual C++ 5 under Wine:
 | reccmp's marker lookup, run without the original EXE | all 4,611 line-matched markers find the same function |
 | Same lookup without `src/original` in `reccmp-project.yml` | the moved function is not found, so the entry is needed |
 | Editing an assembly file | recompiles the C file that includes it |
-| All of `common/` and `s3/` moved, on a copy | builds; 16 functions change, see step 3 |
+| All of `game/` and `s3/` moved, on a copy | builds; 16 functions change, see step 3 |
+
+Step 2 moved 840 files:
+
+| Check | Result |
+|---|---|
+| Exact build: machine code before and after | 5,874 of 5,874 functions identical, all at the same address |
+| Exact build: what else changed in the EXE | one string, the path of `loading2.c` (`__FILE__`) |
+| Port (gcc): object files | all 456 have identical code; only source paths and the build time differ |
+| Compiler flags, both builds | identical for all 823 files; the game no longer sees the port's headers |
+| reccmp's marker lookup | all 4,611 line-matched markers find the same function |

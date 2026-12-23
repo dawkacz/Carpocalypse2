@@ -19,7 +19,7 @@
   Each CI APK carries exactly one ABI under lib/<abi>/ (per-ABI artifacts,
   not a fat APK). The activity is SDL's stock org.libsdl.app.SDLActivity. It
   dlopens libmain.so (the bundler renames libcarpocalypse2.so to that) and
-  calls the SDL_main that src/carma2/platform/sdl3/main.c exports. No
+  calls the SDL_main that src/port/sdl3/main.c exports. No
   subclass is needed because nothing has to be overridden
   (SDLActivity.getArguments() already returns no arguments, which is what
   main()'s argument parser expects: it rejects anything it does not know).

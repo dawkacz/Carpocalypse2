@@ -5,7 +5,7 @@
 
 A naked function keeps the original asm for the matching build and a C body for every other build,
 so the C is what the game runs, while reccmp scores only the asm. A function counts as covered when
-an `ASM_<name>` appears in any `src/carma2/tests/asm_*.c`. For one file it lists the uncovered
+an `ASM_<name>` appears in any `tests/asm_*.c`. For one file it lists the uncovered
 functions sorted by how many distinct callees their asm has (leaves first: the cheapest to bench),
 with the asm length and the callees.
 """
@@ -20,7 +20,7 @@ SKIP = {"_ftol", "_CIsqrt", "_CIfmod", "_CIatan2", "_chkstk"}
 
 def covered_names():
     names = set()
-    for path in glob.glob(os.path.join(ROOT, "src", "carma2", "tests", "asm_*.c")):
+    for path in glob.glob(os.path.join(ROOT, "tests", "asm_*.c")):
         names |= set(re.findall(r"ASM_(\w+)", open(path, encoding="latin-1").read()))
     return names
 
@@ -51,11 +51,11 @@ def naked_functions(path):
 
 def main():
     covered = covered_names()
-    files = sorted(glob.glob(os.path.join(ROOT, "src", "carma2", "common", "*.c")))
+    files = sorted(glob.glob(os.path.join(ROOT, "src", "original", "game", "*.c")))
     if len(sys.argv) > 1:
         path = next((f for f in files if os.path.basename(f) == sys.argv[1]), None)
         if path is None:
-            sys.exit("no such file in src/carma2/common: %s" % sys.argv[1])
+            sys.exit("no such file in src/original/game: %s" % sys.argv[1])
         rows = [r for r in naked_functions(path) if r[0] not in covered]
         for name, size, calls in sorted(rows, key=lambda r: (len(r[2]), r[1])):
             print("%-44s asm %5d  calls %s" % (name, size, ", ".join(calls) or "-"))

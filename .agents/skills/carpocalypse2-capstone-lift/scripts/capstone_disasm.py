@@ -49,7 +49,7 @@ def load_names(repo):
                 names[int(entry['address'], 16)] = entry['name']
     else:
         print('warning: reccmp-report/report.json missing; calls stay numeric', file=sys.stderr)
-    src = os.path.join(repo, 'src', 'carma2')
+    src = os.path.join(repo, 'src', 'original')
     if os.path.isdir(src):
         for root, _, files in os.walk(src):
             for filename in files:

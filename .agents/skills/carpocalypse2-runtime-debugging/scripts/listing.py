@@ -1,6 +1,6 @@
 """Map Function+offset (from a crash or a hang sample) to the C source line.
 
-    python listing.py build32 src\\carma2\\common\\world3.c MungeTrackModel 0x2d8 [0x2c0 ...]
+    python listing.py build32 src\\original\\game\\world3.c MungeTrackModel 0x2d8 [0x2c0 ...]
 
 Recompiles that one source file with exactly the flags build32's build.ninja uses, writing an
 MSVC listing (/FAc), then prints the source line and the instructions around each offset.

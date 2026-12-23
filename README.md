@@ -33,8 +33,8 @@ Copy the data from a legally obtained Carmageddon II install in:
 Android **uses the same C game code** as desktop SDL3 (`libcarpocalypse2.so`).
 Android-specific custom code (APK assembly/signing, manifest, touch/data
 glue, first-run DATA extract) stays **outside** the C reimplementation tree
-(`src/carma2/common/` / matching ports) and lives under `packaging/` and
-`src/carma2/platform/sdl3/` instead. Full boundary + smoke notes:
+(`src/original/game/` / matching ports) and lives under `packaging/` and
+`src/port/sdl3/` instead. Full boundary + smoke notes:
 [`packaging/android/README.md`](packaging/android/README.md).
 
 CI publishes **per-ABI APKs** (not a fat APK): prefer `Android-arm64-v8a` on

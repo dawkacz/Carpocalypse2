@@ -28,7 +28,7 @@ You cannot play the game. The user can, so every in-game step is: you build, the
 1 while alt is held". Find the field and its whole path, from every writer to every reader:
 
 ```powershell
-rg -n "field_0x4d4" src/carma2/common
+rg -n "field_0x4d4" src/original/game
 ```
 
 Write the chain down: data file → got/lose functions → storage field → consumer (engine, solver,
@@ -45,7 +45,7 @@ HUD). The bug is at one link.
 
 ### 3. Observe in game, once per link
 
-Copy [assets/c2_trace.h](assets/c2_trace.h) into `src/carma2/common/`, include it where needed, and
+Copy [assets/c2_trace.h](assets/c2_trace.h) into `src/original/game/`, include it where needed, and
 add one line per link of the chain:
 
 ```c
@@ -87,12 +87,12 @@ launches: energy per tick, rows per solve, motion per phase.
 ### 5. Reproduce offline
 
 Turn the scenario into a failing test as soon as you can see it. For physics:
-`src/carma2/tests/physics_tests.c` runs the real simulation on boxes, with no game data, in a second.
+`tests/physics_tests.c` runs the real simulation on boxes, with no game data, in a second.
 See [references/physics-tests.md](references/physics-tests.md) for the helpers, how to write
 behaviour tests and C-vs-asm differential tests, and the pitfalls. For car damage (dents, detaching
-panels, flaps, smashes, damage programs): `src/carma2/tests/damage_tests.c` runs the ported C next to
+panels, flaps, smashes, damage programs): `tests/damage_tests.c` runs the ported C next to
 the original asm, see [references/damage-tests.md](references/damage-tests.md). For other subsystems, add to
-the matching suite listed in `src/carma2/tests/README.md` (one `c2_<subsystem>_tests` per subsystem, all on the
+the matching suite listed in `tests/README.md` (one `c2_<subsystem>_tests` per subsystem, all on the
 shared `test_harness.h`).
 
 ### 6. Find the function that differs from the original

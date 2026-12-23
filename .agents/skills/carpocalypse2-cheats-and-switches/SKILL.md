@@ -17,11 +17,11 @@ The retail game has a developer edit mode. The SDL port still has the code, and 
 
 ## How a typed code is accepted
 
-During a race, `ServiceGameInRace` in `src/carma2/common/main.c` calls `CheckKevKeys`. That reads `KevKeyService` in `src/carma2/common/input.c`.
+During a race, `ServiceGameInRace` in `src/original/game/main.c` calls `CheckKevKeys`. That reads `KevKeyService` in `src/original/game/input.c`.
 
 The player must wait a full second with no keys, type the code with less than a second between keypresses, then wait another second. The game hashes physical keys, so capitals and the on-screen keyboard do not matter. Type the code as one word, with no spaces. `lap my love pump` is the phrase; the keys are `lapmylovepump`.
 
-`CheckKevKeys` (`src/carma2/common/controls.c`) accepts a row of `gKev_keys` only when both hashes match. Hash a candidate with [hash_cheat.py](./scripts/hash_cheat.py). The full table, including the real second hash for every row, is in [cheat-table.md](./references/cheat-table.md).
+`CheckKevKeys` (`src/original/game/controls.c`) accepts a row of `gKev_keys` only when both hashes match. Hash a candidate with [hash_cheat.py](./scripts/hash_cheat.py). The full table, including the real second hash for every row, is in [cheat-table.md](./references/cheat-table.md).
 
 ## Edit mode
 
@@ -65,7 +65,7 @@ Fixing only the table lets Options-mode number keys run, and leaves the player s
 
 ## Switches that work today
 
-`src/carma2/platform/sdl3/main.c` accepts these and exits on anything else. The Win32 `WinMain` also accepts `-D3D` and `-SCALEMOUSE` and ignores unknown arguments.
+`src/port/sdl3/main.c` accepts these and exits on anything else. The Win32 `WinMain` also accepts `-D3D` and `-SCALEMOUSE` and ignores unknown arguments.
 
 | Argument | Effect |
 | --- | --- |

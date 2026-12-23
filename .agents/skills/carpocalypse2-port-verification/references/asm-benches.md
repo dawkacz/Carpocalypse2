@@ -34,7 +34,7 @@ step reseeds its own RNG, because `g_rng` is not part of the snapshot, and runs 
 4. **The comparison**: equal words pass; words that look like floats (zero, or exponent 0x20..0x9f) pass
    within 1e-5 absolute + 1e-4 relative; everything else must be identical. Never give integers or
    pointers a float tolerance (bug pattern 16). Print the field name/offset, both values, `ret` and `t`.
-5. **One regen script** per bench (`src/carma2/tests/regen_asm_*.sh`) that runs `asm_extract.py` and
+5. **One regen script** per bench (`tests/regen_asm_*.sh`) that runs `asm_extract.py` and
    any post-processing `sed`, so the asm file can be rebuilt from source.
 
 ## Writing one, step by step
@@ -113,7 +113,7 @@ These are recorded as original quirks in `bug-patterns.md` too.
 
 ## Harness pitfalls
 
-- **Original addresses in the asm.** Always pass `--exe`, or `--orig-from-benches 'src/carma2/tests/asm_*.c'`
+- **Original addresses in the asm.** Always pass `--exe`, or `--orig-from-benches 'tests/asm_*.c'`
   when the exe is not at hand. Raw immediates, `_emit` operands and `gMatch*` symbols then point at
   copies of the exe's bytes. A native global the original placed
   inside a table (`gTrig_006617d0` = sine table + 270 entries) still needs a `sed` in the regen script.

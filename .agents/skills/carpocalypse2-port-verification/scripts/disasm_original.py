@@ -21,7 +21,7 @@ funcs = {int(e['address'], 16): e['name'] for e in data if 'address' in e}
 starts = sorted(funcs)
 
 names = dict(funcs)
-for root, _, files in os.walk(os.path.join(repo, r'src\carma2')):
+for root, _, files in os.walk(os.path.join(repo, r'src\original')):
     for f in files:
         if not f.endswith('.c'):
             continue

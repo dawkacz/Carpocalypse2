@@ -23,7 +23,7 @@ i686-w64-mingw32-dlltool \
   --add-stdcall-underscore \
   --deterministic-libraries
 
-cd "${root}/src/brender/dll/x86"
+cd "${root}/src/original/brender/dll/x86"
 #i686-w64-mingw32-dlltool \
 #  --dllname "brcore1.dll" \
 #  --input-def "../brcore1.def" \
@@ -40,7 +40,7 @@ link \
   -DEF:../brcore1.def
 rm -f *.dll *.exp *.obj
 
-cd "${root}/src/brender/dll/x86"
+cd "${root}/src/original/brender/dll/x86"
 #i686-w64-mingw32-dlltool \
 #  --dllname "brhost1.dll" \
 #  --input-def "../brhost1.def" \
@@ -57,7 +57,7 @@ link \
   -DEF:../brhost1.def
 rm -f *.dll *.exp *.obj
 
-cd "${root}/src/brender/dll/x86"
+cd "${root}/src/original/brender/dll/x86"
 #i686-w64-mingw32-dlltool \
 #  --dllname "brpmap1.dll" \
 #  --input-def "../brpmap1.def" \
@@ -74,21 +74,21 @@ link \
   -DEF:../brpmap1.def
 rm -f *.dll *.exp *.obj
 
-cd "${root}/src/brender/dll/x64"
+cd "${root}/src/original/brender/dll/x64"
 x86_64-w64-mingw32-dlltool \
   --dllname "brcore1.dll" \
   --input-def "../brcore1.def" \
   --output-lib "brcore1.lib" \
   --deterministic-libraries
 
-cd "${root}/src/brender/dll/x64"
+cd "${root}/src/original/brender/dll/x64"
 x86_64-w64-mingw32-dlltool \
   --dllname "brhost1.dll" \
   --input-def "../brhost1.def" \
   --output-lib "brhost1.lib"  \
   --deterministic-libraries
 
-cd "${root}/src/brender/dll/x64"
+cd "${root}/src/original/brender/dll/x64"
 x86_64-w64-mingw32-dlltool \
   --dllname "brpmap1.dll" \
   --input-def "../brpmap1.def" \

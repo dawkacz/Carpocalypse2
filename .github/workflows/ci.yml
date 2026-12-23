@@ -103,7 +103,7 @@ jobs:
         uses: ./.github/actions/setup-sdl3
 
       # sdl3gpurend compiles the shared GLSL shaders to SPIR-V at build time
-      # (src/brender/drivers/sdl3gpurend/CMakeLists.txt), so glslang has to be
+      # (src/port/render/sdl3gpurend/CMakeLists.txt), so glslang has to be
       # on PATH before CMake configures. Brew on macOS, the prebuilt Khronos release on Windows.
       - name: Install glslang (Linux)
         if: ${{ runner.os == 'Linux' }}
@@ -433,7 +433,7 @@ jobs:
   # synthesised DATA from scripts/testdata (prepare-android-assets.sh) so
   # first launch can extract without adb push; platform extract glue is
   # sdl3_android_data.c only. The game links as a shared library on Android
-  # (see src/carma2/platform/CMakeLists.txt); SDL3 is built per ABI with the
+  # (see src/CMakeLists.txt); SDL3 is built per ABI with the
   # same 16 KB page-size flags the APK's libraries must carry.
   android:
     name: "CI Android ${{ matrix.abi }}"

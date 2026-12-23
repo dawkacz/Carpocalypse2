@@ -53,7 +53,7 @@ if(CARPOCALYPSE2_MATCHING)
 endif()
 
 if(CARPOCALYPSE2_MATCHING)
-    include_directories("${PROJECT_SOURCE_DIR}/src/msvc500/include")
+    include_directories("${PROJECT_SOURCE_DIR}/src/original/msvc500/include")
     add_compile_definitions(-DCARPOCALYPSE2_MATCHING)
     # Functions whose C does not match yet: compile their original assembly
     # (src/original/asm, one file per function) in place of the C body.
@@ -249,8 +249,10 @@ if(NOT CARPOCALYPSE2_MATCHING)
     enable_testing()
 endif()
 
-add_subdirectory(src/brender)
-add_subdirectory(src/carma2)
+add_subdirectory(src)
+if(NOT CARPOCALYPSE2_MATCHING)
+    add_subdirectory(tests)
+endif()
 
 set(CARM2_LOCATION "" CACHE FILEPATH "Path of Carmageddon II")
 if(CARM2_LOCATION)

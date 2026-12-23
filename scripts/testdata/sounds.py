@@ -662,7 +662,7 @@ def music_track(track, seconds=24.0, sr=SR):
 # ---------------------------------------------------------------- validation
 
 # Ids the C code uses that are not in the eSoundId enum (decimal or hex
-# literals at the call sites; grep "DRS3StartSound" in src/carma2/common).
+# literals at the call sites; grep "DRS3StartSound" in src/original/game).
 HARD_CODED_IDS = (
     [3001, 3002, 3003, 3601, 3602, 3603, 3701, 3802, 3901, 3902, 4900]
     + list(range(5000, 5005)) + list(range(5010, 5013)) + [5250, 5251, 5252, 5403, 5404, 5405, 5500]
@@ -708,7 +708,7 @@ def validate(types_header=None):
 if __name__ == "__main__":
     import os
     import sys
-    header = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "carma2", "include",
+    header = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "original", "include",
                           "carpocalypse2_types.h")
     issues = validate(header if os.path.exists(header) else None)
     for line in issues:
