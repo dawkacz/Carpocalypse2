@@ -43,7 +43,6 @@
 
 extern SDL_Window* g_SDL_Window;
 extern int gRenderer_casts_sun_shadows; /* game/graphics.c */
-extern float gRenderer_draw_distance;   /* game/graphics.c */
 
 /* Read by glrend: wireframe debug view and texture anisotropy (0 = off). */
 int g_wireframe_mode = 0;
@@ -206,20 +205,6 @@ static void C2_HOOK_CDECL renderer_get_viewport(int* x, int* y, float* width_mul
     }
 }
 
-/* C2_WIDESCREEN lets the main forward 3D view fill a window wider than 4:3 (Hor+: same vertical field
- * of view, more to the sides), so the race view follows any window or fullscreen aspect. On by default
- * on every platform; C2_WIDESCREEN=0 restores the original 4:3 pillarbox. Frontend menus and the HUD
- * still use the 4:3 UI rect (C2GLUIRect / C2AndroidMenuOutputRect) and are never stretched. */
-static int widescreen_enabled(void) {
-    static int enabled = -1;
-
-    if (enabled < 0) {
-        enabled = C2AndroidWidescreenEnabled(SDL_getenv("C2_WIDESCREEN"), 1);
-        SDL_Log("carpocalypse2: widescreen world view %s (C2_WIDESCREEN)", enabled ? "on" : "off");
-    }
-    return enabled;
-}
-
 /* Automatic render-target height cap for sdl3gpurend: Android renders at most 600 lines and upscales in the
  * present blit (see C2RenderTargetSize); desktop keeps the window size. C2_RENDER_HEIGHT overrides it. */
 #if defined(SDL_PLATFORM_ANDROID)
@@ -282,7 +267,7 @@ float C2_HOOK_FASTCALL PDSetWidescreenWorld(int pOn) {
     float factor;
 
     gGLWorldRendering = 0;
-    if (!pOn || !widescreen_enabled() || !carpocalypse2_UseHardwareRenderer()) {
+    if (!pOn || !carpocalypse2_UseHardwareRenderer()) {
         return 1.f;
     }
     if (g_SDL_Window != NULL) {
@@ -471,16 +456,11 @@ static br_error open_sdl3gpu_screen(br_pixelmap** screen) {
         SDL3GPUREND_SetSSAO(ssao);
         SDL_Log("sdl3gpurend: ambient occlusion %s (C2_SSAO)", ssao ? "on" : "off");
     }
-    {
-        /* Draw distance: twice the game's own by default, so buildings stop vanishing at the far plane;
-         * C2_DRAW_DISTANCE=1 is the original. The sharp shadow box stays sized from the original distance. */
-        float draw = C2ParseDrawDistance(SDL_getenv("C2_DRAW_DISTANCE"));
-        gRenderer_draw_distance = draw;
-        SDL3GPUREND_SetDrawDistance(draw);
-        SDL_Log("sdl3gpurend: draw distance x%.2f (C2_DRAW_DISTANCE)", draw);
-    }
     /* Mods that need this renderer read their settings. */
     C2_SEAM(GpuRendererOpens);
+    /* The sharp shadow box stays sized from the original distance. */
+    SDL3GPUREND_SetDrawDistance(g_gpu_options.draw_distance);
+    SDL_Log("sdl3gpurend: draw distance x%.2f", g_gpu_options.draw_distance > 1.f ? g_gpu_options.draw_distance : 1.f);
     SDL3GPUREND_SetEyeAdaptation(g_gpu_options.eye_adaptation);
     SDL_Log("sdl3gpurend: eye adaptation %s", g_gpu_options.eye_adaptation ? "on" : "off");
     {
@@ -519,6 +499,7 @@ br_error carpocalypse2_OpenHardwareScreen(br_pixelmap** screen) {
 
     if (r == 0 && *screen != NULL) {
         g_hardware_active = 1;
+        C2_SEAM(HardwareScreenOpened);
     } else {
         /* Never leave a half-open device behind: the caller falls back to the
          * software screen and its palette/swap paths. */

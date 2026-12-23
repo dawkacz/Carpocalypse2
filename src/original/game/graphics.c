@@ -1276,7 +1276,7 @@ void C2_HOOK_FASTCALL MapStuffBeforeRender(void) {
 #include "asm/game/graphics/004e5680_DoARenderPass.c"
 #else
 // FUNCTION: CARMA2_C 0x004e5680
-void C2_HOOK_FASTCALL DoARenderPass(br_matrix34* pMat34, br_actor* pCamera, br_pixelmap* pColour, br_pixelmap* pDepth, float pYon_factor, int pShadows, int pEffects, int pEffects_extra) {
+void C2_HOOK_FASTCALL C2_FN(DoARenderPass)(br_matrix34* pMat34, br_actor* pCamera, br_pixelmap* pColour, br_pixelmap* pDepth, float pYon_factor, int pShadows, int pEffects, int pEffects_extra) {
     br_camera* camera_data = (br_camera*)pCamera->type_data;
     br_scalar original_yon = camera_data->yon_z;
     int count;
@@ -1433,28 +1433,6 @@ void C2_HOOK_FASTCALL DoACompleteRenderPass(int pMirror, br_matrix34* pCamera_to
             BrMaterialUpdate(extra_render->material, BR_MATU_COLOURMAP);
         }
     }
-#ifndef CARPOCALYPSE2_MATCHING
-    if (!pMirror && pScreen->width == gBack_screen->width) {
-        /* port: widescreen. Only the forward view spanning the whole screen width is widened (mirror,
-         * extra render-to-texture passes above and a narrower cockpit window stay in the 4:3 HUD area).
-         * The aspect is scaled for this pass only, so the game's own culling (track, sky, horizon) sees
-         * the wider frustum, then restored for the camera/cockpit code that reads it. */
-        br_camera* camera_data = pCamera->type_data;
-        br_scalar old_aspect = camera_data->aspect;
-
-        camera_data->aspect *= PDSetWidescreenWorld(1);
-        /* port: C2_DRAW_DISTANCE. The yon factor scales the camera's far plane for this pass only, so the
-         * track columns (RenderTrack) and models reach further; fog (DepthCueingShiftToDistance) keeps the
-         * game's gCamera_yon. */
-        DoARenderPass(pCamera_to_world, pCamera, pScreen, pDepth, gRenderer_draw_distance, 1, 1, 1);
-        PDSetWidescreenWorld(0);
-        camera_data->aspect = old_aspect;
-    } else if (pMirror) {
-        /* port: the mirror reaches as far as the forward view, so the sky (rebuilt on a far-plane change in
-         * DepthEffectSky) is not rebuilt twice every frame. */
-        DoARenderPass(pCamera_to_world, pCamera, pScreen, pDepth, gRenderer_draw_distance, 0, 0, 0);
-    } else
-#endif
     DoARenderPass(pCamera_to_world, pCamera, pScreen, pDepth, 1.f, !pMirror, !pMirror, !pMirror);
     gRendering_mirror = 0;
 }
@@ -2028,8 +2006,6 @@ void C2_HOOK_FASTCALL DRPixelmapCopyMapBlack(br_pixelmap* pDest, br_pixelmap* pS
 /* Port-only: set by the platform when the renderer draws real sun shadows (sdl3gpurend, C2_SHADOWS),
  * so the flat projected car shadows would double up. 0 keeps the original behaviour. */
 int gRenderer_casts_sun_shadows;
-
-float gRenderer_draw_distance = 1.f;
 #endif
 
 // FUNCTION: CARMA2_HW 0x004e74d0

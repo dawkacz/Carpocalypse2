@@ -186,10 +186,6 @@ void C2_HOOK_FASTCALL DeallocateAllTransientBitmaps(void);
 
 /* Port-only: nonzero skips the flat car shadows (RenderShadows) because the renderer casts sun shadows. */
 extern int gRenderer_casts_sun_shadows;
-
-/* Port-only: the forward view and mirror reach this many times the game's draw distance (C2_DRAW_DISTANCE,
- * set by the platform). 1 is the original; fog distances stay as the game sets them. */
-extern float gRenderer_draw_distance;
 #endif
 
 void C2_HOOK_FASTCALL SetShadowLevel(tShadow_level pLevel);

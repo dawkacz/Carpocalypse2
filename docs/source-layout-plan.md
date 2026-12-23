@@ -146,8 +146,9 @@ offers at the seams `GpuRendererOpens` and `GpuFrameShown`. All zero is the orig
 ## Directory layout
 
 This is the goal. `original/`, `port/sdl3/`, `port/render/`, `port/movie/`, `mods/devtools/`, `mods/lights/`,
-`mods/eye_adaptation/`, `tests/port/` and `tests/mods/` exist. The other suites are still directly in `tests/` because
-they mix the layers. The other directories come with the steps that fill them.
+`mods/eye_adaptation/`, `mods/widescreen/`, `mods/draw_distance/`, `tests/port/` and `tests/mods/` exist. The other
+suites are still directly in `tests/` because they mix the layers. The other directories come with the steps that fill
+them.
 
 ```
 src/
@@ -200,9 +201,9 @@ These are the changes to original functions found so far.
 
 | Change | Function touched today | How it attaches |
 |---|---|---|
-| Widescreen, draw distance | `DoACompleteRenderPass` 0x004e54f0 | wrap `DoARenderPass` |
-| Widescreen tints | `RenderTintedPolys` 0x004d8290 | replace |
-| Widescreen sky | `DepthEffectSky` 0x00445cb0 | wrap |
+| Widescreen, draw distance (done) | `DoACompleteRenderPass` 0x004e54f0 | wrap `DoARenderPass` |
+| Widescreen tints (done) | `RenderTintedPolys` 0x004d8290 | wrap |
+| Widescreen sky (done) | `DepthEffectSky` 0x00445cb0 | wrap |
 | Sun shadows: hide the flat ones | `RenderShadows` 0x004e74d0 | wrap |
 | Sun shadows: off-screen casters | `RenderTrack` 0x0040d7c0 | seam |
 | Fire and car lights (done) | `MainGameLoop` 0x00492980 | wrap `MungeExplosions` |
@@ -224,7 +225,7 @@ header.
 **Android** has 16 `#if` blocks across `main.c`, `sdl3_hwrend.c`, `sdl3.c`, `sdl3_touch.c` and
 `sdl3_casefix.c`. They become a small table of host callbacks (prepare data, window flags, frame cap, wait
 for surface) that `android/` fills in. `sdl3_android_display.h` also holds desktop settings such as MSAA and
-draw distance; those move to `port/` or to their mod.
+shadow size; those move to `port/` or to their mod.
 
 ## Steps
 
@@ -236,7 +237,7 @@ Each step is its own pull request and must pass its check before the next starts
 | 1 | Try the assembly switch on one function (done: `GetOilFrictionFactors`). | its reccmp score is unchanged |
 | 2 | Move directories (done). Inside C files, only `#include` paths and paths in comments change. Update CMake, `reccmp-project.yml`, scripts, skills. | same scores, tests pass |
 | 3 | Extract the assembly with a script (done: `scripts/extract_asm.py`). | same scores, identical port object files |
-| 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug), the movie writer (done) and the mods in the table above (done: lights, eye adaptation), with their tests, one pull request each. | same scores, classic has no mod symbols |
+| 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug), the movie writer (done) and the mods in the table above (done: lights, eye adaptation, widescreen, draw distance), with their tests, one pull request each. | same scores, classic has no mod symbols |
 | 5 | Move Android code to `android/`, with its tests. | APK builds, sideload checklist passes |
 | 6 | Review the remaining mixed spots by hand: 287 in 88 files. | same scores; the lint below passes |
 | 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |

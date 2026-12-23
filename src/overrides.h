@@ -52,6 +52,23 @@ void C2_HOOK_FASTCALL C2_BY_MODS(PollCarControls)(tU32 pTime_difference);
 #define C2_FN_DoCollisions C2_BY_MODS(DoCollisions)
 void C2_HOOK_FASTCALL C2_BY_MODS(DoCollisions)(tPhysics_object** pObject_list, tWorld_callbacks* pWorld_callbacks);
 
+/* graphics.c, 0x004e5680: each view of the race. The view ahead fills a wide window, and it and the mirror reach
+ * further (mods/attach.c). */
+#define C2_FN_DoARenderPass C2_BY_MODS(DoARenderPass)
+void C2_HOOK_FASTCALL C2_BY_MODS(DoARenderPass)(br_matrix34* pMat34, br_actor* pCamera, br_pixelmap* pColour, br_pixelmap* pDepth, float pYon_factor, int pShadows, int pEffects, int pEffects_extra);
+
+/* depth.c, 0x00445cb0: the sky follows the wider view. tintedpoly.c, 0x004d8290: so do screen-wide tints
+ * (mods/widescreen/widescreen.c). */
+#define C2_FN_DepthEffectSky C2_BY_MODS(DepthEffectSky)
+void C2_HOOK_FASTCALL C2_BY_MODS(DepthEffectSky)(br_pixelmap* pRender_buffer, br_pixelmap* pDepth_buffer, br_actor* pCamera, br_matrix34* pCamera_to_world);
+#define C2_FN_RenderTintedPolys C2_BY_MODS(RenderTintedPolys)
+void C2_HOOK_FASTCALL C2_BY_MODS(RenderTintedPolys)(void);
+
+/* port/sdl3/sdl3_hwrend.c, when a hardware renderer has opened: it can draw a view across a wide window
+ * (mods/widescreen/widescreen.c). */
+#define C2_SEAM_HardwareScreenOpened C2_IN_MODS(Widescreen_ScreenOpened(PDSetWidescreenWorld))
+void C2_HOOK_FASTCALL Widescreen_ScreenOpened(float (C2_HOOK_FASTCALL* pSet_wide_view)(int pOn));
+
 /* graphics.c, in DoARenderPass (0x004e5680): the collision overlay. Its lines are the last thing in the scene, its text
  * goes on top of the finished scene. */
 #define C2_SEAM_RenderPassScene C2_IN_MODS(CollisionDebug_Draw())

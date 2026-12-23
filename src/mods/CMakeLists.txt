@@ -8,12 +8,16 @@ add_library(c2_mods STATIC
     devtools/collision_debug.h
     devtools/testdrive.c
     devtools/testdrive.h
+    draw_distance/draw_distance.c
+    draw_distance/draw_distance.h
     eye_adaptation/eye_adaptation.c
     eye_adaptation/eye_adaptation.h
     lights/lights.c
     lights/lights.h
     mods.c
     mods.h
+    widescreen/widescreen.c
+    widescreen/widescreen.h
 )
 # "sdl3/gpu_options.h" is in src/port
 target_include_directories(c2_mods PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/src/port")
@@ -21,4 +25,7 @@ target_link_libraries(c2_mods PUBLIC c2_common)
 
 # The game calls the functions that the mods define, and the mods call the game.
 target_link_libraries(c2_common PRIVATE c2_mods)
+# The game's libraries need each other in a circle, and GNU ld reads each one only as often as it is named. Twice is not
+# enough for a program that enters the circle through the mods, like the small test suites.
+set_property(TARGET c2_common PROPERTY LINK_INTERFACE_MULTIPLICITY 3)
 target_compile_definitions(c2_common PUBLIC C2_MODS)

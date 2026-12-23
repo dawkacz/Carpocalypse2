@@ -998,13 +998,6 @@ static void test_render_target_scale(void) {
     /* C2_SSAO: the same parser, default on. */
     ExpectInt("ssao unset is on", C2AndroidWidescreenEnabled(NULL, 1), 1);
     ExpectInt("ssao 0 is off", C2AndroidWidescreenEnabled("0", 1), 0);
-    /* C2_DRAW_DISTANCE: unset is twice the game's distance; 1, 0 or junk is the original; clamped to 4. */
-    ExpectNear("draw distance unset is 2", C2ParseDrawDistance(NULL), 2.0, 1e-6);
-    ExpectNear("draw distance empty is 2", C2ParseDrawDistance(""), 2.0, 1e-6);
-    ExpectNear("draw distance 1.5", C2ParseDrawDistance("1.5"), 1.5, 1e-6);
-    ExpectNear("draw distance 0 is original", C2ParseDrawDistance("0"), 1.0, 1e-6);
-    ExpectNear("draw distance junk is original", C2ParseDrawDistance("far"), 1.0, 1e-6);
-    ExpectNear("draw distance capped at 4", C2ParseDrawDistance("10"), 4.0, 1e-6);
 
     ExpectInt("Android auto cap is 600 lines", C2_RENDER_SCALE_AUTO_MAX_HEIGHT, 600);
     C2RenderTargetSize(2400, 1080, NULL, C2_RENDER_SCALE_AUTO_MAX_HEIGHT, &w, &h);
