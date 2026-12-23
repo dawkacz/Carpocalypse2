@@ -813,7 +813,7 @@ int C2_NAKED C2_HOOK_FASTCALL GotPowerupX(tCar_spec* pCar, int pIndex, int pArg3
  * pSelect_inventory: make the picked-up consumable the selected inventory item.
  *
  * The port used to always call GotPowerupX (activate now), so consumables were on permanently and
- * never ran out. Ported from the asm below. */
+ * never ran out. Ported from the assembly. */
 void C2_NAKED C2_HOOK_FASTCALL GotPowerupEarwig(tCar_spec* pCar, int pIndex, int pMessage, int pSelect_inventory) {
 #ifndef CARPOCALYPSE2_MATCHING
     tPowerup* powerup;

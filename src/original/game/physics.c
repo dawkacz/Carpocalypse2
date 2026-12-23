@@ -7952,7 +7952,7 @@ int C2_HOOK_FASTCALL TestShapeEdgeIntersection(tPhysics_object* pCollision_info_
 // box-face range by plane distance. Faces whose material name starts with
 // '!' or '>' are sticky-marked 0x80 (later raycasts skip marked faces);
 // kept faces are counted. Returns the kept count.
-// The asm below is a second copy of raycast.c's FUN_00423320 (the original
+// The assembly is a second copy of raycast.c's FUN_00423320 (the original
 // has one function at 0x00423320), so the C path forwards to that port, as
 // CollectPlacementFaces does to FUN_004228b0. The C body this replaced was an
 // approximation (a padded per-axis plane-slab test against world-shifted
@@ -8318,8 +8318,8 @@ int C2_NAKED C2_HOOK_FASTCALL CullPlacementFaces(tPhysics_object* pObject, tPhys
 // UNLABELED: CARMA2_HW 0x004228b0
 // Object-vs-track-face contact generator for every shape of pObject (box,
 // polyhedron, wireframe, wireframe polyhedron and sphere) against the track
-// faces gathered in gFace_list__car[box_face_start, box_face_end). The asm
-// below is a second copy of raycast.c's FUN_004228b0 (identical text; the
+// faces gathered in gFace_list__car[box_face_start, box_face_end). The
+// assembly is a second copy of raycast.c's FUN_004228b0 (identical text; the
 // original has one function at 0x004228b0), so the C path forwards to that
 // port instead of keeping a second C body.
 //  pContacts: the caller's contact array; records are appended from
@@ -27779,8 +27779,8 @@ int C2_NAKED C2_HOOK_FASTCALL FUN_004b8350(tPhysics_object* pObject, tCollision_
 #endif
 }
 
-// FUNCTION: CARMA2_HW 0x0049c0d0
 #pragma inline_depth(0)
+// FUNCTION: CARMA2_HW 0x0049c0d0
 int C2_NAKED C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU8* pBuffer, int pSize) {
 #ifndef CARPOCALYPSE2_MATCHING
     tPhysics_joint* joint;

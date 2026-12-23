@@ -3,8 +3,8 @@
     python asm_extract.py src\\original\\game\\physics.c FUN_004c3b60 FUN_004c4850 -o asm_solver.c
     python asm_extract.py src\\original\\game\\network.c ReceivedMessage --mode listing -o rm_listing.c
 
-Each function's `#else __asm { ... }` block (the CARPOCALYPSE2_MATCHING version, i.e. the
-original game's code) becomes `__declspec(naked) void ASM_<name>(void)`. Calls between the
+The original assembly of a function (what the exact build compiles) is read from src/original/asm when the
+source file includes it from there, or from an `#else __asm { ... }` block next to the C. It becomes `__declspec(naked) void ASM_<name>(void)`. Calls between the
 extracted functions are renamed to ASM_* too, so the asm only ever calls asm.
 
 --mode harness (default): data symbols the asm touches are declared `extern char g...[]` so the
@@ -26,6 +26,9 @@ import argparse
 import os
 import re
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "scripts"))
+from extract_asm import joined_source  # noqa: E402
 
 SKIP_CALLS = {"_ftol", "_CIsqrt", "_CIfmod", "_CIatan2"}
 # CRT functions MSVC treats as intrinsics: inline asm may `call` them only after a real prototype and
@@ -534,7 +537,7 @@ def main():
                          "is read from the asm, or forced with the :cdecl / :callee suffix")
     a = ap.parse_args()
 
-    srcs = [open(f, encoding="latin-1").read().split("\n") for f in a.source.split(",")]
+    srcs = [joined_source(f) for f in a.source.split(",")]
 
     def find(fn):
         return next((b for b in (extract(s, fn) for s in srcs) if b is not None), None)

@@ -27,6 +27,7 @@ target_link_libraries(s3
         c2_platform
 )
 add_library(S3::S3 ALIAS s3)
+c2_include_original_asm(s3)
 c2_forbid_mixed_declarations(s3)
 if(NOT MSVC)
     target_link_libraries(s3 PRIVATE m)

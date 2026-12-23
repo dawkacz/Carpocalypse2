@@ -3,6 +3,28 @@
 # reaches the platform through original/include/platform.h.
 # See docs/source-layout-plan.md.
 
+# The exact build includes the original assembly from src/original/asm/<source without .c>/ in the C sources.
+# Visual C++ 5 cannot report the files it includes, so name them here: otherwise editing one does not recompile
+# the source. Call it in the directory that creates the target, after all sources are added.
+function(c2_include_original_asm target)
+    if(NOT CARPOCALYPSE2_MATCHING)
+        return()
+    endif()
+    set(original "${PROJECT_SOURCE_DIR}/src/original")
+    target_include_directories(${target} PRIVATE "${original}")
+    get_target_property(sources ${target} SOURCES)
+    list(FILTER sources INCLUDE REGEX "\\.c$")
+    foreach(source IN LISTS sources)
+        get_filename_component(path "${source}" ABSOLUTE)
+        file(RELATIVE_PATH inside "${original}" "${path}")
+        string(REGEX REPLACE "\\.c$" "" inside "${inside}")
+        file(GLOB asm_files CONFIGURE_DEPENDS "${original}/asm/${inside}/*.c")
+        if(asm_files)
+            set_property(SOURCE "${source}" APPEND PROPERTY OBJECT_DEPENDS "${asm_files}")
+        endif()
+    endforeach()
+endfunction()
+
 add_subdirectory(original/brender)
 if(NOT CARPOCALYPSE2_MATCHING)
     add_subdirectory(port/render)
@@ -146,6 +168,9 @@ target_link_libraries(c2_platform_brender
         BRender::Headers
         c2_hooks
 )
+
+c2_include_original_asm(c2_platform)
+c2_include_original_asm(c2_platform_brender)
 
 if(ANDROID)
     # Android has no exec() entry point for this binary: an activity is

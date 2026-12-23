@@ -545,7 +545,7 @@ int C2_NAKED C2_HOOK_FASTCALL FRONTEND_NetworkJoinMenuHandler(tFrontend_spec* pF
         /* A key press (other than code 4) hands control back to the
          * keyboard. The port had `key_down == -1` here, which switched the
          * mouse off on every frame without a key, so clicks never reached
-         * the menu; the original (asm below) skips on -1 and on 4. */
+         * the menu; the original skips on -1 and on 4. */
         if (FRONTEND_KeyEndsMouseMode(key_down)) {
             gMouse_in_use = 0;
             ResetInterfaceTimeout();
