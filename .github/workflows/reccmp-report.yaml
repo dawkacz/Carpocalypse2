@@ -46,6 +46,7 @@ jobs:
         with:
           repository: archaic-msvc/msvc500sp3
           path: msvc500
+          persist-credentials: false
 
       - name: Setup MSVC11 (Visual C++ 97 SP3)
         shell: cmd
