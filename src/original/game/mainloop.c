@@ -916,9 +916,6 @@ tRace_result C2_HOOK_FASTCALL MainGameLoop(void) {
         MungeGlassFragments();
         AnimateSky();
         MungeExplosions();
-#ifndef CARPOCALYPSE2_MATCHING
-        UpdateEyeCover(); /* port-only: C2_EYE_ADAPT */
-#endif
         LastChanceForPedEffects();
         DoLODCarModels();
         MungeLightingEffects();

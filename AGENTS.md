@@ -92,6 +92,7 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `brender_v1db_tests.c`: BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`).
    - `layout_tests.c`: cross-module struct layout and callback-signature (ABI) checks; a check that belongs to one subsystem goes in that subsystem's suite.
    - `mods/devtools_tests.c`: the test-drive autopilot, the F12 collision overlay, and how both attach to the game (`src/mods/devtools`).
+   - `mods/eye_adaptation_tests.c`: the roof test over the camera, its switches, and what the GPU renderer is told (`src/mods/eye_adaptation`, `src/mods/attach.c`).
    - `mods/lights_tests.c`: the fire and car lights, how they attach to the game, and the switches that turn mods off (`src/mods/lights`, `src/mods/mods.c`).
    - `overrides_tests.py`: `src/overrides.h` against the original functions it lists and the mods that define them.
    - `extract_asm_tests.py`: the original assembly in `src/original/asm` and the script that moves it there (`scripts/extract_asm.py`).

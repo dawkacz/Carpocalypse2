@@ -108,6 +108,7 @@ elseif(CARPOCALYPSE2_PLATFORM_SDL3)
     target_sources(c2_platform PRIVATE
         port/sdl3/sdl3.c
         port/sdl3/sdl3.h
+        port/sdl3/gpu_options.h
         port/sdl3/sdl3_hwrend.c
         port/sdl3/sdl3_hwrend.h
         port/sdl3/sdl3_input.c

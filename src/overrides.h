@@ -17,7 +17,7 @@
  *     #define C2_SEAM_<name> C2_IN_MODS(<function>(<arguments>))
  *     void C2_HOOK_... <function>(<parameters>);
  *
- * The arguments are variables of the function that the point is in.
+ * The arguments are variables that the function with the point can see.
  *
  * What the port replaces uses C2_BY_PORT and C2_IN_PORT instead. */
 
@@ -59,7 +59,8 @@ void C2_HOOK_FASTCALL CollisionDebug_Draw(void);
 #define C2_SEAM_RenderPassText C2_IN_MODS(CollisionDebug_DrawText())
 void C2_HOOK_FASTCALL CollisionDebug_DrawText(void);
 
-/* explosions.c, 0x004eaaf0: the fire and car lights follow the explosions of this frame (mods/lights/lights.c). */
+/* explosions.c, 0x004eaaf0: once per race frame, the fire and car lights and the roof test of the eye adaptation
+ * (mods/attach.c). */
 #define C2_FN_MungeExplosions C2_BY_MODS(MungeExplosions)
 void C2_HOOK_FASTCALL C2_BY_MODS(MungeExplosions)(void);
 
@@ -67,9 +68,13 @@ void C2_HOOK_FASTCALL C2_BY_MODS(MungeExplosions)(void);
 #define C2_SEAM_ExplosionSprite C2_IN_MODS(Lights_MarkExplosion(slot, pExplosion_animation))
 void C2_HOOK_FASTCALL Lights_MarkExplosion(tExplosion* pSlot, const tExplosion_animation* pAnimation);
 
-/* port/sdl3/sdl3_hwrend.c, before the SDL3 GPU renderer opens: it draws the lights (mods/lights/lights.c). */
-#define C2_SEAM_GpuRendererOpens C2_IN_MODS(Lights_RendererOpens())
-void C2_HOOK_FASTCALL Lights_RendererOpens(void);
+/* port/sdl3/sdl3_hwrend.c: before the SDL3 GPU renderer opens, mods say what they ask of it (mods/attach.c), and after
+ * each frame it shows, how much roof is over the camera (mods/eye_adaptation/eye_adaptation.c). */
+struct tGpu_options;
+#define C2_SEAM_GpuRendererOpens C2_IN_MODS(Mods_GpuRendererOpens(&g_gpu_options))
+void C2_HOOK_FASTCALL Mods_GpuRendererOpens(struct tGpu_options* pOptions);
+#define C2_SEAM_GpuFrameShown C2_IN_MODS(EyeAdaptation_FrameShown(&g_gpu_options))
+void C2_HOOK_FASTCALL EyeAdaptation_FrameShown(struct tGpu_options* pOptions);
 
 /* movie.c and video.c: Action Replay movies are recorded without QuickTime (port/movie/recorder.c). In order: enabling
  * the record button (0x004e1700), preparing the movie file (0x004e0f20), starting (0x004e0fe0), one frame (0x004e1c70),

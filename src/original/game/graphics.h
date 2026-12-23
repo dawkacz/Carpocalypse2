@@ -190,21 +190,6 @@ extern int gRenderer_casts_sun_shadows;
 /* Port-only: the forward view and mirror reach this many times the game's draw distance (C2_DRAW_DISTANCE,
  * set by the platform). 1 is the original; fog distances stay as the game sets them. */
 extern float gRenderer_draw_distance;
-
-/* Port-only eye adaptation (C2_EYE_ADAPT, set by the platform): each frame UpdateEyeCover casts
- * C2_EYE_ROOF_RAYS rays up from the camera through the track, C2_EYE_ROOF_REACH world units long, and
- * gRenderer_eye_cover is the fraction that hit a roof (0 open sky .. 1 tunnel). The platform hands it to
- * the renderer, which opens the view up under a roof. */
-#define C2_EYE_ROOF_RAYS 5
-#define C2_EYE_ROOF_REACH 2.5f
-extern int gRenderer_eye_adapt;
-extern float gRenderer_eye_cover;
-
-/* Fraction of pCount FindFace results (pT, fractions of the ray) that hit within the ray: 0..1. */
-float EyeCoverFraction(const br_scalar* pT, int pCount);
-
-/* Port-only: updates gRenderer_eye_cover from the camera position (gCamera_to_world). */
-void UpdateEyeCover(void);
 #endif
 
 void C2_HOOK_FASTCALL SetShadowLevel(tShadow_level pLevel);
