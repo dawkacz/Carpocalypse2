@@ -222,8 +222,9 @@ endif()
 #
 # Makes a declaration after a statement an error in <target>. For the targets
 # the matching build compiles too: Visual C++ 5 is a C89 compiler and rejects
-# it, but that build is not part of the pull request CI, so without this the
-# exact build breaks unnoticed (UpdateFireLights did). No-op with MSVC, which
+# it, but few people can run that build locally. This way every gcc and clang
+# build reports it, not only the exact build check on the pull request
+# (UpdateFireLights broke that build unnoticed). No-op with MSVC, which
 # has no such warning, and in the matching build itself.
 function(c2_forbid_mixed_declarations TARGET)
     if(NOT MSVC)

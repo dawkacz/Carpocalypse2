@@ -1,8 +1,8 @@
 """Plain `inline` check for the sources the matching build compiles (ctest: matching_inline_tests).
 
 Invariant: no function in these directories is declared with C99 `inline`; they use `__inline`, which
-Visual C++ 5, gcc and clang all accept. The matching build is the only one that rejects `inline`, and it
-does not run on pull requests. Regression: `static inline` in `zsrmacro.h` broke the exact build of
+Visual C++ 5, gcc and clang all accept. The matching build is the only one that rejects `inline`, and few
+people can run it locally. Regression: `static inline` in `zsrmacro.h` broke the exact build of
 `heap.c` in December 2026.
 
 Port-only code (`#ifndef CARPOCALYPSE2_MATCHING`) is held to the same rule, so a helper keeps compiling

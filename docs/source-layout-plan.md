@@ -15,7 +15,7 @@
 on every push to `main` in between, so the last good report is from 5 December. Both causes were in code we
 added:
 
-| Where | Problem for Visual C++ 5 | Now caught on pull requests by |
+| Where | Problem for Visual C++ 5 | Now caught before the exact build by |
 |---|---|---|
 | `src/brender/drivers/softrend/zsrmacro.h` | plain `inline` | the `matching_inline_tests` test |
 | `src/carma2/common/explosions.c` | declaration after a statement | a compile error in the gcc and clang builds |
@@ -202,7 +202,7 @@ Each step is its own pull request and must pass its check before the next starts
 
 | # | Step | Check |
 |---|---|---|
-| 0 | Fix the exact build (code fixed). Make it a required check on pull requests (to do; Wine on a Linux runner can compile it). | new reccmp report as the baseline |
+| 0 | Fix the exact build (done). Run it on pull requests (done: "Exact build (Visual C++ 5)" in `reccmp-report.yaml`) and make that check required (repository settings). | new reccmp report as the baseline |
 | 1 | Try the assembly switch on one function (done: `GetOilFrictionFactors`). | its reccmp score is unchanged |
 | 2 | Move directories. Inside C files, change only `#include` paths. Update CMake, `reccmp-project.yml`, scripts, skills. | same scores, tests pass |
 | 3 | Extract the assembly with a script. | same scores, identical port object files |
