@@ -10,6 +10,7 @@
 #include "globvrkm.h"
 #include "globvrpb.h"
 #include "graphics.h"
+#include "netgame.h"
 #include "tinted.h"
 #include "draw_distance/draw_distance.h"
 #include "widescreen/widescreen.h"
@@ -249,25 +250,22 @@ static void ExpectView(const char* pWhat, int pMirror, int pEffects, int pWidth,
     BrPixelmapFree(screen);
 }
 
-/* Each kind of view, through the game's own DoARenderPass. Invariant: the view ahead that fills the screen is wide and
- * reaches further; the mirror only reaches further; a cockpit window and a texture that shows another camera's view are
- * as in the original. */
-static void test_views_of_the_race(void) {
-    static tCar_spec car;
+/* The player's car of these tests. */
+static tCar_spec gCar;
+
+/* Sets up as much of a race as DoARenderPass needs: a world with nothing visible in it, a camera, a 640-wide screen in a
+ * 16:9 window, and the player's car, in no water. */
+static void StartRace(void) {
     static tPhysics_object collision_info;
-    tCar_spec* old_car = gCar_to_view;
-    br_actor* old_camera = gCamera;
-    br_pixelmap* old_back_screen = gBack_screen;
-    int old_tinted1 = gHud_tinted1;
-    int old_tinted2 = gHud_tinted2;
     int i;
 
-    /* The view ahead turns these two tints on and off. Here their slots are free, so nothing shows. */
+    /* The view ahead turns these two tints on and off. Their slots are free, so nothing shows. */
     memset(gTintedPolys, 0, sizeof(gTintedPolys));
     gHud_tinted1 = 0;
     gHud_tinted2 = 1;
-    car.collision_info = &collision_info; /* read for the underwater tint: this car is in no water */
-    gCar_to_view = &car;
+    memset(&gCar, 0, sizeof(gCar));
+    gCar.collision_info = &collision_info; /* read for the underwater tint */
+    gCar_to_view = &gCar;
     gUniverse_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
     gNon_track_actor = BrActorAdd(gUniverse_actor, BrActorAllocate(BR_ACTOR_NONE, NULL));
     for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gOther_selfs); i++) {
@@ -277,7 +275,22 @@ static void test_views_of_the_race(void) {
     gBack_screen = BrPixelmapAllocate(BR_PMT_INDEX_8, 640, 4, NULL, 0);
     gWindow_factor = WIDER;
     Widescreen_ScreenOpened(SetWide);
+}
 
+static void EndRace(void) {
+    BrPixelmapFree(gBack_screen);
+    gBack_screen = NULL;
+    gCamera = NULL;
+    gCar_to_view = NULL;
+    memset(gTintedPolys, 0, sizeof(gTintedPolys));
+    gHud_tinted1 = gHud_tinted2 = -1;
+}
+
+/* Each kind of view, through the game's own DoARenderPass. Invariant: the view ahead that fills the screen is wide and
+ * reaches further; the mirror only reaches further; a cockpit window and a texture that shows another camera's view are
+ * as in the original. */
+static void test_views_of_the_race(void) {
+    StartRace();
     gDraw_distance = 2.f;
     ExpectView("the view ahead", 0, 1, 640, 1, 16.f / 9.f, 100.f);
     ExpectView("a cockpit window", 0, 1, 400, 0, 4.f / 3.f, 50.f);
@@ -287,13 +300,7 @@ static void test_views_of_the_race(void) {
     ExpectView("the original distance", 0, 1, 640, 1, 16.f / 9.f, 50.f);
     Widescreen_ScreenOpened(NULL);
     ExpectView("the original view", 0, 1, 640, 0, 4.f / 3.f, 50.f);
-
-    BrPixelmapFree(gBack_screen);
-    gBack_screen = old_back_screen;
-    gCamera = old_camera;
-    gCar_to_view = old_car;
-    gHud_tinted1 = old_tinted1;
-    gHud_tinted2 = old_tinted2;
+    EndRace();
 }
 
 /* The curtain of the sky. The original rebuilds it when gOld_fov is not the camera's field of view. Invariant: that is so
@@ -377,6 +384,19 @@ static void test_tinted_poly_covers_screen(void) {
     memset(gTintedPolys, 0, sizeof(gTintedPolys));
 }
 
+/* The camera that the game draws the tinted polys with: one unit is one pixel of the 640x480 screen. */
+static void MakeTintCamera(void) {
+    br_camera* camera;
+
+    gTintedPolyCamera = BrActorAllocate(BR_ACTOR_CAMERA, NULL);
+    camera = gTintedPolyCamera->type_data;
+    camera->type = BR_CAMERA_PARALLEL;
+    camera->hither_z = 1.f;
+    camera->yon_z = 3.f;
+    camera->width = 640.f;
+    camera->height = 480.f;
+}
+
 /* Draws the tinted polys with the game's RenderTintedPolys and expects pCount scenes, with the tints pFirst (across the
  * window if pFirst_wide) and then pSecond (in the 4:3 area). Every tint shows as before afterwards. */
 static void ExpectTints(const char* pWhat, int pCount, int pFirst_wide, unsigned pFirst, unsigned pSecond) {
@@ -407,17 +427,8 @@ static void ExpectTints(const char* pWhat, int pCount, int pFirst_wide, unsigned
  * drawn across the window and the others after them in the 4:3 area; otherwise there is the original's one scene with
  * all of them. A hidden tint never shows. */
 static void test_screen_wide_tints_fill_the_window(void) {
-    br_pixelmap* old_back_screen = gBack_screen;
-    br_camera* camera;
-
     gBack_screen = BrPixelmapAllocate(BR_PMT_INDEX_8, 640, 480, NULL, 0);
-    gTintedPolyCamera = BrActorAllocate(BR_ACTOR_CAMERA, NULL);
-    camera = gTintedPolyCamera->type_data;
-    camera->type = BR_CAMERA_PARALLEL;
-    camera->hither_z = 1.f;
-    camera->yon_z = 3.f;
-    camera->width = 640.f;
-    camera->height = 480.f;
+    MakeTintCamera();
     memset(gTintedPolys, 0, sizeof(gTintedPolys));
     SetTintedQuad(0, 0.f, 640.f, 0.f, 480.f, 0.f, 0.f);
     SetTintedQuad(3, 0.f, 16.f, 0.f, 16.f, 300.f, -200.f);
@@ -441,7 +452,78 @@ static void test_screen_wide_tints_fill_the_window(void) {
 
     memset(gTintedPolys, 0, sizeof(gTintedPolys));
     BrPixelmapFree(gBack_screen);
-    gBack_screen = old_back_screen;
+    gBack_screen = NULL;
+}
+
+/* In network games of type 6 and foxy the game draws the marked cars first, then a tint over them in the middle of the
+ * view, then everything else. Invariant: a wide view stays wide after that tint, whether the tint covers the screen
+ * or not, and the tint itself is where it always is: across the window only if it covers the screen. */
+static void test_view_stays_wide_after_a_tint_in_it(void) {
+    static const struct {
+        const char* what;
+        float tint_right; /* the tint goes from the left edge of the 640-wide screen to here */
+        int tint_wide;
+    } cases[] = {
+        { "screen-wide tint", 640.f, 1 },
+        { "smaller tint", 600.f, 0 },
+    };
+    static tNet_game_details game;
+    br_pixelmap* old_palette = gRender_palette;
+    br_material* old_horizon = gHorizon_material;
+    size_t i;
+
+    StartRace();
+    MakeTintCamera();
+    game.type = eNet_game_type_foxy;
+    gCurrent_net_game = &game;
+    gNet_mode = eNet_mode_host;
+    gNumber_of_net_players = 1;
+    gIt_or_fox = 0;
+    gNet_players[0].car = &gCar;
+    gCar.car_master_actor = BrActorAdd(gNon_track_actor, BrActorAllocate(BR_ACTOR_NONE, NULL));
+    /* Read for the colour of the sky. */
+    gRender_palette = BrPixelmapAllocate(BR_PMT_RGBX_888, 1, 256, NULL, 0);
+    gHorizon_material = BrMaterialAllocate("horizon");
+    for (i = 0; i < CARPOCALYPSE2_ASIZE(cases); i++) {
+        br_pixelmap* screen = BrPixelmapAllocate(BR_PMT_INDEX_8, 640, 4, NULL, 0);
+        br_pixelmap* depth = BrPixelmapAllocate(BR_PMT_DEPTH_16, 640, 4, NULL, 0);
+        br_matrix34 mat;
+        int tint_scenes = 0;
+        int j;
+
+        SetTintedQuad(3, 0.f, cases[i].tint_right, 0.f, 480.f, 0.f, 0.f);
+        gTintedPolys[3].actor->render_style = BR_RSTYLE_NONE; /* the game shows it only for its own scene */
+        gHud_tinted4 = 3;
+        gCar.car_master_actor->render_style = BR_RSTYLE_DEFAULT;
+        BrMatrix34Identity(&mat);
+        gScene_count = 0;
+        DoARenderPass(&mat, gCamera, screen, depth, 1.f, 1, 1, 1);
+        ExpectTrue(cases[i].what, gScene_count > 3 && gScene_count <= (int)CARPOCALYPSE2_ASIZE(gScenes));
+        for (j = 0; j < gScene_count && j < (int)CARPOCALYPSE2_ASIZE(gScenes); j++) {
+            if (gScenes[j].tints != 0) {
+                tint_scenes++;
+                ExpectInt("the tint is the second scene", j, 1);
+                ExpectInt("the tint", gScenes[j].wide, cases[i].tint_wide);
+            } else {
+                ExpectInt("the view", gScenes[j].wide, 1);
+                ExpectNear("aspect", gScenes[j].aspect, 16.f / 9.f, 1e-5);
+            }
+        }
+        ExpectInt("one tint", tint_scenes, 1);
+        ExpectInt("4:3 area afterwards", gWide, 0);
+        BrPixelmapFree(depth);
+        BrPixelmapFree(screen);
+    }
+    BrMaterialFree(gHorizon_material);
+    gHorizon_material = old_horizon;
+    BrPixelmapFree(gRender_palette);
+    gRender_palette = old_palette;
+    memset(&gNet_players[0], 0, sizeof(gNet_players[0]));
+    gNumber_of_net_players = 0;
+    gNet_mode = eNet_mode_none;
+    gCurrent_net_game = NULL;
+    gHud_tinted4 = -1;
+    EndRace();
 }
 
 static const tC2_test g_tests[] = {
@@ -451,6 +533,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(sky_follows_the_aspect),
     C2_TEST(tinted_poly_covers_screen),
     C2_TEST(screen_wide_tints_fill_the_window),
+    C2_TEST(view_stays_wide_after_a_tint_in_it),
 };
 
 int main(int argc, char** argv) {

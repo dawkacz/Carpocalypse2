@@ -28,9 +28,10 @@ original always draws a 4:3 view.
   `TintedPolyCoversScreen` in `widescreen.c`.
 - **What differs:** the original draws all tinted polys in one scene. A tint that covers the whole game screen (the
   underwater colour, the pulse flash) would leave the sides of a wide view untinted. Those are drawn across the whole
-  window first, and the others (map cursor, fire) after them in the 4:3 area.
-- **Pinned by:** `tinted_poly_covers_screen` and `screen_wide_tints_fill_the_window` in
-  `tests/mods/widescreen_tests.c`.
+  window first, and the others (map cursor, fire) after them in the 4:3 area. In network games of type 6 and foxy the
+  original draws a tint in the middle of the race view. The view is wide again after it.
+- **Pinned by:** `tinted_poly_covers_screen`, `screen_wide_tints_fill_the_window` and
+  `view_stays_wide_after_a_tint_in_it` in `tests/mods/widescreen_tests.c`.
 
 ## Sky curtain
 
