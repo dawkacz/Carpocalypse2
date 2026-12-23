@@ -16,7 +16,7 @@ description: >-
 
 Related skills: `carpocalypse2-gameplay-diagnostics` (finding *which* function misbehaves from a gameplay symptom), `carpocalypse2-runtime-debugging` (crashes, hangs, `listing.py` / `map_lookup.py`).
 
-Use these scripts when porting functions from `#else __asm { ... }` blocks (`CARPOCALYPSE2_MATCHING`) to C, or when verifying struct layouts and field offsets.
+Use these scripts when porting functions from their original assembly to C, or when verifying struct layouts and field offsets. The assembly of a function is in `src/original/asm/<source without .c>/<address>_<name>.c`, included by the C file under `#ifdef C2_USE_ASM`; a few functions still have it in an `#else __asm { ... }` block next to the C (`KEEP` in `scripts/extract_asm.py` says why).
 
 **Where the port stands.** build32 and build64 already compile only C (the asm bodies exist for the
 matching build). What is left: the C bodies of ~1000 naked functions that nothing has compared with
@@ -26,7 +26,7 @@ few unreachable `NOT_IMPLEMENTED()` sites, and data that only the exe has. The o
 
 ## Extracting Original Assembly
 
-[asm_extract.py](./scripts/asm_extract.py) extracts `#else __asm { ... }` blocks from a C source file into a compilable `.c` file where each function becomes `__declspec(naked) void ASM_<name>(void)` and calls between extracted functions are renamed to `ASM_*`.
+[asm_extract.py](./scripts/asm_extract.py) extracts the original assembly of functions into a compilable `.c` file. Name the C source file: it finds the assembly either way. The result is a file where each function becomes `__declspec(naked) void ASM_<name>(void)` and calls between extracted functions are renamed to `ASM_*`.
 
 - **Harness mode (default):** Declares touched data symbols as `extern char g...[]` to link against native-build globals (`c2_common.lib`). Calls to non-extracted functions are reported; extract them too or ensure they take no register arguments. Matching-only symbols (e.g., `gTooManyLoopsText`, `gMatchData_*`) must be defined in your driver.
   ```powershell

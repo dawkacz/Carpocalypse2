@@ -10,6 +10,10 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
     add_test(NAME asm_extract_tests
              COMMAND ${Python3_EXECUTABLE} -W ignore "${CMAKE_CURRENT_SOURCE_DIR}/asm_extract_tests.py")
+    # The original assembly in src/original/asm (scripts/extract_asm.py): one file per function, each included by
+    # its own C file, with the same signature as the C body.
+    add_test(NAME extract_asm_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/extract_asm_tests.py")
     # The synthetic test map's perimeter woods, cliff and mountains (scripts/testdata/make_boot_data.py):
     # a gap-free wall, gameplay objects and the checkpoint gate inside it. Pure geometry, no game data.
     add_test(NAME testdata_boundary_tests

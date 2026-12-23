@@ -13,7 +13,7 @@ description: >-
 
 Related: `carpocalypse2-port-verification` (the function already has an `__asm` block, struct offsets, differential tests, port bug patterns), `carpocalypse2-runtime-debugging` (a crash address in the running port, not in the original exe).
 
-Use Capstone only when the original bytes are not already in the source. If the function has a `#else __asm { ... }` block, that text is the original code: extract it with `asm_extract.py` instead of disassembling the exe.
+Use Capstone only when the original bytes are not already in the source. If the function has a file in `src/original/asm` or an `#else __asm { ... }` block, that text is the original code: extract it with `asm_extract.py` instead of disassembling the exe.
 
 `CARMA2_HW.EXE` (and `Carma2_SW.exe`) live untracked in the repo root. Never commit them.
 

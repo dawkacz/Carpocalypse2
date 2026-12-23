@@ -47,7 +47,8 @@ One suite per subsystem. Put a test in the suite of the source module it exercis
 the `tCar_spec` pointer fields) goes in that subsystem's suite.
 
 Plain-Python ctest entries sit beside the C suites (registered only where a Python 3 interpreter exists):
-`asm_extract_tests` (the C-vs-asm bench generator), `testdata_boundary_tests`
+`asm_extract_tests` (the C-vs-asm bench generator), `extract_asm_tests` (the original assembly in
+`src/original/asm`), `testdata_boundary_tests`
 (`testdata_boundary_tests.py`: the synthetic test map's perimeter woods, cliff and mountains, and that the
 gameplay objects and checkpoint gate stay inside them; see `scripts/testdata/README.md`),
 `vehicle_asset_tests` (the Blender vehicle bodies), `vehicle_handling_tests` (the synthetic vehicles'

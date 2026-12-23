@@ -1,7 +1,7 @@
 # C-vs-asm benches: verifying naked C bodies
 
-The non-matching builds (build32, build64) compile **only** C: every `C2_NAKED` function's `#else __asm`
-body exists for the matching (VC5) build, and its `#ifndef CARPOCALYPSE2_MATCHING` C body is what the
+The non-matching builds (build32, build64) compile **only** C: the assembly in
+`src/original/asm` (`C2_NAKED` functions) exists for the matching (VC5) build, and the C body is what the
 game runs. reccmp scores the asm, so a naked C body is unverified until a bench runs it next to the
 original. `scripts/naked_status.py` lists what is covered; leaves (few callees) are the cheapest to do.
 

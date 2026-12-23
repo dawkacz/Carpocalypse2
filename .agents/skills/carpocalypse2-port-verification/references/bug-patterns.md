@@ -20,7 +20,7 @@ The original game kept some separate arrays in one memory block, for example the
 
 ## 4. Naked asm that reads registers in the native build
 
-A `C2_NAKED` function body, or inline asm that reads ECX/EDX for arguments, is only correct in the matching build. Keep the asm under `#if CARPOCALYPSE2_MATCHING` (as `DRMatrix34TApplyP` in utility.c is now), and give the native build the C body.
+A `C2_NAKED` function body, or inline asm that reads ECX/EDX for arguments, is only correct in the matching build. Keep the asm in `src/original/asm` or under `#if CARPOCALYPSE2_MATCHING` (as `DRMatrix34TApplyP` in utility.c is now), and give the native build the C body.
 
 ## 5. Offset asserts that are silently no-ops
 

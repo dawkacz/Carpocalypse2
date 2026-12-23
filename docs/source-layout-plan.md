@@ -32,8 +32,8 @@ declarations. They are now hidden from the exact build, and the function is back
 100%, out of 4,864 compared and 5,162 in the game. Functions are also linked in a different order from the
 original. This plan keeps that result; it does not improve it.
 
-**About a third of the functions have two bodies in one file.** In `src/original/game`, 278,000 of the
-443,000 lines in `.c` files are x86 assembly copied from the EXE, for functions whose C does not match yet:
+**About a third of the functions had two bodies in one file until step 3.** In `src/original/game`, 278,000 of the
+443,000 lines in `.c` files were x86 assembly copied from the EXE, for functions whose C does not match yet:
 
 ```c
 void C2_NAKED C2_HOOK_FASTCALL ResetOilSpills(void) {
@@ -45,8 +45,8 @@ void C2_NAKED C2_HOOK_FASTCALL ResetOilSpills(void) {
 }
 ```
 
-So `#ifndef CARPOCALYPSE2_MATCHING` marks two different things today: the C reimplementation of 1,493
-functions, and our mods. That is why the two are hard to tell apart.
+So `#ifndef CARPOCALYPSE2_MATCHING` marked two different things: the C reimplementation of 1,493
+functions, and our mods. That is why the two were hard to tell apart.
 
 It also hides a fidelity gap. For those 1,493 functions reccmp scores the assembly, not the C that players
 run. In `game/`, `naked_status.py` finds a C-vs-assembly bench for 246 of 1,011 of them.
@@ -209,30 +209,45 @@ Each step is its own pull request and must pass its check before the next starts
 | 0 | Fix the exact build (done). Run it on pull requests (done: "Exact build (Visual C++ 5)" in `reccmp-report.yaml`) and make that check required (repository settings). | new reccmp report as the baseline |
 | 1 | Try the assembly switch on one function (done: `GetOilFrictionFactors`). | its reccmp score is unchanged |
 | 2 | Move directories (done). Inside C files, only `#include` paths and paths in comments change. Update CMake, `reccmp-project.yml`, scripts, skills. | same scores, tests pass |
-| 3 | Extract the assembly with a script. | same scores, identical port object files |
+| 3 | Extract the assembly with a script (done: `scripts/extract_asm.py`). | same scores, identical port object files |
 | 4 | Add `C2_FN`, `overrides.h` and the profiles. Move out devtools, the movie writer and the mods in the table above, with their tests. | same scores, classic has no mod symbols |
 | 5 | Move Android code to `android/`, with its tests. | APK builds, sideload checklist passes |
 | 6 | Review the remaining mixed spots by hand: 287 in 88 files. | same scores; the lint below passes |
 | 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |
 | 8 | Turn on `exact-c` and the fidelity test. | see below |
 
-**Step 3 has a known problem to solve.** Moving all 1,063 functions of `game/` and `s3/` at once builds with
-Visual C++ 5, and reccmp still finds every function, but 16 others compile differently although their text is
-the same. Thirteen have no original address. Two would lose their 100% score: `HasThisSuffix` and
-`GetAdditionalFileName`. A third, `RenderRecordedSmokeCircles`, is at 96.9% today. The compiler breaks ties
-between registers differently when the file around a function changes. Move the assembly one source file at a
-time, compare the machine code after each, and handle `world2.c`, `world3.c` and `spark.c` separately.
+**What step 3 moved.** 1,448 functions of `game/`, `s3/`, `brender/` and `win32/`, each to
+`src/original/asm/<source without .c>/<address>_<name>.c`. Two groups stay in their C files:
 
-Step 3 conflicts with every open branch, so merge pull requests first. It can be re-run on a branch instead of
-resolving conflicts by hand. List its commit in `.git-blame-ignore-revs`; step 2 does not need that, because
-`git blame` follows moved files. A branch from before step 2 merges normally: git carries its changes over to
-the moved files. It puts new files into the new directory too, but stops and asks you to confirm. Merges from
-Link4Electronics/Carpocalypse2, if you still take them, would need the same script run on their side first.
+- 23 functions listed in `KEEP` in `scripts/extract_asm.py`. Visual C++ 5 numbers all symbols of a source file
+  in one sequence, and an included file that defines a function takes a number. The compiler breaks ties between
+  registers by those numbers, so each moved function can change the code of a later one that has nothing to do
+  with it. Five original functions change: `HasThisSuffix`, `GetAdditionalFileName` and `OpLineClip` (100% today),
+  `RenderRecordedSmokeCircles` (96.9%) and `BrMatrix4Mul34` (93.8%). Keeping enough assembly in front of them
+  avoids that. It also changes 15 functions of our own that the original does not have, which does not matter.
+- 50 functions with a different shape, 40 of them DOS and CPU access in `brender/core/host`: step 6.
 
-Step 3 also has to update the tools that read `__asm` blocks from the C files: `asm_extract.py`,
-`naked_status.py`, `clang32_benches.sh` and the `regen_asm_*.sh` scripts. Until then `naked_status.py` does not
-count the function moved in step 1. Step 4 rewrites the boundary rules
-in `AGENTS.md`, which name today's directories.
+Expect the same effect in later steps: removing or adding declarations above a function in the exact build can
+change its code. Compare the reccmp report after every step.
+
+`git blame` skips the extraction commit with `git config blame.ignoreRevsFile .git-blame-ignore-revs`; GitHub does
+so by itself. A branch from before step 3 conflicts where it touches a moved function. Instead of resolving that
+by hand, undo the extraction on `main`'s side, merge, and run the script again:
+
+```sh
+git checkout -b merge-help origin/main
+python3 scripts/extract_asm.py --join src/original && git commit -qam "Join the assembly"
+git merge <your branch>
+python3 scripts/extract_asm.py src/original && git add -A src/original && git commit -qm "Extract the assembly"
+```
+
+A branch from before step 2 merges normally into the moved directories: git carries its changes over. It puts new
+files into the new directory too, but stops and asks you to confirm. Merges from Link4Electronics/Carpocalypse2, if
+you still take them, need the commands above.
+
+Tools that read the assembly (`asm_extract.py`, `naked_status.py`, and through them `tests/regen_asm_*.sh`) see both
+bodies in place, through `joined_source()` in `scripts/extract_asm.py`. Step 4 rewrites the boundary rules in
+`AGENTS.md`, which name today's directories.
 
 Step 7 comes late because it is separating our code from our code. It does not affect how pure
 `original/` is.

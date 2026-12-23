@@ -1,0 +1,5 @@
+# Commits that only move code. GitHub skips them in blame; locally:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Move the original assembly into src/original/asm
+fa22661e66527f56b6ddd1499e82c8c8c4ebdb37
