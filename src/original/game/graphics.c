@@ -1,6 +1,5 @@
 #include "graphics.h"
 
-#include "collision_debug.h"
 #include "car.h"
 #include "controls.h"
 #include "depth.h"
@@ -43,6 +42,7 @@
 #include "carpocalypse2_macros.h"
 #include "carpocalypse2_types.h"
 
+#include "c2_fn.h"
 #include "c2_string.h"
 
 #include <float.h>
@@ -1394,9 +1394,9 @@ void C2_HOOK_FASTCALL DoARenderPass(br_matrix34* pMat34, br_actor* pCamera, br_p
         RenderSmoke(pColour, pDepth, pCamera, pMat34, gFrame_period);
         RenderElectroBastardRays(pColour, pDepth, pCamera, pMat34, gFrame_period);
     }
-    CollisionDebug_Draw();
+    C2_SEAM(RenderPassScene);
     BrZbsSceneRenderEnd();
-    CollisionDebug_DrawText();
+    C2_SEAM(RenderPassText);
     CancelificateClipulatingPlaneyThings();
     camera_data->yon_z = original_yon;
 }

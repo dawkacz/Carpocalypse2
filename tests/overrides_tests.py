@@ -1,9 +1,11 @@
 """Checks where the original game and our changes to it meet (ctest: overrides_tests).
 
-src/overrides.h lists every original function that we wrap or replace. What this pins down:
+src/overrides.h lists every original function that we wrap, replace or add to. What this pins down:
   * Each entry has both of its lines, belongs to exactly one marked definition (`C2_FN(<name>)`) in src/original, and
     is defined by exactly one file in src/mods. A forgotten entry or mod would only fail in some builds: the classic
     build does not look at the mods, the exact build looks at neither.
+  * The same for each point inside an original function where a mod acts (`C2_SEAM(<name>);`): one entry, and one file
+    in src/mods that defines the function it calls.
   * src/original does not know about the mods: it includes none of their headers and never tests C2_MODS. The one way
     in is c2_fn.h, which the exact build stops before it reaches overrides.h.
 
@@ -44,6 +46,9 @@ class Overrides(unittest.TestCase):
         cls.entries = re.findall(r"^#define C2_FN_(\w+) C2_BY_MODS\((\w+)\)$", cls.table, re.M)
         cls.marked = [(name, path) for path, text in cls.original.items() if path != MARKER_HEADER
                       for name in re.findall(r"\bC2_FN\((\w+)\)", text)]
+        cls.seam_entries = re.findall(r"^#define C2_SEAM_(\w+) C2_IN_MODS\((\w+)\(\)\)$", cls.table, re.M)
+        cls.seams = [name for path, text in cls.original.items() if path != MARKER_HEADER
+                     for name in re.findall(r"^ +C2_SEAM\((\w+)\);$", text, re.M)]
 
     def test_the_table_and_the_markers_agree(self):
         names = [name for name, _ in self.entries]
@@ -60,6 +65,16 @@ class Overrides(unittest.TestCase):
     def test_one_mod_defines_each_function(self):
         for name, _ in self.entries:
             self.assertEqual(len(definitions(name, self.mods)), 1, name)
+
+    def test_the_table_and_the_seams_agree(self):
+        self.assertTrue(self.seams)
+        self.assertEqual(sorted(name for name, _ in self.seam_entries), sorted(self.seams))
+        # nothing escapes the two patterns above
+        self.assertEqual(len(re.findall(r"#define C2_SEAM_", self.table)), len(self.seams))
+        self.assertEqual(sum(text.count("C2_SEAM(") for path, text in self.original.items() if path != MARKER_HEADER),
+                         len(self.seams))
+        for _, function in self.seam_entries:
+            self.assertEqual(len(definitions(function, self.mods)), 1, function)
 
     def test_the_original_does_not_know_the_mods(self):
         headers = {os.path.basename(path) for path in self.mods if path.endswith(".h")}
