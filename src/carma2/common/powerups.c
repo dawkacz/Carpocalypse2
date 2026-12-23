@@ -4781,64 +4781,89 @@ int C2_HOOK_FASTCALL SetMutantCorpses(tPowerup* powerup, tCar_spec* car) {
     return powerup - gPowerup_array;
 }
 
+/* Lays a mine behind pCar (the mine powerup) or launches one ahead of it (the mortar, whose first integer
+ * parameter is set). Takes a free slot of gShit_mines, or else the armed mine closest to blowing up. A mine
+ * that would start inside something hits it at once. Returns the powerup's index. */
 // FUNCTION: CARMA2_HW 0x004dd700
 int C2_NAKED C2_HOOK_FASTCALL ShitMine(tPowerup* powerup, tCar_spec* car) {
 #ifndef CARPOCALYPSE2_MATCHING
     int i;
-    tShit_mine* mine = NULL;
-    br_vector3 drop_pos;
-    br_vector3* car_pos;
-    br_vector3* rear_dir;
-    int mortar;
+    tShit_mine* mine;
+    tPhysics_object* car_object;
+    tPhysics_object* mine_object;
+    br_vector3 car_pos;
+    br_vector3 mine_pos;
+    br_vector3 offset;
+    br_vector3 dir;
+    br_vector3 hit_pos;
+    br_scalar distance;
+    float length;
 
-    if (car == NULL || car->car_master_actor == NULL) {
-        return -1;
+    if (gNet_mode == eNet_mode_client) {
+        return powerup - gPowerup_array; /* the host lays it */
     }
-    for (i = 0; i < CARPOCALYPSE2_ASIZE(gShit_mines); i++) {
+    mine = NULL;
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gShit_mines); i++) {
         if (!(gShit_mines[i].flags & 0x1)) {
             mine = &gShit_mines[i];
             break;
         }
     }
     if (mine == NULL) {
-        return -1;
+        tU32 now = GetTotalTime();
+        tU32 shortest = (tU32)(powerup->float_params[0] * gDOUBLE_0058ac78);
+
+        for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gShit_mines); i++) {
+            if ((gShit_mines[i].flags & 0x4) && !(gShit_mines[i].flags & 0x2)
+                    && gShit_mines[i].next_think_time - now < shortest) {
+                shortest = gShit_mines[i].next_think_time - now;
+                mine = &gShit_mines[i];
+            }
+        }
+        if (mine == NULL) {
+            return powerup - gPowerup_array;
+        }
     }
-    mortar = powerup->number_of_integer_params > 0 ? powerup->integer_params[0] : 0;
-    /* +m[2] points rearward (car faces -m[2]). */
-    car_pos = (br_vector3*)car->car_master_actor->t.t.mat.m[3];
-    rear_dir = (br_vector3*)car->car_master_actor->t.t.mat.m[2];
-    BrVector3Copy(&drop_pos, car_pos);
-    if (mortar) {
-        BrVector3Scale(&drop_pos, rear_dir, -3.0f);
-        BrVector3Accumulate(&drop_pos, car_pos);
-        drop_pos.v[1] += 1.0f;
-    } else {
-        BrVector3Scale(&drop_pos, rear_dir, 2.5f);
-        BrVector3Accumulate(&drop_pos, car_pos);
-    }
-    BrVector3Copy((br_vector3*)&mine->collision_info->transform_matrix.m[3], &drop_pos);
-    BrVector3Copy(&mine->collision_info->actor->t.t.translate.t, &drop_pos);
-    BrVector3Copy(&mine->collision_info->v, &car->collision_info->v);
-    if (mortar) {
-        mine->collision_info->v.v[1] += powerup->float_params[6];
-        BrVector3Scale(&drop_pos, rear_dir, -powerup->float_params[7]);
-        BrVector3Accumulate(&mine->collision_info->v, &drop_pos);
-    }
-    mine->collision_info->disable_move_rotate = 0;
-    mine->field3_0xc = powerup->float_params[1];
-    mine->initial_y_speed_factor = powerup->float_params[2];
-    mine->initial_z_omega_factor = powerup->float_params[3];
-    mine->initial_x_omega_factor = powerup->float_params[4];
-    mine->max_damage = 1.0f;
+    ConfigureShitMine(mine, powerup, car);
+    mine->field_0x35 += 1;
     mine->field_0x30 = car;
-    mine->car = NULL;
-    mine->flags = 0x1 | 0x4;
-    mine->next_think_time = GetTotalTime() + (tU32)(powerup->float_params[0] * 1000.f);
-    mine->collision_info->actor->render_style = BR_RSTYLE_FACES;
-    if (mine->collision_info->actor->parent == NULL) {
-        BrActorAdd(gUniverse_actor, mine->collision_info->actor);
+    InitializeMineMotion(mine, car);
+    car_object = car->collision_info;
+    mine_object = mine->collision_info;
+    if (gNet_mode == eNet_mode_none) {
+        PipeSingleMatrix34Type66(mine_object->actor);
     }
-    PHILAddObject(mine->collision_info);
+    DRS3StartSound3D(gXXX_outlet, (mine->flags & 0x40) ? 0x151d : 0x151c,
+        &mine_object->actor->t.t.translate.t, &gZero_v__car, 1, 255, BR_FIXED_INT(1), BR_FIXED_INT(1));
+    if (car->driver == eDriver_local_human) {
+        PlayExclusiveFFBEffect("Mine_Shit", 0);
+    }
+
+    /* From the car's centre of mass to 0.15 past the mine's. */
+    BrMatrix34ApplyP(&car_pos, &car_object->cmpos, &car_object->transform_matrix);
+    BrMatrix34ApplyP(&mine_pos, &mine_object->cmpos, &mine_object->transform_matrix);
+    BrVector3Sub(&offset, &mine_pos, &car_pos);
+    length = BrVector3Length(&offset);
+    if (length > gFLOAT_0058ac10) {
+        BrVector3InvScale(&dir, &offset, length);
+    } else {
+        BrVector3Set(&dir, 1.f, 0.f, 0.f);
+    }
+    offset.v[0] += (float)(dir.v[0] * gDOUBLE_0058ac68);
+    offset.v[1] += (float)(dir.v[1] * gDOUBLE_0058ac68);
+    offset.v[2] += (float)(dir.v[2] * gDOUBLE_0058ac68);
+
+    if (TestForObjectInSensiblePlace(mine_object, gList_collision_infos, &offset, &gWorld_callbacks) == 0) {
+        CollideShitMine(mine_object, gSensible_place_blocker, 1.f);
+    } else if (FUN_004226d0(&car_pos, &offset, &dir, &distance, &hit_pos,
+                   &gFace_list__car[car_object->box_face_start], car_object->box_face_end - car_object->box_face_start) != NULL
+            || FUN_004226d0(&car_pos, &offset, &dir, &distance, &hit_pos,
+                   &gFace_list__car[mine_object->box_face_start], mine_object->box_face_end - mine_object->box_face_start) != NULL) {
+        /* A wall in between: pull the mine back to the car's side of it. */
+        BrVector3Scale(&offset, &offset, (float)(-(gFLOAT_0058ac20 - distance) - gDOUBLE_0058ac80));
+        BrVector3Accumulate((br_vector3*)mine_object->transform_matrix.m[3], &offset);
+        CollideShitMine(car_object, mine_object, 1.f);
+    }
     return powerup - gPowerup_array;
 #else
     __asm {
@@ -8263,7 +8288,8 @@ char* C2_HOOK_FASTCALL GetPowerupMessage(int pIndex) {
 void C2_HOOK_FASTCALL ConfigureShitMine(tShit_mine* pMine, tPowerup* pPowerup, tCar_spec* pCar) {
     pMine->flags = 5;
     pMine->flags = 5 + (pPowerup->integer_params[0] != 0 ? 0x40 : 0);
-    pMine->next_think_time = GetTotalTime() - (tU32)(pPowerup->float_params[0] * gDOUBLE_0058ac60);
+    /* The factor is -1000: convert through int, a negative float to unsigned is undefined (0 on ARM). */
+    pMine->next_think_time = GetTotalTime() - (tU32)(int)(pPowerup->float_params[0] * gDOUBLE_0058ac60);
     pMine->field3_0xc = pPowerup->float_params[1];
     pMine->initial_y_speed_factor = pPowerup->float_params[2];
     pMine->initial_z_omega_factor = pPowerup->float_params[3];
