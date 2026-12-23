@@ -12,6 +12,11 @@ Each entry gives:
 Unintentional non-exact matches are not listed here. They belong in the generated
 [reccmp-gaps.md](reccmp-gaps.md) until their cause is known.
 
+Changes that have moved out of the original source are described by a `MOD.md` next to their code, with the same
+fields:
+
+- [Developer tools](../src/mods/devtools/MOD.md): the test-drive autopilot, around `PollCarControls` (0x00443e80).
+
 ## Entries
 
 ### Widescreen race view (Hor+)

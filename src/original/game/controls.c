@@ -38,7 +38,6 @@
 #include "raycast.h"
 #include "replay.h"
 #include "sound.h"
-#include "testdrive.h"
 #include "spark.h"
 #include "structur.h"
 #include "utility.h"
@@ -48,6 +47,7 @@
 
 #include "brender/brender.h"
 
+#include "c2_fn.h"
 #include "c2_string.h"
 #include "c2_stdlib.h"
 
@@ -2745,7 +2745,7 @@ C2_MATCHING_INLINE void C2_HOOK_FASTCALL BrakeInstantly(void) {
 #include "asm/game/controls/00443e80_PollCarControls.c"
 #else
 // FUNCTION: CARMA2_C 0x00443e80
-void C2_HOOK_FASTCALL PollCarControls(tU32 pTime_difference) {
+void C2_HOOK_FASTCALL C2_FN(PollCarControls)(tU32 pTime_difference) {
     tCar_controls keys;
     tJoystick joystick;
     tCar_spec* c;
@@ -2877,9 +2877,6 @@ void C2_HOOK_FASTCALL PollCarControls(tU32 pTime_difference) {
             keys.horn = 1;
         }
     }
-    /* Port-only: C2_TESTDRIVE / C2_TELEMETRY autopilot and handling log
-     * (testdrive.h); a no-op unless one of them is set. */
-    TestDrive_Poll(c, &keys, &joystick, pTime_difference);
     c->keys = keys;
     c->joystick = joystick;
 }

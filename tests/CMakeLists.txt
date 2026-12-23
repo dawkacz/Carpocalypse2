@@ -40,27 +40,33 @@ if(Python3_Interpreter_FOUND)
     # Pointer globals re-declared as int in another file (64-bit truncation, e.g. gEffects_outlet).
     add_test(NAME extern_decl_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/extern_decl_tests.py")
+    # src/overrides.h, the table of original functions that we wrap or replace, against both sides of it.
+    add_test(NAME overrides_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/overrides_tests.py")
     # Plain C99 `inline` in sources the matching build (Visual C++ 5) compiles too.
     add_test(NAME matching_inline_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/matching_inline_tests.py")
 endif()
 # Shared assertion helpers and runner for every c2_*_tests executable (tests/test_harness.h).
 add_library(c2_test_harness STATIC test_harness.c)
+target_include_directories(c2_test_harness INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
 # c2_all_tests builds every suite: `cmake --build <dir> --target c2_all_tests && ctest --test-dir <dir>`.
 add_custom_target(c2_all_tests)
 
 # c2_add_test_suite(<name> [ASM <asm_*.c>...] [OPTIONAL_ASM <asm_*.c> <define>]... [MAP])
 #
 # Adds the c2_<name>_tests executable from tests/<name>_tests.c and registers it with CTest as <name>_tests.
+# <name> can have a directory in front (mods/devtools): the executable and the test are named after the last part.
 #   ASM           generated C-vs-asm bench sources that are committed (only active on _M_IX86 builds).
 #   OPTIONAL_ASM  pairs of a generated bench source and the define the suite tests for: these are generated
 #                 from the original executable by tests/regen_asm_*.sh and exist only on machines that have it,
 #                 so each is linked (and its define set) only when the file is present.
 #   MAP           also write an MSVC link map (used to locate the relocated asm jump tables).
-function(c2_add_test_suite NAME)
+function(c2_add_test_suite PATH)
     cmake_parse_arguments(PARSE_ARGV 1 SUITE "MAP" "" "ASM;OPTIONAL_ASM")
+    get_filename_component(NAME "${PATH}" NAME)
     set(target c2_${NAME}_tests)
-    add_executable(${target} ${NAME}_tests.c ${SUITE_ASM})
+    add_executable(${target} ${PATH}_tests.c ${SUITE_ASM})
     while(SUITE_OPTIONAL_ASM)
         list(POP_FRONT SUITE_OPTIONAL_ASM asm_source asm_define)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${asm_source}")
@@ -112,3 +118,9 @@ target_link_libraries(c2_brender_v1db_tests PRIVATE BRender::DDI)
 c2_add_test_suite(layout)
 c2_add_test_suite(loading ASM asm_loading_leaves.c)
 c2_add_test_suite(movie)
+
+# The mods' own suites, in tests/mods. The classic build has neither the mods nor these.
+if(CARPOCALYPSE2_MODS)
+    c2_add_test_suite(mods/devtools)
+    target_include_directories(c2_devtools_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/mods")
+endif()

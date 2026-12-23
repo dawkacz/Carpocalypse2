@@ -20,7 +20,7 @@ Only the vehicle data is tuned; the engine is used as it is. What it does:
    looks. Sizes are written at the vehicles' game scale (``VEHICLE_SCALE``).
 3. Starts the game on the test track (``C2_RACE=TESTTRK.TXT``) under Xvfb with
    the GL renderer, and lets the port's test-drive autopilot drive it
-   (``C2_TESTDRIVE``, ``src/original/game/testdrive.c``) while it logs
+   (``C2_TESTDRIVE``, ``src/mods/devtools/testdrive.c``) while it logs
    telemetry (``C2_TELEMETRY``):
 
    * ``launch``: full throttle down the start straight holding the heading,

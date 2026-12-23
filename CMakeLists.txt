@@ -98,6 +98,7 @@ option(KEEP_ACTIVE_IN_BACKGROUND "Keep the game active when alt-tabbing to anoth
 cmake_dependent_option(CARPOCALYPSE2_VENDORED "Use vendored dependencies" ON "NOT CARPOCALYPSE2_MATCHING" ON)
 option(CARPOCALYPSE2_WERROR "Treat warnings as errors" OFF)
 cmake_dependent_option(CARPOCALYPSE2_FIX_BUGS "Fix carpocalypse2 bugs" ON "NOT CARPOCALYPSE2_MATCHING" OFF)
+cmake_dependent_option(CARPOCALYPSE2_MODS "Build our changes to the game (src/mods); OFF is the classic build" ON "NOT CARPOCALYPSE2_MATCHING" OFF)
 
 if(NOT MSVC)
     add_compile_options(-Wno-format-overflow)

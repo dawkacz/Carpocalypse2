@@ -1,7 +1,7 @@
 """Cross-file extern declaration check for the game core (ctest: extern_decl_tests).
 
-Invariant: a global that is defined or declared as a pointer anywhere in `src/original/game` or
-`src/original/s3/src` is never declared with an integer type in another file. Decompiled code often
+Invariant: a global that is defined or declared as a pointer anywhere in `src/original/game`,
+`src/original/s3/src` or `src/mods` is never declared with an integer type in another file. Decompiled code often
 re-declares globals locally as `int`/`tU32`/`undefined4`; on 32-bit that is harmless, but on 64-bit
 the pointer is cut to 32 bits on every use. Regression: `interface-changecar.c` declared
 `extern int gEffects_outlet;` (a `tS3_outlet*`), so clicking "next car" in the Change Car menu crashed
@@ -17,7 +17,7 @@ import re
 import sys
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-SOURCES = ["src/original/game/*.c", "src/original/game/*.h", "src/original/s3/src/*.c"]
+SOURCES = ["src/original/game/*.c", "src/original/game/*.h", "src/original/s3/src/*.c", "src/mods/*/*.c", "src/mods/*/*.h"]
 INTEGER_TYPES = {"int", "tU32", "tS32", "undefined4", "br_uint_32", "br_int_32", "long", "unsigned"}
 
 EXTERN = re.compile(r"^\s*extern\s+(?:const\s+)?([A-Za-z_]\w*)\s*(\**)\s*(g[A-Za-z0-9_]+)\s*(\[[^\]]*\])?\s*;")
