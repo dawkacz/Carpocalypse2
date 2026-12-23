@@ -229,6 +229,19 @@ jobs:
         run: |
           ctest --test-dir build --output-on-failure
 
+      # The game without our changes (src/mods), so it keeps linking: a mod
+      # that the original source needs would only be missing here.
+      - name: Classic build and tests (Linux)
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          cmake -S . -B build-classic -GNinja \
+            ${{ matrix.platform.cmake-args }} \
+            -DCARPOCALYPSE2_MODS=OFF \
+            -DCMAKE_PREFIX_PATH="${{ steps.sdl.outputs.prefix }}" \
+            -DCARPOCALYPSE2_VENDORED=ON
+          cmake --build build-classic
+          ctest --test-dir build-classic --output-on-failure
+
       # The ctest suites again under AddressSanitizer and UndefinedBehavior-
       # Sanitizer, so a stack/heap overflow in the ported physics (e.g.
       # DoCollisions' contact buffers, which test_head_on once overran) or

@@ -1,10 +1,12 @@
 /*
- * Test-drive autopilot and handling telemetry. Port-only tooling: see
- * testdrive.h for the environment variables and the manoeuvres.
+ * Test-drive autopilot and handling telemetry: see testdrive.h for the
+ * environment variables and the manoeuvres.
  */
 #include "testdrive.h"
 
+#include "c2_fn.h"
 #include "camera.h"
+#include "controls.h"
 #include "globvars.h"
 #include "graphics.h"
 #include "utility.h"
@@ -456,5 +458,20 @@ void C2_HOOK_FASTCALL TestDrive_Poll(tCar_spec* pCar, tCar_controls* pKeys, tJoy
             fclose(gTD.log);
             gTD.log = NULL;
         }
+    }
+}
+
+/* Wraps the original (0x00443e80), which reads the player's input into
+ * gProgram_state.current_car: the autopilot then replaces those controls and
+ * logs the frame. pTime_difference is the frame period in milliseconds.
+ * While a network message is being typed the original stores "no input" and
+ * stops there, so the autopilot does not act either. */
+void C2_HOOK_FASTCALL PollCarControls(tU32 pTime_difference) {
+    tCar_spec* car;
+
+    PollCarControls__original(pTime_difference);
+    if (!gEntering_message) {
+        car = &gProgram_state.current_car;
+        TestDrive_Poll(car, &car->keys, &car->joystick, pTime_difference);
     }
 }

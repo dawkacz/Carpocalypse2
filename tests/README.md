@@ -1,7 +1,7 @@
 # Carpocalypse2 tests
 
-Every suite is one executable, `c2_<name>_tests`, built from `<name>_tests.c` and registered with CTest as
-`<name>_tests`. All suites link `c2_common` and BRender and run without game data, a window, a renderer, an
+Every suite is one executable, `c2_<name>_tests`, built from `<name>_tests.c` (a mod's from
+`mods/<name>_tests.c`) and registered with CTest as `<name>_tests`. All suites link `c2_common` and BRender and run without game data, a window, a renderer, an
 audio device or a socket.
 
 ```sh
@@ -43,11 +43,18 @@ One suite per subsystem. Put a test in the suite of the source module it exercis
 | `layout` | cross-module struct layout and callback-signature (ABI) checks |
 | `loading` | pack files and VFS streams, text-line readers, file encoding, save records, gzip skipping, option key names (`packfile.c`, `loading.c`, `loading1.c`, `loadsave.c`, `loadtif_zlib.c`, `drfile.c`, `options.c`) |
 
+Each mod in `src/mods` has its own suite in `tests/mods`, built only when the mods are (`CARPOCALYPSE2_MODS`):
+
+| Suite | Covers |
+| --- | --- |
+| `mods/devtools` | the test-drive autopilot: steering helpers, and how it wraps `PollCarControls` (`src/mods/devtools/testdrive.c`) |
+
 `layout` is only for checks that span modules. A layout check that belongs to one subsystem (for example
 the `tCar_spec` pointer fields) goes in that subsystem's suite.
 
 Plain-Python ctest entries sit beside the C suites (registered only where a Python 3 interpreter exists):
-`asm_extract_tests` (the C-vs-asm bench generator), `extract_asm_tests` (the original assembly in
+`asm_extract_tests` (the C-vs-asm bench generator), `overrides_tests` (`src/overrides.h` against the original
+functions it lists and the mods that define them), `extract_asm_tests` (the original assembly in
 `src/original/asm`), `testdata_boundary_tests`
 (`testdata_boundary_tests.py`: the synthetic test map's perimeter woods, cliff and mountains, and that the
 gameplay objects and checkpoint gate stay inside them; see `scripts/testdata/README.md`),

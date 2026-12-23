@@ -69,6 +69,15 @@ class Move(unittest.TestCase):
         out, files, _ = split(FUNCTION)
         self.assertEqual("\n".join(ex.join(out.split("\n"), lambda name: files[name].split("\n"))), FUNCTION)
 
+    def test_c2_fn_marks_only_the_c_body(self):
+        marked = FUNCTION.replace("Fake(", "C2_FN(Fake)(")
+        out, files, _ = split(marked)
+        asm = files["asm/game/fake/00401ab0_Fake.c"]
+        # the assembly is only compiled in the exact build, which has nothing to look up
+        self.assertIn("int C2_NAKED C2_HOOK_FASTCALL Fake(int pA,", asm)
+        self.assertIn("int C2_HOOK_FASTCALL C2_FN(Fake)(int pA,", out)
+        self.assertEqual("\n".join(ex.join(out.split("\n"), lambda name: files[name].split("\n"))), marked)
+
     def test_a_moved_file_is_left_alone(self):
         out, _, _ = split(FUNCTION)
         self.assertEqual(split(out), (out, {}, []))

@@ -4,9 +4,10 @@
 #include "carpocalypse2_types.h"
 
 /*
- * Test-drive autopilot and handling telemetry (port-only tooling, not in the
- * original game). Both are off unless their environment variable is set, so a
- * normal game never takes this path.
+ * Test-drive autopilot and handling telemetry (not in the original game).
+ * Both are off unless their environment variable is set, so a normal game never
+ * takes this path. testdrive.c wraps the game's PollCarControls (see
+ * src/overrides.h).
  *
  *   C2_TESTDRIVE=<manoeuvre>  drives the player's car once the race clock runs:
  *       launch  full throttle from the grid holding the start heading, then a
@@ -37,8 +38,8 @@
  */
 
 /* Overrides the player's controls for the manoeuvre named by C2_TESTDRIVE and
- * appends a telemetry row when C2_TELEMETRY is set. Called at the end of
- * PollCarControls with the controls it just read; pKeys/pJoystick are
+ * appends a telemetry row when C2_TELEMETRY is set. Called after the original
+ * PollCarControls with the controls it just stored; pKeys/pJoystick are
  * modified in place. pTime_difference is the frame period in milliseconds.
  * Does nothing when neither variable is set. */
 void C2_HOOK_FASTCALL TestDrive_Poll(tCar_spec* pCar, tCar_controls* pKeys, tJoystick* pJoystick, tU32 pTime_difference);

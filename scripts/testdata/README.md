@@ -411,7 +411,7 @@ How the engine reads them (`ReadMechanics`, `CalcEngineForce`, `CalcForce`):
 
 The autotuner (`tools/autotune_handling.py`) measures each stem in the running game. It generates the
 DATA tree with no opponents, puts the stem's mechanics into the player's car file, and lets the port's
-test-drive autopilot (`C2_TESTDRIVE`, `src/original/game/testdrive.c`, off unless the variable is set) drive
+test-drive autopilot (`C2_TESTDRIVE`, `src/mods/devtools/testdrive.c`, off unless the variable is set) drive
 while it logs telemetry (`C2_TELEMETRY`). `launch` is full throttle down the start straight holding the
 heading, then full brakes. `circle` is full left lock from the right-hand kerb with the speed ramped up
 until the car slides off its circle. Each round it scales tan(friction angle) by the lateral-g error (damped:

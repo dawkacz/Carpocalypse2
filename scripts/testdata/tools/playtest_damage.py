@@ -3,7 +3,7 @@
 
 Follow-up harness for GitHub #94 / the ride+damage work in #84. Runs the
 port's test-drive autopilot with the new ``crash``, ``ram`` and ``bumps``
-manoeuvres (see ``src/original/game/testdrive.c``) and summarises the CSV
+manoeuvres (see ``src/mods/devtools/testdrive.c``) and summarises the CSV
 telemetry columns that those manoeuvres need.
 
 Usage::

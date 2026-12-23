@@ -1,7 +1,6 @@
 /* Controls and input tests (controls.c, input.c, joystick.c): joystick index cycling, actor-list callbacks,
- * the nearest-pedestrian search used by the debug/edit keys, key polling, the headup text buffer and the
- * C2_TESTDRIVE autopilot's steering helpers (testdrive.c), plus Android SDL3 touch-pad / menu-pointer
- * helpers, native landscape fullscreen launch policy, menu-vs-race aspect rects, and APK DATA manifest
+ * the nearest-pedestrian search used by the debug/edit keys, key polling and the headup text buffer, plus
+ * Android SDL3 touch-pad / menu-pointer helpers, native landscape fullscreen launch policy, menu-vs-race aspect rects, and APK DATA manifest
  * parsing (sdl3/sdl3_touch_layout.h, sdl3_android_display.h, sdl3_android_data_layout.h) and
  * PDEnterDebugger's debugger check (sdl3_debugger.h).
  * Runs without game data, a window, a renderer or an input device.
@@ -23,7 +22,6 @@
 #include "input.h"
 #include "joystick.h"
 #include "pedestrn.h"
-#include "testdrive.h"
 #include "sdl3/sdl3_android_data_layout.h"
 #include "sdl3/sdl3_android_display.h"
 #include "sdl3/sdl3_debugger.h"
@@ -496,30 +494,6 @@ static void test_adjust_headup_text_buffer(void) {
     buffer.pos_last_add = 4;
     AdjustHeadupTextBuffer(&buffer);
     ExpectPtr("scrolled by one", buffer.field_0x4, &texts[2]);
-}
-
-/* C2_TESTDRIVE steering helpers. Invariants: the analogue stick value, squared by ControlCar's joystick
- * path (stick^2 / 2^32 * maxcurve), reproduces the requested fraction of full lock; the heading hold
- * steers against the error (car rotated left -> steer right), is clamped to the steering lock, and stays
- * finite at standstill; angle wrapping lands in (-pi, pi]. */
-static void test_testdrive_steering_helpers(void) {
-    tS32 stick;
-    float c;
-
-    stick = TestDrive_SteerStick(0.25f);
-    ExpectNear("stick^2 gives a quarter lock", (double)stick * stick / 4294967296.0, 0.25, 1e-4);
-    ExpectInt("no steer is a centred stick", TestDrive_SteerStick(0.f), 0);
-    ExpectInt("negative fraction clamps to centre", TestDrive_SteerStick(-0.5f), 0);
-    ExpectInt("full lock is the full stick", TestDrive_SteerStick(2.f), 65535);
-
-    c = TestDrive_HeadingHoldCurvature(0.1f, 0.f, 20.f, 1.f);
-    ExpectTrue("rotated left -> steers right", c < 0.f);
-    ExpectNear("yaw rate command over speed", c, -1.5f * 0.1f / 20.f, 1e-6);
-    c = TestDrive_HeadingHoldCurvature(-3.f, 0.f, 0.f, 0.02f);
-    ExpectNear("clamped to the lock at standstill", c, 0.02f, 1e-6);
-
-    ExpectNear("wrap +3pi/2", TestDrive_WrapAngle(4.712389f), -1.570796f, 1e-4);
-    ExpectNear("wrap -pi to +pi", TestDrive_WrapAngle(-3.14159265f), 3.14159265f, 1e-4);
 }
 
 /* PDEnterDebugger's debugger check (sdl3_debugger.h). Invariant: TracerPid is read only from the start of a
@@ -1242,7 +1216,6 @@ static const tC2_test g_tests[] = {
     C2_TEST(edge_triggery_key),
     C2_TEST(add_headup_text),
     C2_TEST(adjust_headup_text_buffer),
-    C2_TEST(testdrive_steering_helpers),
     C2_TEST(tracer_pid_in_status),
     C2_TEST(touch_layout_hit_regions),
     C2_TEST(touch_powerup_pads),

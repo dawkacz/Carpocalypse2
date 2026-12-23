@@ -1,0 +1,48 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-${presetName}"
+    },
+    {
+      "name": "enhanced",
+      "displayName": "Enhanced",
+      "description": "The game with our changes (src/mods). The default.",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CARPOCALYPSE2_MODS": "ON" }
+    },
+    {
+      "name": "classic",
+      "displayName": "Classic",
+      "description": "The game without src/mods. Changes that still sit inside src/original remain; docs/source-layout-plan.md lists them.",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CARPOCALYPSE2_MODS": "OFF" }
+    },
+    {
+      "name": "exact",
+      "displayName": "Exact",
+      "description": "The original game with Visual C++ 5, for reccmp. Needs that compiler on PATH.",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_CXX_COMPILER": "cl",
+        "CARPOCALYPSE2_MATCHING": "TRUE",
+        "CARPOCALYPSE2_VENDORED": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "enhanced", "configurePreset": "enhanced" },
+    { "name": "classic", "configurePreset": "classic" },
+    { "name": "exact", "configurePreset": "exact" }
+  ],
+  "testPresets": [
+    { "name": "enhanced", "configurePreset": "enhanced", "output": { "outputOnFailure": true } },
+    { "name": "classic", "configurePreset": "classic", "output": { "outputOnFailure": true } }
+  ]
+}

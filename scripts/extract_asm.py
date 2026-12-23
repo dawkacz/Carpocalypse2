@@ -20,6 +20,7 @@ assembly that the exact (matching) build compiles and reccmp scores. In one func
 The assembly stays in the same translation unit, because Visual C++ 5 could otherwise inline the C body into
 callers that match today. Every file is checked before it is written: --join of the result must give back the
 original text, byte for byte. Tools that read both bodies use joined_source(), which does the same in memory.
+A C2_FN(F) marker (src/original/include/c2_fn.h) stays on the C body only: the exact build has no mods.
 
 Why some functions stay behind (KEEP): Visual C++ 5 numbers all symbols of a translation unit in one sequence,
 and gives every included file that defines a function a symbol of its own. Each assembly file therefore raises
@@ -49,6 +50,7 @@ KEEP = {
 }
 # UNLABELED marks a second copy of an original function: reccmp does not score it
 MARKER = re.compile(r"// (?:FUNCTION|UNLABELED): CARMA2_HW +0x([0-9a-fA-F]{8})\s*$")
+C2_FN = re.compile(r"\bC2_FN\((\w+)\)")
 INCLUDE = re.compile(r'^#include "(asm/[^"]+)"$', re.M)
 CONDITIONAL = re.compile(r"\s*#\s*(ifdef|ifndef|if|else|elif|endif)\b")
 HEADER = ("/* Original assembly of %s. %s includes this file in place of the C body when C2_USE_ASM is set\n"
@@ -79,9 +81,14 @@ def load_asm(include):
     return read(os.path.join(ORIGINAL, *include.split("/")))[0]
 
 
+def without_c2_fn(lines):
+    """The lines with C2_FN(name) replaced by the bare name."""
+    return [C2_FN.sub(r"\1", line) for line in lines]
+
+
 def function_name(signature):
     """The declared name: the identifier in front of the parameter list."""
-    return re.search(r"(\w+)\s*\(", " ".join(signature)).group(1)
+    return re.search(r"(\w+)\s*\(", " ".join(without_c2_fn(signature))).group(1)
 
 
 def c_signature(signature):
@@ -160,7 +167,7 @@ def split(path, lines):
             continue
         include = "%s/%s_%s.c" % (directory, m.group(1).lower(), name)
         assert include not in files, include
-        files[include] = (HEADER % (name, source)).split("\n") + [lines[i]] + signature + lines[other + 1:last] + ["}", ""]
+        files[include] = (HEADER % (name, source)).split("\n") + [lines[i]] + without_c2_fn(signature) + lines[other + 1:last] + ["}", ""]
         out += ["#ifdef C2_USE_ASM", '#include "%s"' % include, "#else", lines[i].replace("CARMA2_HW", "CARMA2_C")]
         out += lines[i + 1:start]  # comments between the marker and the function stay with the C
         out += c_signature(signature) + lines[first + 1:other] + ["}", "#endif"]
@@ -183,7 +190,10 @@ def join(lines, load=load_asm):
         signature = asm[start + 1:brace + 1]
         begin = skip_comments(lines, i + 4)
         c_body = begin + len(signature)
-        assert lines[begin:c_body] == c_signature(signature), m.group(1)
+        assert without_c2_fn(lines[begin:c_body]) == c_signature(signature), m.group(1)
+        if lines[begin:c_body] != c_signature(signature):
+            name = function_name(signature)
+            signature = [re.sub(r"\b%s(?=\s*\()" % name, "C2_FN(%s)" % name, line) for line in signature]
         depth = 0
         for k in range(i, len(lines)):
             c = CONDITIONAL.match(lines[k])
@@ -198,8 +208,9 @@ def join(lines, load=load_asm):
 
 
 def joined_source(path):
-    """Lines of a C file with both bodies of every function in place, wherever the assembly is kept."""
-    return join(read(path)[0])
+    """Lines of a C file with both bodies of every function in place, wherever the assembly is kept, and every
+    function under its plain name."""
+    return without_c2_fn(join(read(path)[0]))
 
 
 def sources(paths):
