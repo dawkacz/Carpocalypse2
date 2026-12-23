@@ -51,8 +51,8 @@ functions, and our mods. That is why the two were hard to tell apart.
 It also hides a fidelity gap. For those 1,493 functions reccmp scores the assembly, not the C that players
 run. In `game/`, `naked_status.py` finds a C-vs-assembly bench for 246 of 1,011 of them.
 
-**Our code is linked into the exact EXE.** The car and fire lights compile in the matching build.
-`testdrive.c` and `collision_debug.c` did too, until step 4 moved them to `src/mods/devtools/`.
+**Our code was linked into the exact EXE.** The car and fire lights compiled in the matching build, and so did
+`testdrive.c` and `collision_debug.c`, until step 4 moved them to `src/mods/`.
 
 ## The idea
 
@@ -142,9 +142,9 @@ A function has one wrapper. When several mods need the same one (lights and eye 
 
 ## Directory layout
 
-This is the goal. `original/`, `port/sdl3/`, `port/render/`, `port/movie/`, `mods/devtools/`, `tests/port/` and
-`tests/mods/` exist. The other suites are still directly in `tests/` because they mix the layers. The other
-directories come with the steps that fill them.
+This is the goal. `original/`, `port/sdl3/`, `port/render/`, `port/movie/`, `mods/devtools/`, `mods/lights/`,
+`tests/port/` and `tests/mods/` exist. The other suites are still directly in `tests/` because they mix the layers.
+The other directories come with the steps that fill them.
 
 ```
 src/
@@ -187,8 +187,9 @@ through `platform.h`, as the 1998 code did.
 
 `exact`, `classic` and `enhanced` are CMake presets; the option behind the last two is `CARPOCALYPSE2_MODS`. For now
 classic leaves out only what has moved to `mods/`. `enhanced` and `android` also get one master switch that turns
-every mod off at runtime: `C2_CLASSIC=1` on desktop, a setting on Android. It comes with the first mod that is on by
-default.
+every mod off at runtime: `C2_CLASSIC=1` on desktop (done, `src/mods/mods.h`), a setting on Android (with step 5).
+Like the classic build, it only covers what has moved to `mods/` so far. A mod's own variable still wins, so
+`C2_CLASSIC=1 C2_FIRE_LIGHT=1` runs just that one mod.
 
 ## Where today's changes go
 
@@ -201,8 +202,9 @@ These are the changes to original functions found so far.
 | Widescreen sky | `DepthEffectSky` 0x00445cb0 | wrap |
 | Sun shadows: hide the flat ones | `RenderShadows` 0x004e74d0 | wrap |
 | Sun shadows: off-screen casters | `RenderTrack` 0x0040d7c0 | seam |
-| Fire and car lights, eye adaptation | `MainGameLoop` 0x00492980 | wrap `MungeExplosions` |
-| No light from blood clouds | `Explode` 0x004ead00 | seam |
+| Fire and car lights (done) | `MainGameLoop` 0x00492980 | wrap `MungeExplosions` |
+| No light from blood clouds (done) | `Explode` 0x004ead00 | seam |
+| Eye adaptation | `MainGameLoop` 0x00492980 | wrap `MungeExplosions` |
 | Smooth fonts: material | `CreatePolyMaterial` 0x00464cf0 | wrap |
 | Smooth fonts: glyph size | `CreatePolyFont` 0x004643f0 | seam |
 | Test drive (done) | `PollCarControls` 0x00443e80 | wrap |
@@ -231,7 +233,7 @@ Each step is its own pull request and must pass its check before the next starts
 | 1 | Try the assembly switch on one function (done: `GetOilFrictionFactors`). | its reccmp score is unchanged |
 | 2 | Move directories (done). Inside C files, only `#include` paths and paths in comments change. Update CMake, `reccmp-project.yml`, scripts, skills. | same scores, tests pass |
 | 3 | Extract the assembly with a script (done: `scripts/extract_asm.py`). | same scores, identical port object files |
-| 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug), the movie writer (done) and the mods in the table above, with their tests, one pull request each. | same scores, classic has no mod symbols |
+| 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug), the movie writer (done) and the mods in the table above (done: lights), with their tests, one pull request each. | same scores, classic has no mod symbols |
 | 5 | Move Android code to `android/`, with its tests. | APK builds, sideload checklist passes |
 | 6 | Review the remaining mixed spots by hand: 287 in 88 files. | same scores; the lint below passes |
 | 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |

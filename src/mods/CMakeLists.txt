@@ -7,6 +7,10 @@ add_library(c2_mods STATIC
     devtools/collision_debug.h
     devtools/testdrive.c
     devtools/testdrive.h
+    lights/lights.c
+    lights/lights.h
+    mods.c
+    mods.h
 )
 target_include_directories(c2_mods PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(c2_mods PUBLIC c2_common)

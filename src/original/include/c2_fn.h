@@ -18,7 +18,7 @@
  *     C2_SEAM(RenderPassScene);
  *
  * src/overrides.h says what happens there. It is an empty statement in the exact build, and in any other build without
- * that change. */
+ * that change. The port has such points too, where a mod needs something from it. */
 #ifdef CARPOCALYPSE2_MATCHING
 #define C2_FN(name) name
 #define C2_SEAM(name)

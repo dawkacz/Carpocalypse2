@@ -11,7 +11,6 @@
 #include "carpocalypse2_macros.h"
 #include "depth.h"
 #include "explosions.h"
-#include "powerups.h"
 #include "brucetrk.h"
 #include "globvars.h"
 #include "globvrpb.h"
@@ -83,40 +82,6 @@ static void ResetOilSpillTable(br_actor* pActors, br_model* pModels[32]) {
     }
 }
 
-/* Invariant: QueueOilSpill2 (0x004a6c80) takes the first free slot; when the table is full it recycles the slot with
- * the lowest spill_time; a car that already spilled within the last 5000 ms is refused (no slot touched); the new
- * slot is armed with render_style NONE, spill_time = now + offset and sizes drawn from the supplied ranges. */
-/* The fire light pool goes to the fires nearest the camera, nearest first; burnt-out fires (strength 0)
- * get none, and fewer fires than lights fill only as many lights. */
-static void test_select_fire_lights_nearest_first(void) {
-    tFire_light_candidate fires[5];
-    br_vector3 eye;
-    int out[3];
-    int picked;
-
-    BrVector3Set(&eye, 0.f, 0.f, 0.f);
-    BrVector3Set(&fires[0].pos, 9.f, 0.f, 0.f);
-    fires[0].strength = 1.f;
-    BrVector3Set(&fires[1].pos, 1.f, 0.f, 0.f);
-    fires[1].strength = 0.f; /* nearest, but burnt out */
-    BrVector3Set(&fires[2].pos, 0.f, 3.f, 0.f);
-    fires[2].strength = 0.5f;
-    BrVector3Set(&fires[3].pos, 0.f, 0.f, -2.f);
-    fires[3].strength = 0.7f;
-    BrVector3Set(&fires[4].pos, 5.f, 0.f, 0.f);
-    fires[4].strength = 0.2f;
-
-    picked = SelectFireLights(fires, 5, &eye, 3, out);
-    ExpectInt("three lights used", picked, 3);
-    ExpectInt("nearest live fire first", out[0], 3);
-    ExpectInt("then the next", out[1], 2);
-    ExpectInt("then the third", out[2], 4);
-
-    picked = SelectFireLights(fires, 2, &eye, 3, out);
-    ExpectInt("one live fire, one light", picked, 1);
-    ExpectInt("it is the live one", out[0], 0);
-}
-
 /* Sun shadows widen RenderTrack's column range around the camera column, never shrink it, and stay
  * inside the track. */
 static void test_expand_column_range_for_shadows(void) {
@@ -131,46 +96,6 @@ static void test_expand_column_range_for_shadows(void) {
     ExpectInt("clamped at the last column", hi, 19);
 }
 
-/* Car lights sit on the car's lamp faces: lamp materials found by name, clustered at the very front and
- * rear (cars face -z); a car without lamps gets none. The headlight beam points forward, down. */
-static void test_car_light_placement(void) {
-    br_vector3 front, rear, pos;
-    br_matrix34 m;
-
-    ExpectInt("EALITR is a lamp", IsCarLightMaterialName("EALITR"), 1);
-    ExpectInt("37backlit is a lamp", IsCarLightMaterialName("37backlit"), 1);
-    ExpectInt("BGBRAKE is a lamp", IsCarLightMaterialName("BGBRAKE"), 1);
-    ExpectInt("Jktailt is a lamp", IsCarLightMaterialName("Jktailt"), 1);
-    ExpectInt("driver head is not", IsCarLightMaterialName("vladhead"), 0);
-    ExpectInt("engine back is not", IsCarLightMaterialName("eengback"), 0);
-    ExpectInt("no name", IsCarLightMaterialName(NULL), 0);
-
-    {
-        /* Car 4 long, mid z 0: two front lamps at z=-2, one rear at z=+2, a stray lamp face mid-car. */
-        br_vector3 pts[4];
-
-        BrVector3Set(&pts[0], -0.5f, 0.5f, -2.f);
-        BrVector3Set(&pts[1], 0.5f, 0.5f, -1.9f);
-        BrVector3Set(&pts[2], 0.f, 0.8f, 2.f);
-        BrVector3Set(&pts[3], 0.f, 1.f, -0.3f);
-        ExpectInt("front and rear lamps", CarLightSpotsFromPoints(pts, 4, 0.f, 4.f, &front, &rear), 3);
-        ExpectNear("front lamps centred", front.v[0], 0.0, 1e-5);
-        ExpectNear("front lamp height", front.v[1], 0.5, 1e-5);
-        ExpectNear("stray lamp ignored", front.v[2], -1.95, 1e-5);
-        ExpectNear("rear lamp z", rear.v[2], 2.0, 1e-5);
-        ExpectInt("rear lamp only", CarLightSpotsFromPoints(&pts[2], 1, 0.f, 4.f, &front, &rear), 2);
-        ExpectInt("no lamps at all", CarLightSpotsFromPoints(pts, 0, 0.f, 4.f, &front, &rear), 0);
-    }
-
-    BrVector3Set(&pos, 1.f, 0.5f, -2.f);
-    CarHeadlightFrame(&pos, &m);
-    ExpectNear("headlight at the lamp", m.m[3][2], -2.0, 1e-6);
-    /* The spot shines down -z of the light: forward (-z) and a little down (-y). */
-    ExpectInt("beam points forward", -m.m[2][2] < -0.98f, 1);
-    ExpectInt("beam points down", -m.m[2][1] < -0.1f && -m.m[2][1] > -0.2f, 1);
-}
-
-/* Pedestrian blood clouds go through Explode like fire, but only real explosions light the scene. */
 /* Eye adaptation roof test: the cover is the fraction of up-rays that hit within their length (FindFace
  * t <= 1; no hit reports 100). Open sky gives 0, a tunnel 1, a ray ending exactly on a roof counts. */
 static void test_eye_cover_fraction(void) {
@@ -184,29 +109,9 @@ static void test_eye_cover_fraction(void) {
     ExpectNear("no rays", EyeCoverFraction(open, 0), 0.0, 1e-6);
 }
 
-static void test_blood_explosions_cast_no_light(void) {
-    extern tExplosion_animation gPed_large_blood_cloud;
-    extern tExplosion_animation gPed_medium_blood_cloud;
-    extern tExplosion_animation gPed_explosion_small_blood_cloud;
-    extern tExplosion_animation gExplosion_pix_animation_groups;
-
-    ExpectInt("large blood", IsBloodExplosion(&gPed_large_blood_cloud), 1);
-    ExpectInt("medium blood", IsBloodExplosion(&gPed_medium_blood_cloud), 1);
-    ExpectInt("small blood", IsBloodExplosion(&gPed_explosion_small_blood_cloud), 1);
-    ExpectInt("car explosion lights", IsBloodExplosion(&gExplosion_pix_animation_groups), 0);
-}
-
-/* The slot's light kind: blood clouds none, the powerup pickup burst cold, anything else fire. */
-static void test_explosion_light_kind(void) {
-    extern tExplosion_animation gPed_medium_blood_cloud;
-    extern tExplosion_animation gExplosion_pix_animation_groups;
-
-    ExpectInt("blood casts none", ExplosionLightKind(&gPed_medium_blood_cloud), C2_EXPLOSION_LIGHT_NONE);
-    ExpectInt("pickup burst is cold", ExplosionLightKind(
-        &gPowerup_pickup_smashable.mode_data.shrapnel.connotations.special_effects.explosion_animation), C2_EXPLOSION_LIGHT_COLD);
-    ExpectInt("car explosion is fire", ExplosionLightKind(&gExplosion_pix_animation_groups), C2_EXPLOSION_LIGHT_FIRE);
-}
-
+/* Invariant: QueueOilSpill2 (0x004a6c80) takes the first free slot; when the table is full it recycles the slot with
+ * the lowest spill_time; a car that already spilled within the last 5000 ms is refused (no slot touched); the new
+ * slot is armed with render_style NONE, spill_time = now + offset and sizes drawn from the supplied ranges. */
 static void test_queue_oil_spill2_slot_selection(void) {
     static br_actor actors[32];
     static br_model* models[32];
@@ -1638,10 +1543,6 @@ static const tC2_test g_tests[] = {
     C2_TEST(world_enum_callbacks),
     C2_TEST(rename_special_actor_number),
     C2_TEST(road_material_callback),
-    C2_TEST(select_fire_lights_nearest_first),
-    C2_TEST(car_light_placement),
-    C2_TEST(blood_explosions_cast_no_light),
-    C2_TEST(explosion_light_kind),
     C2_TEST(eye_cover_fraction),
     C2_TEST(expand_column_range_for_shadows),
 };

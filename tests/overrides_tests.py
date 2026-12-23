@@ -2,10 +2,10 @@
 
 src/overrides.h lists every original function that a mod or the port wraps, replaces or adds to. What this pins down:
   * Each entry has both of its lines, belongs to exactly one marked definition (`C2_FN(<name>)`) in src/original, and
-    is defined by exactly one file in src/mods (or in src/port, for C2_BY_PORT). A forgotten entry or mod would only fail in some builds: the classic
-    build does not look at the mods, the exact build looks at neither.
-  * The same for each point inside an original function where a mod acts (`C2_SEAM(<name>);`): one entry, and one file
-    in src/mods (or in src/port, for C2_IN_PORT) that defines the function it calls.
+    is defined by exactly one file in src/mods (or in src/port, for C2_BY_PORT). A forgotten entry or mod would only
+    fail in some builds: the classic build does not look at the mods, the exact build looks at neither.
+  * The same for each point inside a function of src/original or src/port where a mod acts (`C2_SEAM(<name>);`): one
+    entry, and one file in src/mods (or in src/port, for C2_IN_PORT) that defines the function it calls.
   * src/original does not know about the mods: it includes none of their headers and never tests C2_MODS. The one way
     in is c2_fn.h, which the exact build stops before it reaches overrides.h.
 
@@ -47,8 +47,10 @@ class Overrides(unittest.TestCase):
         cls.entries = re.findall(r"^#define C2_FN_(\w+) C2_BY_(MODS|PORT)\((\w+)\)$", cls.table, re.M)
         cls.marked = [(name, path) for path, text in cls.original.items() if path != MARKER_HEADER
                       for name in re.findall(r"\bC2_FN\((\w+)\)", text)]
-        cls.seam_entries = re.findall(r"^#define C2_SEAM_(\w+) C2_IN_(MODS|PORT)\((\w+)\(\)\)$", cls.table, re.M)
-        cls.seams = [name for path, text in cls.original.items() if path != MARKER_HEADER
+        cls.seam_entries = re.findall(r"^#define C2_SEAM_(\w+) C2_IN_(MODS|PORT)\((\w+)\([\w, ]*\)\)$", cls.table, re.M)
+        cls.seam_files = {path: text for path, text in {**cls.original, **cls.side["PORT"]}.items()
+                          if path != MARKER_HEADER}
+        cls.seams = [name for text in cls.seam_files.values()
                      for name in re.findall(r"^ +C2_SEAM\((\w+)\);$", text, re.M)]
 
     def test_the_table_and_the_markers_agree(self):
@@ -74,8 +76,7 @@ class Overrides(unittest.TestCase):
         self.assertEqual(sorted(name for name, _, _ in self.seam_entries), sorted(self.seams))
         # nothing escapes the two patterns above
         self.assertEqual(len(re.findall(r"#define C2_SEAM_", self.table)), len(self.seams))
-        self.assertEqual(sum(text.count("C2_SEAM(") for path, text in self.original.items() if path != MARKER_HEADER),
-                         len(self.seams))
+        self.assertEqual(sum(text.count("C2_SEAM(") for text in self.seam_files.values()), len(self.seams))
         for _, side, function in self.seam_entries:
             self.assertEqual(len(definitions(function, self.side[side])), 1, function)
 
