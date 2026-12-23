@@ -293,18 +293,7 @@ if(CARPOCALYPSE2_PLATFORM_WIN32)
     target_link_libraries(c2_common PUBLIC DirectX::dinput)
 endif()
 
-if(CARPOCALYPSE2_MATCHING)
-    # The exact build includes the original assembly from src/original/asm/game/<source>/ in <source>.c.
-    # Visual C++ 5 cannot report the files it includes, so name them here: otherwise editing one does not
-    # recompile <source>.c.
-    target_include_directories(c2_common PRIVATE "${PROJECT_SOURCE_DIR}/src/original")
-    file(GLOB asm_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/original/asm/game/*/*.c")
-    foreach(asm_file IN LISTS asm_files)
-        get_filename_component(asm_dir "${asm_file}" DIRECTORY)
-        get_filename_component(asm_source "${asm_dir}" NAME)
-        set_property(SOURCE "${asm_source}.c" APPEND PROPERTY OBJECT_DEPENDS "${asm_file}")
-    endforeach()
-endif()
+c2_include_original_asm(c2_common)
 
 # Action Replay movie export (sdlmovie.c, non-matching builds only) writes QuickTime movies through SDL3's
 # SDL_IOStream. The SDL3 platform always has SDL3; a non-matching Win32-platform build uses it when it can be

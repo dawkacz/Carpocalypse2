@@ -72,27 +72,18 @@ void C2_HOOK_CDECL DRStdioAdvance(br_size_t count, void *f) {
     PFfseek((FILE*)f, count, SEEK_CUR);
 }
 
-// FUNCTION: CARMA2_HW 0x0044c700
-C2_NAKED void* C2_HOOK_CDECL DRStdioOpenRead(const char* name, br_size_t n_magics, br_mode_test_cbfn* identify, int* mode_result) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/drfile/0044c700_DRStdioOpenRead.c"
+#else
+// FUNCTION: CARMA2_C 0x0044c700
+void* C2_HOOK_CDECL DRStdioOpenRead(const char* name, br_size_t n_magics, br_mode_test_cbfn* identify, int* mode_result) {
 
     if (mode_result != NULL) {
         *mode_result = 0;
     }
     return DRfopen(name, "rb");
-#else
-    __asm {
-            mov eax, dword ptr [esp + 0x10]
-            test eax, eax
-            je L0044c70e
-            mov dword ptr [eax], 0
-    L0044c70e:
-            mov ecx, dword ptr [esp + 4]
-            mov edx, offset gFile_mode_rb
-            jmp DRfopen
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x0044c720
 void* C2_HOOK_CDECL DRStdioOpenWrite(const char* name, int mode) {

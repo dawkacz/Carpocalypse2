@@ -16,30 +16,14 @@ void C2_HOOK_FASTCALL S3MemFree(void* p) {
     BrMemFree(p);
 }
 
-// FUNCTION: CARMA2_HW 0x005186f0
-C2_NAKED FILE* C2_HOOK_FASTCALL S3_low_memory_fopen(const char* pPath, const char* pMode) {
-#ifndef CARPOCALYPSE2_MATCHING
-    return NULL;
+#ifdef C2_USE_ASM
+#include "asm/s3/src/resource/005186f0_S3_low_memory_fopen.c"
 #else
-    __asm {
-            xor eax, eax
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
+// FUNCTION: CARMA2_C 0x005186f0
+FILE* C2_HOOK_FASTCALL S3_low_memory_fopen(const char* pPath, const char* pMode) {
+    return NULL;
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x00568bdc
 int C2_HOOK_FASTCALL S3GetFileSize(FILE *pF) {

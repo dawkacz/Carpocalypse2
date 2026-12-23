@@ -126,161 +126,45 @@ unsigned long C2_HOOK_CDECL BrStrToUL(const char* nptr, char** endptr, int base)
     return strtoul(nptr, endptr, base);
 }
 
-// FUNCTION: CARMA2_HW 0x0053f2d0
-br_boolean C2_NAKED C2_HOOK_CDECL BrIsAlpha(int c) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/brender/core/std/brstdlib/0053f2d0_BrIsAlpha.c"
+#else
+// FUNCTION: CARMA2_C 0x0053f2d0
+br_boolean C2_HOOK_CDECL BrIsAlpha(int c) {
 
     return isalpha(c);
-#else
-    __asm {
-            _emit 0x83
-        _emit 0x3d
-        _emit 0x5c
-        _emit 0x3c
-        _emit 0x67
-        _emit 0x00
-        _emit 0x01
-            jle L0053f2ec
-            mov eax, dword ptr [esp + 4]
-            push 0x103
-            push eax
-            call _isctype
-            add esp, 8
-            ret
-    L0053f2ec:
-            mov ecx, dword ptr [esp + 4]
-            _emit 0x8b
-        _emit 0x15
-        _emit 0x50
-        _emit 0x3a
-        _emit 0x67
-        _emit 0x00
-            mov ax, word ptr [edx + ecx*2]
-            and eax, 0x103
-            ret
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x0053f300
-br_boolean C2_NAKED C2_HOOK_CDECL BrIsDigit(int c) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/brender/core/std/brstdlib/0053f300_BrIsDigit.c"
+#else
+// FUNCTION: CARMA2_C 0x0053f300
+br_boolean C2_HOOK_CDECL BrIsDigit(int c) {
 
     return isdigit(c);
-#else
-    __asm {
-            _emit 0x83
-        _emit 0x3d
-        _emit 0x5c
-        _emit 0x3c
-        _emit 0x67
-        _emit 0x00
-        _emit 0x01
-            jle L0053f319
-            mov eax, dword ptr [esp + 4]
-            push 4
-            push eax
-            call _isctype
-            add esp, 8
-            ret
-    L0053f319:
-            mov ecx, dword ptr [esp + 4]
-            _emit 0x8b
-        _emit 0x15
-        _emit 0x50
-        _emit 0x3a
-        _emit 0x67
-        _emit 0x00
-            mov al, byte ptr [edx + ecx*2]
-            and eax, 4
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x0053f330
-br_boolean C2_NAKED C2_HOOK_CDECL BrIsSpace(int c) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/brender/core/std/brstdlib/0053f330_BrIsSpace.c"
+#else
+// FUNCTION: CARMA2_C 0x0053f330
+br_boolean C2_HOOK_CDECL BrIsSpace(int c) {
 
     return isspace(c);
-#else
-    __asm {
-            _emit 0x83
-        _emit 0x3d
-        _emit 0x5c
-        _emit 0x3c
-        _emit 0x67
-        _emit 0x00
-        _emit 0x01
-            jle L0053f349
-            mov eax, dword ptr [esp + 4]
-            push 8
-            push eax
-            call _isctype
-            add esp, 8
-            ret
-    L0053f349:
-            mov ecx, dword ptr [esp + 4]
-            _emit 0x8b
-        _emit 0x15
-        _emit 0x50
-        _emit 0x3a
-        _emit 0x67
-        _emit 0x00
-            mov al, byte ptr [edx + ecx*2]
-            and eax, 8
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x0053f360
-br_boolean C2_NAKED C2_HOOK_CDECL BrIsPrint(int c) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/brender/core/std/brstdlib/0053f360_BrIsPrint.c"
+#else
+// FUNCTION: CARMA2_C 0x0053f360
+br_boolean C2_HOOK_CDECL BrIsPrint(int c) {
 
     return isprint(c);
-#else
-    __asm {
-            _emit 0x83
-        _emit 0x3d
-        _emit 0x5c
-        _emit 0x3c
-        _emit 0x67
-        _emit 0x00
-        _emit 0x01
-            jle L0053f37c
-            mov eax, dword ptr [esp + 4]
-            push 0x157
-            push eax
-            call _isctype
-            add esp, 8
-            ret
-    L0053f37c:
-            mov ecx, dword ptr [esp + 4]
-            _emit 0x8b
-        _emit 0x15
-        _emit 0x50
-        _emit 0x3a
-        _emit 0x67
-        _emit 0x00
-            mov ax, word ptr [edx + ecx*2]
-            and eax, 0x157
-            ret
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x0053f390
 int C2_HOOK_CDECL BrVSprintf(char* buf, const char* fmt, va_list args) {

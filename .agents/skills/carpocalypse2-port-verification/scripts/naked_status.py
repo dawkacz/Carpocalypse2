@@ -15,6 +15,9 @@ import re
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+from extract_asm import joined_source  # noqa: E402
+
 SKIP = {"_ftol", "_CIsqrt", "_CIfmod", "_CIatan2", "_chkstk"}
 
 
@@ -27,7 +30,7 @@ def covered_names():
 
 def naked_functions(path):
     """(name, asm line count, callees) for each C2_NAKED function with an asm body."""
-    lines = open(path, encoding="latin-1").read().split("\n")
+    lines = joined_source(path)
     out, i = [], 0
     while i < len(lines):
         m = re.match(r"^[^\n]*C2_NAKED[^\n]*?(\w+)\([^\n]*\)\s*\{\s*$", lines[i])

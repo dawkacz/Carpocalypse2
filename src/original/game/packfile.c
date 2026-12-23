@@ -52,9 +52,11 @@ extern char gString_0065cf1c[];
 #ifdef CARPOCALYPSE2_MATCHING
 extern char gMatchString_0065cf1c[];
 #endif
-// FUNCTION: CARMA2_HW 0x004b4570
-void C2_NAKED C2_HOOK_FASTCALL InitPackFiles(void) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/packfile/004b4570_InitPackFiles.c"
+#else
+// FUNCTION: CARMA2_C 0x004b4570
+void C2_HOOK_FASTCALL InitPackFiles(void) {
     int i;
 
     C2_HOOK_BUG_ON(sizeof(tTwatVfsMountPoint) != 264);
@@ -67,38 +69,14 @@ void C2_NAKED C2_HOOK_FASTCALL InitPackFiles(void) {
     }
 
     gDisableTiffConversionStackPos = 0;
-#else
-    __asm {
-            mov eax, offset gTwatVfsFiles+0x10
-    L004b4575:
-            mov dword ptr [eax], 0
-            add eax, 0x10
-            cmp eax, offset gDisableTiffConversionStackPos
-            jl L004b4575
-            mov eax, offset gTwatVfsMountPoints
-    L004b458a:
-            mov dword ptr [eax], 0
-            add eax, 0x108
-            cmp eax, offset gDisableTiffConversionStack
-            jl L004b458a
-            mov dword ptr [gDisableTiffConversionStackPos], 0
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x004b45b0
-tTWTVFS C2_NAKED C2_HOOK_FASTCALL OpenPackFile(const char* path) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/packfile/004b45b0_OpenPackFile.c"
+#else
+// FUNCTION: CARMA2_C 0x004b45b0
+tTWTVFS C2_HOOK_FASTCALL OpenPackFile(const char* path) {
     tPath_name twatFilePath;
     FILE* f;
     tTWTVFS twt;
@@ -153,156 +131,8 @@ tTWTVFS C2_NAKED C2_HOOK_FASTCALL OpenPackFile(const char* path) {
         return twt;
     }
     return -1;
-#else
-    __asm {
-            sub esp, 0x108
-            push ebx
-            push ebp
-            push esi
-            push edi
-            mov dword ptr [esp + 0x14], ecx
-            mov edi, ecx
-            or ecx, 0xffffffff
-            xor eax, eax
-            repne scasb
-            not ecx
-            sub edi, ecx
-            lea edx, [esp + 0x18]
-            mov eax, ecx
-            mov esi, edi
-            mov edi, edx
-            lea edx, [esp + 0x18]
-            shr ecx, 2
-            rep movsd
-            mov ecx, eax
-            xor eax, eax
-            and ecx, 3
-            push offset gFile_mode_rb
-            rep movsb
-            mov edi, offset gMatchString_0065cf1c
-            or ecx, 0xffffffff
-            repne scasb
-            not ecx
-            sub edi, ecx
-            mov esi, edi
-            mov ebx, ecx
-            mov edi, edx
-            or ecx, 0xffffffff
-            repne scasb
-            mov ecx, ebx
-            dec edi
-            shr ecx, 2
-            rep movsd
-            mov ecx, ebx
-            lea eax, [esp + 0x1c]
-            and ecx, 3
-            push eax
-            rep movsb
-            call fopen
-            mov ebp, eax
-            add esp, 8
-            test ebp, ebp
-            je L004b4651
-            xor ecx, ecx
-            mov eax, offset gTwatVfsMountPoints
-            mov dword ptr [esp + 0x10], ecx
-    L004b4632:
-            cmp dword ptr [eax], 0
-            je L004b465f
-            add eax, 0x108
-            inc ecx
-            cmp eax, offset gDisableTiffConversionStack
-            jl L004b4632
-            push ebp
-            mov dword ptr [esp + 0x14], ecx
-            call fclose
-            add esp, 4
-    L004b4651:
-            or eax, 0xffffffff
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 0x108
-            ret
-    L004b465f:
-            mov edi, dword ptr [esp + 0x14]
-            mov ebx, ecx
-            shl ebx, 5
-            mov dword ptr [esp + 0x10], ecx
-            add ebx, ecx
-            or ecx, 0xffffffff
-            xor eax, eax
-            shl ebx, 3
-            repne scasb
-            not ecx
-            sub edi, ecx
-            lea edx, [ebx + gTwatVfsMountPoints+0x4]
-            mov eax, ecx
-            mov esi, edi
-            mov edi, edx
-            shr ecx, 2
-            rep movsd
-            mov ecx, eax
-            and ecx, 3
-            rep movsb
-            mov ecx, ebp
-            call ReadU32
-            mov esi, eax
-            push ebp
-            call rewind
-            add esp, 4
-            push 0xd0
-            push esi
-            call BrMemAllocate
-            add esp, 8
-            mov dword ptr [ebx + gTwatVfsMountPoints], eax
-            push ebp
-            push 1
-            push esi
-            push eax
-            call fread
-            mov ecx, dword ptr [ebx + gTwatVfsMountPoints]
-            add esp, 0x10
-            mov edx, esi
-            call SplungeSomeData
-            mov esi, dword ptr [ebx + gTwatVfsMountPoints]
-            push ebp
-            mov dword ptr [ebx + gTwatVfsMountPoints+0x104], esi
-            call fclose
-            mov eax, dword ptr [esi + 4]
-            mov edx, dword ptr [ebx + gTwatVfsMountPoints]
-            add esp, 4
-            lea ecx, [eax*8]
-            sub ecx, eax
-            lea ecx, [edx + ecx*8 + 8]
-            xor edx, edx
-            test eax, eax
-            jle L004b4720
-            lea eax, [esi + 8]
-    L004b4708:
-            mov dword ptr [eax + 0x34], ecx
-            mov edi, dword ptr [eax]
-            add edi, 3
-            add eax, 0x38
-            and edi, 0xfffffffc
-            add ecx, edi
-            mov edi, dword ptr [esi + 4]
-            inc edx
-            cmp edx, edi
-            jl L004b4708
-    L004b4720:
-            mov eax, dword ptr [esp + 0x10]
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 0x108
-            ret
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x004b4730
 void C2_HOOK_FASTCALL ClosePackFile(tTWTVFS twt) {
@@ -402,9 +232,11 @@ static FILE* CI_FopenCaseInsensitive(const char* pPath, const char* mode) {
 }
 #endif
 
-// FUNCTION: CARMA2_HW 0x004b4780
-C2_NAKED FILE* C2_HOOK_FASTCALL PFfopen(const char* pPath, const char* mode) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/packfile/004b4780_PFfopen.c"
+#else
+// FUNCTION: CARMA2_C 0x004b4780
+FILE* C2_HOOK_FASTCALL PFfopen(const char* pPath, const char* mode) {
     int twt;
     int i;
     int file_index;
@@ -442,120 +274,14 @@ C2_NAKED FILE* C2_HOOK_FASTCALL PFfopen(const char* pPath, const char* mode) {
         return NULL;
 #endif
     }
-#else
-    __asm {
-            sub esp, 8
-            push ebx
-            push ebp
-            mov ebx, ecx
-            push esi
-            push edi
-            mov dword ptr [esp + 0x14], edx
-            mov dword ptr [esp + 0x10], ebx
-            mov esi, offset gTwatVfsMountPoints+0x104
-    L004b4796:
-            mov eax, dword ptr [esi - 0x104]
-            test eax, eax
-            je L004b47ef
-            lea edi, [esi - 0x100]
-            push edi
-            push ebx
-            call strstr
-            add esp, 8
-            cmp eax, ebx
-            jne L004b47ef
-            or ecx, 0xffffffff
-            xor eax, eax
-            repne scasb
-            mov eax, dword ptr [esi]
-            xor edi, edi
-            not ecx
-            dec ecx
-            lea ebp, [ecx + ebx + 1]
-            mov ecx, dword ptr [eax + 4]
-            test ecx, ecx
-            jle L004b47ef
-            xor ebx, ebx
-    L004b47cf:
-            mov ecx, dword ptr [esi]
-            mov edx, ebp
-            lea ecx, [ecx + ebx + 0xc]
-            call DRStricmp
-            test eax, eax
-            je L004b4813
-            mov edx, dword ptr [esi]
-            inc edi
-            add ebx, 0x38
-            cmp edi, dword ptr [edx + 4]
-            jl L004b47cf
-            mov ebx, dword ptr [esp + 0x10]
-    L004b47ef:
-            add esi, 0x108
-            cmp esi, offset gTwatVfsFiles+0xfc
-            jl L004b4796
-            mov eax, dword ptr [esp + 0x14]
-            push eax
-            push ebx
-            call fopen
-            add esp, 8
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 8
-            ret
-    L004b4813:
-            xor ecx, ecx
-            mov eax, offset gTwatVfsFiles+0x10
-    L004b481a:
-            cmp dword ptr [eax], 0
-            je L004b4834
-            add eax, 0x10
-            inc ecx
-            cmp eax, offset gDisableTiffConversionStackPos
-            jl L004b481a
-            xor eax, eax
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 8
-            ret
-    L004b4834:
-            mov edx, dword ptr [esi]
-            mov eax, edi
-            shl eax, 3
-            sub eax, edi
-            pop edi
-            mov esi, dword ptr [edx + eax*8 + 0x3c]
-            lea edx, [edx + eax*8]
-            mov eax, ecx
-            shl eax, 4
-            mov dword ptr [eax + gTwatVfsFiles+0x10], esi
-            mov dword ptr [eax + gTwatVfsFiles+0x14], esi
-            mov edx, dword ptr [edx + 8]
-            mov esi, dword ptr [eax + gTwatVfsFiles+0x10]
-            add edx, esi
-            pop esi
-            mov dword ptr [eax + gTwatVfsFiles+0x18], edx
-            mov dword ptr [eax + gTwatVfsFiles+0x1c], 0
-            pop ebp
-            lea eax, [ecx + 1]
-            pop ebx
-            add esp, 8
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x004b4880
-int C2_NAKED C2_HOOK_FASTCALL PFfgetc(FILE* pFile) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/packfile/004b4880_PFfgetc.c"
+#else
+// FUNCTION: CARMA2_C 0x004b4880
+int C2_HOOK_FASTCALL PFfgetc(FILE* pFile) {
     tTwatVfsFile* twtFile;
     int result;
 
@@ -571,43 +297,18 @@ int C2_NAKED C2_HOOK_FASTCALL PFfgetc(FILE* pFile) {
     result = *(tS8*)twtFile->pos;
     twtFile->pos++;
     return result;
-#else
-    __asm {
-            cmp ecx, 0x33
-            jb L004b488f
-            push ecx
-            call fgetc
-            add esp, 4
-            ret
-    L004b488f:
-            shl ecx, 4
-            mov edx, dword ptr [ecx + gTwatVfsFiles+0x4]
-            mov eax, dword ptr [ecx + gTwatVfsFiles+0x8]
-            lea ecx, [ecx + gTwatVfsFiles]
-            cmp edx, eax
-            jb L004b48af
-            or eax, 0xffffffff
-            mov dword ptr [ecx + 0xc], eax
-            ret
-    L004b48af:
-            mov dword ptr [ecx + 0xc], 0
-            movsx eax, byte ptr [edx]
-            inc edx
-            mov dword ptr [ecx + 4], edx
-            ret
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // PFgetc
 
 /* fgets() for pack files: reads at most size - 1 bytes up to and including a '\n' into buffer and
  * NUL-terminates it. Returns buffer, or NULL (with an empty buffer) when a byte reads as EOF. */
-// FUNCTION: CARMA2_HW 0x004b4900
-C2_NAKED char* C2_HOOK_FASTCALL PFfgets(char* buffer, br_size_t size, FILE* pFile) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/packfile/004b4900_PFfgets.c"
+#else
+// FUNCTION: CARMA2_C 0x004b4900
+char* C2_HOOK_FASTCALL PFfgets(char* buffer, br_size_t size, FILE* pFile) {
     tTwatVfsFile* twtFile;
     int c;
     char* writePtr;
@@ -638,94 +339,14 @@ C2_NAKED char* C2_HOOK_FASTCALL PFfgets(char* buffer, br_size_t size, FILE* pFil
     *writePtr = '\0';
     twtFile->error = 0;
     return buffer;
-#else
-    __asm {
-            push ebx
-            push ebp
-            push esi
-            mov esi, dword ptr [esp + 0x10]
-            cmp esi, 0x33
-            push edi
-            jb L004b491f
-            push esi
-            push edx
-            push ecx
-            call fgets
-            add esp, 0xc
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            ret 4
-    L004b491f:
-            shl esi, 4
-            lea eax, [edx - 1]
-            xor ebp, ebp
-            test eax, eax
-            mov ebx, ecx
-            lea edi, [esi + gTwatVfsFiles]
-            jle L004b4986
-    L004b4933:
-            mov esi, dword ptr [edi + 4]
-            movsx edx, byte ptr [esi]
-            inc esi
-            cmp edx, -1
-            mov dword ptr [edi + 4], esi
-            je L004b4973
-            mov byte ptr [ebx], dl
-            inc ebx
-            cmp dl, 0xa
-            je L004b4986
-            mov edx, dword ptr [edi + 4]
-            mov esi, dword ptr [edi + 8]
-            cmp edx, esi
-            sbb edx, edx
-            inc edx
-            mov dword ptr [esp + 0x14], edx
-            jne L004b4986
-            inc ebp
-            cmp ebp, eax
-            jl L004b4933
-            mov byte ptr [ebx], 0
-            mov dword ptr [edi + 0xc], 0
-            mov eax, ecx
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            ret 4
-    L004b4973:
-            mov byte ptr [ebx], 0
-            mov dword ptr [edi + 0xc], 0xffffffff
-            xor eax, eax
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            ret 4
-    L004b4986:
-            mov byte ptr [ebx], 0
-            mov dword ptr [edi + 0xc], 0
-            pop edi
-            pop esi
-            pop ebp
-            mov eax, ecx
-            pop ebx
-            ret 4
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x004b49a0
-int C2_NAKED C2_HOOK_FASTCALL PFungetc(int ch, FILE* pFile) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/packfile/004b49a0_PFungetc.c"
+#else
+// FUNCTION: CARMA2_C 0x004b49a0
+int C2_HOOK_FASTCALL PFungetc(int ch, FILE* pFile) {
     tTwatVfsFile* twtFile;
 
     if ((uintptr_t)pFile >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
@@ -741,48 +362,16 @@ int C2_NAKED C2_HOOK_FASTCALL PFungetc(int ch, FILE* pFile) {
         twtFile->error = -1;
         return -1;
     }
-#else
-    __asm {
-            cmp edx, 0x33
-            push esi
-            mov eax, ecx
-            jb L004b49b4
-            push edx
-            push eax
-            call ungetc
-            add esp, 8
-            pop esi
-            ret
-    L004b49b4:
-            shl edx, 4
-            mov ecx, dword ptr [edx + gTwatVfsFiles+0x4]
-            mov esi, dword ptr [edx + gTwatVfsFiles]
-            lea edx, [edx + gTwatVfsFiles]
-            cmp ecx, esi
-            jbe L004b49e3
-            cmp eax, -1
-            je L004b49e3
-            lea esi, [ecx - 1]
-            mov dword ptr [edx + 4], esi
-            mov byte ptr [esi], al
-            mov dword ptr [edx + 0xc], 0
-            pop esi
-            ret
-    L004b49e3:
-            mov dword ptr [edx + 0xc], 0xffffffff
-            or eax, 0xffffffff
-            pop esi
-            ret
-            nop
-    }
-#endif
 }
+#endif
 
 /* fread() for pack files: copies up to n elements of size bytes from f into buf and returns the number of
  * elements read. A short read leaves the file at its end. */
-// FUNCTION: CARMA2_HW 0x004b49f0
-br_size_t C2_NAKED C2_HOOK_FASTCALL PFfread(void* buf, br_size_t size, unsigned int n, void* f) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/packfile/004b49f0_PFfread.c"
+#else
+// FUNCTION: CARMA2_C 0x004b49f0
+br_size_t C2_HOOK_FASTCALL PFfread(void* buf, br_size_t size, unsigned int n, void* f) {
     int read_size;
     tU8 *pos;
     tU8 *end;
@@ -810,77 +399,8 @@ br_size_t C2_NAKED C2_HOOK_FASTCALL PFfread(void* buf, br_size_t size, unsigned 
     gTwatVfsFiles[(uintptr_t)f].pos = end;
     gTwatVfsFiles[(uintptr_t)f].error = 0;
     return n;
-#else
-    __asm {
-            push ecx
-            mov eax, dword ptr [esp + 0xc]
-            push ebx
-            cmp eax, 0x33
-            mov ebx, edx
-            mov dword ptr [esp + 4], ecx
-            jb L004b4a16
-            push eax
-            mov eax, dword ptr [esp + 0x10]
-            push eax
-            push ebx
-            push ecx
-            call fread
-            add esp, 0x10
-            pop ebx
-            pop ecx
-            ret 8
-    L004b4a16:
-            mov edx, dword ptr [esp + 0xc]
-            push edi
-            mov ecx, edx
-            push esi
-            shl eax, 4
-            imul ecx, ebx
-            mov edi, dword ptr [eax + gTwatVfsFiles+0x8]
-            mov esi, dword ptr [eax + gTwatVfsFiles+0x4]
-            push ebp
-            lea ebp, [eax + gTwatVfsFiles]
-            mov eax, edi
-            sub eax, esi
-            cmp eax, ecx
-            jl L004b4a46
-            mov eax, edx
-            lea edx, [ecx + esi]
-            jmp L004b4a54
-    L004b4a46:
-            xor edx, edx
-            div ebx
-            mov edx, edi
-            imul eax, ebx
-            mov ecx, eax
-            imul ecx, ebx
-    L004b4a54:
-            mov edi, dword ptr [esp + 0x10]
-            mov ebx, ecx
-            shr ecx, 2
-            rep movsd
-            mov ecx, ebx
-            and ecx, 3
-            rep movsb
-            mov dword ptr [ebp + 4], edx
-            mov dword ptr [ebp + 0xc], 0
-            pop ebp
-            pop esi
-            pop edi
-            pop ebx
-            pop ecx
-            ret 8
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x004b4a80
 int C2_HOOK_FASTCALL PFfwrite(const void* buf, br_size_t size, unsigned int n, void* f) {
@@ -891,9 +411,11 @@ int C2_HOOK_FASTCALL PFfwrite(const void* buf, br_size_t size, unsigned int n, v
     FatalError(kFatalError_WriteAttemptToPackedFile_S, "unknown");
 }
 
-// FUNCTION: CARMA2_HW 0x004b4b00
-int C2_NAKED C2_HOOK_FASTCALL PFftell(FILE* pF) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/packfile/004b4b00_PFftell.c"
+#else
+// FUNCTION: CARMA2_C 0x004b4b00
+int C2_HOOK_FASTCALL PFftell(FILE* pF) {
     int pos;
 
     if ((uintptr_t)pF >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
@@ -902,33 +424,16 @@ int C2_NAKED C2_HOOK_FASTCALL PFftell(FILE* pF) {
     pos = gTwatVfsFiles[(uintptr_t)pF].pos - gTwatVfsFiles[(uintptr_t)pF].start;
     gTwatVfsFiles[(uintptr_t)pF].error = 0;
     return pos;
-#else
-    __asm {
-            cmp ecx, 0x33
-            jb L004b4b0f
-            push ecx
-            call ftell
-            add esp, 4
-            ret
-    L004b4b0f:
-            shl ecx, 4
-            mov eax, dword ptr [ecx + gTwatVfsFiles+0x4]
-            mov edx, dword ptr [ecx + gTwatVfsFiles]
-            lea ecx, [ecx + gTwatVfsFiles]
-            sub eax, edx
-            mov dword ptr [ecx + 0xc], 0
-            ret
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 /* fseek() for pack files: moves to start/pos/end + offset for SEEK_SET/SEEK_CUR/SEEK_END. Returns 0, or -1
  * (position unchanged, error set) when the target lies outside [start, end]. */
-// FUNCTION: CARMA2_HW 0x004b4b70
-int C2_NAKED C2_HOOK_FASTCALL PFfseek(FILE* pF, int offset, int whence) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/packfile/004b4b70_PFfseek.c"
+#else
+// FUNCTION: CARMA2_C 0x004b4b70
+int C2_HOOK_FASTCALL PFfseek(FILE* pF, int offset, int whence) {
     tTwatVfsFile* twtFile;
     tU8 *newpos;
 
@@ -960,68 +465,14 @@ int C2_NAKED C2_HOOK_FASTCALL PFfseek(FILE* pF, int offset, int whence) {
         twtFile->error = -1;
         return -1;
     }
-#else
-    __asm {
-            cmp ecx, 0x33
-            jb L004b4b87
-            mov eax, dword ptr [esp + 4]
-            push eax
-            push edx
-            push ecx
-            call fseek
-            add esp, 0xc
-            ret 4
-    L004b4b87:
-            mov eax, dword ptr [esp + 4]
-            shl ecx, 4
-            sub eax, 0
-            lea ecx, [ecx + gTwatVfsFiles]
-            je L004b4bad
-            dec eax
-            je L004b4ba6
-            dec eax
-            jne L004b4bb3
-            mov eax, dword ptr [ecx + 8]
-            add eax, edx
-            jmp L004b4bb7
-    L004b4ba6:
-            mov eax, dword ptr [ecx + 4]
-            add eax, edx
-            jmp L004b4bb7
-    L004b4bad:
-            add edx, dword ptr [ecx]
-            mov eax, edx
-            jmp L004b4bb7
-    L004b4bb3:
-            mov eax, dword ptr [esp + 4]
-    L004b4bb7:
-            cmp eax, dword ptr [ecx]
-            jb L004b4bcf
-            cmp eax, dword ptr [ecx + 8]
-            ja L004b4bcf
-            mov dword ptr [ecx + 4], eax
-            mov dword ptr [ecx + 0xc], 0
-            xor eax, eax
-            ret 4
-    L004b4bcf:
-            or eax, 0xffffffff
-            mov dword ptr [ecx + 0xc], eax
-            ret 4
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x004b4be0
-void C2_NAKED C2_HOOK_FASTCALL PFrewind(FILE* pF) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/packfile/004b4be0_PFrewind.c"
+#else
+// FUNCTION: CARMA2_C 0x004b4be0
+void C2_HOOK_FASTCALL PFrewind(FILE* pF) {
     tTwatVfsFile* twtFile;
 
     if ((uintptr_t)pF >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
@@ -1031,35 +482,14 @@ void C2_NAKED C2_HOOK_FASTCALL PFrewind(FILE* pF) {
         twtFile->error = 0;
         twtFile->pos = gTwatVfsFiles[(uintptr_t)pF].start;
     }
-#else
-    __asm {
-            cmp ecx, 0x33
-            jb L004b4bef
-            push ecx
-            call rewind
-            add esp, 4
-            ret
-    L004b4bef:
-            shl ecx, 4
-            lea eax, [ecx + gTwatVfsFiles]
-            mov ecx, dword ptr [ecx + gTwatVfsFiles]
-            mov dword ptr [eax + 0xc], 0
-            mov dword ptr [eax + 4], ecx
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x004b4c10
-int C2_NAKED C2_HOOK_FASTCALL PFfeof(FILE* pFile) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/packfile/004b4c10_PFfeof.c"
+#else
+// FUNCTION: CARMA2_C 0x004b4c10
+int C2_HOOK_FASTCALL PFfeof(FILE* pFile) {
     tTwatVfsFile* twtFile;
 
     if ((uintptr_t)pFile >= CARPOCALYPSE2_ASIZE(gTwatVfsFiles)) {
@@ -1068,38 +498,14 @@ int C2_NAKED C2_HOOK_FASTCALL PFfeof(FILE* pFile) {
         twtFile = &gTwatVfsFiles[(uintptr_t)pFile];
         return twtFile->pos >= gTwatVfsFiles[(uintptr_t)pFile].end;
     }
-#else
-    __asm {
-            cmp ecx, 0x33
-            jb L004b4c1c
-            mov eax, dword ptr [ecx + 0xc]
-            and eax, 0x10
-            ret
-    L004b4c1c:
-            shl ecx, 4
-            mov edx, dword ptr [ecx + gTwatVfsFiles+0x8]
-            lea eax, [ecx + gTwatVfsFiles]
-            mov ecx, dword ptr [ecx + gTwatVfsFiles+0x4]
-            cmp ecx, edx
-            sbb eax, eax
-            inc eax
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x004b4c80
-void C2_NAKED C2_HOOK_FASTCALL PFForEveryFile(const char* pThe_path, tPDForEveryFileRecurse_cbfn pAction_routine) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/packfile/004b4c80_PFForEveryFile.c"
+#else
+// FUNCTION: CARMA2_C 0x004b4c80
+void C2_HOOK_FASTCALL PFForEveryFile(const char* pThe_path, tPDForEveryFileRecurse_cbfn pAction_routine) {
     int twt;
     int i;
     char buffer[256];
@@ -1118,88 +524,14 @@ void C2_NAKED C2_HOOK_FASTCALL PFForEveryFile(const char* pThe_path, tPDForEvery
         return;
     }
     PDForEveryFile(pThe_path, pAction_routine);
-#else
-    __asm {
-            sub esp, 0x104
-            push ebx
-            push ebp
-            push esi
-            mov ebx, edx
-            push edi
-            mov dword ptr [esp + 0x10], ebx
-            mov ebp, ecx
-            xor edi, edi
-            mov esi, offset gTwatVfsMountPoints+0x4
-    L004b4c99:
-            mov eax, dword ptr [esi - 4]
-            test eax, eax
-            je L004b4cad
-            mov edx, esi
-            mov ecx, ebp
-            call DRStricmp
-            test eax, eax
-            je L004b4cd0
-    L004b4cad:
-            add esi, 0x108
-            inc edi
-            cmp esi, offset gDisableTiffConversionStack+0x4
-            jl L004b4c99
-            mov edx, ebx
-            mov ecx, ebp
-            call PDForEveryFile
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 0x104
-            ret
-    L004b4cd0:
-            mov eax, edi
-            xor esi, esi
-            shl eax, 5
-            add eax, edi
-            lea ebx, [eax*8 + gTwatVfsMountPoints]
-            mov eax, dword ptr [eax*8 + gTwatVfsMountPoints+0x104]
-            mov ecx, dword ptr [eax + 4]
-            test ecx, ecx
-            jle L004b4d22
-            xor edi, edi
-    L004b4cf0:
-            lea ecx, [edi + eax + 0xc]
-            mov edx, ebp
-            push ecx
-            lea ecx, [esp + 0x18]
-            call PathCat
-            lea ecx, [esp + 0x14]
-            call dword ptr [esp + 0x10]
-            mov eax, dword ptr [ebx + 0x104]
-            inc esi
-            add edi, 0x38
-            cmp esi, dword ptr [eax + 4]
-            jl L004b4cf0
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 0x104
-            ret
-    L004b4d22:
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 0x104
-            ret
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x004b4d30
-void C2_NAKED C2_HOOK_FASTCALL PFForEveryFile2(const char* path, tEnumPathCallback pCallback, void* data) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/packfile/004b4d30_PFForEveryFile2.c"
+#else
+// FUNCTION: CARMA2_C 0x004b4d30
+void C2_HOOK_FASTCALL PFForEveryFile2(const char* path, tEnumPathCallback pCallback, void* data) {
     int twt;
     int i;
     tPath_name twt_filePath;
@@ -1214,82 +546,8 @@ void C2_NAKED C2_HOOK_FASTCALL PFForEveryFile2(const char* path, tEnumPathCallba
         }
     }
     PDEnumPath(path, pCallback, data);
-#else
-    __asm {
-            sub esp, 0x108
-            push ebx
-            push ebp
-            push esi
-            mov ebp, edx
-            mov ebx, ecx
-            push edi
-            mov dword ptr [esp + 0x10], ebp
-            mov dword ptr [esp + 0x14], ebx
-            xor edi, edi
-            mov esi, offset gTwatVfsMountPoints+0x4
-    L004b4d4d:
-            mov eax, dword ptr [esi - 4]
-            test eax, eax
-            je L004b4d61
-            mov edx, esi
-            mov ecx, ebx
-            call DRStricmp
-            test eax, eax
-            je L004b4d8e
-    L004b4d61:
-            add esi, 0x108
-            inc edi
-            cmp esi, offset gDisableTiffConversionStack+0x4
-            jl L004b4d4d
-            mov edx, dword ptr [esp + 0x11c]
-            mov ecx, ebx
-            push edx
-            mov edx, ebp
-            call PDEnumPath
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 0x108
-            ret 4
-    L004b4d8e:
-            mov eax, edi
-            xor esi, esi
-            shl eax, 5
-            add eax, edi
-            lea ebx, [eax*8 + gTwatVfsMountPoints]
-            mov eax, dword ptr [eax*8 + gTwatVfsMountPoints+0x104]
-            mov ecx, dword ptr [eax + 4]
-            test ecx, ecx
-            jle L004b4de0
-            mov ebp, dword ptr [esp + 0x11c]
-            xor edi, edi
-    L004b4db5:
-            mov edx, dword ptr [esp + 0x14]
-            lea ecx, [edi + eax + 0xc]
-            push ecx
-            lea ecx, [esp + 0x1c]
-            call PathCat
-            mov edx, ebp
-            lea ecx, [esp + 0x18]
-            call dword ptr [esp + 0x10]
-            mov eax, dword ptr [ebx + 0x104]
-            inc esi
-            add edi, 0x38
-            cmp esi, dword ptr [eax + 4]
-            jl L004b4db5
-    L004b4de0:
-            pop edi
-            pop esi
-            pop ebp
-            xor eax, eax
-            pop ebx
-            add esp, 0x108
-            ret 4
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x004b4df0
 tTWTVFS C2_HOOK_FASTCALL OpenPackFileAndSetTiffLoading(const char* path) {
@@ -1313,9 +571,11 @@ void C2_HOOK_FASTCALL ClosePackFileAndSetTiffLoading(tTWTVFS twt) {
     }
 }
 
-// FUNCTION: CARMA2_HW 0x004b4e60
-void C2_NAKED C2_HOOK_FASTCALL PackFileRevertTiffLoading(void) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/packfile/004b4e60_PackFileRevertTiffLoading.c"
+#else
+// FUNCTION: CARMA2_C 0x004b4e60
+void C2_HOOK_FASTCALL PackFileRevertTiffLoading(void) {
     int count;
 
     count = gDisableTiffConversionStackPos;
@@ -1324,32 +584,8 @@ void C2_NAKED C2_HOOK_FASTCALL PackFileRevertTiffLoading(void) {
         gDisableTiffConversionStack[count] = gDisableTiffConversion;
         gDisableTiffConversion = gDisableTiffConversionStack[count - 1];
     }
-#else
-    __asm {
-            mov eax, dword ptr [gDisableTiffConversionStackPos]
-            test eax, eax
-            je L004b4e83
-            mov ecx, dword ptr [gDisableTiffConversion]
-            mov dword ptr [eax*4 + gDisableTiffConversionStack], ecx
-            mov edx, dword ptr [eax*4 + gTwatVfsMountPoints+0x524]
-            mov dword ptr [gDisableTiffConversion], edx
-    L004b4e83:
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x004b4e90
 void C2_HOOK_FASTCALL PackFileRerevertTiffLoading(void) {

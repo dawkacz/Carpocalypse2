@@ -376,9 +376,11 @@ void C2_HOOK_FASTCALL TouchMemoryPages(void* pMemory, br_size_t pSize) {
 #endif
 }
 
-// FUNCTION: CARMA2_HW 0x0044c8c0
-C2_NAKED void* C2_HOOK_CDECL DRStdlibAllocate(br_size_t size, br_uint_8 type) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/drmem/0044c8c0_DRStdlibAllocate.c"
+#else
+// FUNCTION: CARMA2_C 0x0044c8c0
+void* C2_HOOK_CDECL DRStdlibAllocate(br_size_t size, br_uint_8 type) {
     void* p;
     char s[256];
 
@@ -416,98 +418,8 @@ C2_NAKED void* C2_HOOK_CDECL DRStdlibAllocate(br_size_t size, br_uint_8 type) {
     }
     return NULL;
 #endif
-#else
-    __asm {
-            sub esp, 0x100
-            push esi
-            push edi
-            mov edi, dword ptr [esp + 0x10c]
-            test edi, edi
-            je L0044c983
-            push edi
-            push 0
-            _emit 0xff
-        _emit 0x15
-        _emit 0xa0
-        _emit 0x90
-        _emit 0x58
-        _emit 0x00
-            push eax
-            _emit 0xff
-        _emit 0x15
-        _emit 0xa4
-        _emit 0x90
-        _emit 0x58
-        _emit 0x00
-            mov esi, eax
-            test esi, esi
-            je L0044c943
-            mov ecx, dword ptr [gPage_size]
-            test ecx, ecx
-            jne L0044c90e
-            push offset gSystem_info
-            _emit 0xff
-        _emit 0x15
-        _emit 0x50
-        _emit 0x91
-        _emit 0x58
-        _emit 0x00
-            mov ecx, dword ptr [gSystem_info]
-            mov dword ptr [gPage_size], ecx
-    L0044c90e:
-            mov eax, ecx
-            shl eax, 4
-            cmp eax, edi
-            jae L0044c938
-    L0044c917:
-            shl ecx, 4
-            mov edx, eax
-            sub edx, ecx
-            lea ecx, [edx + esi]
-            mov dl, byte ptr [edx + esi]
-            mov byte ptr [ecx], dl
-            mov cl, byte ptr [eax + esi]
-            mov byte ptr [eax + esi], cl
-            mov ecx, dword ptr [gPage_size]
-            add eax, ecx
-            cmp eax, edi
-            jb L0044c917
-    L0044c938:
-            mov eax, esi
-            pop edi
-            pop esi
-            add esp, 0x100
-            ret
-    L0044c943:
-            mov eax, dword ptr [gNon_fatal_allocation_errors]
-            test eax, eax
-            jne L0044c983
-            mov edx, dword ptr [esp + 0x110]
-            push edi
-            and edx, 0xff
-            lea ecx, [esp + 0xc]
-            mov eax, dword ptr [edx*4 + gMem_names]
-            push eax
-            push offset gMatchString_0058f444
-            push ecx
-            call sprintf
-            add esp, 0x10
-            lea edx, [esp + 8]
-            push edx
-            push 0x5e
-            call FatalError
-            add esp, 8
-    L0044c983:
-            pop edi
-            xor eax, eax
-            pop esi
-            add esp, 0x100
-            ret
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x0044c990
 void C2_HOOK_CDECL DRStdlibFree(void* mem) {
@@ -541,9 +453,11 @@ void C2_HOOK_FASTCALL InstallDRMemCalls(void) {
 
 // MAMSLock (see plaform)
 
-// FUNCTION: CARMA2_HW 0x0044ca40
-void C2_NAKED C2_HOOK_FASTCALL CreateStainlessClasses(void) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/drmem/0044ca40_CreateStainlessClasses.c"
+#else
+// FUNCTION: CARMA2_C 0x0044ca40
+void C2_HOOK_FASTCALL CreateStainlessClasses(void) {
     int i;
 
     for (i = 129; i < 129 + (int)CARPOCALYPSE2_ASIZE(gStainless_classes); i++) {
@@ -552,36 +466,8 @@ void C2_NAKED C2_HOOK_FASTCALL CreateStainlessClasses(void) {
             FatalError(kFatalError_OOM_S);
         }
     }
-#else
-    __asm {
-            push ebx
-            push esi
-            mov ebx, 0x81
-            mov esi, 0xa14
-    L0044ca4c:
-            lea eax, [esi + gHud_messages+0xe74]
-            mov byte ptr [esi + gHud_messages+0xe7c], bl
-            push eax
-            call BrResClassAdd
-            add esp, 4
-            test eax, eax
-            jne L0044ca6f
-            push 0x5e
-            call FatalError
-            add esp, 4
-    L0044ca6f:
-            add esi, 0x14
-            inc ebx
-            cmp esi, 0x13ec
-            jl L0044ca4c
-            pop esi
-            pop ebx
-            ret
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x0044ca80
 void C2_HOOK_FASTCALL CheckMemory(void) {

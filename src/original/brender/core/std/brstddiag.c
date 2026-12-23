@@ -22,43 +22,24 @@ br_diaghandler* _BrDefaultDiagHandler = &BrStdioDiagHandler;
 extern br_error C2_HOOK_CDECL BrEnd();
 extern char gQuickTime_call_component_with_storage[];
 #endif
-// FUNCTION: CARMA2_HW 0x0053fa00
-void C2_NAKED C2_HOOK_CDECL BrStdioWarning(char* message) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/brender/core/std/brstddiag/0053fa00_BrStdioWarning.c"
+#else
+// FUNCTION: CARMA2_C 0x0053fa00
+void C2_HOOK_CDECL BrStdioWarning(char* message) {
 
     fflush(stdout);
     fputs(message, stderr);
     fputc('\n', stderr);
     fflush(stderr);
-#else
-    __asm {
-            push 0x6737f0
-            call fflush
-            mov eax, dword ptr [esp + 8]
-            add esp, 4
-            push 0x673810
-            push eax
-            call fputs
-            add esp, 8
-            push 0x673810
-            push 0xa
-            call fputc
-            add esp, 8
-            push 0x673810
-            call fflush
-            add esp, 4
-            ret
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x0053fa40
-void C2_NAKED C2_HOOK_CDECL BrStdioFailure(char* message) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/brender/core/std/brstddiag/0053fa40_BrStdioFailure.c"
+#else
+// FUNCTION: CARMA2_C 0x0053fa40
+void C2_HOOK_CDECL BrStdioFailure(char* message) {
 
     fflush(stdout);
     fputs(message, stderr);
@@ -69,33 +50,5 @@ void C2_NAKED C2_HOOK_CDECL BrStdioFailure(char* message) {
 #else
     abort();
 #endif
-#else
-    __asm {
-            call BrEnd
-            push 0x6737f0
-            call fflush
-            mov eax, dword ptr [esp + 8]
-            add esp, 4
-            push 0x673810
-            push eax
-            call fputs
-            add esp, 8
-            push 0x673810
-            push 0xa
-            call fputc
-            add esp, 8
-            push 0x673810
-            call fflush
-            add esp, 4
-            push 0xa
-            call exit
-            add esp, 4
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif

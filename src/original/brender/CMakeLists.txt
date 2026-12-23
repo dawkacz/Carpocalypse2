@@ -289,6 +289,8 @@ target_compile_definitions(brender_softrendr_float
 )
 target_link_libraries(brender-static PRIVATE brender_softrendr_float)
 
+c2_include_original_asm(brender-static)
+c2_include_original_asm(brender_softrendr_float)
 c2_forbid_mixed_declarations(brender-static)
 c2_forbid_mixed_declarations(brender_softrendr_float)
 

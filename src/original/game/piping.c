@@ -260,9 +260,11 @@ tU32 gPipe_buffer_size = 0;
 float gReplay_rate = 0.f;
 extern const br_scalar gFLOAT_00589330;
 
-// FUNCTION: CARMA2_HW 0x00403d60
-int C2_NAKED C2_HOOK_FASTCALL ARToggleReplay(tTurn_on_AR_callback* pTurn_on_AR_cb, tTurn_off_AR_callback* pTurn_off_AR_cb, tAfter_AR_callback* pAfter_AR_cb, tZappy_AR_callback* pZappy_AR_cb, tPreprocess_AR_callback* pPreprocess_cb, tPostProcess_AR_callback* pPostProcess_cb, int* pArg7, int* pArg8) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/00403d60_ARToggleReplay.c"
+#else
+// FUNCTION: CARMA2_C 0x00403d60
+int C2_HOOK_FASTCALL ARToggleReplay(tTurn_on_AR_callback* pTurn_on_AR_cb, tTurn_off_AR_callback* pTurn_off_AR_cb, tAfter_AR_callback* pAfter_AR_cb, tZappy_AR_callback* pZappy_AR_cb, tPreprocess_AR_callback* pPreprocess_cb, tPostProcess_AR_callback* pPostProcess_cb, int* pArg7, int* pArg8) {
     float saved_rate;
 
     if (gPipe_buffer_start == NULL) {
@@ -304,111 +306,8 @@ int C2_NAKED C2_HOOK_FASTCALL ARToggleReplay(tTurn_on_AR_callback* pTurn_on_AR_c
     gAction_replay_mode = !gAction_replay_mode;
     pAfter_AR_cb();
     return 1;
-#else
-    __asm {
-            push ecx
-            mov eax, dword ptr [gPipe_buffer_start]
-            push ebx
-            push esi
-            mov esi, edx
-            test eax, eax
-            mov ebx, ecx
-            je L00403ea2
-            mov eax, dword ptr [gPed_676914]
-            test eax, eax
-            jne L00403df7
-            push offset gMatchFloat_0058f210
-            call dr_dprintf
-            add esp, 4
-            call InitializeActionReplayPix
-            mov eax, dword ptr [esp + 0x20]
-            mov ecx, dword ptr [gFrame_period]
-            test eax, eax
-            je L00403da6
-            mov eax, dword ptr [eax]
-            mov dword ptr [gReplay_saved_frame_period], eax
-            jmp L00403dac
-    L00403da6:
-            mov dword ptr [gReplay_saved_frame_period], ecx
-    L00403dac:
-            mov eax, dword ptr [esp + 0x24]
-            test eax, eax
-            je L00403db6
-            mov ecx, dword ptr [eax]
-    L00403db6:
-            mov dword ptr [gReplay_saved_average_frame_period], ecx
-            mov dword ptr [gReplay_rate], 0x3f800000
-            mov dword ptr [gReplay_pause_state], 1
-            mov dword ptr [gPlay_direction], 1
-            call GetTotalTime
-            mov edx, dword ptr [gPipe_record_ptr]
-            mov dword ptr [gLast_replay_frame_time], eax
-            mov dword ptr [gPipe_play_ptr], edx
-            call ebx
-            jmp L00403e81
-    L00403df7:
-            mov ecx, dword ptr [esp + 0x1c]
-            mov edx, dword ptr [esp + 0x18]
-            mov eax, dword ptr [gReplay_rate]
-            push ecx
-            push edx
-            mov edx, dword ptr [esp + 0x1c]
-            mov ecx, 0x7fffffff
-            mov dword ptr [gDisable_sound], 1
-            mov dword ptr [esp + 0x10], eax
-            mov dword ptr [gReplay_rate], 0x42c80000
-            call ARDoActionReplay
-            xor edx, edx
-            xor ecx, ecx
-            mov eax, dword ptr [esp + 8]
-            mov dword ptr [gDisable_sound], 0
-            mov dword ptr [gReplay_rate], eax
-            call S3SetSampleFilterCallbacks
-            call esi
-            mov eax, dword ptr [esp + 0x20]
-            test eax, eax
-            je L00403e5a
-            mov ecx, dword ptr [gReplay_saved_frame_period]
-            mov dword ptr [eax], ecx
-    L00403e5a:
-            mov eax, dword ptr [esp + 0x24]
-            test eax, eax
-            je L00403e6a
-            mov edx, dword ptr [gReplay_saved_average_frame_period]
-            mov dword ptr [eax], edx
-    L00403e6a:
-            call MovieStopRecordingIfNecessary
-            push offset gMatchFloat_0058f1ec
-            call dr_dprintf
-            add esp, 4
-            call DisposeReplayPixelmaps
-    L00403e81:
-            mov ecx, dword ptr [gPed_676914]
-            xor eax, eax
-            test ecx, ecx
-            sete al
-            mov dword ptr [gPed_676914], eax
-            call dword ptr [esp + 0x10]
-            mov eax, 1
-            pop esi
-            pop ebx
-            pop ecx
-            ret 0x18
-    L00403ea2:
-            pop esi
-            xor eax, eax
-            pop ebx
-            pop ecx
-            ret 0x18
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x004023e0
 void C2_HOOK_FASTCALL ARResetPiping(void) {
@@ -484,68 +383,26 @@ void C2_HOOK_FASTCALL StartPipingSession2(tPipe_chunk_type pType, int pMunge_ree
     gMr_chunky = gLocal_buffer + 2 * sizeof(int);
 }
 
-// FUNCTION: CARMA2_HW 0x004025e0
-void C2_NAKED C2_HOOK_FASTCALL ARStartPipingSession(tPipe_chunk_type pType) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/004025e0_ARStartPipingSession.c"
+#else
+// FUNCTION: CARMA2_C 0x004025e0
+void C2_HOOK_FASTCALL ARStartPipingSession(tPipe_chunk_type pType) {
 
     StartPipingSession2(pType, 1);
-#else
-    __asm {
-            mov eax, dword ptr [gPipe_buffer_start]
-            push esi
-            test eax, eax
-            mov esi, ecx
-            je L00402655
-            mov eax, dword ptr [gPed_676914]
-            test eax, eax
-            jne L00402655
-            mov eax, dword ptr [gProgram_state+0x28]
-            test eax, eax
-            je L00402655
-            mov eax, dword ptr [gReentrancy_count]
-            test eax, eax
-            je L0040261d
-            mov ecx, dword ptr [gLocal_buffer]
-            mov edx, dword ptr [ecx]
-            xor ecx, ecx
-            mov dword ptr [eax*4 + gReentrancy_array_base_minus_one], edx
-            call EndPipingSession2
-    L0040261d:
-            mov eax, dword ptr [gReentrancy_count]
-            inc eax
-            mov dword ptr [gReentrancy_count], eax
-            mov eax, dword ptr [gLocal_buffer]
-            mov dword ptr [eax], esi
-            mov ecx, dword ptr [gLocal_buffer]
-            mov dword ptr [ecx + 4], 0
-            mov edx, dword ptr [gLocal_buffer]
-            add edx, 8
-            mov dword ptr [gLocal_buffer_size], 8
-            mov dword ptr [gMr_chunky], edx
-    L00402655:
-            pop esi
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x00402890
 void C2_HOOK_FASTCALL AREndPipingSession(void) {
     EndPipingSession2(1);
 }
 
-// FUNCTION: CARMA2_HW 0x004030f0
-C2_NAKED tPipe_chunk_data* C2_HOOK_FASTCALL FindNextChunk(tPipe_chunk_type pType, uintptr_t pOwner) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/004030f0_FindNextChunk.c"
+#else
+// FUNCTION: CARMA2_C 0x004030f0
+tPipe_chunk_data* C2_HOOK_FASTCALL FindNextChunk(tPipe_chunk_type pType, uintptr_t pOwner) {
     tPipe_chunk* cur;
     tU32 i;
 
@@ -584,132 +441,8 @@ C2_NAKED tPipe_chunk_data* C2_HOOK_FASTCALL FindNextChunk(tPipe_chunk_type pType
             return NULL;
         }
     }
-#else
-    __asm {
-            sub esp, 8
-            mov eax, dword ptr [gPipe_record_ptr]
-            push ebx
-            push ebp
-            push esi
-            push edi
-            mov edi, dword ptr [gPipe_play_ptr]
-            mov esi, ecx
-            cmp edi, eax
-            mov dword ptr [esp + 0x14], edx
-            mov dword ptr [esp + 0x10], esi
-            je L004031fd
-            mov edx, dword ptr [gPipe_callbacks]
-    L0040311a:
-            cmp dword ptr [edi], esi
-            jne L0040316f
-            mov eax, dword ptr [edi + 4]
-            xor ebp, ebp
-            test eax, eax
-            lea ebx, [edi + 8]
-            jbe L0040316f
-    L0040312a:
-            mov eax, dword ptr [esp + 0x14]
-            mov ecx, dword ptr [ebx]
-            cmp ecx, eax
-            je L004031f3
-            lea esi, [esi + esi*2]
-            shl esi, 3
-            mov eax, dword ptr [edx + esi + 8]
-            test eax, eax
-            je L0040315a
-            mov ecx, ebx
-            call eax
-            mov edx, dword ptr [gPipe_callbacks]
-            mov ecx, dword ptr [edx + esi + 4]
-            lea esi, [eax + ecx + 4]
-            jmp L00403161
-    L0040315a:
-            mov esi, dword ptr [edx + esi + 4]
-            add esi, 4
-    L00403161:
-            mov eax, dword ptr [edi + 4]
-            add ebx, esi
-            mov esi, dword ptr [esp + 0x10]
-            inc ebp
-            cmp ebp, eax
-            jb L0040312a
-    L0040316f:
-            mov eax, dword ptr [edi + 4]
-            xor ebx, ebx
-            xor ebp, ebp
-            test eax, eax
-            jbe L004031b5
-    L0040317a:
-            mov eax, dword ptr [edi]
-            lea ecx, [ebx + edi + 8]
-            lea esi, [eax + eax*2]
-            shl esi, 3
-            mov eax, dword ptr [edx + esi + 8]
-            test eax, eax
-            je L004031a0
-            call eax
-            mov edx, dword ptr [gPipe_callbacks]
-            mov ecx, dword ptr [edx + esi + 4]
-            lea esi, [eax + ecx + 4]
-            jmp L004031a7
-    L004031a0:
-            mov esi, dword ptr [edx + esi + 4]
-            add esi, 4
-    L004031a7:
-            mov eax, dword ptr [edi + 4]
-            add ebx, esi
-            inc ebp
-            cmp ebp, eax
-            jb L0040317a
-            mov esi, dword ptr [esp + 0x10]
-    L004031b5:
-            add ebx, 0xa
-            test bl, 1
-            je L004031cd
-            push 0x62
-            call FatalError
-            mov edx, dword ptr [gPipe_callbacks]
-            add esp, 4
-    L004031cd:
-            mov eax, dword ptr [gPipe_buffer_working_end]
-            add edi, ebx
-            cmp edi, eax
-            jb L004031e6
-            cmp edi, dword ptr [gPipe_record_ptr]
-            je L004031fd
-            mov edi, dword ptr [gPipe_buffer_start]
-    L004031e6:
-            cmp edi, dword ptr [gPipe_record_ptr]
-            je L004031fd
-            jmp L0040311a
-    L004031f3:
-            mov eax, ebx
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 8
-            ret
-    L004031fd:
-            pop edi
-            pop esi
-            pop ebp
-            xor eax, eax
-            pop ebx
-            add esp, 8
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x00403750
 tU32 C2_HOOK_FASTCALL LengthOfSession(tPipe_chunk* pSession) {
@@ -734,9 +467,11 @@ tU32 C2_HOOK_FASTCALL LengthOfSession(tPipe_chunk* pSession) {
     return running_total;
 }
 
-// FUNCTION: CARMA2_HW 0x00402660
-void C2_NAKED C2_HOOK_FASTCALL EndPipingSession2(int pMunge_reentrancy) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/00402660_EndPipingSession2.c"
+#else
+// FUNCTION: CARMA2_C 0x00402660
+void C2_HOOK_FASTCALL EndPipingSession2(int pMunge_reentrancy) {
 
     if (gPipe_buffer_start == NULL || gPed_676914 || !gProgram_state.racing) {
         return;
@@ -780,181 +515,8 @@ void C2_NAKED C2_HOOK_FASTCALL EndPipingSession2(int pMunge_reentrancy) {
             StartPipingSession2(gReentrancy_array[gReentrancy_count - 1], 0);
         }
     }
-#else
-    __asm {
-            sub esp, 0x10
-            mov eax, dword ptr [gPipe_buffer_start]
-            push ebx
-            push ebp
-            push esi
-            test eax, eax
-            push edi
-            mov dword ptr [esp + 0x1c], ecx
-            je L00402883
-            mov eax, dword ptr [gPed_676914]
-            test eax, eax
-            jne L00402883
-            mov eax, dword ptr [gProgram_state+0x28]
-            test eax, eax
-            je L00402883
-            mov eax, dword ptr [gLocal_buffer_size]
-            mov ecx, dword ptr [gLocal_buffer]
-            mov word ptr [eax + ecx], ax
-            mov ecx, dword ptr [gLocal_buffer_size]
-            mov edx, dword ptr [gLocal_buffer]
-            add ecx, 2
-            mov dword ptr [gLocal_buffer_size], ecx
-            mov eax, dword ptr [edx + 4]
-            test eax, eax
-            je L00402819
-            cmp ecx, 0x3a98
-            ja L00402819
-            mov eax, dword ptr [gPipe_record_ptr]
-            mov esi, dword ptr [gPipe_buffer_phys_end]
-            lea edx, [ecx + eax]
-            cmp edx, esi
-            jbe L004026fa
-            mov edi, dword ptr [gPipe_buffer_start]
-            mov dword ptr [gPipe_buffer_working_end], eax
-            mov dword ptr [gPipe_buffer_oldest], edi
-            mov dword ptr [gPipe_record_ptr], edi
-            mov eax, edi
-            jmp L00402700
-    L004026fa:
-            mov edi, dword ptr [gPipe_buffer_oldest]
-    L00402700:
-            cmp eax, edi
-            ja L004027d9
-            mov edx, dword ptr [gPipe_callbacks]
-    L0040270e:
-            lea esi, [ecx + eax]
-            cmp esi, edi
-            jbe L004027d9
-            mov ecx, dword ptr [edi + 4]
-            lea eax, [edi + 4]
-            xor ebx, ebx
-            mov ebp, edi
-            test ecx, ecx
-            mov dword ptr [esp + 0x10], ebx
-            mov dword ptr [esp + 0x18], eax
-            jbe L00402781
-            lea eax, [edi + 8]
-            mov dword ptr [esp + 0x14], eax
-    L00402736:
-            mov eax, dword ptr [ebp]
-            mov ecx, dword ptr [esp + 0x14]
-            add ecx, ebx
-            lea esi, [eax + eax*2]
-            shl esi, 3
-            mov eax, dword ptr [edx + esi + 8]
-            test eax, eax
-            je L00402765
-            call eax
-            mov edx, dword ptr [gPipe_callbacks]
-            mov edi, dword ptr [gPipe_buffer_oldest]
-            mov ecx, dword ptr [edx + esi + 4]
-            lea esi, [eax + ecx + 4]
-            jmp L0040276c
-    L00402765:
-            mov esi, dword ptr [edx + esi + 4]
-            add esi, 4
-    L0040276c:
-            mov ecx, dword ptr [esp + 0x18]
-            mov eax, dword ptr [esp + 0x10]
-            add ebx, esi
-            inc eax
-            mov esi, dword ptr [ecx]
-            mov dword ptr [esp + 0x10], eax
-            cmp eax, esi
-            jb L00402736
-    L00402781:
-            add ebx, 0xa
-            test bl, 1
-            je L0040279f
-            push 0x62
-            call FatalError
-            mov edi, dword ptr [gPipe_buffer_oldest]
-            mov edx, dword ptr [gPipe_callbacks]
-            add esp, 4
-    L0040279f:
-            mov eax, dword ptr [gPipe_buffer_working_end]
-            add edi, ebx
-            cmp edi, eax
-            mov dword ptr [gPipe_buffer_oldest], edi
-            jb L004027c6
-            mov eax, dword ptr [gPipe_buffer_phys_end]
-            mov edi, dword ptr [gPipe_buffer_start]
-            mov dword ptr [gPipe_buffer_working_end], eax
-            mov dword ptr [gPipe_buffer_oldest], edi
-    L004027c6:
-            mov eax, dword ptr [gPipe_record_ptr]
-            mov ecx, dword ptr [gLocal_buffer_size]
-            cmp eax, edi
-            jbe L0040270e
-    L004027d9:
-            test edi, edi
-            jne L004027e2
-            mov dword ptr [gPipe_buffer_oldest], eax
-    L004027e2:
-            mov esi, dword ptr [gLocal_buffer]
-            mov edx, ecx
-            mov edi, eax
-            shr ecx, 2
-            rep movsd
-            mov ecx, edx
-            and ecx, 3
-            rep movsb
-            mov eax, dword ptr [gPipe_record_ptr]
-            mov edx, dword ptr [gLocal_buffer_size]
-            mov ecx, dword ptr [gPipe_buffer_working_end]
-            add eax, edx
-            cmp eax, ecx
-            mov dword ptr [gPipe_record_ptr], eax
-            jbe L00402819
-            mov dword ptr [gPipe_buffer_working_end], eax
-    L00402819:
-            mov eax, dword ptr [esp + 0x1c]
-            test eax, eax
-            je L00402883
-            mov eax, dword ptr [gReentrancy_count]
-            test eax, eax
-            je L00402883
-            dec eax
-            mov dword ptr [gReentrancy_count], eax
-            je L00402883
-            mov ecx, dword ptr [gPipe_buffer_start]
-            mov eax, dword ptr [eax*4 + gReentrancy_array_base_minus_one]
-            test ecx, ecx
-            je L00402883
-            mov ecx, dword ptr [gPed_676914]
-            test ecx, ecx
-            jne L00402883
-            mov ecx, dword ptr [gProgram_state+0x28]
-            test ecx, ecx
-            je L00402883
-            mov ecx, dword ptr [gLocal_buffer]
-            mov dword ptr [ecx], eax
-            mov edx, dword ptr [gLocal_buffer]
-            mov dword ptr [edx + 4], 0
-            mov eax, dword ptr [gLocal_buffer]
-            add eax, 8
-            mov dword ptr [gLocal_buffer_size], 8
-            mov dword ptr [gMr_chunky], eax
-    L00402883:
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 0x10
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x004028a0
 void C2_HOOK_FASTCALL ARAddDataToSession(int pType, uintptr_t pOwner, void *pData, int pSize) {
@@ -1024,9 +586,11 @@ int C2_HOOK_FASTCALL LengthOfChunkData(void* pChunk, int pType) {
 }
 #endif
 
-// FUNCTION: CARMA2_HW 0x00402ab0
-void C2_NAKED C2_HOOK_FASTCALL ARDoSingleSession(int pType, uintptr_t pOwner, void* pData, tU32 pSize) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/00402ab0_ARDoSingleSession.c"
+#else
+// FUNCTION: CARMA2_C 0x00402ab0
+void C2_HOOK_FASTCALL ARDoSingleSession(int pType, uintptr_t pOwner, void* pData, tU32 pSize) {
 
     if (gPipe_buffer_start == NULL || gPed_676914 || !gProgram_state.racing) {
         return;
@@ -1034,109 +598,14 @@ void C2_NAKED C2_HOOK_FASTCALL ARDoSingleSession(int pType, uintptr_t pOwner, vo
     ARStartPipingSession((tPipe_chunk_type)pType);
     ARAddDataToSession(pType, pOwner, pData, pSize);
     EndPipingSession2(1);
-#else
-    __asm {
-            mov eax, dword ptr [gPipe_buffer_start]
-            push esi
-            push edi
-            mov edi, edx
-            test eax, eax
-            mov esi, ecx
-            je L00402bbc
-            mov eax, dword ptr [gPed_676914]
-            test eax, eax
-            jne L00402bbc
-            mov eax, dword ptr [gProgram_state+0x28]
-            test eax, eax
-            je L00402bbc
-            mov eax, dword ptr [gReentrancy_count]
-            push ebx
-            test eax, eax
-            je L00402afd
-            mov ecx, dword ptr [gLocal_buffer]
-            mov edx, dword ptr [ecx]
-            xor ecx, ecx
-            mov dword ptr [eax*4 + gReentrancy_array_base_minus_one], edx
-            call EndPipingSession2
-    L00402afd:
-            mov ecx, dword ptr [gReentrancy_count]
-            mov eax, dword ptr [gLocal_buffer]
-            inc ecx
-            mov dword ptr [gReentrancy_count], ecx
-            mov dword ptr [eax], esi
-            mov ecx, dword ptr [gLocal_buffer]
-            mov dword ptr [ecx + 4], 0
-            mov ecx, dword ptr [gLocal_buffer]
-            mov eax, dword ptr [gPipe_buffer_start]
-            mov dword ptr [gLocal_buffer_size], 8
-            lea edx, [ecx + 8]
-            test eax, eax
-            mov dword ptr [gMr_chunky], edx
-            je L00402bb1
-            mov eax, dword ptr [gPed_676914]
-            test eax, eax
-            jne L00402bb1
-            mov eax, dword ptr [gProgram_state+0x28]
-            test eax, eax
-            je L00402bb1
-            mov eax, dword ptr [esp + 0x14]
-            lea edx, [eax + 0xc]
-            cmp edx, 0x3a98
-            jae L00402bb1
-            mov ebx, dword ptr [ecx + 4]
-            inc ebx
-            mov dword ptr [ecx + 4], ebx
-            mov ecx, dword ptr [gMr_chunky]
-            mov dword ptr [ecx], edi
-            mov esi, dword ptr [gMr_chunky]
-            add esi, 4
-            test eax, eax
-            mov dword ptr [gMr_chunky], esi
-            je L00402b9d
-            mov esi, dword ptr [esp + 0x10]
-            mov edi, dword ptr [gMr_chunky]
-            mov ecx, eax
-            mov ebx, ecx
-            shr ecx, 2
-            rep movsd
-            mov ecx, ebx
-            and ecx, 3
-            rep movsb
-    L00402b9d:
-            mov ecx, dword ptr [gMr_chunky]
-            mov dword ptr [gLocal_buffer_size], edx
-            add ecx, eax
-            mov dword ptr [gMr_chunky], ecx
-    L00402bb1:
-            mov ecx, 1
-            call EndPipingSession2
-            pop ebx
-    L00402bbc:
-            pop edi
-            pop esi
-            ret 8
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x00402bd0
-void C2_NAKED C2_HOOK_CDECL ARDoSingleVariedSession(int pType, uintptr_t pOwner, int pCount, ...) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/00402bd0_ARDoSingleVariedSession.c"
+#else
+// FUNCTION: CARMA2_C 0x00402bd0
+void C2_HOOK_CDECL ARDoSingleVariedSession(int pType, uintptr_t pOwner, int pCount, ...) {
     char buffer[5000];
 
     ARStartPipingSession(pType);
@@ -1184,181 +653,8 @@ void C2_NAKED C2_HOOK_CDECL ARDoSingleVariedSession(int pType, uintptr_t pOwner,
         ARAddDataToSession(pType, pOwner, buffer + sizeof(uintptr_t), LengthOfChunkData(buffer, pType));
     }
     AREndPipingSession();
-#else
-    __asm {
-            mov eax, 0x1388
-            call _chkstk
-            mov eax, dword ptr [gPipe_buffer_start]
-            push ebx
-            push ebp
-            mov ebp, dword ptr [esp + 0x1394]
-            push esi
-            push edi
-            test eax, eax
-            je L00402c57
-            mov eax, dword ptr [gPed_676914]
-            test eax, eax
-            jne L00402c57
-            mov eax, dword ptr [gProgram_state+0x28]
-            test eax, eax
-            je L00402c57
-            mov eax, dword ptr [gReentrancy_count]
-            test eax, eax
-            je L00402c1f
-            mov ecx, dword ptr [gLocal_buffer]
-            mov edx, dword ptr [ecx]
-            xor ecx, ecx
-            mov dword ptr [eax*4 + gReentrancy_array_base_minus_one], edx
-            call EndPipingSession2
-    L00402c1f:
-            mov eax, dword ptr [gReentrancy_count]
-            inc eax
-            mov dword ptr [gReentrancy_count], eax
-            mov eax, dword ptr [gLocal_buffer]
-            mov dword ptr [eax], ebp
-            mov ecx, dword ptr [gLocal_buffer]
-            mov dword ptr [ecx + 4], 0
-            mov edx, dword ptr [gLocal_buffer]
-            add edx, 8
-            mov dword ptr [gLocal_buffer_size], 8
-            mov dword ptr [gMr_chunky], edx
-    L00402c57:
-            mov eax, dword ptr [gPipe_buffer_start]
-            test eax, eax
-            je L00402db2
-            mov eax, dword ptr [gPed_676914]
-            test eax, eax
-            jne L00402db2
-            mov eax, dword ptr [gProgram_state+0x28]
-            test eax, eax
-            je L00402db2
-            mov ecx, dword ptr [esp + 0x13a4]
-            lea eax, [esp + 0x13a8]
-            test ecx, ecx
-            jle L00402cec
-            mov ebx, ecx
-    L00402c92:
-            mov ecx, dword ptr [eax]
-            add eax, 4
-            add eax, 4
-            test ecx, ecx
-            mov edi, dword ptr [eax - 4]
-            jge L00402cac
-            fld dword ptr [eax]
-            add eax, 4
-            fstp dword ptr [esp + edi + 0x10]
-            jmp L00402ce9
-    L00402cac:
-            mov edx, dword ptr [eax]
-            add eax, 4
-            mov esi, ecx
-            dec esi
-            je L00402ce5
-            dec esi
-            je L00402cde
-            sub esi, 2
-            je L00402cd8
-            test edx, edx
-            je L00402ce9
-            mov esi, edx
-            mov edx, ecx
-            lea edi, [esp + edi + 0x14]
-            shr ecx, 2
-            rep movsd
-            mov ecx, edx
-            and ecx, 3
-            rep movsb
-            jmp L00402ce9
-    L00402cd8:
-            mov dword ptr [esp + edi + 0x14], edx
-            jmp L00402ce9
-    L00402cde:
-            mov word ptr [esp + edi + 0x14], dx
-            jmp L00402ce9
-    L00402ce5:
-            mov byte ptr [esp + edi + 0x14], dl
-    L00402ce9:
-            dec ebx
-            jne L00402c92
-    L00402cec:
-            mov edi, dword ptr [esp + 0x13a0]
-            mov ecx, dword ptr [gPipe_callbacks]
-            lea esi, [ebp + ebp*2]
-            mov dword ptr [esp + 0x10], edi
-            shl esi, 3
-            mov eax, dword ptr [ecx + esi + 8]
-            test eax, eax
-            je L00402d22
-            lea ecx, [esp + 0x10]
-            call eax
-            mov ecx, dword ptr [gPipe_callbacks]
-            mov edx, dword ptr [ecx + esi + 4]
-            lea esi, [eax + edx + 4]
-            jmp L00402d29
-    L00402d22:
-            mov esi, dword ptr [ecx + esi + 4]
-            add esi, 4
-    L00402d29:
-            mov ecx, dword ptr [gPipe_buffer_start]
-            lea eax, [esi - 4]
-            test ecx, ecx
-            je L00402db2
-            mov ecx, dword ptr [gPed_676914]
-            test ecx, ecx
-            jne L00402db2
-            mov ecx, dword ptr [gProgram_state+0x28]
-            test ecx, ecx
-            je L00402db2
-            mov ecx, dword ptr [gLocal_buffer_size]
-            lea edx, [eax + ecx + 4]
-            cmp edx, 0x3a98
-            jae L00402db2
-            mov ecx, dword ptr [gLocal_buffer]
-            mov ebx, dword ptr [ecx + 4]
-            inc ebx
-            mov dword ptr [ecx + 4], ebx
-            mov ecx, dword ptr [gMr_chunky]
-            mov dword ptr [ecx], edi
-            mov esi, dword ptr [gMr_chunky]
-            add esi, 4
-            test eax, eax
-            mov dword ptr [gMr_chunky], esi
-            je L00402d9e
-            mov edi, dword ptr [gMr_chunky]
-            mov ecx, eax
-            mov ebx, ecx
-            lea esi, [esp + 0x14]
-            shr ecx, 2
-            rep movsd
-            mov ecx, ebx
-            and ecx, 3
-            rep movsb
-    L00402d9e:
-            mov ecx, dword ptr [gMr_chunky]
-            mov dword ptr [gLocal_buffer_size], edx
-            add ecx, eax
-            mov dword ptr [gMr_chunky], ecx
-    L00402db2:
-            mov ecx, 1
-            call EndPipingSession2
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 0x1388
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x00402930
 void C2_HOOK_CDECL ARAddVariedDataToSession(int pType, uintptr_t pOwner, int pCount, ...) {
@@ -1509,9 +805,11 @@ void C2_HOOK_FASTCALL AddDamageToPipingSession(int pCar_id, tU8 *pDamage_deltas)
     ARAddDataToSession(ePipe_chunk_damage, (uintptr_t)pCar_id, damage_deltas, sizeof(damage_deltas));
 }
 
-// FUNCTION: CARMA2_HW 0x004c6640
-void C2_NAKED C2_HOOK_FASTCALL PipeCarPositions(void) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/004c6640_PipeCarPositions.c"
+#else
+// FUNCTION: CARMA2_C 0x004c6640
+void C2_HOOK_FASTCALL PipeCarPositions(void) {
     int category;
     int car_count;
     int car_index;
@@ -1587,239 +885,8 @@ void C2_NAKED C2_HOOK_FASTCALL PipeCarPositions(void) {
         }
     }
     AREndPipingSession();
-#else
-    __asm {
-            sub esp, 0x24
-            push ebx
-            push ebp
-            push esi
-            push edi
-            mov ecx, 5
-            call ARStartPipingSession
-            xor esi, esi
-            mov dword ptr [esp + 0x10], esi
-    L004c6657:
-            test esi, esi
-            jne L004c6662
-            mov ebp, 1
-            jmp L004c666b
-    L004c6662:
-            mov ecx, esi
-            call GetCarCount
-            mov ebp, eax
-    L004c666b:
-            xor edi, edi
-            test ebp, ebp
-            jle L004c6726
-            mov ebx, esi
-            shl ebx, 8
-    L004c667a:
-            test esi, esi
-            jne L004c6685
-            mov esi, offset gProgram_state+0xac
-            jmp L004c6690
-    L004c6685:
-            mov edx, edi
-            mov ecx, esi
-            call GetCarSpec
-            mov esi, eax
-    L004c6690:
-            mov eax, dword ptr [esi + 0x18cc]
-            fld dword ptr [esi + 0x1340]
-            push eax
-            push 0x40
-            push 4
-            call _ftol
-            mov ecx, eax
-            mov eax, 0x66666667
-            imul ecx
-            fld dword ptr [esi + 0x4a4]
-            mov eax, dword ptr [esi + 0x135c]
-            sar edx, 2
-            mov ecx, edx
-            shr ecx, 0x1f
-            add edx, ecx
-            mov ecx, dword ptr [esi + 0x64]
-            and edx, 0x7ff
-            inc eax
-            shl eax, 0xc
-            add edx, eax
-            neg ecx
-            sbb ecx, ecx
-            and ecx, 0x800
-            add edx, ecx
-            fmul qword ptr [gDouble_0058a908]
-            push edx
-            push 0x3e
-            push 2
-            call _ftol
-            mov edx, dword ptr [esi + 8]
-            push eax
-            mov eax, dword ptr [esi + 0x10]
-            push 0x3c
-            add edx, 0x68
-            push 2
-            push edx
-            push 0x30
-            add eax, 0x2c
-            push 0xc
-            push eax
-            push 0
-            push 0x30
-            push 5
-            push ebx
-            push 5
-            call ARAddVariedDataToSession
-            mov esi, dword ptr [esp + 0x58]
-            add esp, 0x48
-            inc edi
-            inc ebx
-            cmp edi, ebp
-            jl L004c667a
-    L004c6726:
-            inc esi
-            cmp esi, 4
-            mov dword ptr [esp + 0x10], esi
-            jle L004c6657
-            call AREndPipingSession
-            xor esi, esi
-            mov dword ptr [esp + 0x18], 0
-            mov dword ptr [esp + 0x10], esi
-            test esi, esi
-    L004c6749:
-            jne L004c6755
-            mov dword ptr [esp + 0x14], 1
-            jmp L004c6760
-    L004c6755:
-            mov ecx, esi
-            call GetCarCount
-            mov dword ptr [esp + 0x14], eax
-    L004c6760:
-            mov eax, dword ptr [esp + 0x14]
-            xor ebp, ebp
-            test eax, eax
-            jle L004c681f
-    L004c676e:
-            test esi, esi
-            jne L004c6779
-            mov eax, offset gProgram_state+0xac
-            jmp L004c6782
-    L004c6779:
-            mov edx, ebp
-            mov ecx, esi
-            call GetCarSpec
-    L004c6782:
-            mov ecx, dword ptr [eax + 0x1d0]
-            test ecx, ecx
-            je L004c6812
-            xor edi, edi
-            xor ecx, ecx
-            lea esi, [eax + 0x4e0]
-    L004c679a:
-            mov bl, byte ptr [esi]
-            add esi, 0x2c
-            mov dl, bl
-            sub dl, byte ptr [ecx + eax + 0x6e8]
-            mov byte ptr [ecx + eax + 0x6e8], bl
-            mov byte ptr [esp + ecx + 0x1c], dl
-            movsx edx, dl
-            or edi, edx
-            inc ecx
-            cmp ecx, 0xc
-            jl L004c679a
-            test edi, edi
-            je L004c680e
-            mov eax, dword ptr [esp + 0x18]
-            test eax, eax
-            jne L004c67dc
-            mov ecx, 7
-            call ARStartPipingSession
-            mov dword ptr [esp + 0x18], 1
-    L004c67dc:
-            mov edx, dword ptr [esp + 0x24]
-            mov eax, dword ptr [esp + 0x1c]
-            mov ecx, dword ptr [esp + 0x20]
-            mov dword ptr [esp + 0x30], edx
-            mov edx, dword ptr [esp + 0x10]
-            mov dword ptr [esp + 0x28], eax
-            lea eax, [esp + 0x28]
-            mov dword ptr [esp + 0x2c], ecx
-            shl edx, 8
-            push 0xc
-            push eax
-            add edx, ebp
-            mov ecx, 7
-            call ARAddDataToSession
-    L004c680e:
-            mov esi, dword ptr [esp + 0x10]
-    L004c6812:
-            mov eax, dword ptr [esp + 0x14]
-            inc ebp
-            cmp ebp, eax
-            jl L004c676e
-    L004c681f:
-            inc esi
-            test esi, esi
-            mov dword ptr [esp + 0x10], esi
-            jle L004c6749
-            mov eax, dword ptr [esp + 0x18]
-            test eax, eax
-            je L004c6839
-            call AREndPipingSession
-    L004c6839:
-            mov ecx, 0xe
-            call ARStartPipingSession
-            xor ebx, ebx
-    L004c6845:
-            test ebx, ebx
-            jne L004c6850
-            mov edi, 1
-            jmp L004c6859
-    L004c6850:
-            mov ecx, ebx
-            call GetCarCount
-            mov edi, eax
-    L004c6859:
-            xor esi, esi
-            test edi, edi
-            jle L004c6887
-    L004c685f:
-            test ebx, ebx
-            jne L004c686a
-            mov eax, offset gProgram_state+0xac
-            jmp L004c6873
-    L004c686a:
-            mov edx, esi
-            mov ecx, ebx
-            call GetCarSpec
-    L004c6873:
-            mov ecx, dword ptr [eax + 8]
-            push 0
-            mov edx, offset PipeObjectPosition
-            call PhysicsObjectRecurseChildren
-            inc esi
-            cmp esi, edi
-            jl L004c685f
-    L004c6887:
-            inc ebx
-            cmp ebx, 4
-            jle L004c6845
-            call AREndPipingSession
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 0x24
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 #pragma auto_inline(off)
 // FUNCTION: CARMA2_HW 0x00402df0
@@ -1974,9 +1041,11 @@ int C2_HOOK_FASTCALL CarTimeout(tU32 pTime) {
     return 1;
 }
 
-// FUNCTION: CARMA2_HW 0x004c6a30
-int C2_NAKED C2_HOOK_FASTCALL CheckCar(tPipe_chunk* pChunk_ptr, int pChunk_count, tU32 pTime) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/004c6a30_CheckCar.c"
+#else
+// FUNCTION: CARMA2_C 0x004c6a30
+int C2_HOOK_FASTCALL CheckCar(tPipe_chunk* pChunk_ptr, int pChunk_count, tU32 pTime) {
 #pragma inline_depth(0)
 
     int i;
@@ -2026,156 +1095,14 @@ int C2_NAKED C2_HOOK_FASTCALL CheckCar(tPipe_chunk* pChunk_ptr, int pChunk_count
     }
     return 0;
 #pragma inline_depth()
-#else
-    __asm {
-            sub esp, 0x1c
-            push ebx
-            push esi
-            push edi
-            mov edi, edx
-            mov dword ptr [esp + 0xc], ecx
-            call ARReplayForwards
-            mov ebx, dword ptr [esp + 0x2c]
-            test eax, eax
-            mov eax, dword ptr [gOldest_time]
-            je L004c6a5d
-            cmp ebx, eax
-            ja L004c6a65
-            xor eax, eax
-            pop edi
-            pop esi
-            pop ebx
-            add esp, 0x1c
-            ret 4
-    L004c6a5d:
-            cmp ebx, eax
-            jae L004c6ba7
-    L004c6a65:
-            xor esi, esi
-            test edi, edi
-            jle L004c6ba7
-    L004c6a6f:
-            mov eax, dword ptr [esp + 0xc]
-            mov ecx, dword ptr [eax]
-            test ecx, 0xffffff00
-            jne L004c6a84
-            mov eax, offset gProgram_state+0xac
-            jmp L004c6a94
-    L004c6a84:
-            mov edx, ecx
-            and edx, 0xff
-            shr ecx, 8
-            call GetCarSpec
-    L004c6a94:
-            cmp eax, dword ptr [gCar_ptr]
-            je L004c6aba
-            mov edx, 5
-            lea ecx, [esp + 0xc]
-            call ARAdvanceChunkPtr
-            inc esi
-            cmp esi, edi
-            jl L004c6a6f
-            xor eax, eax
-            pop edi
-            pop esi
-            pop ebx
-            add esp, 0x1c
-            ret 4
-    L004c6aba:
-            mov ecx, dword ptr [esp + 0xc]
-            lea esi, [esp + 0x10]
-            mov edx, dword ptr [ecx + 0x28]
-            mov dword ptr [gCar_pos], edx
-            mov edi, dword ptr [ecx + 0x2c]
-            lea edx, [ecx + 4]
-            mov dword ptr [gCar_pos+0x4], edi
-            mov ecx, dword ptr [ecx + 0x30]
-            push edx
-            mov dword ptr [gCar_pos+0x8], ecx
-            lea edx, [esp + 0x20]
-            fld dword ptr [eax + 0x58]
-            fmul dword ptr [gMatchFloat_0058a914]
-            push esi
-            push edx
-            fstp dword ptr [esp + 0x1c]
-            fld dword ptr [eax + 0x5c]
-            fmul dword ptr [gMatchFloat_0058a914]
-            fstp dword ptr [esp + 0x20]
-            fld dword ptr [eax + 0x60]
-            fmul dword ptr [gMatchFloat_0058a914]
-            fstp dword ptr [esp + 0x24]
-            call BrMatrix34ApplyV
-            fld dword ptr [esp + 0x2c]
-            fld dword ptr [esp + 0x28]
-            fadd dword ptr [gCar_pos]
-            fxch st(1)
-            fadd dword ptr [gCar_pos+0x4]
-            fld dword ptr [esp + 0x30]
-            fadd dword ptr [gCar_pos+0x8]
-            fxch st(2)
-            fst dword ptr [gCar_pos]
-            fsub dword ptr [gReference_pos]
-            fxch st(1)
-            fst dword ptr [gCar_pos+0x4]
-            fsub dword ptr [gReference_pos+0x4]
-            fxch st(2)
-            fst dword ptr [gCar_pos+0x8]
-            fsub dword ptr [gReference_pos+0x8]
-            fxch st(1)
-            fst dword ptr [esp + 0x1c]
-            fxch st(2)
-            fst dword ptr [esp + 0x20]
-            fxch st(2)
-            fmul dword ptr [esp + 0x1c]
-            fxch st(2)
-            fmul dword ptr [esp + 0x20]
-            fld st(1)
-            fmul st(0), st(2)
-            fxch st(1)
-            faddp st(3), st(0)
-            add esp, 0xc
-            mov dword ptr [gTrigger_time], ebx
-            faddp st(2), st(0)
-            fxch st(1)
-            fcomp dword ptr [gMax_distance]
-            fnstsw ax
-            test ah, 0x41
-            fstp st(0)
-            jne L004c6ba7
-            mov eax, 1
-            pop edi
-            pop esi
-            pop ebx
-            add esp, 0x1c
-            ret 4
-    L004c6ba7:
-            pop edi
-            pop esi
-            xor eax, eax
-            pop ebx
-            add esp, 0x1c
-            ret 4
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x00402e10
-int C2_NAKED C2_HOOK_FASTCALL ARScanBuffer(tU8** pPtr, tPipe_chunk_type pType, tU32 pDefault_time, tARScanBuffer_callback* pCallback, tARScanBuffer_time_check* pTime_check) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/00402e10_ARScanBuffer.c"
+#else
+// FUNCTION: CARMA2_C 0x00402e10
+int C2_HOOK_FASTCALL ARScanBuffer(tU8** pPtr, tPipe_chunk_type pType, tU32 pDefault_time, tARScanBuffer_callback* pCallback, tARScanBuffer_time_check* pTime_check) {
     tPipe_chunk* chunk;
     tU8* cur;
     int direction;
@@ -2236,218 +1163,14 @@ int C2_NAKED C2_HOOK_FASTCALL ARScanBuffer(tU8** pPtr, tPipe_chunk_type pType, t
         }
         return 0;
     }
-#else
-    __asm {
-            sub esp, 8
-            mov eax, dword ptr [esp + 0xc]
-            push ebx
-            push ebp
-            push esi
-            mov esi, ecx
-            push edi
-            mov dword ptr [esp + 0x14], edx
-            mov dword ptr [esp + 0x10], esi
-            mov dword ptr [esp + 0x1c], eax
-    L00402e29:
-            mov edx, dword ptr [gPipe_callbacks]
-    L00402e2f:
-            mov eax, dword ptr [gPipe_play_ptr]
-            mov edi, dword ptr [gPipe_record_ptr]
-            mov ecx, dword ptr [gPipe_buffer_oldest]
-            cmp eax, edi
-            jne L00402e48
-            xor eax, eax
-            jmp L00402e91
-    L00402e48:
-            cmp eax, ecx
-            jne L00402e53
-            mov eax, 1
-            jmp L00402e91
-    L00402e53:
-            fld dword ptr [gReplay_rate]
-            fcomp dword ptr [gFLOAT_00589330]
-            fnstsw ax
-            test ah, 0x40
-            jne L00402e84
-            fld dword ptr [gReplay_rate]
-            fcomp dword ptr [gFLOAT_00589330]
-            fnstsw ax
-            test ah, 0x41
-            jne L00402e80
-            mov eax, 1
-            jmp L00402e91
-    L00402e80:
-            xor eax, eax
-            jmp L00402e91
-    L00402e84:
-            mov ebx, dword ptr [gPlay_direction]
-            xor eax, eax
-            test ebx, ebx
-            setg al
-    L00402e91:
-            test eax, eax
-            je L00402f26
-            mov edi, dword ptr [esi]
-            xor ebx, ebx
-            xor ebp, ebp
-            mov eax, dword ptr [edi + 4]
-            test eax, eax
-            jbe L00402ee1
-    L00402ea6:
-            mov eax, dword ptr [edi]
-            lea ecx, [ebx + edi + 8]
-            lea esi, [eax + eax*2]
-            shl esi, 3
-            mov eax, dword ptr [edx + esi + 8]
-            test eax, eax
-            je L00402ecc
-            call eax
-            mov edx, dword ptr [gPipe_callbacks]
-            mov ecx, dword ptr [edx + esi + 4]
-            lea esi, [eax + ecx + 4]
-            jmp L00402ed3
-    L00402ecc:
-            mov esi, dword ptr [edx + esi + 4]
-            add esi, 4
-    L00402ed3:
-            mov eax, dword ptr [edi + 4]
-            add ebx, esi
-            inc ebp
-            cmp ebp, eax
-            jb L00402ea6
-            mov esi, dword ptr [esp + 0x10]
-    L00402ee1:
-            add ebx, 0xa
-            test bl, 1
-            je L00402ef3
-            push 0x62
-            call FatalError
-            add esp, 4
-    L00402ef3:
-            mov edx, dword ptr [esi]
-            add edx, ebx
-            mov dword ptr [esi], edx
-            mov ecx, dword ptr [gPipe_buffer_working_end]
-            mov eax, edx
-            cmp eax, ecx
-            jb L00402f15
-            cmp eax, dword ptr [gPipe_record_ptr]
-            je L00402f15
-            mov edx, dword ptr [gPipe_buffer_start]
-            mov dword ptr [esi], edx
-    L00402f15:
-            mov eax, dword ptr [gPipe_record_ptr]
-            mov ecx, dword ptr [esi]
-            cmp ecx, eax
-            je L00403012
-            jmp L00402f56
-    L00402f26:
-            mov eax, dword ptr [esi]
-            cmp eax, ecx
-            jne L00402f34
-            cmp eax, edi
-            jne L00403012
-    L00402f34:
-            cmp eax, dword ptr [gPipe_buffer_start]
-            jne L00402f44
-            mov ecx, dword ptr [gPipe_buffer_working_end]
-            mov dword ptr [esi], ecx
-    L00402f44:
-            mov edx, dword ptr [esi]
-            add edx, -2
-            mov dword ptr [esi], edx
-            mov eax, edx
-            xor edx, edx
-            mov dx, word ptr [eax]
-            sub eax, edx
-            mov dword ptr [esi], eax
-    L00402f56:
-            mov edi, dword ptr [esi]
-            mov edx, dword ptr [gPipe_callbacks]
-            xor ebx, ebx
-            xor ebp, ebp
-            mov eax, dword ptr [edi + 4]
-            test eax, eax
-            jbe L00402fa4
-    L00402f69:
-            mov eax, dword ptr [edi]
-            lea ecx, [ebx + edi + 8]
-            lea esi, [eax + eax*2]
-            shl esi, 3
-            mov eax, dword ptr [edx + esi + 8]
-            test eax, eax
-            je L00402f8f
-            call eax
-            mov edx, dword ptr [gPipe_callbacks]
-            mov ecx, dword ptr [edx + esi + 4]
-            lea esi, [eax + ecx + 4]
-            jmp L00402f96
-    L00402f8f:
-            mov esi, dword ptr [edx + esi + 4]
-            add esi, 4
-    L00402f96:
-            mov eax, dword ptr [edi + 4]
-            add ebx, esi
-            inc ebp
-            cmp ebp, eax
-            jb L00402f69
-            mov esi, dword ptr [esp + 0x10]
-    L00402fa4:
-            add ebx, 0xa
-            test bl, 1
-            je L00402fbc
-            push 0x62
-            call FatalError
-            mov edx, dword ptr [gPipe_callbacks]
-            add esp, 4
-    L00402fbc:
-            mov eax, dword ptr [esi]
-            lea ecx, [ebx + eax - 2]
-            mov dword ptr [gPipe_buffer_end_marker], ecx
-            mov eax, dword ptr [esi]
-            mov ecx, dword ptr [eax]
-            test ecx, ecx
-            jne L00402fd9
-            mov eax, dword ptr [eax + 0xc]
-            mov dword ptr [esp + 0x1c], eax
-            jmp L00402ff8
-    L00402fd9:
-            cmp ecx, dword ptr [esp + 0x14]
-            jne L00402ff8
-            mov ecx, dword ptr [esp + 0x1c]
-            mov edx, dword ptr [eax + 4]
-            push ecx
-            lea ecx, [eax + 8]
-            call dword ptr [esp + 0x24]
-            test eax, eax
-            jne L00403012
-            mov edx, dword ptr [gPipe_callbacks]
-    L00402ff8:
-            mov eax, dword ptr [esp + 0x24]
-            test eax, eax
-            je L00402e2f
-            mov ecx, dword ptr [esp + 0x1c]
-            call eax
-            test eax, eax
-            jne L00402e29
-    L00403012:
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 8
-            ret 0xc
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x004c6920
-void C2_NAKED C2_HOOK_FASTCALL ScanCarsPositions(tCar_spec* pCar, br_vector3* pSource_pos, br_scalar pMax_distance_sqr, tU32 pOffset_time, tU32 pTime_period, br_vector3* pCar_pos, tU32* pTime_returned) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/004c6920_ScanCarsPositions.c"
+#else
+// FUNCTION: CARMA2_C 0x004c6920
+void C2_HOOK_FASTCALL ScanCarsPositions(tCar_spec* pCar, br_vector3* pSource_pos, br_scalar pMax_distance_sqr, tU32 pOffset_time, tU32 pTime_period, br_vector3* pCar_pos, tU32* pTime_returned) {
     tU8* temp_ptr;
 
     temp_ptr = ARGetPipePlayPtr();
@@ -2470,105 +1193,14 @@ void C2_NAKED C2_HOOK_FASTCALL ScanCarsPositions(tCar_spec* pCar, br_vector3* pS
         BrVector3Sub(pCar_pos, pCar_pos, &gInitial_position);
     }
     *pTime_returned = gTrigger_time;
-#else
-    __asm {
-            push ecx
-            push esi
-            push edi
-            mov esi, edx
-            mov edi, ecx
-            call ARGetPipePlayPtr
-            mov dword ptr [esp + 8], eax
-            mov eax, dword ptr [esp + 0x10]
-            mov dword ptr [gTrigger_time], 0
-            mov dword ptr [gMax_distance], eax
-            mov ecx, dword ptr [esi]
-            mov dword ptr [gReference_pos], ecx
-            mov edx, dword ptr [esi + 4]
-            mov dword ptr [gReference_pos+0x4], edx
-            mov eax, dword ptr [esi + 8]
-            mov dword ptr [gReference_pos+0x8], eax
-            mov dword ptr [gCar_ptr], edi
-            call ARReplayForwards
-            test eax, eax
-            je L004c6989
-            call GetTotalTime
-            mov ecx, dword ptr [esp + 0x14]
-            add eax, ecx
-            mov ecx, dword ptr [esp + 0x18]
-            add ecx, eax
-            mov dword ptr [gOldest_time], eax
-            mov dword ptr [gYoungest_time], ecx
-            jmp L004c69a4
-    L004c6989:
-            call GetTotalTime
-            mov edx, dword ptr [esp + 0x14]
-            mov ecx, dword ptr [esp + 0x18]
-            sub eax, edx
-            mov dword ptr [gOldest_time], eax
-            sub eax, ecx
-            mov dword ptr [gYoungest_time], eax
-    L004c69a4:
-            push offset CarTimeout
-            push offset CheckCar
-            call GetTotalTime
-            mov edx, 5
-            lea ecx, [esp + 0x10]
-            push eax
-            call ARScanBuffer
-            mov eax, dword ptr [gCar_pos]
-            mov ecx, dword ptr [esp + 0x1c]
-            mov edx, ecx
-            mov dword ptr [edx], eax
-            mov eax, dword ptr [gCar_pos+0x4]
-            mov dword ptr [edx + 4], eax
-            mov eax, dword ptr [gCar_pos+0x8]
-            mov dword ptr [edx + 8], eax
-            _emit 0xd9
-        _emit 0x01
-            fcomp dword ptr [gMatchFloat_0058a910]
-            fnstsw ax
-            test ah, 0x41
-            jne L004c6a12
-            _emit 0xd9
-        _emit 0x01
-            fsub dword ptr [gInitial_position]
-            fld dword ptr [ecx + 4]
-            fld dword ptr [ecx + 8]
-            fxch st(2)
-            _emit 0xd9
-        _emit 0x19
-            fsub dword ptr [gInitial_position+0x4]
-            fstp dword ptr [ecx + 4]
-            fsub dword ptr [gInitial_position+0x8]
-            fstp dword ptr [ecx + 8]
-    L004c6a12:
-            mov ecx, dword ptr [esp + 0x20]
-            mov edx, dword ptr [gTrigger_time]
-            pop edi
-            pop esi
-            mov dword ptr [ecx], edx
-            pop ecx
-            ret 0x14
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x004c82e0
-void C2_NAKED C2_HOOK_FASTCALL PipeSingleOilSpill(int pIndex, br_matrix34* pMat, br_scalar pFull_size, br_scalar pGrow_rate, tU32 pSpill_time, tU32 pStop_time, tCar_spec* pCar, br_vector3* pOriginal_pos, br_pixelmap* pPixelmap) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/004c82e0_PipeSingleOilSpill.c"
+#else
+// FUNCTION: CARMA2_C 0x004c82e0
+void C2_HOOK_FASTCALL PipeSingleOilSpill(int pIndex, br_matrix34* pMat, br_scalar pFull_size, br_scalar pGrow_rate, tU32 pSpill_time, tU32 pStop_time, tCar_spec* pCar, br_vector3* pOriginal_pos, br_pixelmap* pPixelmap) {
 
     gUNK_0069410c_u32 = *(tU32*)&pFull_size;
     /* Oil spill chunk laid out by tPipe_chunk_oil_spill: the car and pixelmap pointers (x86 0x40 / 0x50)
@@ -2582,59 +1214,14 @@ void C2_NAKED C2_HOOK_FASTCALL PipeSingleOilSpill(int pIndex, br_matrix34* pMat,
         SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x44), pCar,
         SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x48), pOriginal_pos,
         SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x54), pPixelmap);
-#else
-    __asm {
-            mov eax, dword ptr [esp + 4]
-            mov dword ptr [gUNK_0069410c], eax
-            mov eax, dword ptr [esp + 0x1c]
-            push eax
-            mov eax, dword ptr [esp + 0x1c]
-            push 0x50
-            push 4
-            push eax
-            mov eax, dword ptr [esp + 0x24]
-            push 0x44
-            push 0xc
-            push eax
-            mov eax, dword ptr [esp + 0x2c]
-            push 0x40
-            push 4
-            push eax
-            mov eax, dword ptr [esp + 0x34]
-            push 0x3c
-            push 4
-            push eax
-            mov eax, dword ptr [gUNK_0069410c]
-            push 0x38
-            push 4
-            push eax
-            push 0x34
-            push 4
-            push eax
-            push 0x30
-            push 4
-            push edx
-            push 0
-            push 0x30
-            push 8
-            push ecx
-            push 0x10
-            call ARDoSingleVariedSession
-            add esp, 0x6c
-            ret 0x1c
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x004c8b30
-void C2_NAKED C2_HOOK_FASTCALL PipeSinglePedMove(tPedestrian* pPed, tS16 pArg2, tS16 pOriginal_move_id, tS16 pMove_id, undefined4 pArg5,undefined4 pArg6, int pArg7, undefined4 pArg8, br_vector3* pOriginal_pos, br_vector3* pPos, int pOriginal_action, int pAction, br_matrix34* pArg13) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/004c8b30_PipeSinglePedMove.c"
+#else
+// FUNCTION: CARMA2_C 0x004c8b30
+void C2_HOOK_FASTCALL PipeSinglePedMove(tPedestrian* pPed, tS16 pArg2, tS16 pOriginal_move_id, tS16 pMove_id, undefined4 pArg5,undefined4 pArg6, int pArg7, undefined4 pArg8, br_vector3* pOriginal_pos, br_vector3* pPos, int pOriginal_action, int pAction, br_matrix34* pArg13) {
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPipe_ped_move_data, move_id, 0x0);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPipe_ped_move_data, original_move_id, 0x2);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPipe_ped_move_data, field_0x4, 0x4);
@@ -2674,85 +1261,8 @@ void C2_NAKED C2_HOOK_FASTCALL PipeSinglePedMove(tPedestrian* pPed, tS16 pArg2, 
         SIZE_OFFSET_PIPING(tPipe_ped_move_data, original_action),  pOriginal_action,
         SIZE_OFFSET_PIPING(tPipe_ped_move_data, action),           pAction,
         SIZE_OFFSET_PIPING(tPipe_ped_move_data, field_0x34),       pArg13);
-#else
-    __asm {
-            push esi
-            mov esi, dword ptr [esp + 0x18]
-            xor eax, eax
-            test esi, esi
-            je L004c8b40
-            mov eax, 1
-    L004c8b40:
-            mov esi, dword ptr [esp + 0x10]
-            mov dword ptr [gUNK_0069410c], esi
-            mov esi, dword ptr [esp + 0x30]
-            push esi
-            mov esi, dword ptr [esp + 0x30]
-            push 0x34
-            push 0x30
-            push esi
-            mov esi, dword ptr [esp + 0x38]
-            push 0x30
-            push 4
-            push esi
-            mov esi, dword ptr [esp + 0x40]
-            push 0x2c
-            push 4
-            push esi
-            mov esi, dword ptr [esp + 0x48]
-            push 0x20
-            push 0xc
-            push esi
-            mov esi, dword ptr [esp + 0x50]
-            push 0x14
-            push 0xc
-            push esi
-            push 0x10
-            push 4
-            push eax
-            mov eax, dword ptr [gUNK_0069410c]
-            push 4
-            push 2
-            push eax
-            push 8
-            push 4
-            push eax
-            push 0xc
-            movsx eax, dx
-            movsx edx, word ptr [esp + 0x74]
-            push 4
-            push eax
-            movsx eax, word ptr [esp + 0x78]
-            push 6
-            push 2
-            push edx
-            push 0
-            push 2
-            push eax
-            push 2
-            push 2
-            push 0xc
-            push ecx
-            push 0x2a
-            call ARDoSingleVariedSession
-            add esp, 0x9c
-            pop esi
-            ret 0x2c
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x004c8bd0
 void C2_HOOK_FASTCALL PipeSinglePedPhysics(int pId, br_matrix34* pMat) {
@@ -2810,9 +1320,11 @@ void C2_HOOK_FASTCALL PipeSingleDroneCornerPos(tDrone_spec* pDrone, tU16 pField_
         SIZE_OFFSET_PIPING(tPipe_drone_corner_pos, matrix.m[3]),        &pMatrix->m[3]);
 }
 
-// FUNCTION: CARMA2_HW 0x004c6ea0
-void C2_NAKED C2_HOOK_FASTCALL AddSmudgeToPipingSession(tU16 pCar_ID, int pModel_index, int pVertex_count, tSmudged_vertex* pCoordinates) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/004c6ea0_AddSmudgeToPipingSession.c"
+#else
+// FUNCTION: CARMA2_C 0x004c6ea0
+void C2_HOOK_FASTCALL AddSmudgeToPipingSession(tU16 pCar_ID, int pModel_index, int pVertex_count, tSmudged_vertex* pCoordinates) {
     tU32 data_size;
 
     if (gSmudge_space != NULL) {
@@ -2825,59 +1337,8 @@ void C2_NAKED C2_HOOK_FASTCALL AddSmudgeToPipingSession(tU16 pCar_ID, int pModel
         data_size = offsetof(tPipe_smudge_data, vertex_changes) + pVertex_count * sizeof(tSmudged_vertex);
         ARAddDataToSession(ePipe_chunk_smudge, pCar_ID, gSmudge_space, data_size);
     }
-#else
-    __asm {
-            push ecx
-            push esi
-            mov esi, dword ptr [gSmudge_space]
-            test esi, esi
-            mov word ptr [esp + 4], cx
-            je L004c6f12
-            mov ecx, dword ptr [esp + 0xc]
-            push edi
-            cmp ecx, 0x258
-            jle L004c6ec3
-            mov ecx, 0x258
-    L004c6ec3:
-            lea eax, [ecx*4]
-            mov word ptr [esi], cx
-            mov ecx, dword ptr [gSmudge_space]
-            mov esi, dword ptr [esp + 0x14]
-            mov dword ptr [ecx + 4], edx
-            mov edx, dword ptr [gSmudge_space]
-            mov ecx, eax
-            add eax, 8
-            lea edi, [edx + 8]
-            mov edx, ecx
-            shr ecx, 2
-            rep movsd
-            mov ecx, edx
-            mov edx, dword ptr [esp + 8]
-            and ecx, 3
-            push eax
-            rep movsb
-            mov eax, dword ptr [gSmudge_space]
-            and edx, 0xffff
-            push eax
-            mov ecx, 0x13
-            call ARAddDataToSession
-            pop edi
-    L004c6f12:
-            pop esi
-            pop ecx
-            ret 8
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x004c8e30
 void C2_HOOK_FASTCALL PipeSingleDSModel(int pArg1, void* pThing) {
@@ -2925,9 +1386,11 @@ void C2_HOOK_FASTCALL ARCompressModelMash(tCompressed_vector3 *pDest, br_model* 
     }
 }
 
-// FUNCTION: CARMA2_HW 0x0043c240
-void C2_NAKED C2_HOOK_FASTCALL FUN_0043c240(tCar_spec* pCar_spec, float* pPlane) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/0043c240_FUN_0043c240.c"
+#else
+// FUNCTION: CARMA2_C 0x0043c240
+void C2_HOOK_FASTCALL FUN_0043c240(tCar_spec* pCar_spec, float* pPlane) {
     br_model** car_models;
     tCar_crush_spec* car_crush_spec;
     br_model* temporary_model;
@@ -2990,161 +1453,14 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0043c240(tCar_spec* pCar_spec, float* pPlane)
             }
         }
     }
-#else
-    __asm {
-            sub esp, 0x20
-            fld dword ptr [edx]
-            fld dword ptr [edx + 4]
-            fld dword ptr [edx + 8]
-            fld dword ptr [edx + 0xc]
-            fxch st(3)
-            push ebx
-            push ebp
-            push esi
-            mov esi, ecx
-            push edi
-            lea ebx, [esp + 0x20]
-            mov eax, dword ptr [esi + 0xe0c]
-            mov edi, dword ptr [esi + 0x18d4]
-            push 0
-            push ebx
-            mov ecx, dword ptr [eax + 0x60]
-            lea ebp, [edi + 0x4c4]
-            fstp dword ptr [esp + 0x28]
-            fxch st(1)
-            fstp dword ptr [esp + 0x2c]
-            mov dword ptr [esp + 0x18], ecx
-            mov edx, ebp
-            fstp dword ptr [esp + 0x30]
-            mov dword ptr [esp + 0x1c], edi
-            mov dword ptr [esp + 0x20], ebp
-            fstp dword ptr [esp + 0x34]
-            fld dword ptr [eax + 0x54]
-            fld dword ptr [eax + 0x50]
-            fld dword ptr [eax + 0x58]
-            fxch st(2)
-            fmul dword ptr [esp + 0x2c]
-            fxch st(1)
-            fmul dword ptr [esp + 0x28]
-            fxch st(2)
-            fmul dword ptr [esp + 0x30]
-            fxch st(2)
-            faddp st(1), st(0)
-            fxch st(1)
-            faddp st(1), st(0)
-            fsubr dword ptr [esp + 0x34]
-            fstp dword ptr [esp + 0x34]
-            mov eax, dword ptr [edi + 0x4d0]
-            mov ecx, dword ptr [ecx]
-            add eax, 0x18
-            push eax
-            call FUN_0042f5d0
-            mov eax, dword ptr [esi + 0xe14]
-            mov ebx, 1
-            cmp eax, ebx
-            jle L0043c319
-            mov ecx, dword ptr [esp + 0x10]
-            mov eax, ecx
-            lea edi, [ecx + 4]
-            sub ebp, eax
-    L0043c2e8:
-            mov ecx, dword ptr [edi]
-            test ecx, ecx
-            je L0043c303
-            lea edx, [esp + 0x20]
-            push 1
-            lea eax, [esp + 0x20]
-            push edx
-            push eax
-            lea edx, [ebp + edi]
-            call FUN_0042f5d0
-    L0043c303:
-            mov eax, dword ptr [esi + 0xe14]
-            inc ebx
-            add edi, 4
-            cmp ebx, eax
-            jl L0043c2e8
-            mov ebp, dword ptr [esp + 0x18]
-            mov edi, dword ptr [esp + 0x14]
-    L0043c319:
-            mov eax, dword ptr [esi + 0xe14]
-            xor edx, edx
-            test eax, eax
-            jle L0043c349
-            mov ecx, dword ptr [esp + 0x10]
-            mov eax, ebp
-            sub ecx, ebp
-    L0043c32d:
-            mov ebx, dword ptr [eax]
-            mov edi, dword ptr [ecx + eax]
-            mov dword ptr [ecx + eax], ebx
-            mov dword ptr [eax], edi
-            mov edi, dword ptr [esi + 0xe14]
-            inc edx
-            add eax, 4
-            cmp edx, edi
-            jl L0043c32d
-            mov edi, dword ptr [esp + 0x14]
-    L0043c349:
-            mov edx, dword ptr [esp + 0x10]
-            mov ecx, dword ptr [esi + 0xe0c]
-            push esi
-            mov eax, dword ptr [edx]
-            mov edx, offset MakeCarModelsMaterialsDoubleSided
-            mov dword ptr [ecx + 0x18], eax
-            mov ecx, dword ptr [esi + 0xe0c]
-            call DRActorEnumRecurse
-            mov ecx, dword ptr [edi + 0x4d0]
-            mov esi, dword ptr [ecx + 0x18]
-            test esi, esi
-            je L0043c3c7
-            mov eax, dword ptr [esi + 0x4c]
-            xor ebx, ebx
-            cmp word ptr [eax + 8], bx
-            jbe L0043c3c7
-            xor edi, edi
-    L0043c383:
-            mov edx, dword ptr [eax + 0x18]
-            xor eax, eax
-            mov ecx, dword ptr [edx + edi + 0xc]
-            mov ax, word ptr [ecx]
-            lea edx, [eax + eax*4]
-            mov eax, dword ptr [esi + 0xc]
-            mov eax, dword ptr [eax + edx*8 + 8]
-            test eax, eax
-            je L0043c3b6
-            mov ecx, dword ptr [eax + 0x20]
-            test ch, 0x10
-            jne L0043c3b6
-            or ch, 0x10
-            push 2
-            push eax
-            mov dword ptr [eax + 0x20], ecx
-            call BrMaterialUpdate
-            add esp, 8
-    L0043c3b6:
-            mov eax, dword ptr [esi + 0x4c]
-            xor ecx, ecx
-            inc ebx
-            add edi, 0x24
-            mov cx, word ptr [eax + 8]
-            cmp ebx, ecx
-            jl L0043c383
-    L0043c3c7:
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 0x20
-            ret
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x004c7550
-void C2_NAKED C2_HOOK_FASTCALL AddModelMashToPipingSession(br_model* pModel, br_vector3* pMash) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/004c7550_AddModelMashToPipingSession.c"
+#else
+// FUNCTION: CARMA2_C 0x004c7550
+void C2_HOOK_FASTCALL AddModelMashToPipingSession(br_model* pModel, br_vector3* pMash) {
     size_t size;
     tPipe_model_mash* pipe_model_mash;
 
@@ -3159,60 +1475,8 @@ void C2_NAKED C2_HOOK_FASTCALL AddModelMashToPipingSession(br_model* pModel, br_
     pipe_model_mash->model = pModel;
     ARCompressModelMash(pipe_model_mash->vectors, pModel, pMash);
     ARAddDataToSession(ePipe_model_mash, -1, pipe_model_mash, size);
-#else
-    __asm {
-            push ebp
-            push esi
-            push edi
-            mov edi, dword ptr [gCrush_space]
-            test edi, edi
-            mov ebp, edx
-            mov esi, ecx
-            je L004c759e
-            xor eax, eax
-            push ebx
-            mov ax, word ptr [esi + 0x10]
-            lea eax, [eax + eax*2]
-            lea ebx, [eax + eax + 4]
-            cmp ebx, 0x4000
-            jbe L004c7581
-            push 0x7d
-            call FatalError
-            add esp, 4
-    L004c7581:
-            push ebp
-            mov edx, esi
-            lea ecx, [edi + 4]
-            mov dword ptr [edi], esi
-            call ARCompressModelMash
-            or edx, 0xffffffff
-            mov ecx, 0x18
-            push ebx
-            push edi
-            call ARAddDataToSession
-            pop ebx
-    L004c759e:
-            pop edi
-            pop esi
-            pop ebp
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x004c8a10
 void C2_HOOK_FASTCALL PipeSingleSmashTextureChange(tCar_spec* pCar_spec, br_material* pMaterial, br_pixelmap* pTexture) {
@@ -3222,9 +1486,11 @@ void C2_HOOK_FASTCALL PipeSingleSmashTextureChange(tCar_spec* pCar_spec, br_mate
         SIZE_OFFSET_PIPING(tPipe_smash_texture_change, texture2), pTexture);
 }
 
-// FUNCTION: CARMA2_HW 0x004c8980
-void C2_NAKED C2_HOOK_FASTCALL PipeSingleSmashRemoveFaces(br_model* pModel, int pCount, const void* pFaces, br_material* pMaterial) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/004c8980_PipeSingleSmashRemoveFaces.c"
+#else
+// FUNCTION: CARMA2_C 0x004c8980
+void C2_HOOK_FASTCALL PipeSingleSmashRemoveFaces(br_model* pModel, int pCount, const void* pFaces, br_material* pMaterial) {
 #pragma inline_depth(0)
     tU8* crush_space;
     br_model* model;
@@ -3247,60 +1513,8 @@ void C2_NAKED C2_HOOK_FASTCALL PipeSingleSmashRemoveFaces(br_model* pModel, int 
     }
     ARDoSingleSession(34, (uintptr_t)model, crush_space, size);
 #pragma inline_depth()
-#else
-    __asm {
-            push ecx
-            push ebp
-            mov ebp, dword ptr [gCrush_space]
-            test ebp, ebp
-            mov dword ptr [esp + 4], ecx
-            je L004c89e3
-            push edi
-            mov eax, dword ptr [esp + 0x14]
-            push esi
-            mov esi, dword ptr [esp + 0x14]
-            push ebx
-            lea ebx, [edx*8]
-            mov ecx, ebx
-            mov dword ptr [ebp + 4], edx
-            mov edx, ecx
-            lea edi, [ebp + 8]
-            shr ecx, 2
-            mov dword ptr [ebp], eax
-            add ebx, 8
-            rep movsd
-            mov ecx, edx
-            and ecx, 3
-            cmp ebx, 0x4000
-            rep movsb
-            jbe L004c89d0
-            push 0x7d
-            call FatalError
-            add esp, 4
-    L004c89d0:
-            mov edx, dword ptr [esp + 0x10]
-            push ebx
-            push ebp
-            mov ecx, 0x22
-            call ARDoSingleSession
-            pop ebx
-            pop esi
-            pop edi
-    L004c89e3:
-            pop ebp
-            pop ecx
-            ret 8
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x004c8de0
 void C2_HOOK_FASTCALL PipeSingleFunkEnable(int pIndex, tU16 pFlags) {
@@ -3734,9 +1948,11 @@ int C2_HOOK_FASTCALL SoundTimeout(tU32 pTime) {
         || gPipe_UNK_00676904 - pTime < gPipe_UNK_006768a8;
 }
 
-// FUNCTION: CARMA2_HW 0x00403990
-void C2_NAKED C2_HOOK_FASTCALL ScanAndPlaySoundsToBe(tPipe_chunk* pSession, tU32 pOldest_time, tU32 pYoungest_time) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/00403990_ScanAndPlaySoundsToBe.c"
+#else
+// FUNCTION: CARMA2_C 0x00403990
+void C2_HOOK_FASTCALL ScanAndPlaySoundsToBe(tPipe_chunk* pSession, tU32 pOldest_time, tU32 pYoungest_time) {
     int iVar3;
     int iVar4;
     tPipe_chunk* piVar7;
@@ -3831,267 +2047,8 @@ void C2_NAKED C2_HOOK_FASTCALL ScanAndPlaySoundsToBe(tPipe_chunk* pSession, tU32
             break;
         } while (1);
     }
-#else
-    __asm {
-            mov eax, dword ptr [gDisable_sound]
-            sub esp, 0xc
-            test eax, eax
-            push ebx
-            push ebp
-            push esi
-            push edi
-            mov esi, edx
-            jne L00403c3a
-            fld dword ptr [gReplay_rate]
-            mov eax, dword ptr [esp + 0x20]
-            mov edi, ecx
-            fabs
-            fmul qword ptr [gDouble_00589338]
-            mov dword ptr [gPipe_UNK_00676904], eax
-            mov dword ptr [gPipe_UNK_006768b0], esi
-            call _ftol
-            mov dword ptr [gPipe_UNK_006768a8], eax
-            mov dword ptr [esp + 0x10], esi
-    L004039d3:
-            mov eax, dword ptr [gPipe_play_ptr]
-            mov ecx, dword ptr [gPipe_record_ptr]
-            cmp eax, ecx
-            jne L004039e6
-            xor eax, eax
-            jmp L00403a33
-    L004039e6:
-            cmp eax, dword ptr [gPipe_buffer_oldest]
-            jne L004039f5
-            mov eax, 1
-            jmp L00403a33
-    L004039f5:
-            fld dword ptr [gReplay_rate]
-            fcomp dword ptr [gFLOAT_00589330]
-            fnstsw ax
-            test ah, 0x40
-            jne L00403a26
-            fld dword ptr [gReplay_rate]
-            fcomp dword ptr [gFLOAT_00589330]
-            fnstsw ax
-            test ah, 0x41
-            jne L00403a22
-            mov eax, 1
-            jmp L00403a33
-    L00403a22:
-            xor eax, eax
-            jmp L00403a33
-    L00403a26:
-            mov edx, dword ptr [gPlay_direction]
-            xor eax, eax
-            test edx, edx
-            setg al
-    L00403a33:
-            test eax, eax
-            je L00403a94
-            mov eax, dword ptr [edi + 4]
-            xor ebx, ebx
-            xor esi, esi
-            test eax, eax
-            jbe L00403a57
-    L00403a42:
-            mov edx, dword ptr [edi]
-            lea ecx, [ebx + edi + 8]
-            call LengthOfChunk
-            add ebx, eax
-            mov eax, dword ptr [edi + 4]
-            inc esi
-            cmp esi, eax
-            jb L00403a42
-    L00403a57:
-            add ebx, 0xa
-            test bl, 1
-            je L00403a69
-            push 0x62
-            call FatalError
-            add esp, 4
-    L00403a69:
-            mov eax, dword ptr [gPipe_buffer_working_end]
-            add edi, ebx
-            cmp edi, eax
-            jb L00403a86
-            cmp edi, dword ptr [gPipe_record_ptr]
-            je L00403c3a
-            mov edi, dword ptr [gPipe_buffer_start]
-    L00403a86:
-            cmp edi, dword ptr [gPipe_record_ptr]
-            je L00403c3a
-            jmp L00403abc
-    L00403a94:
-            cmp edi, dword ptr [gPipe_buffer_oldest]
-            jne L00403aa4
-            cmp edi, ecx
-            jne L00403c3a
-    L00403aa4:
-            cmp edi, dword ptr [gPipe_buffer_start]
-            jne L00403ab2
-            mov edi, dword ptr [gPipe_buffer_working_end]
-    L00403ab2:
-            sub edi, 2
-            xor ecx, ecx
-            mov cx, word ptr [edi]
-            sub edi, ecx
-    L00403abc:
-            mov eax, dword ptr [edi + 4]
-            xor ebx, ebx
-            xor ebp, ebp
-            test eax, eax
-            jbe L00403b04
-            mov edx, dword ptr [gPipe_callbacks]
-    L00403acd:
-            mov eax, dword ptr [edi]
-            lea ecx, [ebx + edi + 8]
-            lea esi, [eax + eax*2]
-            shl esi, 3
-            mov eax, dword ptr [edx + esi + 8]
-            test eax, eax
-            je L00403af3
-            call eax
-            mov edx, dword ptr [gPipe_callbacks]
-            mov ecx, dword ptr [edx + esi + 4]
-            lea esi, [eax + ecx + 4]
-            jmp L00403afa
-    L00403af3:
-            mov esi, dword ptr [edx + esi + 4]
-            add esi, 4
-    L00403afa:
-            mov eax, dword ptr [edi + 4]
-            add ebx, esi
-            inc ebp
-            cmp ebp, eax
-            jb L00403acd
-    L00403b04:
-            add ebx, 0xa
-            test bl, 1
-            je L00403b16
-            push 0x62
-            call FatalError
-            add esp, 4
-    L00403b16:
-            lea edx, [ebx + edi - 2]
-            mov dword ptr [gPipe_buffer_end_marker], edx
-            mov eax, dword ptr [edi]
-            test eax, eax
-            jne L00403b32
-            mov eax, dword ptr [edi + 0xc]
-            mov dword ptr [esp + 0x10], eax
-            jmp L00403c03
-    L00403b32:
-            cmp eax, 2
-            jne L00403c03
-            mov eax, dword ptr [edi + 4]
-            lea esi, [edi + 8]
-            test eax, eax
-            mov dword ptr [esp + 0x20], esi
-            jle L00403c03
-            mov ebp, eax
-    L00403b4f:
-            mov ecx, dword ptr [esi]
-            call FUN_00564e5e
-            mov esi, dword ptr [esp + 0x20]
-            mov dword ptr [esp + 0x18], eax
-            mov ecx, dword ptr [esi + 4]
-            cmp ecx, 1
-            mov dword ptr [esp + 0x14], ecx
-            jle L00403b7f
-            fild dword ptr [esp + 0x18]
-            fild dword ptr [esp + 0x14]
-            fmul qword ptr [gDouble_00589340]
-            fdivp st(1), st(0)
-            call _ftol
-    L00403b7f:
-            mov ecx, dword ptr [esp + 0x10]
-            add eax, ecx
-            mov ecx, dword ptr [gPipe_UNK_00676904]
-            cmp eax, ecx
-            jb L00403bb0
-            cmp eax, dword ptr [gPipe_UNK_006768b0]
-            jae L00403bb0
-            mov edx, dword ptr [gPipe_callbacks]
-            mov eax, dword ptr [edx + 0x3c]
-            test eax, eax
-            je L00403bfc
-            lea ecx, [esp + 0x20]
-            call eax
-            mov esi, dword ptr [esp + 0x20]
-            jmp L00403bfc
-    L00403bb0:
-            mov eax, dword ptr [gPipe_undo_enabled]
-            mov ebx, esi
-            test eax, eax
-            jne L00403bfc
-            mov ecx, dword ptr [gPipe_callbacks]
-            mov eax, dword ptr [ecx + 0x38]
-            test eax, eax
-            je L00403bdf
-            mov ecx, esi
-            call eax
-            mov ecx, dword ptr [gPipe_callbacks]
-            mov esi, dword ptr [esp + 0x20]
-            mov edx, dword ptr [ecx + 0x34]
-            lea eax, [eax + edx + 4]
-            jmp L00403be5
-    L00403bdf:
-            mov eax, dword ptr [ecx + 0x34]
-            add eax, 4
-    L00403be5:
-            add esi, eax
-            mov eax, dword ptr [gPipe_buffer_end_marker]
-            cmp esi, eax
-            mov dword ptr [esp + 0x20], esi
-            je L00403bf6
-            jle L00403bfc
-    L00403bf6:
-            mov esi, ebx
-            mov dword ptr [esp + 0x20], esi
-    L00403bfc:
-            dec ebp
-            jne L00403b4f
-    L00403c03:
-            mov eax, offset SoundTimeout
-            test eax, eax
-            je L004039d3
-            mov eax, dword ptr [gPipe_UNK_00676904]
-            mov ecx, dword ptr [esp + 0x10]
-            cmp eax, ecx
-            jb L00403c2d
-            sub eax, ecx
-            mov ecx, dword ptr [gPipe_UNK_006768a8]
-            cmp eax, ecx
-            jb L00403c2d
-            xor eax, eax
-            jmp L00403c32
-    L00403c2d:
-            mov eax, 1
-    L00403c32:
-            test eax, eax
-            jne L004039d3
-    L00403c3a:
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 0xc
-            ret 4
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // ScanAndPlaySoundsToBe
 
@@ -4240,9 +2197,11 @@ void C2_HOOK_FASTCALL AddExtendedSplashToPipingSession(tPhysics_object* pCollisi
         0x18, 0x14, &pCollision->bb2);
 }
 
-// FUNCTION: CARMA2_HW 0x004c71e0
-void C2_NAKED C2_HOOK_FASTCALL FUN_004c71e0(uintptr_t pOwner, void* pData, undefined4 pArg3, undefined4 pArg4, undefined4 pArg5, undefined4 pArg6, tCar_spec* pArg7, void* pArg8, br_pixelmap* pArg9) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/004c71e0_FUN_004c71e0.c"
+#else
+// FUNCTION: CARMA2_C 0x004c71e0
+void C2_HOOK_FASTCALL FUN_004c71e0(uintptr_t pOwner, void* pData, undefined4 pArg3, undefined4 pArg4, undefined4 pArg5, undefined4 pArg6, tCar_spec* pArg7, void* pArg8, br_pixelmap* pArg9) {
     gUNK_0069410c_u32 = pArg3;
     /* Same oil spill layout as PipeSingleOilSpill (pArg7 = car, pArg9 = pixelmap). */
     ARAddVariedDataToSession(0x10, pOwner, 8,
@@ -4254,133 +2213,8 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c71e0(uintptr_t pOwner, void* pData, undef
         SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x44), pArg7,
         SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x48), pArg8,
         SIZE_OFFSET_PIPE_CHUNK(tPipe_chunk_oil_spill, field_0x54), pArg9);
-#else
-    __asm {
-            mov eax, dword ptr [esp + 4]
-            mov dword ptr [gUNK_0069410c], eax
-            mov eax, dword ptr [esp + 0x1c]
-            push eax
-            mov eax, dword ptr [esp + 0x1c]
-            push 0x50
-            push 4
-            push eax
-            mov eax, dword ptr [esp + 0x24]
-            push 0x44
-            push 0xc
-            push eax
-            mov eax, dword ptr [esp + 0x2c]
-            push 0x40
-            push 4
-            push eax
-            mov eax, dword ptr [esp + 0x34]
-            push 0x3c
-            push 4
-            push eax
-            mov eax, dword ptr [gUNK_0069410c]
-            push 0x38
-            push 4
-            push eax
-            push 0x34
-            push 4
-            push eax
-            push 0x30
-            push 4
-            push edx
-            push 0
-            push 0x30
-            push 8
-            push ecx
-            push 0x10
-            call ARAddVariedDataToSession
-            add esp, 0x6c
-            ret 0x1c
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            call GetTotalTime
-            push eax
-            push 0
-            push 4
-            push 1
-            push 0
-            push 0
-            call ARAddVariedDataToSession
-            add esp, 0x18
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            mov eax, dword ptr [esp + 0x18]
-            push ebx
-            push esi
-            push edi
-            fld dword ptr [esp + 0x18]
-            mov edi, ecx
-            push eax
-            mov ecx, dword ptr [esp + 0x20]
-            mov esi, edx
-            push 0x40
-            push 4
-            lea ebx, [ecx + 1]
-            shl ebx, 0xc
-            call _ftol
-            mov ecx, eax
-            mov eax, 0x66666667
-            imul ecx
-            fld dword ptr [esp + 0x20]
-            fmul qword ptr [gDouble_0058a908]
-            sar edx, 2
-            mov ecx, dword ptr [esp + 0x2c]
-            mov eax, edx
-            shr eax, 0x1f
-            add edx, eax
-            and edx, 0x7ff
-            add ebx, edx
-            neg ecx
-            sbb ecx, ecx
-            and ecx, 0x800
-            add ebx, ecx
-            push ebx
-            push 0x3e
-            push 2
-            call _ftol
-            mov edx, dword ptr [esp + 0x28]
-            push eax
-            push 0x3c
-            push 2
-            push edx
-            push 0x30
-            push 0xc
-            push esi
-            push 0
-            push 0x30
-            push 5
-            push edi
-            push 5
-            call ARAddVariedDataToSession
-            add esp, 0x48
-            pop edi
-            pop esi
-            pop ebx
-            ret 0x18
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // AddCarToPipingSession
 
@@ -4776,9 +2610,11 @@ void C2_HOOK_FASTCALL ARPowerupLose(tPowerup* pPowerup, tCar_spec* pCar) {
 // CalcEndMyBendLength
 
 // CalcRemoveFacesLength
-// FUNCTION: CARMA2_HW 0x004d6880
-void C2_NAKED C2_HOOK_FASTCALL PedPreCollisionStuff(void) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/004d6880_PedPreCollisionStuff.c"
+#else
+// FUNCTION: CARMA2_C 0x004d6880
+void C2_HOOK_FASTCALL PedPreCollisionStuff(void) {
     tPhysics_object* pObject;
     br_vector3 v;
 
@@ -4790,136 +2626,18 @@ void C2_NAKED C2_HOOK_FASTCALL PedPreCollisionStuff(void) {
             ApplyWaterOmegaBrake(pObject, &v);
         }
     }
-#else
-    __asm {
-            sub esp, 0x10
-            push esi
-            call PHILGetFirstObject
-            mov esi, eax
-            test esi, esi
-            je L004d699d
-            push ebx
-            mov bl, 5
-    L004d6896:
-            mov eax, dword ptr [esi + 0x23c]
-            test eax, eax
-            je L004d698b
-            cmp byte ptr [esi + 0x238], bl
-            jne L004d698b
-            fld dword ptr [esi + 0x74]
-            fld dword ptr [esi + 0x78]
-            fld dword ptr [esi + 0x7c]
-            fxch st(2)
-            fst dword ptr [esp + 8]
-            fld st(1)
-            fxch st(1)
-            fmul dword ptr [esp + 8]
-            fxch st(1)
-            fmul st(0), st(2)
-            fxch st(3)
-            fst dword ptr [esp + 8]
-            fmul dword ptr [esp + 8]
-            fxch st(3)
-            faddp st(1), st(0)
-            fld dword ptr [esi + 0x74]
-            fxch st(3)
-            faddp st(1), st(0)
-            fsqrt
-            fst dword ptr [esp + 8]
-            fmul qword ptr [gDouble_0058ab98]
-            fxch st(2)
-            fmulp st(2), st(0)
-            fxch st(1)
-            fstp dword ptr [esp + 0xc]
-            fstp st(0)
-            fld dword ptr [esi + 0x74]
-            fld dword ptr [esi + 0x78]
-            fld dword ptr [esi + 0x7c]
-            fxch st(2)
-            fst dword ptr [esp + 8]
-            fld st(1)
-            fxch st(1)
-            fmul dword ptr [esp + 8]
-            fxch st(1)
-            fmul st(0), st(2)
-            fxch st(3)
-            fst dword ptr [esp + 8]
-            fmul dword ptr [esp + 8]
-            fxch st(3)
-            faddp st(1), st(0)
-            fld dword ptr [esi + 0x78]
-            fxch st(3)
-            faddp st(1), st(0)
-            fsqrt
-            fst dword ptr [esp + 8]
-            fmul qword ptr [gDouble_0058ab98]
-            fxch st(2)
-            fmulp st(2), st(0)
-            fxch st(1)
-            fstp dword ptr [esp + 0x10]
-            fstp st(0)
-            fld dword ptr [esi + 0x74]
-            fld dword ptr [esi + 0x78]
-            fld dword ptr [esi + 0x7c]
-            fxch st(2)
-            fst dword ptr [esp + 8]
-            fld st(1)
-            fxch st(1)
-            fmul dword ptr [esp + 8]
-            fxch st(1)
-            fmul st(0), st(2)
-            fxch st(3)
-            fst dword ptr [esp + 8]
-            fmul dword ptr [esp + 8]
-            fxch st(3)
-            faddp st(1), st(0)
-            fxch st(2)
-            lea edx, [esp + 0xc]
-            mov ecx, esi
-            faddp st(2), st(0)
-            fxch st(1)
-            fsqrt
-            fstp st(1)
-            fmul qword ptr [gDouble_0058ab98]
-            fmul dword ptr [esi + 0x7c]
-            fstp dword ptr [esp + 0x14]
-            call ApplyWaterOmegaBrake
-    L004d698b:
-            mov ecx, esi
-            call PHILGetNextObject
-            mov esi, eax
-            test esi, esi
-            jne L004d6896
-            pop ebx
-    L004d699d:
-            pop esi
-            add esp, 0x10
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 
 // ===== Ported from bojan1986819 fork (exact-match replay pipe helpers) =====
 
 #pragma auto_inline(off)
-// FUNCTION: CARMA2_HW 0x00403260
-void C2_NAKED C2_HOOK_FASTCALL ARDoActionReplay(int pStep_count, tARDoActionReplay_step_callback* pStep_callback, tARDoActionReplay_frame_callback* pFrame_start_callback, tARDoActionReplay_frame_callback* pFrame_end_callback) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/00403260_ARDoActionReplay.c"
+#else
+// FUNCTION: CARMA2_C 0x00403260
+void C2_HOOK_FASTCALL ARDoActionReplay(int pStep_count, tARDoActionReplay_step_callback* pStep_callback, tARDoActionReplay_frame_callback* pFrame_start_callback, tARDoActionReplay_frame_callback* pFrame_end_callback) {
     tPipe_chunk* local_34;
     tPipe_chunk* piVar4;
     tPipe_chunk* piVar8;
@@ -5187,445 +2905,8 @@ replay_complete:
     if (KeyIsDown(0) != 0) {
         WaitForNoKeys();
     }
-#else
-    __asm {
-            sub esp, 0x34
-            mov eax, dword ptr [gPipe_play_ptr]
-            push ebx
-            push ebp
-            push esi
-            mov ebx, ecx
-            push edi
-            mov dword ptr [esp + 0x2c], edx
-            mov dword ptr [esp + 0x24], ebx
-            xor esi, esi
-            mov dword ptr [esp + 0x10], eax
-            mov dword ptr [esp + 0x40], eax
-            call GetTotalTime
-            mov dword ptr [esp + 0x3c], eax
-            mov eax, ebx
-            cdq
-            xor eax, edx
-            mov dword ptr [esp + 0x30], esi
-            sub eax, edx
-            test eax, eax
-            mov dword ptr [esp + 0x38], eax
-            jle L0040365b
-    L004032a0:
-            cmp esi, dword ptr [esp + 0x10]
-            je L0040365b
-            xor ecx, ecx
-            call KeyIsDown
-            test eax, eax
-            jne L0040365b
-            mov esi, dword ptr [esp + 0x10]
-            test ebx, ebx
-            jle L0040330d
-            mov edx, dword ptr [gPipe_record_ptr]
-            mov eax, dword ptr [gPipe_play_ptr]
-            cmp eax, edx
-            je L00403362
-            cmp dword ptr [esi], 0
-            je L00403303
-    L004032d9:
-            mov ecx, esi
-            call LengthOfSession
-            mov edx, dword ptr [gPipe_record_ptr]
-            add esi, eax
-            cmp esi, dword ptr [gPipe_buffer_working_end]
-            jb L004032fa
-            cmp esi, edx
-            je L00403362
-            mov esi, dword ptr [gPipe_buffer_start]
-    L004032fa:
-            cmp esi, edx
-            je L00403362
-            cmp dword ptr [esi], 0
-            jne L004032d9
-    L00403303:
-            mov eax, dword ptr [esi + 0xc]
-            mov dword ptr [gLast_replay_frame_time], eax
-            jmp L00403362
-    L0040330d:
-            mov edi, dword ptr [gPipe_buffer_oldest]
-            mov edx, dword ptr [gPipe_record_ptr]
-            cmp esi, edi
-            jne L00403321
-            cmp esi, edx
-            jne L00403362
-    L00403321:
-            mov eax, dword ptr [gPipe_buffer_start]
-            mov ecx, dword ptr [gPipe_buffer_working_end]
-            cmp esi, eax
-            jne L00403332
-            mov esi, ecx
-    L00403332:
-            sub esi, 2
-            xor ebp, ebp
-            mov bp, word ptr [esi]
-            sub esi, ebp
-    L0040333c:
-            cmp esi, edi
-            jne L00403344
-            cmp esi, edx
-            jne L00403362
-    L00403344:
-            cmp esi, eax
-            jne L0040334a
-            mov esi, ecx
-    L0040334a:
-            sub esi, 2
-            xor ebp, ebp
-            mov bp, word ptr [esi]
-            sub esi, ebp
-            cmp dword ptr [esi], 0
-            jne L0040333c
-            mov ecx, dword ptr [esi + 0xc]
-            mov dword ptr [gLast_replay_frame_time], ecx
-    L00403362:
-            mov eax, dword ptr [gPlay_direction]
-            test eax, eax
-            jle L00403375
-            cmp dword ptr [gPipe_play_ptr], edx
-            jne L00403386
-            test eax, eax
-    L00403375:
-            jge L004033ae
-            mov edx, dword ptr [gPipe_play_ptr]
-            mov eax, dword ptr [gPipe_buffer_oldest]
-            cmp edx, eax
-            je L004033ae
-    L00403386:
-            mov eax, dword ptr [gPipe_count_callbacks]
-            xor edi, edi
-            test eax, eax
-            jle L004033ae
-            xor esi, esi
-    L00403393:
-            mov eax, dword ptr [gPipe_callbacks]
-            mov eax, dword ptr [eax + esi]
-            test eax, eax
-            je L004033a1
-            call eax
-    L004033a1:
-            mov eax, dword ptr [gPipe_count_callbacks]
-            inc edi
-            add esi, 0x18
-            cmp edi, eax
-            jl L00403393
-    L004033ae:
-            mov ecx, dword ptr [gFrame_period]
-            call dword ptr [esp + 0x48]
-            mov ecx, dword ptr [esp + 0x10]
-            test ebx, ebx
-            mov dword ptr [esp + 0x34], ecx
-            jle L004034c3
-    L004033c8:
-            cmp ecx, dword ptr [gPipe_record_ptr]
-            jne L004033da
-            mov eax, 1
-            jmp L004034a5
-    L004033da:
-            mov eax, dword ptr [ecx + 4]
-            lea edi, [ecx + 4]
-            xor ebx, ebx
-            xor esi, esi
-            test eax, eax
-            mov ebp, ecx
-            jbe L0040340c
-            add ecx, 8
-            mov dword ptr [esp + 0x20], ecx
-    L004033f1:
-            mov ecx, dword ptr [esp + 0x20]
-            mov edx, dword ptr [ebp]
-            add ecx, ebx
-            call LengthOfChunk
-            add ebx, eax
-            mov eax, dword ptr [edi]
-            inc esi
-            cmp esi, eax
-            jb L004033f1
-            mov ecx, dword ptr [esp + 0x10]
-    L0040340c:
-            add ebx, 0xa
-            test bl, 1
-            je L00403422
-            push 0x62
-            call FatalError
-            mov ecx, dword ptr [esp + 0x14]
-            add esp, 4
-    L00403422:
-            lea edx, [ebx + ecx - 2]
-            lea eax, [ecx + 8]
-            mov dword ptr [gPipe_buffer_end_marker], edx
-            mov dword ptr [esp + 0x1c], eax
-            mov eax, dword ptr [ecx + 4]
-            mov esi, dword ptr [ecx]
-            xor edi, edi
-            test eax, eax
-            jbe L00403470
-            lea eax, [esi + esi*2]
-            lea ebx, [eax*8 + 0xc]
-    L00403448:
-            mov ecx, dword ptr [gPipe_callbacks]
-            mov eax, dword ptr [ecx + ebx]
-            test eax, eax
-            je L0040345b
-            lea ecx, [esp + 0x1c]
-            call eax
-    L0040345b:
-            mov edx, esi
-            lea ecx, [esp + 0x1c]
-            call ARAdvanceChunkPtr
-            mov ecx, dword ptr [esp + 0x10]
-            inc edi
-            cmp edi, dword ptr [ecx + 4]
-            jb L00403448
-    L00403470:
-            call LengthOfSession
-            mov ecx, dword ptr [esp + 0x10]
-            add ecx, eax
-            mov eax, dword ptr [gPipe_buffer_working_end]
-            cmp ecx, eax
-            mov dword ptr [esp + 0x10], ecx
-            jb L0040349a
-            cmp ecx, dword ptr [gPipe_record_ptr]
-            je L0040349a
-            mov ecx, dword ptr [gPipe_buffer_start]
-            mov dword ptr [esp + 0x10], ecx
-    L0040349a:
-            mov ebx, dword ptr [esp + 0x24]
-            xor eax, eax
-            test esi, esi
-            sete al
-    L004034a5:
-            test eax, eax
-            jne L004034b8
-            mov ecx, ebx
-            call dword ptr [esp + 0x2c]
-            mov ecx, dword ptr [esp + 0x10]
-            jmp L004033c8
-    L004034b8:
-            mov dword ptr [gPipe_play_ptr], ecx
-            jmp L00403638
-    L004034c3:
-            jge L00403638
-    L004034c9:
-            lea ecx, [esp + 0x10]
-            call MoveSessionPointerBackOne
-            test eax, eax
-            je L004034e0
-            mov eax, 1
-            jmp L00403620
-    L004034e0:
-            mov ecx, dword ptr [esp + 0x10]
-            call LengthOfSession
-            mov ecx, dword ptr [esp + 0x10]
-            mov dword ptr [esp + 0x20], 0
-            lea edx, [eax + ecx - 2]
-            lea eax, [ecx + 8]
-            mov dword ptr [gPipe_buffer_end_marker], edx
-            mov dword ptr [esp + 0x14], eax
-            mov eax, dword ptr [ecx + 4]
-            mov ebp, dword ptr [ecx]
-            test eax, eax
-            jbe L004035fc
-            mov esi, dword ptr [gPipe_callbacks]
-            lea edi, [ebp + ebp*2]
-            shl edi, 3
-    L00403520:
-            mov eax, dword ptr [esi + edi + 0x10]
-            mov ebx, dword ptr [gPipe_buffer_end_marker]
-            cmp eax, 2
-            jl L00403552
-            cmp eax, 5
-            je L00403552
-            mov ecx, dword ptr [esp + 0x14]
-            mov edx, dword ptr [ecx]
-            mov ecx, dword ptr [esp + 0x10]
-            push edx
-            mov edx, dword ptr [ecx]
-            call FUN_00403800
-            mov esi, dword ptr [gPipe_callbacks]
-            mov dword ptr [esp + 0x18], eax
-            jmp L00403558
-    L00403552:
-            xor eax, eax
-            mov dword ptr [esp + 0x18], eax
-    L00403558:
-            mov dword ptr [gPipe_buffer_end_marker], ebx
-            mov ecx, dword ptr [esi + edi + 0x10]
-            dec ecx
-            cmp ecx, 4
-            ja L004035e0
-            jmp dword ptr [ecx*4 + 0x403708]
-            mov eax, dword ptr [esi + edi + 0xc]
-            test eax, eax
-            je L004035e0
-            lea ecx, [esp + 0x14]
-            call eax
-            jmp L004035cf
-            mov ecx, dword ptr [esi + edi + 0xc]
-            test ecx, ecx
-            je L004035e0
-            test eax, eax
-            je L004035cf
-            jmp L00403599
-            mov ebx, dword ptr [esi + edi + 0xc]
-            test ebx, ebx
-            je L004035e0
-            test eax, eax
-            je L004035b7
-    L00403599:
-            lea ecx, [esp + 0x18]
-            mov dword ptr [gPipe_undo_enabled], 1
-            call dword ptr [esi + edi + 0xc]
-            mov dword ptr [gPipe_undo_enabled], 0
-            jmp L004035cf
-    L004035b7:
-            lea ecx, [esp + 0x14]
-            call ebx
-            jmp L004035da
-            mov esi, dword ptr [esi + edi + 0x14]
-            test esi, esi
-            je L004035cf
-            mov edx, eax
-            lea ecx, [esp + 0x14]
-            call esi
-    L004035cf:
-            mov edx, ebp
-            lea ecx, [esp + 0x14]
-            call ARAdvanceChunkPtr
-    L004035da:
-            mov esi, dword ptr [gPipe_callbacks]
-    L004035e0:
-            mov ecx, dword ptr [esp + 0x10]
-            mov eax, dword ptr [esp + 0x20]
-            inc eax
-            mov edx, dword ptr [ecx + 4]
-            mov dword ptr [esp + 0x20], eax
-            cmp eax, edx
-            jb L00403520
-            mov ebx, dword ptr [esp + 0x24]
-    L004035fc:
-            mov dword ptr [esp + 0x28], ecx
-            lea ecx, [esp + 0x28]
-            call MoveSessionPointerBackOne
-            test eax, eax
-            je L00403614
-            mov eax, 1
-            jmp L00403620
-    L00403614:
-            mov edx, dword ptr [esp + 0x28]
-            xor eax, eax
-            cmp dword ptr [edx], 0
-            sete al
-    L00403620:
-            test eax, eax
-            jne L0040362f
-            mov ecx, ebx
-            call dword ptr [esp + 0x2c]
-            jmp L004034c9
-    L0040362f:
-            mov eax, dword ptr [esp + 0x10]
-            mov dword ptr [gPipe_play_ptr], eax
-    L00403638:
-            mov ecx, dword ptr [gFrame_period]
-            call dword ptr [esp + 0x4c]
-            mov eax, dword ptr [esp + 0x30]
-            mov ecx, dword ptr [esp + 0x38]
-            mov esi, dword ptr [esp + 0x34]
-            inc eax
-            cmp eax, ecx
-            mov dword ptr [esp + 0x30], eax
-            jl L004032a0
-    L0040365b:
-            mov eax, dword ptr [gPipe_play_ptr]
-            mov ecx, dword ptr [gPipe_record_ptr]
-            cmp eax, ecx
-            jne L0040366e
-            xor eax, eax
-            jmp L004036bb
-    L0040366e:
-            cmp eax, dword ptr [gPipe_buffer_oldest]
-            jne L0040367d
-            mov eax, 1
-            jmp L004036bb
-    L0040367d:
-            fld dword ptr [gReplay_rate]
-            fcomp dword ptr [gFLOAT_00589330]
-            fnstsw ax
-            test ah, 0x40
-            jne L004036ae
-            fld dword ptr [gReplay_rate]
-            fcomp dword ptr [gFLOAT_00589330]
-            fnstsw ax
-            test ah, 0x41
-            jne L004036aa
-            mov eax, 1
-            jmp L004036bb
-    L004036aa:
-            xor eax, eax
-            jmp L004036bb
-    L004036ae:
-            mov ecx, dword ptr [gPlay_direction]
-            xor eax, eax
-            test ecx, ecx
-            setg al
-    L004036bb:
-            test eax, eax
-            jne L004036d2
-            call GetTotalTime
-            mov edx, dword ptr [esp + 0x3c]
-            mov ecx, dword ptr [esp + 0x40]
-            push eax
-            call ScanAndPlaySoundsToBe
-    L004036d2:
-            cmp esi, dword ptr [esp + 0x10]
-            jne L004036ec
-            mov dword ptr [gReplay_rate], 0
-            mov dword ptr [gReplay_pause_state], 1
-    L004036ec:
-            xor ecx, ecx
-            call KeyIsDown
-            test eax, eax
-            je L004036fc
-            call WaitForNoKeys
-    L004036fc:
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 0x34
-            ret 8
-            mov edi, edi
-            _emit 0x6f
-            _emit 0x35
-            _emit 0x40
-            _emit 0x00
-            _emit 0x7f
-            _emit 0x35
-            _emit 0x40
-            _emit 0x00
-            _emit 0x8d
-            _emit 0x35
-            _emit 0x40
-            _emit 0x00
-            _emit 0xbf
-            _emit 0x35
-            _emit 0x40
-            _emit 0x00
-            _emit 0xbf
-            _emit 0x35
-            _emit 0x40
-            _emit 0x00
-            _emit 0x90
-            _emit 0x90
-            _emit 0x90
-            _emit 0x90
-    }
-#endif
 }
+#endif
 #pragma auto_inline(on)
 
 #pragma auto_inline(off)
@@ -5670,9 +2951,11 @@ void C2_HOOK_FASTCALL FUN_004c6e40(br_model* pModel, br_vector3* pDirection, con
     }
 }
 
-// FUNCTION: CARMA2_HW 0x004c8650
-void C2_NAKED C2_HOOK_FASTCALL FUN_004c8650(br_model* pModel, br_vector3* pMash) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/004c8650_FUN_004c8650.c"
+#else
+// FUNCTION: CARMA2_C 0x004c8650
+void C2_HOOK_FASTCALL FUN_004c8650(br_model* pModel, br_vector3* pMash) {
     int size;
     tPipe_model_mash* pipe_model_mash;
 
@@ -5686,60 +2969,8 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c8650(br_model* pModel, br_vector3* pMash)
         ARCompressModelMash(pipe_model_mash->vectors, pModel, pMash);
         ARDoSingleSession(ePipe_model_mash, -1, pipe_model_mash, size);
     }
-#else
-    __asm {
-            push ebp
-            push esi
-            push edi
-            mov edi, dword ptr [gCrush_space]
-            test edi, edi
-            mov ebp, edx
-            mov esi, ecx
-            je L004c869e
-            xor eax, eax
-            push ebx
-            mov ax, word ptr [esi + 0x10]
-            lea eax, [eax + eax*2]
-            lea ebx, [eax + eax + 4]
-            cmp ebx, 0x4000
-            jbe L004c8681
-            push 0x7d
-            call FatalError
-            add esp, 4
-    L004c8681:
-            push ebp
-            mov edx, esi
-            lea ecx, [edi + 4]
-            mov dword ptr [edi], esi
-            call ARCompressModelMash
-            or edx, 0xffffffff
-            mov ecx, 0x18
-            push ebx
-            push edi
-            call ARDoSingleSession
-            pop ebx
-    L004c869e:
-            pop edi
-            pop esi
-            pop ebp
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 #pragma inline_depth()
 #pragma auto_inline(on)
@@ -5996,9 +3227,11 @@ void C2_HOOK_FASTCALL PipeSingleMatrix34Type66(br_actor* pActor) {
 #pragma auto_inline(on)
 
 #pragma auto_inline(off)
-// FUNCTION: CARMA2_HW 0x0043bca0
-void C2_NAKED C2_HOOK_FASTCALL FUN_0043bca0(tCompressed_vector3* pDest, tU16* pDest2, br_model* pModel, br_vector3* pSrc, const float* pScalars) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/0043bca0_FUN_0043bca0.c"
+#else
+// FUNCTION: CARMA2_C 0x0043bca0
+void C2_HOOK_FASTCALL FUN_0043bca0(tCompressed_vector3* pDest, tU16* pDest2, br_model* pModel, br_vector3* pSrc, const float* pScalars) {
     br_vector3 normalized;
     br_scalar length;
     int i;
@@ -6011,93 +3244,8 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_0043bca0(tCompressed_vector3* pDest, tU16* pD
     for (i = 0; i < pModel->nvertices; i++) {
         pDest2[i] = DRScalarToU16(pScalars[i] * length, 0.f, 10.f);
     }
-#else
-    __asm {
-            sub esp, 0x10
-            mov eax, dword ptr [esp + 0x18]
-            push ebx
-            push ebp
-            push edi
-            fld dword ptr [eax + 4]
-            fld dword ptr [eax + 8]
-            fld dword ptr [eax]
-            fxch st(2)
-            fst dword ptr [esp + 0x24]
-            fxch st(1)
-            fst dword ptr [esp + 0xc]
-            fxch st(1)
-            fmul dword ptr [esp + 0x24]
-            fxch st(1)
-            fmul dword ptr [esp + 0xc]
-            fld st(2)
-            fmul st(0), st(3)
-            fxch st(1)
-            faddp st(2), st(0)
-            fld dword ptr [eax + 4]
-            fld dword ptr [eax + 8]
-            fxch st(2)
-            faddp st(3), st(0)
-            fld dword ptr [eax]
-            fxch st(3)
-            fsqrt
-            mov ebx, edx
-            push 0x3f800000
-            push 0xbf800000
-            lea edx, [esp + 0x18]
-            fst dword ptr [esp + 0x2c]
-            fstp dword ptr [esp + 0x2c]
-            fxch st(2)
-            fdiv dword ptr [esp + 0x2c]
-            fxch st(2)
-            fdiv dword ptr [esp + 0x2c]
-            fxch st(1)
-            fdiv dword ptr [esp + 0x2c]
-            fxch st(2)
-            fstp dword ptr [esp + 0x18]
-            fstp dword ptr [esp + 0x1c]
-            fstp dword ptr [esp + 0x20]
-            fstp st(0)
-            call CompressVector3
-            xor edi, edi
-            mov ebp, dword ptr [esp + 0x20]
-            cmp word ptr [ebp + 0x10], di
-            jbe L0043bd5d
-            push esi
-    L0043bd2e:
-            mov eax, dword ptr [esp + 0x2c]
-            mov esi, edi
-            and esi, 0xffff
-            push 0x41200000
-            push 0
-            push ecx
-            fld dword ptr [eax + esi*4]
-            fmul dword ptr [esp + 0x34]
-            fstp dword ptr [esp]
-            call DRScalarToU16
-            inc edi
-            mov word ptr [ebx + esi*2], ax
-            cmp di, word ptr [ebp + 0x10]
-            jb L0043bd2e
-            pop esi
-    L0043bd5d:
-            pop edi
-            pop ebp
-            pop ebx
-            add esp, 0x10
-            ret 0xc
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x004c8110
 void C2_HOOK_FASTCALL PipeSingleSmoke(int pIndex, tU8 pType, br_vector3* pPos, br_scalar pRadius, br_scalar pStrength) {
@@ -6138,9 +3286,11 @@ void C2_HOOK_FASTCALL ClearCarActiveFlags(void) {
     }
 }
 
-// FUNCTION: CARMA2_HW 0x004c8360
-void C2_NAKED C2_HOOK_FASTCALL PipeSingleCar(int pCar_id, br_matrix34* pMatrix, br_vector3* pV, float pSpeedo_speed, float pRevs, int pGear, int pFrame_collision_flag, undefined4 pArg7) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/004c8360_PipeSingleCar.c"
+#else
+// FUNCTION: CARMA2_C 0x004c8360
+void C2_HOOK_FASTCALL PipeSingleCar(int pCar_id, br_matrix34* pMatrix, br_vector3* pV, float pSpeedo_speed, float pRevs, int pGear, int pFrame_collision_flag, undefined4 pArg7) {
     int flags;
 
     flags = pFrame_collision_flag != 0 ? 0x800 : 0;
@@ -6152,78 +3302,14 @@ void C2_NAKED C2_HOOK_FASTCALL PipeSingleCar(int pCar_id, br_matrix34* pMatrix, 
         SIZE_OFFSET_PIPING(tPipe_car_chunk, speedo_speed), (int)(pSpeedo_speed * gDouble_0058a908),
         SIZE_OFFSET_PIPING(tPipe_car_chunk, flags), flags,
         SIZE_OFFSET_PIPING(tPipe_car_chunk, field_0x40), pArg7);
-#else
-    __asm {
-            mov eax, dword ptr [esp + 0x18]
-            push ebx
-            mov ebx, dword ptr [esp + 0x18]
-            push esi
-            fld dword ptr [esp + 0x14]
-            neg ebx
-            push edi
-            push eax
-            sbb ebx, ebx
-            mov esi, edx
-            mov edi, ecx
-            push 0x40
-            push 4
-            and ebx, 0x800
-            call _ftol
-            mov ecx, eax
-            mov eax, 0x66666667
-            imul ecx
-            fld dword ptr [esp + 0x20]
-            fmul qword ptr [gDouble_0058a908]
-            sar edx, 2
-            mov ecx, edx
-            shr ecx, 0x1f
-            add edx, ecx
-            and edx, 0x7ff
-            add ebx, edx
-            mov edx, dword ptr [esp + 0x28]
-            inc edx
-            shl edx, 0xc
-            add ebx, edx
-            push ebx
-            push 0x3e
-            push 2
-            call _ftol
-            push eax
-            mov eax, dword ptr [esp + 0x2c]
-            push 0x3c
-            push 2
-            push eax
-            push 0x30
-            push 0xc
-            push esi
-            push 0
-            push 0x30
-            push 5
-            push edi
-            push 5
-            call ARDoSingleVariedSession
-            add esp, 0x48
-            pop edi
-            pop esi
-            pop ebx
-            ret 0x18
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x004c8710
-void C2_NAKED C2_HOOK_FASTCALL FUN_004c8710(uintptr_t pOwner, tU16 pValue_0, tU16 pValue_2, tU16 pValue_4, br_vector3* pVector, br_scalar pValue_20) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/004c8710_FUN_004c8710.c"
+#else
+// FUNCTION: CARMA2_C 0x004c8710
+void C2_HOOK_FASTCALL FUN_004c8710(uintptr_t pOwner, tU16 pValue_0, tU16 pValue_2, tU16 pValue_4, br_vector3* pVector, br_scalar pValue_20) {
     gUNK_0069410c_u32 = *(tU32*)&pValue_20;
     ARDoSingleVariedSession(0x1c, pOwner, 5,
         2, 0, pValue_0,
@@ -6231,165 +3317,15 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004c8710(uintptr_t pOwner, tU16 pValue_0, tU1
         2, 4, pValue_4,
         0xc, 8, pVector,
         4, 0x14, gUNK_0069410c_u32);
-#else
-    __asm {
-            push ecx
-            mov eax, dword ptr [esp + 0x14]
-            mov word ptr [esp], dx
-            mov edx, eax
-            mov dword ptr [gUNK_0069410c], eax
-            mov eax, dword ptr [esp + 0x10]
-            push edx
-            mov edx, dword ptr [esp + 0x10]
-            push 0x14
-            push 4
-            push eax
-            mov eax, dword ptr [esp + 0x18]
-            push 8
-            and edx, 0xffff
-            push 0xc
-            push edx
-            mov edx, dword ptr [esp + 0x1c]
-            push 4
-            and eax, 0xffff
-            push 2
-            push eax
-            push 2
-            and edx, 0xffff
-            push 2
-            push edx
-            push 0
-            push 2
-            push 5
-            push ecx
-            push 0x1c
-            call ARDoSingleVariedSession
-            add esp, 0x48
-            pop ecx
-            ret 0x10
-            nop
-            nop
-            nop
-            nop
-            push ecx
-            mov eax, dword ptr [esp + 0xc]
-            mov word ptr [esp], dx
-            mov edx, dword ptr [esp + 8]
-            and eax, 0xffff
-            push eax
-            mov eax, dword ptr [esp + 4]
-            push 4
-            and edx, 0xffff
-            push 2
-            push edx
-            push 2
-            and eax, 0xffff
-            push 2
-            push eax
-            push 0
-            push 2
-            push 3
-            push ecx
-            push 0x1d
-            call ARDoSingleVariedSession
-            add esp, 0x30
-            pop ecx
-            ret 8
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            push ecx
-            mov eax, dword ptr [gCrush_space]
-            push ebp
-            test eax, eax
-            mov dword ptr [esp + 4], ecx
-            mov ebp, eax
-            je L004c8862
-            push edi
-            push esi
-            lea edi, [eax + 4]
-            mov eax, dword ptr [esp + 0x1c]
-            mov ecx, 0x1f
-            mov esi, edx
-            rep movsd
-            push ebx
-            lea ecx, [ebp + 0x80]
-            mov edx, 0x40
-    L004c87f3:
-            mov si, word ptr [eax]
-            add eax, 2
-            mov word ptr [ecx], si
-            add ecx, 2
-            dec edx
-            jne L004c87f3
-            mov eax, dword ptr [esp + 0x1c]
-            mov esi, dword ptr [esp + 0x18]
-            cdq
-            and edx, 3
-            lea edi, [ebp + 0x100]
-            add eax, edx
-            mov ebx, eax
-            sar ebx, 2
-            add ebx, 2
-            mov ecx, ebx
-            add ebx, 0x100
-            mov eax, ecx
-            shr ecx, 2
-            rep movsd
-            mov ecx, eax
-            and ecx, 3
-            cmp ebx, 0x4000
-            rep movsb
-            jbe L004c8846
-            push 0x7d
-            call FatalError
-            add esp, 4
-    L004c8846:
-            test bl, 1
-            je L004c884c
-            inc ebx
-    L004c884c:
-            mov edx, dword ptr [esp + 0x10]
-            push ebx
-            push ebp
-            mov ecx, 0x26
-            mov dword ptr [ebp], ebx
-            call ARDoSingleSession
-            pop ebx
-            pop esi
-            pop edi
-    L004c8862:
-            pop ebp
-            pop ecx
-            ret 0xc
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 #pragma auto_inline(on)
 
-// FUNCTION: CARMA2_HW 0x00403800
-C2_NAKED tPipe_chunk_data* C2_HOOK_FASTCALL FUN_00403800(tPipe_chunk* pSession, tPipe_chunk_type pType, tU32 pOwner) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/00403800_FUN_00403800.c"
+#else
+// FUNCTION: CARMA2_C 0x00403800
+tPipe_chunk_data* C2_HOOK_FASTCALL FUN_00403800(tPipe_chunk* pSession, tPipe_chunk_type pType, tU32 pOwner) {
     int session_count;
     int chunk_index;
     tU8* session_ptr;
@@ -6433,172 +3369,14 @@ C2_NAKED tPipe_chunk_data* C2_HOOK_FASTCALL FUN_00403800(tPipe_chunk* pSession, 
             }
         }
     }
-#else
-    __asm {
-            sub esp, 0x10
-            mov eax, dword ptr [esp + 0x14]
-            push ebx
-            push ebp
-            mov ebp, ecx
-            xor ecx, ecx
-            mov dword ptr [esp + 0xc], edx
-            mov edx, dword ptr [gPipe_callbacks]
-            and eax, 0xfff
-            push esi
-            push edi
-            mov dword ptr [esp + 0x18], eax
-    L00403822:
-            cmp ebp, dword ptr [gPipe_buffer_oldest]
-            jne L00403836
-            cmp ebp, dword ptr [gPipe_record_ptr]
-            jne L0040397a
-    L00403836:
-            cmp ebp, dword ptr [gPipe_buffer_start]
-            jne L00403844
-            mov ebp, dword ptr [gPipe_buffer_working_end]
-    L00403844:
-            mov esi, dword ptr [gPipe_session_search_limit]
-            sub ebp, 2
-            xor eax, eax
-            mov ax, word ptr [ebp]
-            sub ebp, eax
-            mov eax, ecx
-            inc ecx
-            cmp eax, esi
-            mov dword ptr [esp + 0x1c], ecx
-            jge L0040397a
-            mov eax, dword ptr [ebp + 4]
-            xor ebx, ebx
-            xor edi, edi
-            mov dword ptr [esp + 0x10], 0
-            test eax, eax
-            jbe L004038af
-    L00403877:
-            mov eax, dword ptr [ebp]
-            lea ecx, [ebx + ebp + 8]
-            lea esi, [eax + eax*2]
-            shl esi, 3
-            mov eax, dword ptr [edx + esi + 8]
-            test eax, eax
-            je L0040389e
-            call eax
-            mov edx, dword ptr [gPipe_callbacks]
-            mov ecx, dword ptr [edx + esi + 4]
-            lea esi, [eax + ecx + 4]
-            jmp L004038a5
-    L0040389e:
-            mov esi, dword ptr [edx + esi + 4]
-            add esi, 4
-    L004038a5:
-            mov eax, dword ptr [ebp + 4]
-            add ebx, esi
-            inc edi
-            cmp edi, eax
-            jb L00403877
-    L004038af:
-            add ebx, 0xa
-            test bl, 1
-            je L004038c7
-            push 0x62
-            call FatalError
-            mov edx, dword ptr [gPipe_callbacks]
-            add esp, 4
-    L004038c7:
-            lea ecx, [ebx + ebp - 2]
-            lea edi, [ebp + 8]
-            mov dword ptr [gPipe_buffer_end_marker], ecx
-            mov eax, dword ptr [ebp + 4]
-            test eax, eax
-            mov dword ptr [esp + 0x24], 0
-            jbe L00403951
-    L004038e3:
-            mov esi, dword ptr [esp + 0x14]
-            mov eax, dword ptr [ebp]
-            cmp eax, esi
-            jne L00403951
-            mov eax, dword ptr [edi]
-            mov ebx, dword ptr [esp + 0x18]
-            and eax, 0xfff
-            cmp eax, ebx
-            je L00403962
-            mov eax, dword ptr [gPipe_undo_enabled]
-            mov ebx, edi
-            test eax, eax
-            jne L00403941
-            lea esi, [esi + esi*2]
-            shl esi, 3
-            mov eax, dword ptr [edx + esi + 8]
-            test eax, eax
-            je L00403930
-            mov ecx, edi
-            call eax
-            mov edx, dword ptr [gPipe_callbacks]
-            mov ecx, dword ptr [edx + esi + 4]
-            lea esi, [eax + ecx + 4]
-            mov ecx, dword ptr [gPipe_buffer_end_marker]
-            jmp L00403937
-    L00403930:
-            mov esi, dword ptr [edx + esi + 4]
-            add esi, 4
-    L00403937:
-            add edi, esi
-            cmp edi, ecx
-            je L0040393f
-            jle L00403941
-    L0040393f:
-            mov edi, ebx
-    L00403941:
-            mov eax, dword ptr [esp + 0x24]
-            mov esi, dword ptr [ebp + 4]
-            inc eax
-            cmp eax, esi
-            mov dword ptr [esp + 0x24], eax
-            jb L004038e3
-    L00403951:
-            mov ecx, dword ptr [esp + 0x1c]
-    L00403955:
-            mov eax, dword ptr [esp + 0x10]
-            test eax, eax
-            jne L0040396e
-            jmp L00403822
-    L00403962:
-            mov eax, edi
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 0x10
-            ret 4
-    L0040396e:
-            pop edi
-            pop esi
-            pop ebp
-            xor eax, eax
-            pop ebx
-            add esp, 0x10
-            ret 4
-    L0040397a:
-            mov dword ptr [esp + 0x10], 1
-            jmp L00403955
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x0043caf0
-void C2_NAKED C2_HOOK_FASTCALL ReceivedCrushDetach(tU8* pContents) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/0043caf0_ReceivedCrushDetach.c"
+#else
+// FUNCTION: CARMA2_C 0x0043caf0
+void C2_HOOK_FASTCALL ReceivedCrushDetach(tU8* pContents) {
     tCar_spec* car;
     tFind_crush_actor_arg find_arg;
     br_actor* actor;
@@ -6633,88 +3411,14 @@ void C2_NAKED C2_HOOK_FASTCALL ReceivedCrushDetach(tU8* pContents) {
             }
         }
     }
-#else
-    __asm {
-            mov eax, dword ptr [gCount_net_crush_detach_list]
-            sub esp, 8
-            cmp eax, 8
-            push ebx
-            push esi
-            push edi
-            mov edi, ecx
-            je L0043cbc1
-            mov ecx, dword ptr [edi + 4]
-            call NetCarFromPlayerID
-            mov ebx, eax
-            test ebx, ebx
-            je L0043cbc1
-            mov al, byte ptr [edi + 8]
-            lea ecx, [esp + 0xc]
-            push ecx
-            mov ecx, dword ptr [ebx + 0xe0c]
-            mov edx, offset FindActorByCrushEntryID
-            mov byte ptr [esp + 0x10], al
-            mov dword ptr [esp + 0x14], 0
-            call DRActorEnumRecurse
-            neg eax
-            mov edx, dword ptr [esp + 0x10]
-            sbb eax, eax
-            and eax, edx
-            test eax, eax
-            je L0043cbc1
-            mov ecx, dword ptr [gCount_net_crush_detach_list]
-            xor edx, edx
-            test ecx, ecx
-            jle L0043cb67
-            mov esi, offset gNet_crush_detach_list
-    L0043cb5b:
-            cmp dword ptr [esi], eax
-            je L0043cbc1
-            inc edx
-            add esi, 0x24
-            cmp edx, ecx
-            jl L0043cb5b
-    L0043cb67:
-            lea ecx, [ecx + ecx*8]
-            push 0x41200000
-            shl ecx, 2
-            push 0xc1200000
-            mov dword ptr [ecx + gNet_crush_detach_list+0x4], ebx
-            mov dword ptr [ecx + gNet_crush_detach_list], eax
-            mov edx, dword ptr [edi + 0xc]
-            mov dword ptr [ecx + gNet_crush_detach_list+0x8], edx
-            lea edx, [edi + 0x10]
-            lea ecx, [ecx + gNet_crush_detach_list+0xc]
-            call ExpandVector3
-            mov eax, dword ptr [gCount_net_crush_detach_list]
-            lea edx, [edi + 0x16]
-            push 0x41200000
-            push 0xc1200000
-            lea eax, [eax + eax*8]
-            lea ecx, [eax*4 + gNet_crush_detach_list+0x18]
-            call ExpandVector3
-            inc dword ptr [gCount_net_crush_detach_list]
-    L0043cbc1:
-            pop edi
-            pop esi
-            pop ebx
-            add esp, 8
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x0043cbd0
-void C2_NAKED C2_HOOK_FASTCALL ReceivedFullDetachBit(tU8* pParam) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/piping/0043cbd0_ReceivedFullDetachBit.c"
+#else
+// FUNCTION: CARMA2_C 0x0043cbd0
+void C2_HOOK_FASTCALL ReceivedFullDetachBit(tU8* pParam) {
     tCar_spec* car;
     tCar_crush_spec* crush;
     register tPhysics_object* object;
@@ -6791,145 +3495,5 @@ found_crush_bit:
         gNet_crush_full_detach_bit_list[list_count].field_0x8 = *(tU32*)(pParam + 0xc);
         gCount_net_crush_full_detach_bit_list++;
     }
-#else
-    __asm {
-            mov eax, dword ptr [gCount_net_crush_full_detach_bit_list]
-            sub esp, 0x48
-            cmp eax, 8
-            push ebx
-            push ebp
-            push esi
-            push edi
-            mov ebp, ecx
-            je L0043cd44
-            mov ecx, dword ptr [ebp + 4]
-            call NetCarFromPlayerID
-            mov ebx, eax
-            test ebx, ebx
-            je L0043cd44
-            mov eax, dword ptr [ebx + 0x18d4]
-            test eax, eax
-            je L0043cc2d
-            mov edi, dword ptr [eax + 0x270]
-            xor ecx, ecx
-            test edi, edi
-            jle L0043cc2d
-            mov dl, byte ptr [ebp + 8]
-            add eax, 0x27c
-    L0043cc17:
-            mov esi, dword ptr [eax]
-            cmp byte ptr [esi + 0x190], dl
-            je L0043cd4c
-            inc ecx
-            add eax, 0x14
-            cmp ecx, edi
-            jl L0043cc17
-    L0043cc2d:
-            xor eax, eax
-    L0043cc2f:
-            test eax, eax
-            jne L0043cd05
-            mov al, byte ptr [ebp + 8]
-            lea ecx, [esp + 0x14]
-            push ecx
-            mov ecx, dword ptr [ebx + 0xe0c]
-            mov edx, offset FindActorByCrushEntryID
-            mov byte ptr [esp + 0x18], al
-            mov dword ptr [esp + 0x1c], 0
-            call DRActorEnumRecurse
-            mov esi, eax
-            mov ecx, dword ptr [esp + 0x18]
-            neg esi
-            sbb esi, esi
-            and esi, ecx
-            test esi, esi
-            je L0043cd44
-            push 0x41200000
-            push 0xc1200000
-            lea edx, [ebp + 0x10]
-            lea ecx, [esp + 0x3c]
-            call ExpandVector3
-            lea edx, [ebp + 0x16]
-            lea ecx, [esp + 0x28]
-            push 0x41200000
-            push 0xc1200000
-            call ExpandVector3
-            lea edx, [ebp + 0x1c]
-            lea ecx, [esp + 0x1c]
-            push 0x41200000
-            push 0xc1200000
-            call ExpandVector3
-            lea edx, [ebp + 0x22]
-            lea ecx, [esp + 0x40]
-            push 0x41200000
-            push 0xc1200000
-            call ExpandVector3
-            lea edx, [ebp + 0x28]
-            lea ecx, [esp + 0x4c]
-            push 0x41200000
-            push 0xc1200000
-            call ExpandVector3
-            lea edx, [esp + 0x1c]
-            lea eax, [esp + 0x28]
-            push edx
-            lea ecx, [esp + 0x44]
-            push eax
-            lea edx, [esp + 0x3c]
-            push ecx
-            lea eax, [esp + 0x1c]
-            push edx
-            push eax
-            push 0
-            mov edx, esi
-            mov ecx, ebx
-            call SemiDetachBit
-            test eax, eax
-            je L0043cd44
-    L0043cd05:
-            mov edx, dword ptr [gCount_net_crush_full_detach_bit_list]
-            xor ecx, ecx
-            test edx, edx
-            jle L0043cd22
-            mov edi, offset gNet_crush_full_detach_bit_list+0x4
-    L0043cd16:
-            cmp dword ptr [edi], eax
-            je L0043cd44
-            inc ecx
-            add edi, 0xc
-            cmp ecx, edx
-            jl L0043cd16
-    L0043cd22:
-            lea ecx, [edx + edx*2]
-            shl ecx, 2
-            inc edx
-            mov dword ptr [ecx + gNet_crush_full_detach_bit_list], ebx
-            mov dword ptr [ecx + gNet_crush_full_detach_bit_list+0x4], eax
-            mov eax, dword ptr [ebp + 0xc]
-            mov dword ptr [gCount_net_crush_full_detach_bit_list], edx
-            mov dword ptr [ecx + gNet_crush_full_detach_bit_list+0x8], eax
-    L0043cd44:
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 0x48
-            ret
-    L0043cd4c:
-            mov eax, esi
-            jmp L0043cc2f
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif

@@ -49,9 +49,11 @@ extern char gMatchFloat_0058b7c4[];
 extern char gMatchFloat_0058b7c8[];
 extern char gMatchFloat_00663348[];
 #endif
-// FUNCTION: CARMA2_HW 0x00521490
-void C2_NAKED C2_HOOK_CDECL BrModelApplyMap(br_model* model, int map_type, br_matrix34* xform) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/brender/core/v1db/modsupt/00521490_BrModelApplyMap.c"
+#else
+// FUNCTION: CARMA2_C 0x00521490
+void C2_HOOK_CDECL BrModelApplyMap(br_model* model, int map_type, br_matrix34* xform) {
     int v;
     br_vertex* vp;
     br_vector3 mv;
@@ -91,170 +93,14 @@ void C2_NAKED C2_HOOK_CDECL BrModelApplyMap(br_model* model, int map_type, br_ma
             break;
         }
     }
-#else
-    __asm {
-            mov eax, dword ptr [esp + 0xc]
-            sub esp, 0x3c
-            test eax, eax
-            push ebx
-            push ebp
-            push esi
-            push edi
-            jne L005214b4
-            lea eax, [esp + 0x1c]
-            push eax
-            call BrMatrix34Identity
-            lea ecx, [esp + 0x20]
-            add esp, 4
-            mov dword ptr [esp + 0x58], ecx
-    L005214b4:
-            mov ebp, dword ptr [esp + 0x50]
-            xor edi, edi
-            cmp word ptr [ebp + 0x10], di
-            mov esi, dword ptr [ebp + 8]
-            jbe L00521639
-            mov ebx, dword ptr [esp + 0x54]
-    L005214cb:
-            mov edx, dword ptr [esp + 0x58]
-            lea eax, [esp + 0x10]
-            push edx
-            push esi
-            push eax
-            call BrMatrix34ApplyP
-            add esp, 0xc
-            cmp ebx, 4
-            ja L00521627
-            jmp dword ptr [ebx*4 + 0x521644]
-            xor eax, eax
-            mov dword ptr [esi + 0xc], eax
-            mov dword ptr [esi + 0x10], eax
-            jmp L00521627
-            fld dword ptr [esp + 0x10]
-            fsub dword ptr [gMatchFloat_0058b7a8]
-            fmul dword ptr [gMatchFloat_0058b7ac]
-            jmp L005215c4
-            fld dword ptr [esp + 0x10]
-            fld dword ptr [esp + 0x18]
-            fchs
-            fxch st(1)
-            fpatan
-            fmul qword ptr [gMatchDouble_0058b7b0]
-            call _ftol
-            and eax, 0xffff
-            mov dword ptr [esp + 0x50], eax
-            fild dword ptr [esp + 0x50]
-            fmul qword ptr [gMatchDouble_0058b7b8]
-            fmul dword ptr [gMatchFloat_0058b7c0]
-            fstp dword ptr [esi + 0xc]
-            fld dword ptr [esp + 0x18]
-            fld dword ptr [esp + 0x10]
-            fmul dword ptr [esp + 0x10]
-            fld dword ptr [esp + 0x14]
-            fxch st(2)
-            fmul dword ptr [esp + 0x18]
-            faddp st(1), st(0)
-            fsqrt
-            fxch st(1)
-            fpatan
-            fmul qword ptr [gMatchDouble_0058b7b0]
-            call _ftol
-            and eax, 0xffff
-            mov dword ptr [esp + 0x50], eax
-            fild dword ptr [esp + 0x50]
-            fmul qword ptr [gMatchDouble_0058b7b8]
-            fmul dword ptr [gMatchFloat_0058b7c4]
-            fsubr dword ptr [gMatchFloat_0058b7c8]
-            jmp L00521624
-            fld dword ptr [esp + 0x10]
-            fld dword ptr [esp + 0x18]
-            fchs
-            fxch st(1)
-            fpatan
-            fmul qword ptr [gMatchDouble_0058b7b0]
-            call _ftol
-            and eax, 0xffff
-            mov dword ptr [esp + 0x50], eax
-            fild dword ptr [esp + 0x50]
-            fmul qword ptr [gMatchDouble_0058b7b8]
-            fmul dword ptr [gMatchFloat_0058b7c0]
-    L005215c4:
-            fstp dword ptr [esi + 0xc]
-            fld dword ptr [esp + 0x14]
-            fsub dword ptr [gMatchFloat_0058b7a8]
-            fmul dword ptr [gMatchFloat_0058b7ac]
-            jmp L00521624
-            fld dword ptr [esp + 0x10]
-            fld dword ptr [esp + 0x14]
-            fchs
-            fxch st(1)
-            fpatan
-            fmul qword ptr [gMatchDouble_0058b7b0]
-            call _ftol
-            and eax, 0xffff
-            mov dword ptr [esp + 0x50], eax
-            fild dword ptr [esp + 0x50]
-            fmul qword ptr [gMatchDouble_0058b7b8]
-            fmul dword ptr [gMatchFloat_0058b7c0]
-            fstp dword ptr [esi + 0xc]
-            fld dword ptr [esp + 0x14]
-            fld dword ptr [esp + 0x10]
-            fmul dword ptr [esp + 0x10]
-            fxch st(1)
-            fmul dword ptr [esp + 0x14]
-            faddp st(1), st(0)
-            fsqrt
-    L00521624:
-            fstp dword ptr [esi + 0x10]
-    L00521627:
-            xor ecx, ecx
-            inc edi
-            mov cx, word ptr [ebp + 0x10]
-            add esi, 0x28
-            cmp edi, ecx
-            jl L005214cb
-    L00521639:
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 0x3c
-            ret
-            lea ecx, [ecx]
-            _emit 0xfb
-            _emit 0x14
-            _emit 0x52
-            _emit 0x00
-            _emit 0x10
-            _emit 0x15
-            _emit 0x52
-            _emit 0x00
-            _emit 0x92
-            _emit 0x15
-            _emit 0x52
-            _emit 0x00
-            _emit 0xd9
-            _emit 0x15
-            _emit 0x52
-            _emit 0x00
-            _emit 0xee
-            _emit 0x14
-            _emit 0x52
-            _emit 0x00
-            _emit 0x90
-            _emit 0x90
-            _emit 0x90
-            _emit 0x90
-            _emit 0x90
-            _emit 0x90
-            _emit 0x90
-            _emit 0x90
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x00521660
-C2_NAKED br_matrix34* C2_HOOK_CDECL BrModelFitMap(br_model* model, int axis_0, int axis_1, br_matrix34* transform) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/brender/core/v1db/modsupt/00521660_BrModelFitMap.c"
+#else
+// FUNCTION: CARMA2_C 0x00521660
+br_matrix34* C2_HOOK_CDECL BrModelFitMap(br_model* model, int axis_0, int axis_1, br_matrix34* transform) {
     br_vector3 axis_3;
     br_vector3 tr;
     br_vector3 sc;
@@ -291,160 +137,8 @@ C2_NAKED br_matrix34* C2_HOOK_CDECL BrModelFitMap(br_model* model, int axis_0, i
     BrMatrix34PreScale(transform, sc.v[0], sc.v[1], sc.v[2]);
     BrMatrix34PreTranslate(transform, tr.v[0], tr.v[1], tr.v[2]);
     return transform;
-#else
-    __asm {
-            sub esp, 0x18
-            push ebx
-            push ebp
-            mov ebp, dword ptr [esp + 0x30]
-            push esi
-            push edi
-            push ebp
-            call BrMatrix34Identity
-            mov eax, dword ptr [esp + 0x38]
-            mov edx, dword ptr [esp + 0x34]
-            add esp, 4
-            lea esi, [esp + 0x10]
-            lea ecx, [eax + eax*2]
-            lea edx, [edx + edx*2]
-            shl ecx, 2
-            shl edx, 2
-            lea edi, [ecx + gMatchFloat_00663348]
-            lea eax, [ebp + 8]
-            fld dword ptr [edx + gMatchData_0066334c]
-            fld dword ptr [ecx + gMatchData_00663350]
-            fld dword ptr [ecx + gMatchData_00663350]
-            fld dword ptr [edx + gMatchData_0066334c]
-            fld dword ptr [ecx + gMatchData_0066334c]
-            fxch st(3)
-            fmulp st(4), st(0)
-            fld dword ptr [edx + gMatchData_00663350]
-            fxch st(3)
-            fmul dword ptr [edx + gMatchData_00663350]
-            lea ebx, [edx + gMatchFloat_00663348]
-            mov edx, edi
-            fsubp st(4), st(0)
-            _emit 0xd9
-        _emit 0x07
-            fxch st(4)
-            fstp dword ptr [esp + 0x10]
-            _emit 0xd9
-        _emit 0x03
-            fld dword ptr [ecx + gMatchData_0066334c]
-            fxch st(4)
-            fmulp st(5), st(0)
-            _emit 0xd9
-        _emit 0x03
-            fxch st(1)
-            fmulp st(3), st(0)
-            fxch st(2)
-            fsubp st(4), st(0)
-            fxch st(1)
-            fmulp st(2), st(0)
-            fxch st(2)
-            fstp dword ptr [esp + 0x14]
-            _emit 0xd9
-        _emit 0x07
-            fmulp st(2), st(0)
-            fxch st(1)
-            fsubp st(1), st(0)
-            mov ecx, ebx
-            mov edi, 3
-            fstp dword ptr [esp + 0x18]
-    L0052170a:
-            mov ebx, dword ptr [ecx]
-            add ecx, 4
-            mov dword ptr [eax - 8], ebx
-            mov ebx, dword ptr [edx]
-            mov dword ptr [eax - 4], ebx
-            mov ebx, dword ptr [esi]
-            mov dword ptr [eax], ebx
-            add edx, 4
-            add esi, 4
-            add eax, 0xc
-            dec edi
-            jne L0052170a
-            mov eax, dword ptr [esp + 0x2c]
-            lea edx, [esp + 0x1c]
-            mov esi, 3
-            lea ecx, [eax + 0x34]
-            mov eax, ecx
-    L00521739:
-            _emit 0xd9
-        _emit 0x00
-            fld dword ptr [eax + 0xc]
-            fmul dword ptr [gMatchFloat_0058b7ac]
-            fxch st(1)
-            fmul dword ptr [gMatchFloat_0058b7ac]
-            add eax, 4
-            add edx, 4
-            faddp st(1), st(0)
-            dec esi
-            fchs
-            fstp dword ptr [edx - 4]
-            jne L00521739
-            lea edx, [esp + 0x10]
-            mov esi, 3
-    L00521765:
-            fld dword ptr [ecx + 0xc]
-            _emit 0xd8
-        _emit 0x19
-            fnstsw ax
-            test ah, 0x40
-            jne L00521790
-            _emit 0xd9
-        _emit 0x01
-            fld dword ptr [ecx + 0xc]
-            fmul dword ptr [gMatchFloat_0058b7ac]
-            fxch st(1)
-            fmul dword ptr [gMatchFloat_0058b7ac]
-            fsubp st(1), st(0)
-            fdivr qword ptr [gMatchDouble_0058b7d0]
-            _emit 0xd9
-        _emit 0x1a
-            jmp L00521796
-    L00521790:
-            mov dword ptr [edx], 0x3f800000
-    L00521796:
-            add ecx, 4
-            add edx, 4
-            dec esi
-            jne L00521765
-            mov ecx, dword ptr [esp + 0x18]
-            mov edx, dword ptr [esp + 0x14]
-            mov eax, dword ptr [esp + 0x10]
-            push ecx
-            push edx
-            push eax
-            push ebp
-            call BrMatrix34PreScale
-            mov ecx, dword ptr [esp + 0x34]
-            mov edx, dword ptr [esp + 0x30]
-            mov eax, dword ptr [esp + 0x2c]
-            add esp, 0x10
-            push ecx
-            push edx
-            push eax
-            push ebp
-            call BrMatrix34PreTranslate
-            add esp, 0x10
-            mov eax, ebp
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            add esp, 0x18
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x005217e0
 void C2_HOOK_CDECL BrModelFree(br_model* m) {
