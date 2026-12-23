@@ -1,4 +1,4 @@
-/* Shared harness for the c2_*_tests executables (src/carma2/tests).
+/* Shared harness for the c2_*_tests executables (tests).
  *
  * Every suite is one executable holding a table of named tests:
  *

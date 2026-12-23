@@ -1362,8 +1362,8 @@ static void test_lollipopize_actor(void) {
 }
 
 #if defined(_M_IX86) && defined(C2_HAVE_ASM_WAVE4_F_ELEM)
-/* Differential bench for WS-P3-F Batch 1 common/S3 leaves (asm_wave4_f_elem.c).
- * NOT RUN in non-x86 / no-EXE builds; regenerate with sh src/carma2/tests/regen_asm_wave4_f.sh. */
+/* Differential bench for WS-P3-F Batch 1 game/S3 leaves (asm_wave4_f_elem.c).
+ * NOT RUN in non-x86 / no-EXE builds; regenerate with sh tests/regen_asm_wave4_f.sh. */
 void CALL_ASM_ResetOilSpills(void);
 int CALL_ASM_PointInSpill(br_vector3* pPoint, int pIndex);
 br_scalar CALL_ASM_DistanceFromPlane(br_vector3* pPos, br_scalar arg2, br_scalar pA, br_scalar pB, br_scalar pC, br_scalar pD);

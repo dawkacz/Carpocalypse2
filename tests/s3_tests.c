@@ -1,7 +1,7 @@
 /* S3 audio engine and DRS3 dispatch unit tests (c2_s3_tests).
  *
  * WS-P3-F Wave 4 Batch 2: the pure/near-pure leaves of s3/src/3d.c, audio.c, sample.c, resource.c and the
- * dispatch leaves of common/sound.c. Runs without game data, a window or an audio device: the SDL3 PDS3* backend
+ * dispatch leaves of game/sound.c. Runs without game data, a window or an audio device: the SDL3 PDS3* backend
  * tolerates channels that have no voice/stream, which is all these tests create.
  *
  * Each test states the invariant it pins. Where the ported C intentionally differs from the original asm
@@ -1269,7 +1269,7 @@ static void test_service(void) {
     ExpectInt("CDA stop returns success", S3StopCDAChannel(sample), 0);
 }
 
-/* common/sound.c leaves: outlet index table, the stubbed hardware query, and the gSound_enabled gating of the
+/* game/sound.c leaves: outlet index table, the stubbed hardware query, and the gSound_enabled gating of the
  * DRS3 -> S3 dispatchers (with S3 itself disabled/empty so no piping or audio is touched). */
 static void test_drs3_dispatch(void) {
     tS3_outlet* saved[7];

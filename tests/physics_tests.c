@@ -1541,7 +1541,7 @@ static void test_zero_gravity(void) {
  * physics objects with actors, joints, shapes and a parent/child chain),
  * snapshots it, runs the C, restores the snapshot into the same memory, runs the
  * original asm (asm_physics_leaves.c) and compares the whole world word by word.
- * Regenerate the asm: sh src/carma2/tests/regen_asm_physics_leaves.sh */
+ * Regenerate the asm: sh tests/regen_asm_physics_leaves.sh */
 #if defined(_M_IX86)
 int CALL_ASM_PhysicsObjectApplyTorque(tPhysics_object* pObject, const br_vector3* pTorque);
 float CALL_ASM_SignedTwiceAreaOf3DTriangle(const br_vector3* pV1, const br_vector3* pV2);

@@ -1005,7 +1005,7 @@ static void test_br_matrix34_and_vector_leaves(void) {
 /* ---- trig.c: C ports vs the original asm (asm_trig.c, x86 only) ----
  * Each naked trig function's C body runs next to its original asm on the same
  * inputs.  Table lookups must match bit for bit; matrices allow x87-vs-SSE
- * rounding (1e-6 relative).  Regenerate the asm: sh src/carma2/tests/regen_asm_trig.sh */
+ * rounding (1e-6 relative).  Regenerate the asm: sh tests/regen_asm_trig.sh */
 #if defined(_M_IX86)
 /* cdecl entries from asm_trig.c: ECX/EDX = first two args, then stack dwords.
  * They are `call ASM_x; ret`, so a float result is still in st(0). */
@@ -1195,7 +1195,7 @@ static void test_asm_dr_matrix_rotations(void) {
 
 #if defined(_M_IX86) && defined(C2_HAVE_ASM_WAVE4_F_MATH)
 /* Differential bench for WS-P3-F Batch 1 BRender math leaves (asm_wave4_f_math.c).
- * NOT RUN in non-x86 / no-EXE builds; regenerate with sh src/carma2/tests/regen_asm_wave4_f.sh. */
+ * NOT RUN in non-x86 / no-EXE builds; regenerate with sh tests/regen_asm_wave4_f.sh. */
 br_matrix34* CALL_ASM_BrEulerToMatrix34(int pUnused1, int pUnused2, br_matrix34* mat, const br_euler* euler);
 br_euler* CALL_ASM_BrMatrix34ToEuler(int pUnused1, int pUnused2, br_euler* euler, const br_matrix34* mat);
 br_quat* CALL_ASM_BrEulerToQuat(int pUnused1, int pUnused2, br_quat* q, const br_euler* euler);

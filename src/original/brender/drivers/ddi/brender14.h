@@ -1,5 +1,5 @@
 /*
- * BRender 1.4 basics used by the ported drivers (drivers/commonrend, drivers/glrend)
+ * BRender 1.4 basics used by the ported drivers (render/commonrend, render/glrend)
  * that our decompiled core does not define. Port build only.
  */
 #ifndef _BRENDER14_COMPAT_H_
@@ -194,7 +194,7 @@
 #define BR_COLOUR_565(r, g, b) ((br_uint_16)((((r) & 0x1f) << 11) | (((g) & 0x3f) << 5) | ((b) & 0x1f)))
 #define BrPixelmapFlush(pm) (((br_device_pixelmap*)(pm))->dispatch->_flush((br_device_pixelmap*)(pm)))
 
-/* implemented in drivers/glrend/compat/compat.c */
+/* implemented in render/glrend/compat/compat.c */
 void C2_HOOK_CDECL BrMatrix4Copy23(br_matrix4* A, const br_matrix23* B);
 void C2_HOOK_CDECL BrMatrix4Transpose(br_matrix4* A);
 void C2_HOOK_CDECL BrVector4Normalise(br_vector4* v1, const br_vector4* v2);

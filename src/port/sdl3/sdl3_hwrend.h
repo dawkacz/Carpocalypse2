@@ -15,11 +15,11 @@
  * module supplies that screen from BRender hardware drivers instead of the
  * memory-backed sdl3_plib software device:
  *
- *   C2_RENDERER=sdl3gpu (default)  drivers/sdl3gpurend  (SDL3 GPU / Vulkan)
- *   C2_RENDERER=gl                 drivers/glrend       (OpenGL 3.2 / GLES 3)
+ *   C2_RENDERER=sdl3gpu (default)  render/sdl3gpurend  (SDL3 GPU / Vulkan)
+ *   C2_RENDERER=gl                 render/glrend       (OpenGL 3.2 / GLES 3)
  *   C2_RENDERER=software           softrend + SDLREND  (legacy, broken)
  *
- * Both hardware drivers are built from the shared drivers/commonrend stack.
+ * Both hardware drivers are built from the shared render/commonrend stack.
  */
 
 typedef enum {

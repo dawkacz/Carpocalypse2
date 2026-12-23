@@ -4,10 +4,10 @@
  *
  * The portable tests check behaviour (identities, round trips, hand-computed values) on every target.
  * test_asm_brender_math (x86 only) runs each C body next to the original asm in asm_brender_math.c
- * (regenerate: sh src/carma2/tests/regen_asm_brender_math.sh). */
+ * (regenerate: sh tests/regen_asm_brender_math.sh). */
 
 /* Several of these names are also macros in br_inline_funcs.h: the parenthesised names reach the
- * functions in src/brender/core/math. Functions brender.h already declares are not repeated. */
+ * functions in src/original/brender/core/math. Functions brender.h already declares are not repeated. */
 extern br_quat* C2_HOOK_CDECL BrQuatSlerp(br_quat* q, const br_quat* l, const br_quat* r, br_scalar a, br_int_16 spins);
 extern void C2_HOOK_CDECL BrMatrix34RotateZ(br_matrix34* mat, br_angle rz);
 extern br_matrix34* C2_HOOK_CDECL BrBoundsToMatrix34(br_matrix34* mat, const br_bounds* bounds);

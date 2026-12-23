@@ -1052,7 +1052,7 @@ static void test_sdl_raster_depth_step(void) {
 
 /* Invariant: fw/std leaves (BrNamePatternMatch, BrAssociativeArray grow+remove, BrRemHead/Tail,
  * BrSwapBlock, BrResSize/ClassIdentifier, BrBlockFill/Copy, BrIs*) preserve values and pointers. */
-/* C2_SHADOWS projection (drivers/commonrend/shadowmath.h). Invariants: the box centre sits ahead of
+/* C2_SHADOWS projection (render/commonrend/shadowmath.h). Invariants: the box centre sits ahead of
  * the camera (view -z) in the middle of the map; moving toward the sun lowers the depth (casters are
  * nearer the sun than what they shade); the box spans [-1, 1] across the beam; points between the
  * sun-side end and the far end of the box land in [0, 1]; degenerate input is rejected. */
@@ -1274,7 +1274,7 @@ static void test_sdl3gpu_shadow_matrix(void) {
     ExpectTrue("overhead matrix finite", m[0] == m[0] && m[5] == m[5] && m[10] == m[10]);
 }
 
-/* C2_MIPMAPS mip builder (drivers/commonrend/mipgen.h). Invariant: colour-key
+/* C2_MIPMAPS mip builder (render/commonrend/mipgen.h). Invariant: colour-key
  * texels (rgb 0) never bleed into visible texels, mostly-key blocks stay exactly
  * key black (still discarded), and visible texels never round to rgb 0. */
 static void test_sdl3gpu_mipgen_colour_key(void) {

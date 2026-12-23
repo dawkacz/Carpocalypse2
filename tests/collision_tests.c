@@ -1043,7 +1043,7 @@ static void test_edge_contact_keeps_forward_face(void) {
  * a random but valid "world" (line, spheres, box, convex polyhedron,
  * triangle), snapshots it, runs the C, restores the snapshot into the same
  * memory, runs the original asm, and compares the whole world word by word
- * plus the return value.  Regenerate the asm: sh src/carma2/tests/regen_asm_collision.sh */
+ * plus the return value.  Regenerate the asm: sh tests/regen_asm_collision.sh */
 #if defined(_M_IX86)
 extern int gPling_materials;
 
@@ -1350,7 +1350,7 @@ static void test_asm_collision_leaves(void) {
  * vertices at load time.  Each case: a random point cloud / model (sometimes
  * flat, collinear or with duplicates, to reach the error paths), snapshot,
  * C, restore, original asm, compare everything.
- * Regenerate the asm: sh src/carma2/tests/regen_asm_hull.sh */
+ * Regenerate the asm: sh tests/regen_asm_hull.sh */
 #if defined(_M_IX86)
 int CALL_ASM_ConvexHull3D(tCollision_shape_polyhedron_data* pPolyhedron, int pUnused);
 int CALL_ASM_FUN_00422030(br_model* pModel, int pCount_vertices, int* pVertex_indices);
@@ -1495,7 +1495,7 @@ static void test_asm_hull(void) {
  * start from the same state and their writes are compared.
  * RayCastThruFaceList and RayCastInBox have no asm body (C-only, thunked): both
  * sides share the C, so they are not themselves covered here.
- * Regenerate the asm: sh src/carma2/tests/regen_asm_collision.sh */
+ * Regenerate the asm: sh tests/regen_asm_collision.sh */
 #if defined(_M_IX86)
 int CALL_ASM_FUN_00422fe0(tCollision_contact* pCollision_list, float* pContact_pos, float pT, float* pNormal, undefined4 pUnk5, int pCollision_count, tPhysics_object* pOwner, int pType, void* pCollision_data, float* pOptional_normal);
 int CALL_ASM_FUN_004226d0(const br_vector3* pRay_pos, const br_vector3* pRay_dir, br_vector3* pHit_normal, br_scalar* pDistance, br_vector3* pHit_position, tFace_ref* pFaces, int pFace_count);

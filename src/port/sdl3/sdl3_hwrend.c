@@ -7,11 +7,11 @@
  * memory screen whose primitives are emulated in software and which is known
  * to be broken. This module opens a real BRender hardware driver instead:
  *
- *   C2_RENDERER=sdl3gpu (default)  drivers/sdl3gpurend
- *   C2_RENDERER=gl                 drivers/glrend / GLES
+ *   C2_RENDERER=sdl3gpu (default)  render/sdl3gpurend
+ *   C2_RENDERER=gl                 render/glrend / GLES
  *   C2_RENDERER=software           softrend + SDLREND (legacy fallback)
  *
- * Both hardware drivers share drivers/commonrend and expose the same
+ * Both hardware drivers share render/commonrend and expose the same
  * presentation contract: a front screen device pixelmap, offscreen pixelmaps
  * with a CPU overlay, and a swap callback once a frame has been presented.
  */
@@ -25,26 +25,26 @@
 #include <brender/brender.h>
 #include "drivers/ddi/brender14.h"
 
-/* glrend entry point / callbacks (src/brender/drivers/glrend/include). */
+/* glrend entry point / callbacks (src/port/render/glrend/include). */
 #ifndef BR_EXPORT
 #define BR_EXPORT C2_HOOK_CDECL
 #endif
 #include "brglrend.h"
 #include "brgl_display.h"
 
-/* sdl3gpurend entry point / callbacks (src/brender/drivers/sdl3gpurend). */
+/* sdl3gpurend entry point / callbacks (src/port/render/sdl3gpurend). */
 #include "brsdl3gpurend.h"
 
 #include "core/fw/devlist.h"
 #include "core/fw/devsetup.h"
 
 extern SDL_Window* g_SDL_Window;
-extern int gRenderer_casts_sun_shadows; /* common/graphics.c */
-extern float gRenderer_draw_distance;   /* common/graphics.c */
-extern int gRenderer_eye_adapt;         /* common/graphics.c */
-extern float gRenderer_eye_cover;       /* common/graphics.c */
-extern int gRenderer_fire_lights; /* common/explosions.c */
-extern int gRenderer_car_lights;  /* common/explosions.c */
+extern int gRenderer_casts_sun_shadows; /* game/graphics.c */
+extern float gRenderer_draw_distance;   /* game/graphics.c */
+extern int gRenderer_eye_adapt;         /* game/graphics.c */
+extern float gRenderer_eye_cover;       /* game/graphics.c */
+extern int gRenderer_fire_lights; /* game/explosions.c */
+extern int gRenderer_car_lights;  /* game/explosions.c */
 
 /* Read by glrend: wireframe debug view and texture anisotropy (0 = off). */
 int g_wireframe_mode = 0;

@@ -91,7 +91,7 @@ typedef struct _VIDEO {
     SDL_GPUTexture* msaaColorTexture;
     SDL_GPUSampleCount sampleCount;
 
-    /* Shaders (per-format sources from drivers/commonrend/*.glsl, embedded via
+    /* Shaders (per-format sources from render/commonrend/*.glsl, embedded via
      * sdl3_shaders.c and selected by the device's shader format — SPIR-V /
      * MSL / DXIL) and pipelines. Pipelines render into transferTexture's
      * format, so they never need rebuilding on swapchain recreation. */

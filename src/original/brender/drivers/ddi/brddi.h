@@ -1,6 +1,6 @@
 /*
  * Compatibility umbrella for drivers ported from upstream BRender
- * (drivers/commonrend, drivers/glrend, drivers/sdl3gpurend).
+ * (render/commonrend, render/glrend, render/sdl3gpurend).
  *
  * Minimal shim: pulls in our public headers plus the small DDI pieces the
  * ported drivers need that our core does not provide under the same name.

@@ -2,7 +2,7 @@
  * the nearest-pedestrian search used by the debug/edit keys, key polling, the headup text buffer and the
  * C2_TESTDRIVE autopilot's steering helpers (testdrive.c), plus Android SDL3 touch-pad / menu-pointer
  * helpers, native landscape fullscreen launch policy, menu-vs-race aspect rects, and APK DATA manifest
- * parsing (platform/sdl3/sdl3_touch_layout.h, sdl3_android_display.h, sdl3_android_data_layout.h) and
+ * parsing (sdl3/sdl3_touch_layout.h, sdl3_android_display.h, sdl3_android_data_layout.h) and
  * PDEnterDebugger's debugger check (sdl3_debugger.h).
  * Runs without game data, a window, a renderer or an input device.
  *

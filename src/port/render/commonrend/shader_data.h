@@ -2,7 +2,7 @@
 #define SHADER_DATA_H_
 
 /*
- * std140 payloads for the shared GLSL uniform blocks (drivers/commonrend).
+ * std140 payloads for the shared GLSL uniform blocks (render/commonrend).
  *
  * These structs must be byte-identical between the glrend and sdl3gpurend
  * backends — the shaders are shared, so the CPU payload has to match their
@@ -45,7 +45,7 @@ typedef struct shader_data_light {
 } shader_data_light;
 BR_STATIC_ASSERT(sizeof(shader_data_light) % 16 == 0, "shader_data_light is not aligned");
 
-/* NOTE on field order: matches the shared GLSL block (drivers/commonrend).
+/* NOTE on field order: matches the shared GLSL block (render/commonrend).
  * Lights stay last. The shader only reads the first SHADER_MAX_LIGHTS of them,
  * which is what fits in SDL3 GPU's 4096-byte uniform window. */
 typedef struct shader_data_scene {
