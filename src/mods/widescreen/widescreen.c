@@ -21,6 +21,9 @@ static float (C2_HOOK_FASTCALL* gSet_wide_view)(int pOn);
 /* The aspect of the race camera between Widescreen_BeginView and Widescreen_EndView. */
 static br_scalar gOriginal_aspect;
 
+/* Whether we are between Widescreen_BeginView and Widescreen_EndView. */
+static int gIn_view;
+
 void C2_HOOK_FASTCALL Widescreen_ScreenOpened(float (C2_HOOK_FASTCALL* pSet_wide_view)(int pOn)) {
     gSet_wide_view = Mods_SwitchedOn("C2_WIDESCREEN") ? pSet_wide_view : NULL;
     dr_dprintf("Widescreen race view %s (C2_WIDESCREEN)", gSet_wide_view != NULL ? "on" : "off");
@@ -33,10 +36,12 @@ static float SetWideView(int pOn) {
 
 void C2_HOOK_FASTCALL Widescreen_BeginView(br_camera* pCamera) {
     gOriginal_aspect = pCamera->aspect;
+    gIn_view = 1;
     pCamera->aspect *= SetWideView(1);
 }
 
 void C2_HOOK_FASTCALL Widescreen_EndView(br_camera* pCamera) {
+    gIn_view = 0;
     SetWideView(0);
     pCamera->aspect = gOriginal_aspect;
 }
@@ -81,7 +86,9 @@ int C2_HOOK_FASTCALL TintedPolyCoversScreen(int pIndex) {
 /* Wraps the original (0x004d8290), which draws all tinted polys in the 4:3 area. A screen-wide tint (the underwater
  * colour, the pulse flash) would leave the sides of a wide view untinted. Those are drawn across the whole window, where
  * the 640-wide parallel camera then spans it, and every other tinted poly (map cursor, fire) in the 4:3 area as before.
- * Without a wide view, or with no screen-wide tint showing, this is the original's single pass. */
+ * Without a wide view, or with no screen-wide tint showing, this is the original's single pass.
+ * In network games of type 6 and foxy the original also calls this in the middle of the race view. What it draws there
+ * afterwards needs the wide view again. */
 void C2_HOOK_FASTCALL RenderTintedPolys(void) {
     br_uint_8 styles[CARPOCALYPSE2_ASIZE(gTintedPolys)];
     int wide[CARPOCALYPSE2_ASIZE(gTintedPolys)];
@@ -108,6 +115,7 @@ void C2_HOOK_FASTCALL RenderTintedPolys(void) {
     if (wide_count == 0 || SetWideView(1) <= 1.f) {
         SetWideView(0);
         RenderTintedPolys__original();
+        SetWideView(gIn_view);
         return;
     }
     /* Screen-wide pass: hide the others. */
@@ -132,4 +140,5 @@ void C2_HOOK_FASTCALL RenderTintedPolys(void) {
             gTintedPolys[i].actor->render_style = styles[i];
         }
     }
+    SetWideView(gIn_view);
 }
