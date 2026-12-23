@@ -109,9 +109,11 @@ int C2_HOOK_FASTCALL ChooseNetCar(tNet_game_details* pNet_game, tNet_game_option
     return 1;
 }
 
-// FUNCTION: CARMA2_HW 0x004681d0
-void C2_NAKED C2_HOOK_FASTCALL AddToJoinList(tNet_game_details* pGame) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/newgame/004681d0_AddToJoinList.c"
+#else
+// FUNCTION: CARMA2_C 0x004681d0
+void C2_HOOK_FASTCALL AddToJoinList(tNet_game_details* pGame) {
     int i;
     int slot_to_use;
     tU32 this_game_ID;
@@ -139,78 +141,8 @@ void C2_NAKED C2_HOOK_FASTCALL AddToJoinList(tNet_game_details* pGame) {
         gGames_to_join[slot_to_use].game = pGame;
         gGames_to_join[slot_to_use].time = PDGetTotalTime();
     }
-#else
-    __asm {
-            push ecx
-            push ebx
-            push ebp
-            push esi
-            push edi
-            mov dword ptr [esp + 0x10], ecx
-            or ebp, 0xffffffff
-            _emit 0xe8
-        _emit 0x4f
-        _emit 0x6c
-        _emit 0x03
-        _emit 0x00
-            mov ebx, eax
-            xor edi, edi
-            mov esi, offset gGames_to_join
-    L004681ea:
-            mov ecx, dword ptr [esi]
-            test ecx, ecx
-            je L004681f9
-            _emit 0xe8
-        _emit 0x3b
-        _emit 0x6c
-        _emit 0x03
-        _emit 0x00
-            cmp eax, ebx
-            je L00468207
-    L004681f9:
-            add esi, 8
-            inc edi
-            cmp esi, offset gINT_00688748
-            jl L004681ea
-            jmp L00468220
-    L00468207:
-            mov ecx, dword ptr [edi*8 + gGames_to_join]
-            call NetDisposeGameDetails
-            mov dword ptr [edi*8 + gGames_to_join], 0
-            mov ebp, edi
-    L00468220:
-            test ebp, ebp
-            jge L00468243
-            xor ecx, ecx
-            mov eax, offset gGames_to_join
-    L0046822b:
-            cmp dword ptr [eax], 0
-            je L0046823d
-            add eax, 8
-            inc ecx
-            cmp eax, offset gINT_00688748
-            jl L0046822b
-            jmp L0046823f
-    L0046823d:
-            mov ebp, ecx
-    L0046823f:
-            test ebp, ebp
-            jl L0046825a
-    L00468243:
-            mov eax, dword ptr [esp + 0x10]
-            mov dword ptr [ebp*8 + gGames_to_join], eax
-            call PDGetTotalTime
-            mov dword ptr [ebp*8 + gGames_to_join+0x4], eax
-    L0046825a:
-            pop edi
-            pop esi
-            pop ebp
-            pop ebx
-            pop ecx
-            ret
-    }
-#endif
 }
+#endif
 
 void C2_HOOK_FASTCALL SetUpOtherNetThings(tNet_game_details* pGame_details) {
 

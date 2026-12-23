@@ -152,9 +152,11 @@ static tInterface_spec gQuit_verify_spec = {
  * re-enters the race interface around it when called while racing, and
  * hides/restores the mouse cursor.  Returns non-zero when the player chose to
  * quit (choice 0); always quits without asking in austerity mode. */
-// FUNCTION: CARMA2_HW 0x00494450
-int C2_NAKED C2_HOOK_FASTCALL DoVerifyQuit(int pReplace_background) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/game/mainmenu/00494450_DoVerifyQuit.c"
+#else
+// FUNCTION: CARMA2_C 0x00494450
+int C2_HOOK_FASTCALL DoVerifyQuit(int pReplace_background) {
     int was_racing;
     int result;
 
@@ -199,85 +201,8 @@ int C2_NAKED C2_HOOK_FASTCALL DoVerifyQuit(int pReplace_background) {
         gProgram_state.racing = 1;
     }
     return result;
-#else
-    __asm {
-            mov eax, dword ptr [gAusterity_mode]
-            push esi
-            xor esi, esi
-            push edi
-            test eax, eax
-            mov edi, ecx
-            je L00494467
-            mov eax, 1
-            pop edi
-            pop esi
-            ret
-    L00494467:
-            mov eax, dword ptr [gProgram_state+0x28]
-            test eax, eax
-            je L0049448e
-            call FadePaletteDown
-            call ClearEntireScreen
-            call GoingToInterfaceFromRace
-            mov esi, 1
-            mov dword ptr [gProgram_state+0x28], 0
-    L0049448e:
-            mov edx, 3
-            mov ecx, 1
-            call IRandomBetween
-            dec eax
-            je L004944be
-            dec eax
-            je L004944b2
-            dec eax
-            jne L004944c8
-            mov dword ptr [gMatchData_00659274], 0x84
-            jmp L004944c8
-    L004944b2:
-            mov dword ptr [gMatchData_00659274], 0x83
-            jmp L004944c8
-    L004944be:
-            mov dword ptr [gMatchData_00659274], 0x82
-    L004944c8:
-            mov eax, dword ptr [gMouse_started]
-            test eax, eax
-            mov dword ptr [gMouse_was_started__mainmenu], eax
-            je L004944e5
-            mov ecx, 1
-            call RemoveTransientBitmaps
-            call EndMouseCursor
-    L004944e5:
-            call TurnOffPanelFlics
-            mov ecx, dword ptr [gEffects_outlet]
-            mov dword ptr [gReplace_background], edi
-            call DRS3StopOutletSound
-            mov ecx, esi
-            call LoadInterfaceStuff
-            xor edx, edx
-            mov ecx, offset gMatchData_00659270
-            push 0
-            call DoInterfaceScreen
-            mov edi, eax
-            mov eax, dword ptr [gMouse_was_started__mainmenu]
-            test eax, eax
-            je L00494527
-            mov ecx, esi
-            call LoadInterfaceStuff
-            call StartMouseCursor
-    L00494527:
-            test esi, esi
-            je L0049453a
-            call GoingBackToRaceFromInterface
-            mov dword ptr [gProgram_state+0x28], 1
-    L0049453a:
-            mov eax, edi
-            pop edi
-            pop esi
-            ret
-            nop
-    }
-#endif
 }
+#endif
 
 #ifdef CARPOCALYPSE2_MATCHING
 // FUNCTION: CARMA2_HW 0x00494540

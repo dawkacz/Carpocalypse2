@@ -198,226 +198,52 @@ br_boolean C2_HOOK_CDECL BrResIsChild(void* vparent, void* vchild) {
     return 0;
 }
 
-// FUNCTION: CARMA2_HW 0x005279f0
-br_uint_32 C2_NAKED C2_HOOK_CDECL BrResSize(void* vres) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/brender/core/fw/resource/005279f0_BrResSize.c"
+#else
+// FUNCTION: CARMA2_C 0x005279f0
+br_uint_32 C2_HOOK_CDECL BrResSize(void* vres) {
     resource_header* res;
 
     C2_HOOK_BUG_ON(sizeof(resource_header) != 0x18);
 
     res = UserToRes(vres);
     return RESOURCE_SIZE(res) - sizeof(resource_header);
-#else
-    __asm {
-            mov ecx, dword ptr [esp + 4]
-            mov dl, byte ptr [ecx - 1]
-            lea eax, [ecx - 1]
-            test dl, dl
-            jne L00527a0a
-    L005279fe:
-            mov ecx, eax
-            mov dl, byte ptr [ecx - 1]
-            lea eax, [ecx - 1]
-            test dl, dl
-            je L005279fe
-    L00527a0a:
-            xor eax, eax
-            xor edx, edx
-            mov ah, byte ptr [ecx - 0xa]
-            mov dl, byte ptr [ecx - 0xc]
-            mov al, byte ptr [ecx - 0xb]
-            shl eax, 8
-            or eax, edx
-            lea eax, [eax*4 - 0x18]
-            ret
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x00527ad0
-br_uint_32 C2_NAKED C2_HOOK_CDECL ResSizeTotal(void* vres, br_uint_32* ptotal) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/brender/core/fw/resource/00527ad0_ResSizeTotal.c"
+#else
+// FUNCTION: CARMA2_C 0x00527ad0
+br_uint_32 C2_HOOK_CDECL ResSizeTotal(void* vres, br_uint_32* ptotal) {
     /* Intentional fix over CARMA2_HW.EXE: the original x86 binary added the block
      * size to the pointer value `ptotal` in a register instead of `*ptotal`,
      * leaving the caller's total at 0. */
     *ptotal += BrResSize(vres);
     BrResChildEnum(vres, (br_resenum_cbfn*)ResSizeTotal, ptotal);
     return 0;
-#else
-    __asm {
-    L00527ad0:
-            push ebx
-            push esi
-            mov esi, dword ptr [esp + 0xc]
-            push edi
-            mov eax, esi
-            mov dl, byte ptr [esi - 1]
-            lea ecx, [esi - 1]
-            test dl, dl
-            jne L00527aef
-    L00527ae3:
-            mov eax, ecx
-            mov bl, byte ptr [eax - 1]
-            lea ecx, [eax - 1]
-            test bl, bl
-            je L00527ae3
-    L00527aef:
-            xor ecx, ecx
-            xor ebx, ebx
-            mov cl, byte ptr [eax - 0xb]
-            mov bl, byte ptr [eax - 0xc]
-            mov ch, byte ptr [eax - 0xa]
-            mov edi, dword ptr [esp + 0x14]
-            shl ecx, 8
-            or ecx, ebx
-            mov eax, esi
-            sub ecx, 6
-            shl ecx, 4
-            add edi, ecx
-            test dl, dl
-            jne L00527b1b
-    L00527b13:
-            mov cl, byte ptr [eax - 2]
-            dec eax
-            test cl, cl
-            je L00527b13
-    L00527b1b:
-            mov esi, dword ptr [eax - 0x10]
-            test esi, esi
-            je L00527b57
-    L00527b22:
-            xor edx, edx
-            mov dl, byte ptr [esi + 0xf]
-            mov eax, dword ptr [edx*4 + fw+0x18]
-            mov eax, dword ptr [eax + 0x10]
-            test eax, eax
-            jg L00527b3a
-            mov eax, 4
-    L00527b3a:
-            lea ecx, [eax + esi + 0x17]
-            dec eax
-            not eax
-            and ecx, eax
-            push edi
-            push ecx
-            call L00527ad0
-            add esp, 8
-            test eax, eax
-            jne L00527b57
-            mov esi, dword ptr [esi]
-            test esi, esi
-            jne L00527b22
-    L00527b57:
-            pop edi
-            pop esi
-            xor eax, eax
-            pop ebx
-            ret
-            nop
-            nop
-            nop
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x00527a30
-br_uint_32 C2_NAKED C2_HOOK_CDECL BrResSizeTotal(void* vres) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/brender/core/fw/resource/00527a30_BrResSizeTotal.c"
+#else
+// FUNCTION: CARMA2_C 0x00527a30
+br_uint_32 C2_HOOK_CDECL BrResSizeTotal(void* vres) {
     br_uint_32 total;
 
     total = 0;
     ResSizeTotal(vres, &total);
     return total;
-#else
-    __asm {
-            push ecx
-            push ebx
-            push esi
-            mov esi, dword ptr [esp + 0x10]
-            push edi
-            mov dword ptr [esp + 0xc], 0
-            mov eax, esi
-            mov dl, byte ptr [esi - 1]
-            lea ecx, [esi - 1]
-            test dl, dl
-            jne L00527a58
-    L00527a4c:
-            mov eax, ecx
-            mov bl, byte ptr [eax - 1]
-            lea ecx, [eax - 1]
-            test bl, bl
-            je L00527a4c
-    L00527a58:
-            xor ecx, ecx
-            xor ebx, ebx
-            mov cl, byte ptr [eax - 0xb]
-            mov bl, byte ptr [eax - 0xc]
-            mov ch, byte ptr [eax - 0xa]
-            mov eax, esi
-            shl ecx, 8
-            or ecx, ebx
-            sub ecx, 6
-            shl ecx, 4
-            test dl, dl
-            lea edi, [esp + ecx + 0xc]
-            jne L00527a82
-    L00527a7a:
-            mov cl, byte ptr [eax - 2]
-            dec eax
-            test cl, cl
-            je L00527a7a
-    L00527a82:
-            mov esi, dword ptr [eax - 0x10]
-            test esi, esi
-            je L00527abe
-    L00527a89:
-            xor edx, edx
-            mov dl, byte ptr [esi + 0xf]
-            mov eax, dword ptr [edx*4 + fw+0x18]
-            mov eax, dword ptr [eax + 0x10]
-            test eax, eax
-            jg L00527aa1
-            mov eax, 4
-    L00527aa1:
-            lea ecx, [eax + esi + 0x17]
-            dec eax
-            not eax
-            and ecx, eax
-            push edi
-            push ecx
-            call ResSizeTotal
-            add esp, 8
-            test eax, eax
-            jne L00527abe
-            mov esi, dword ptr [esi]
-            test esi, esi
-            jne L00527a89
-    L00527abe:
-            mov eax, dword ptr [esp + 0xc]
-            pop edi
-            pop esi
-            pop ebx
-            pop ecx
-            ret
-    }
-#endif
 }
+#endif
 
-// FUNCTION: CARMA2_HW 0x00527b60
-br_uint_32 C2_NAKED C2_HOOK_CDECL BrResChildEnum(void* vres, br_resenum_cbfn* callback, void* arg) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/brender/core/fw/resource/00527b60_BrResChildEnum.c"
+#else
+// FUNCTION: CARMA2_C 0x00527b60
+br_uint_32 C2_HOOK_CDECL BrResChildEnum(void* vres, br_resenum_cbfn* callback, void* arg) {
     resource_header* res;
     resource_header* rp;
     br_uint_32 r;
@@ -431,60 +257,8 @@ br_uint_32 C2_NAKED C2_HOOK_CDECL BrResChildEnum(void* vres, br_resenum_cbfn* ca
         }
     }
     return r;
-#else
-    __asm {
-            mov ecx, dword ptr [esp + 4]
-            push ebx
-            push esi
-            push edi
-            mov dl, byte ptr [ecx - 1]
-            lea eax, [ecx - 1]
-            test dl, dl
-            jne L00527b7d
-    L00527b71:
-            mov ecx, eax
-            mov dl, byte ptr [ecx - 1]
-            lea eax, [ecx - 1]
-            test dl, dl
-            je L00527b71
-    L00527b7d:
-            mov esi, dword ptr [ecx - 0x10]
-            test esi, esi
-            je L00527bbe
-            mov edi, dword ptr [esp + 0x18]
-            mov ebx, dword ptr [esp + 0x14]
-    L00527b8c:
-            xor eax, eax
-            mov al, byte ptr [esi + 0xf]
-            mov ecx, dword ptr [eax*4 + fw+0x18]
-            mov eax, dword ptr [ecx + 0x10]
-            test eax, eax
-            jg L00527ba4
-            mov eax, 4
-    L00527ba4:
-            lea edx, [eax + esi + 0x17]
-            dec eax
-            not eax
-            and edx, eax
-            push edi
-            push edx
-            call ebx
-            add esp, 8
-            test eax, eax
-            jne L00527bc0
-            mov esi, dword ptr [esi]
-            test esi, esi
-            jne L00527b8c
-    L00527bbe:
-            xor eax, eax
-    L00527bc0:
-            pop edi
-            pop esi
-            pop ebx
-            ret
-    }
-#endif
 }
+#endif
 
 // FUNCTION: CARMA2_HW 0x00527bd0
 br_uint_32 C2_HOOK_CDECL BrResCheck(void* vres, int no_tag) {
@@ -538,9 +312,11 @@ void C2_HOOK_CDECL BrResDump(void* vres, br_putline_cbfn* putline, void* arg) {
 #endif
 }
 
-// FUNCTION: CARMA2_HW 0x00527c60
-C2_NAKED char* C2_HOOK_CDECL BrResClassIdentifier(br_uint_8 res_class) {
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef C2_USE_ASM
+#include "asm/brender/core/fw/resource/00527c60_BrResClassIdentifier.c"
+#else
+// FUNCTION: CARMA2_C 0x00527c60
+char* C2_HOOK_CDECL BrResClassIdentifier(br_uint_8 res_class) {
     br_resource_class* rclass;
 
     rclass = fw.resource_class_index[res_class];
@@ -548,20 +324,5 @@ C2_NAKED char* C2_HOOK_CDECL BrResClassIdentifier(br_uint_8 res_class) {
         return "<NULL>";
     }
     return rclass->identifier;
-#else
-    __asm {
-            mov eax, dword ptr [esp + 4]
-            and eax, 0xff
-            mov eax, dword ptr [eax*4 + fw+0x18]
-            test eax, eax
-            je L00527c78
-            mov eax, dword ptr [eax + 4]
-            ret
-    L00527c78:
-            mov eax, offset gMatchString_006654a0
-            ret
-            nop
-            nop
-    }
-#endif
 }
+#endif
