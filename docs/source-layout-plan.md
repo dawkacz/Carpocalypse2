@@ -51,8 +51,8 @@ functions, and our mods. That is why the two were hard to tell apart.
 It also hides a fidelity gap. For those 1,493 functions reccmp scores the assembly, not the C that players
 run. In `game/`, `naked_status.py` finds a C-vs-assembly bench for 246 of 1,011 of them.
 
-**Our code is linked into the exact EXE.** `testdrive.c`, `collision_debug.c` and the car and fire lights
-all compile in the matching build.
+**Our code is linked into the exact EXE.** `collision_debug.c` and the car and fire lights compile in the
+matching build. `testdrive.c` did too, until it became the first mod in step 4.
 
 ## The idea
 
@@ -112,7 +112,12 @@ void C2_HOOK_FASTCALL MungeExplosions(void) {
 
 /* src/overrides.h: the complete list of what we changed */
 #define C2_FN_MungeExplosions C2_BY_MODS(MungeExplosions)
+void C2_HOOK_FASTCALL C2_BY_MODS(MungeExplosions)(void);
 ```
+
+This is a sketch; `PollCarControls` (test drive) works like this today. The second line in `overrides.h` lets the
+compiler check the original and the mod against the same declaration. `tests/overrides_tests.py` checks that the
+table, the markers and the mods agree.
 
 In the exact build `C2_FN(name)` is just `name`. In the enhanced build it renames the original, so every
 caller reaches the mod, including callers in the same file. Linker tricks (`--wrap`, weak symbols) miss
@@ -124,8 +129,9 @@ A function has one wrapper. When several mods need the same one (lights and eye 
 
 ## Directory layout
 
-This is the goal. After step 2, `original/`, `port/sdl3/` and `port/render/` exist, and `tests/` is still flat
-because its suites mix the layers. The other directories come with the steps that fill them.
+This is the goal. `original/`, `port/sdl3/`, `port/render/`, `mods/devtools/` and `tests/mods/` exist. The other
+suites are still directly in `tests/` because they mix the layers. The other directories come with the steps that
+fill them.
 
 ```
 src/
@@ -166,8 +172,10 @@ through `platform.h`, as the 1998 code did.
 | `enhanced` | classic + mods | default desktop release |
 | `android` | enhanced + android | APK |
 
-Each is a CMake preset. `enhanced` and `android` also get one master switch that turns every mod off at
-runtime: `C2_CLASSIC=1` on desktop, a setting on Android.
+`exact`, `classic` and `enhanced` are CMake presets; the option behind the last two is `CARPOCALYPSE2_MODS`. For now
+classic leaves out only what has moved to `mods/`. `enhanced` and `android` also get one master switch that turns
+every mod off at runtime: `C2_CLASSIC=1` on desktop, a setting on Android. It comes with the first mod that is on by
+default.
 
 ## Where today's changes go
 
@@ -184,7 +192,7 @@ These are the changes to original functions found so far.
 | No light from blood clouds | `Explode` 0x004ead00 | seam |
 | Smooth fonts: material | `CreatePolyMaterial` 0x00464cf0 | wrap |
 | Smooth fonts: glyph size | `CreatePolyFont` 0x004643f0 | seam |
-| Test drive | `PollCarControls` 0x00443e80 | wrap |
+| Test drive (done) | `PollCarControls` 0x00443e80 | wrap |
 | Collision debug: start of frame | `DoCollisions` 0x004ba6b0 | wrap |
 | Collision debug: drawing | `DoARenderPass` 0x004e5680 | seam |
 
@@ -210,7 +218,7 @@ Each step is its own pull request and must pass its check before the next starts
 | 1 | Try the assembly switch on one function (done: `GetOilFrictionFactors`). | its reccmp score is unchanged |
 | 2 | Move directories (done). Inside C files, only `#include` paths and paths in comments change. Update CMake, `reccmp-project.yml`, scripts, skills. | same scores, tests pass |
 | 3 | Extract the assembly with a script (done: `scripts/extract_asm.py`). | same scores, identical port object files |
-| 4 | Add `C2_FN`, `overrides.h` and the profiles. Move out devtools, the movie writer and the mods in the table above, with their tests. | same scores, classic has no mod symbols |
+| 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive), the movie writer and the mods in the table above, with their tests, one pull request each. | same scores, classic has no mod symbols |
 | 5 | Move Android code to `android/`, with its tests. | APK builds, sideload checklist passes |
 | 6 | Review the remaining mixed spots by hand: 287 in 88 files. | same scores; the lint below passes |
 | 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |

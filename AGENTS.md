@@ -6,7 +6,9 @@
 |---|---|
 | `src/original/` | the reimplemented 1998 game: `game/`, `s3/`, `brender/`, `win32/`, `include/`, `asm/` |
 | `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers) |
-| `tests/` | the ctest suites |
+| `src/mods/` | what we changed on purpose, one directory each with a `MOD.md` |
+| `src/overrides.h` | the list of original functions that a mod wraps or replaces |
+| `tests/` | the ctest suites; a mod's suite is in `tests/mods/` |
 
 A function whose C does not match the original yet has a second body, the original assembly, in
 `src/original/asm/<source without .c>/<address>_<name>.c`. The exact build compiles that one
@@ -14,7 +16,12 @@ A function whose C does not match the original yet has a second body, the origin
 in the usual two-body form and run `scripts/extract_asm.py` on the file. When the C matches,
 delete the assembly file and its `#ifdef C2_USE_ASM`, and mark the C `// FUNCTION: CARMA2_HW`.
 
-`src/original/` never includes from `src/port/`: it reaches the platform only through
+To change what an original function does, do not edit it. Mark its definition `C2_FN(<name>)`
+(`src/original/include/c2_fn.h`), add it to `src/overrides.h`, and define `<name>` in a mod, which can
+call `<name>__original`. Prefer calling the original over copying it. `src/mods/devtools/testdrive.c`
+is an example. The classic build (`cmake --preset classic`) leaves the mods out, so it has to keep working.
+
+`src/original/` never includes from `src/port/` or `src/mods/`: it reaches the platform only through
 `src/original/include/platform.h`. Some port code is still inside `src/original/`
 ([`docs/source-layout-plan.md`](docs/source-layout-plan.md) has the steps that move it out); do not add more.
 
@@ -50,7 +57,7 @@ fork. What must stay out of the C reimplementation tree is
 The goal is to keep the reimplemented C game core as close as possible to **binary equality** with the original binaries (`CARMA2_HW.EXE`, sha256 in `reccmp-project.yml`). Matching/reccmp scores are the measure of that goal.
 
 1. **Default is exact.** New or changed C in the game core should reproduce the original's behaviour and, where reccmp can score it, its code.
-2. **Every deviation is documented.** Any intentional difference from the original binary (replacing an original subsystem such as QuickTime movie export with a modern codec, fixing a bug in original game code, a port-written stand-in, a platform substitution) must be recorded in [`docs/deviations.md`](docs/deviations.md) with: the original address or symbol, what differs, why it is kept, and the test that pins the new behaviour.
+2. **Every deviation is documented.** Any intentional difference from the original binary (replacing an original subsystem such as QuickTime movie export with a modern codec, fixing a bug in original game code, a port-written stand-in, a platform substitution) must be recorded in [`docs/deviations.md`](docs/deviations.md) with: the original address or symbol, what differs, why it is kept, and the test that pins the new behaviour. A mod records the same in its `MOD.md`, linked from there.
 3. **Undocumented deviations are bugs.** When you find a non-exact match you did not cause or intend, add it to `docs/reccmp-gaps.md` (generated) and give its reason once it is known.
 
 ## Regression Testing Policy (Default Behavior)
@@ -78,6 +85,8 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `math_util_tests.c`: fast trig, matrix rotations, BRender math, and string/path/random helpers (`trig.c`, `utility.c`, BRender core math).
    - `brender_v1db_tests.c`: BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`).
    - `layout_tests.c`: cross-module struct layout and callback-signature (ABI) checks; a check that belongs to one subsystem goes in that subsystem's suite.
+   - `mods/devtools_tests.c`: the test-drive autopilot and how it wraps `PollCarControls` (`src/mods/devtools`).
+   - `overrides_tests.py`: `src/overrides.h` against the original functions it lists and the mods that define them.
    - `extract_asm_tests.py`: the original assembly in `src/original/asm` and the script that moves it there (`scripts/extract_asm.py`).
    - `loading_tests.c`: pack files and VFS streams, text-line readers, file encoding, save records, and gzip skipping (`packfile.c`, `loading.c`, `loading1.c`, `loadsave.c`, `loadtif_zlib.c`, `drfile.c`, `options.c`).
    Write tests with the shared `test_harness.h` (`C2_TEST`, `Expect*`, `C2_RUN_TESTS`). A new subsystem gets its own suite: one `c2_add_test_suite(<name>)` line in `tests/CMakeLists.txt`.

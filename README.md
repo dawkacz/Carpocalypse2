@@ -138,6 +138,19 @@ cmake .. -DCMAKE_BUILD_TYPE=Release
 make
 ```
 
+There are three builds of the game, each with a CMake preset (they need Ninja):
+
+| Preset | What it is |
+|---|---|
+| `enhanced` | the game with our changes, as in a build without a preset |
+| `classic` | the game without the changes in `src/mods`. Only the test-drive tool has moved there so far, so today it plays like `enhanced` ([plan](docs/source-layout-plan.md)) |
+| `exact` | the original game with Visual C++ 5, to compare with the original EXE |
+
+```sh
+cmake --preset classic
+cmake --build --preset classic
+```
+
 On macOS install glslang with `brew install glslang`; on Windows put
 `glslang.exe`/`glslangValidator.exe` from a
 [glslang release](https://github.com/KhronosGroup/glslang/releases) on `PATH`
