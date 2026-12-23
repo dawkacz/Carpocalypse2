@@ -15,7 +15,8 @@ Unintentional non-exact matches are not listed here. They belong in the generate
 Changes that have moved out of the original source are described by a `MOD.md` next to their code, with the same
 fields:
 
-- [Developer tools](../src/mods/devtools/MOD.md): the test-drive autopilot, around `PollCarControls` (0x00443e80).
+- [Developer tools](../src/mods/devtools/MOD.md): the test-drive autopilot, around `PollCarControls` (0x00443e80),
+  and the F12 collision overlay, in `DoARenderPass` (0x004e5680) and around `DoCollisions` (0x004ba6b0).
 
 ## Entries
 

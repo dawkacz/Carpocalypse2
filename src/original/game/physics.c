@@ -1,6 +1,5 @@
 #include "physics.h"
 
-#include "collision_debug.h"
 #include "pedestrn.h"
 
 #include "crush.h"
@@ -48,6 +47,7 @@ extern const br_scalar gFLOAT_005899a4;
 #else
 #define C2_MATCHING_INLINE
 #endif
+#include "c2_fn.h"
 #include "c2_stdlib.h"
 #include "c2_string.h"
 
@@ -8114,7 +8114,7 @@ tCollision_contact* C2_HOOK_FASTCALL InitContactScratch(tContact_scratch* pScrat
 #include "asm/game/physics/004ba6b0_DoCollisions.c"
 #else
 // FUNCTION: CARMA2_C 0x004ba6b0
-void C2_HOOK_FASTCALL DoCollisions(tPhysics_object** pObject_list, tWorld_callbacks* pWorld_callbacks) {
+void C2_HOOK_FASTCALL C2_FN(DoCollisions)(tPhysics_object** pObject_list, tWorld_callbacks* pWorld_callbacks) {
     char* pBuf1;
     char* pBuf2;
     char* tmp;
@@ -8183,7 +8183,6 @@ void C2_HOOK_FASTCALL DoCollisions(tPhysics_object** pObject_list, tWorld_callba
     tail->next = NULL;
     *pObject_list = head;
 
-    CollisionDebug_Begin();
     do {
         gPrepared_objects = 0;
         for (obj = *pObject_list; obj != NULL; obj = obj->next) {

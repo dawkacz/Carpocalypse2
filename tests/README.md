@@ -47,7 +47,7 @@ Each mod in `src/mods` has its own suite in `tests/mods`, built only when the mo
 
 | Suite | Covers |
 | --- | --- |
-| `mods/devtools` | the test-drive autopilot: steering helpers, and how it wraps `PollCarControls` (`src/mods/devtools/testdrive.c`) |
+| `mods/devtools` | the test-drive autopilot (`testdrive.c`): steering helpers, and how it wraps `PollCarControls`; the F12 collision overlay (`collision_debug.c`): what it draws, and how it wraps `DoCollisions` |
 
 `layout` is only for checks that span modules. A layout check that belongs to one subsystem (for example
 the `tCar_spec` pointer fields) goes in that subsystem's suite.

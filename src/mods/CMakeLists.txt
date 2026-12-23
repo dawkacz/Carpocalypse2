@@ -3,6 +3,8 @@
 # A mod attaches to the game through src/overrides.h: it defines a function of the game and can call the original one
 # as <name>__original. Only mods and their tests see these headers; src/original never includes them.
 add_library(c2_mods STATIC
+    devtools/collision_debug.c
+    devtools/collision_debug.h
     devtools/testdrive.c
     devtools/testdrive.h
 )

@@ -1,5 +1,5 @@
-/* Developer tools tests (src/mods/devtools): the C2_TESTDRIVE autopilot's steering helpers, and how it attaches to the
- * game by wrapping PollCarControls (src/overrides.h). Runs without game data, a window, a renderer or an input device.
+/* Developer tools tests (src/mods/devtools), and how the tools attach to the game (src/overrides.h): the C2_TESTDRIVE
+ * autopilot's steering helpers and its wrapper around PollCarControls, and the F12 collision overlay. Runs without game data, a window, a renderer or an input device.
  *
  * main sets C2_TESTDRIVE=launch for the whole run, because the autopilot reads it once. The autopilot only acts once
  * the race clock runs, so the tests choose with gCountdown and the frame clock whether it does. */
@@ -10,6 +10,8 @@
 #include "globvars.h"
 #include "globvrpb.h"
 #include "input.h"
+#include "physics.h"
+#include "devtools/collision_debug.h"
 #include "devtools/testdrive.h"
 
 #include "test_harness.h"
@@ -19,7 +21,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+extern br_actor* gDont_render_actor;
 extern int gCredit_multiplier;
+extern int gKey_poll_counter;
+extern int gNum_active_cars;
+extern tCar_spec* gActive_car_list[139];
 extern tU32 gLast_poll_keys;
 extern tU32 gLast_tick_count;
 extern tU32 C2_HOOK_FASTCALL PDGetTotalTime(void);
@@ -145,10 +151,92 @@ static void test_testdrive_replaces_player_controls(void) {
     gEntering_message = 0;
 }
 
+/* The key the collision overlay polls for F12 (COLLISION_DEBUG_F12_KEY). */
+#define TEST_F12_KEY 102
+
+/* Draws the overlay with F12 up or down and returns how many of its vertices are away from the origin, where the
+ * unused ones are. */
+static int DrawOverlay(int pF12_down) {
+    br_model* model;
+    int i;
+    int away;
+
+    gKey_poll_counter = 1;
+    gKey_array[TEST_F12_KEY] = pF12_down;
+    CollisionDebug_Draw();
+    gKey_array[TEST_F12_KEY] = 0;
+
+    model = BrModelFind("collision_debug");
+    ExpectTrue("overlay model allocated", model != NULL);
+    away = 0;
+    for (i = 0; model != NULL && i < model->nvertices; i++) {
+        if (model->vertices[i].p.v[0] != 0.f || model->vertices[i].p.v[1] != 0.f || model->vertices[i].p.v[2] != 0.f) {
+            away++;
+        }
+    }
+    return away;
+}
+
+/* Invariants of the F12 overlay. While it is off (the default) it draws nothing: it used to add each active car's
+ * collision box regardless, which showed as a black wire cage around any car whose body is smaller than its box.
+ * Holding F12 switches it once. A recorded contact is drawn until the game's next DoCollisions, which the overlay
+ * wraps and which still does its own work. */
+static void test_collision_overlay(void) {
+    static tPhysics_object obj;
+    static tCollision_contact contact;
+    static tWorld_callbacks callbacks;
+    tPhysics_object* list = &obj;
+    int edge = 4 * 3; /* vertices of an edge: two crossed ribbons of two triangles */
+    int boxes_and_wall = (12 + 4) * edge;
+
+    SetUpCar();
+    memset(&obj, 0, sizeof(obj));
+    obj.actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    BrMatrix34Identity(&obj.actor->t.t.mat);
+    BrMatrix34Identity(&obj.transform_matrix);
+    BrVector3Set(&obj.bb1.min, -1.f, 0.f, -2.f);
+    BrVector3Set(&obj.bb1.max, 1.f, 1.f, 2.f);
+    obj.disable_move_rotate = 1; /* at rest: DoCollisions has nothing to solve */
+    gProgram_state.current_car.collision_info = &obj;
+    gActive_car_list[0] = NULL;
+    gNum_active_cars = 1;
+    gDont_render_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    gDont_render_actor->t.type = BR_TRANSFORM_IDENTITY; /* a transform would go to the renderer; there is none */
+
+    DrawOverlay(0); /* a car slot without a car: only creates the overlay's actor */
+    ExpectTrue("overlay actor added", gDont_render_actor->children != NULL);
+    if (gDont_render_actor->children != NULL) {
+        gDont_render_actor->children->render_style = BR_RSTYLE_NONE; /* nor is there one to draw this */
+        gActive_car_list[0] = &gProgram_state.current_car;
+
+        ExpectInt("off: draws nothing", DrawOverlay(0), 0);
+        ExpectInt("F12: car box and test wall", DrawOverlay(1), boxes_and_wall);
+        ExpectInt("F12 held: still on", DrawOverlay(1), boxes_and_wall);
+
+        contact.object1 = &obj;
+        BrVector3Set(&contact.r1, 0.f, 1.f, 0.f);
+        BrVector3Set(&contact.normal, 0.f, 0.f, 1.f);
+        CollisionDebug_Note(&contact, 1.f);
+        ExpectInt("contact normal", DrawOverlay(0), boxes_and_wall + edge);
+
+        obj.prev = &obj; /* a stale link, which the original clears when it sorts the list */
+        DoCollisions(&list, &callbacks);
+        ExpectTrue("the original ran", list == &obj && obj.prev == NULL);
+        ExpectInt("next step: contact forgotten", DrawOverlay(0), boxes_and_wall);
+
+        ExpectInt("F12 again: off", DrawOverlay(1), 0);
+    }
+
+    gNum_active_cars = 0;
+    gActive_car_list[0] = NULL;
+    gProgram_state.current_car.collision_info = NULL;
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(testdrive_steering_helpers),
     C2_TEST(testdrive_idle_keeps_player_controls), /* before the one that starts the autopilot */
     C2_TEST(testdrive_replaces_player_controls),
+    C2_TEST(collision_overlay),
 };
 
 int main(int argc, char** argv) {

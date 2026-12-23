@@ -1,5 +1,6 @@
 #include "collision_debug.h"
 
+#include "c2_fn.h"
 #include "font.h"
 #include "globvars.h"
 #include "input.h"
@@ -251,6 +252,13 @@ void C2_HOOK_FASTCALL CollisionDebug_Begin(void) {
     if (gCollision_debug_on) {
         gCollision_debug_contacts = 0;
     }
+}
+
+/* Wraps the original (0x004ba6b0), which resolves the collisions of one physics
+ * step: the overlay shows the contacts of the last step only. */
+void C2_HOOK_FASTCALL DoCollisions(tPhysics_object** pObject_list, tWorld_callbacks* pWorld_callbacks) {
+    CollisionDebug_Begin();
+    DoCollisions__original(pObject_list, pWorld_callbacks);
 }
 
 void C2_HOOK_FASTCALL CollisionDebug_Note(tCollision_contact* pContact, float pImpulse) {

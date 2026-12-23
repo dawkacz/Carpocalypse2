@@ -7,7 +7,7 @@
 | `src/original/` | the reimplemented 1998 game: `game/`, `s3/`, `brender/`, `win32/`, `include/`, `asm/` |
 | `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers) |
 | `src/mods/` | what we changed on purpose, one directory each with a `MOD.md` |
-| `src/overrides.h` | the list of original functions that a mod wraps or replaces |
+| `src/overrides.h` | the list of original functions that a mod wraps, replaces or adds to |
 | `tests/` | the ctest suites; a mod's suite is in `tests/mods/` |
 
 A function whose C does not match the original yet has a second body, the original assembly, in
@@ -19,7 +19,8 @@ delete the assembly file and its `#ifdef C2_USE_ASM`, and mark the C `// FUNCTIO
 To change what an original function does, do not edit it. Mark its definition `C2_FN(<name>)`
 (`src/original/include/c2_fn.h`), add it to `src/overrides.h`, and define `<name>` in a mod, which can
 call `<name>__original`. Prefer calling the original over copying it. `src/mods/devtools/testdrive.c`
-is an example. The classic build (`cmake --preset classic`) leaves the mods out, so it has to keep working.
+is an example. When the change has to act in the middle of the function, put `C2_SEAM(<name>);` there and
+name the mod's function in `src/overrides.h`, as for the collision overlay. The classic build (`cmake --preset classic`) leaves the mods out, so it has to keep working.
 
 `src/original/` never includes from `src/port/` or `src/mods/`: it reaches the platform only through
 `src/original/include/platform.h`. Some port code is still inside `src/original/`
@@ -85,7 +86,7 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `math_util_tests.c`: fast trig, matrix rotations, BRender math, and string/path/random helpers (`trig.c`, `utility.c`, BRender core math).
    - `brender_v1db_tests.c`: BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`).
    - `layout_tests.c`: cross-module struct layout and callback-signature (ABI) checks; a check that belongs to one subsystem goes in that subsystem's suite.
-   - `mods/devtools_tests.c`: the test-drive autopilot and how it wraps `PollCarControls` (`src/mods/devtools`).
+   - `mods/devtools_tests.c`: the test-drive autopilot, the F12 collision overlay, and how both attach to the game (`src/mods/devtools`).
    - `overrides_tests.py`: `src/overrides.h` against the original functions it lists and the mods that define them.
    - `extract_asm_tests.py`: the original assembly in `src/original/asm` and the script that moves it there (`scripts/extract_asm.py`).
    - `loading_tests.c`: pack files and VFS streams, text-line readers, file encoding, save records, and gzip skipping (`packfile.c`, `loading.c`, `loading1.c`, `loadsave.c`, `loadtif_zlib.c`, `drfile.c`, `options.c`).

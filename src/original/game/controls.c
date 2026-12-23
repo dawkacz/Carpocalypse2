@@ -1391,8 +1391,8 @@ void C2_HOOK_FASTCALL F11Key(void) {
 // Key: 'f12'
 // FUNCTION: CARMA2_HW 0x00441900
 void C2_HOOK_FASTCALL F12Key(void) {
-    /* Physical F12 is polled in CollisionDebug_Draw. The keymap slot 0x19
-     * is not the F12 scancode, so this binding does not see that key. */
+    /* Not the collision overlay's key: this is keymap slot 0x19, which is not the
+     * F12 scancode. The overlay polls F12 itself (src/mods/devtools). */
 }
 
 // Key: '0'
