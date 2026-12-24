@@ -49,6 +49,9 @@ Some things are done in an unusual way:
 - **Named opponents need start points.** The engine puts an opponent that `RACES.TXT` names on the network
   start point of its number, not on the grid. In a track without such points all of them start in one spot at
   the origin, which here is the bottom of the lake.
+- **Opponents' ways are coarse.** The engine takes a car to its next path section within a third of the section's
+  length from the node, so `paths.py` makes the sections as long as the bends allow. Their speed limits are in
+  metres a second. Opponents turn off at random, so the narrow cross lanes and the plank bridge are left out.
 - **Few, big models.** Every column of the map is one model with all that is solid in it, so the whole village
   can be in view at once.
 
