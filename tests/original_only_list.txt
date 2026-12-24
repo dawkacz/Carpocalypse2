@@ -59,7 +59,6 @@ port game/flap.c SendDetachBit 1
 port game/graphics1.c DisposeSavedShadeTables 1
 port game/graphics1.c FUN_0044b980 1
 port game/graphics1.c InitShadow 1
-port game/graphics3.c InitMap 5
 port game/init.c AllocateCamera 1
 port game/loading.c LoadDrone 1
 port game/loading1.c - 1
