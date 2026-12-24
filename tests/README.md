@@ -53,7 +53,7 @@ Each mod in `src/mods` has its own suite in `tests/mods`, built only when the mo
 
 | Suite | Covers |
 | --- | --- |
-| `mods/devtools` | the test-drive autopilot (`testdrive.c`): steering helpers, and how it wraps `PollCarControls`; the F12 collision overlay (`collision_debug.c`): what it draws, and how it wraps `DoCollisions` |
+| `mods/devtools` | the test-drive autopilot (`testdrive.c`): steering helpers, and how it wraps `PollCarControls`; the F12 collision overlay (`collision_debug.c`): what it draws, and how it wraps `DoCollisions`; starting in a race with `C2_RACE` (`race_start.c`): the first menu it skips, and which file a race loads |
 | `mods/draw_distance` | the draw distance (`draw_distance.c`): what `C2_DRAW_DISTANCE` stands for, its switches, and what the GPU renderer is told |
 | `mods/eye_adaptation` | eye adaptation (`eye_adaptation.c`): how much roof is over the camera, its switches, how it attaches to `MungeExplosions` and what the GPU renderer is told (`attach.c`) |
 | `mods/lights` | the fire and car lights (`lights.c`): which fires and cars get one and where, how they attach to `MungeExplosions` and `Explode`, and the switches, `C2_CLASSIC` included (`mods.c`) |

@@ -169,7 +169,7 @@ src/
   mods/                changes we chose to make, one directory each
     widescreen/  draw_distance/  sun_shadows/  ambient_occlusion/
     lights/  eye_adaptation/  texture_filtering/  grading/  smooth_fonts/
-    devtools/            testdrive, collision_debug, test-track entry points
+    devtools/            testdrive, collision_debug, race_start
     attach.c             wrappers shared by several mods
   android/             touch controls, first-run data, display setup, packaging
   overrides.h          the one table that joins the layers
@@ -216,6 +216,8 @@ These are the changes to original functions found so far.
 | Test drive (done) | `PollCarControls` 0x00443e80 | wrap |
 | Collision debug: start of a physics step (done) | `DoCollisions` 0x004ba6b0 | wrap |
 | Collision debug: drawing (done) | `DoARenderPass` 0x004e5680 | seam |
+| Starting in a race: skip the first menu (done) | `DoProgram` 0x00503c50 | wrap `DoMainScreen` |
+| Starting in a race: which file (done) | `FillInRaceInfo` 0x0048d0e0 | wrap |
 
 **Bug fixes** (`CARPOCALYPSE2_FIX_BUGS`) split by effect. Crash and leak fixes go to `port/fixes/`, so
 classic has them. A fix the player could notice is a mod.
@@ -239,7 +241,7 @@ Each step is its own pull request and must pass its check before the next starts
 | 1 | Try the assembly switch on one function (done: `GetOilFrictionFactors`). | its reccmp score is unchanged |
 | 2 | Move directories (done). Inside C files, only `#include` paths and paths in comments change. Update CMake, `reccmp-project.yml`, scripts, skills. | same scores, tests pass |
 | 3 | Extract the assembly with a script (done: `scripts/extract_asm.py`). | same scores, identical port object files |
-| 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug), the movie writer (done) and the mods in the table above (done: lights, eye adaptation, widescreen, draw distance, sun shadows, smooth fonts), with their tests, one pull request each. | same scores, classic has no mod symbols |
+| 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug, starting in a race), the movie writer (done) and the mods in the table above (done: lights, eye adaptation, widescreen, draw distance, sun shadows, smooth fonts), with their tests, one pull request each. | same scores, classic has no mod symbols |
 | 5 | Move Android code to `android/`, with its tests. | APK builds, sideload checklist passes |
 | 6 | Review the remaining mixed spots by hand: 287 in 88 files. | same scores; the lint below passes |
 | 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |

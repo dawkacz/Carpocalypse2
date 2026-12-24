@@ -143,7 +143,7 @@ There are three builds of the game, each with a CMake preset (they need Ninja):
 | Preset | What it is |
 |---|---|
 | `enhanced` | the game with our changes, as in a build without a preset |
-| `classic` | the game without the changes in `src/mods`. Only two developer tools have moved there so far (the test drive and the F12 collision overlay), so today it plays like `enhanced` ([plan](docs/source-layout-plan.md)) |
+| `classic` | the game without the changes in `src/mods`: no widescreen, longer draw distance, sun shadows, fire and car lights, eye adaptation, smooth fonts or developer tools. Changes that have not moved there yet, such as ambient occlusion, are still in it ([plan](docs/source-layout-plan.md)) |
 | `exact` | the original game with Visual C++ 5, to compare with the original EXE |
 
 ```sh

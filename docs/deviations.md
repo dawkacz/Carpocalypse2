@@ -16,7 +16,8 @@ Changes that have moved out of the original source are described by a `MOD.md` n
 fields:
 
 - [Developer tools](../src/mods/devtools/MOD.md): the test-drive autopilot, around `PollCarControls` (0x00443e80),
-  and the F12 collision overlay, in `DoARenderPass` (0x004e5680) and around `DoCollisions` (0x004ba6b0).
+  the F12 collision overlay, in `DoARenderPass` (0x004e5680) and around `DoCollisions` (0x004ba6b0), and starting in a
+  race, around `DoMainScreen` (0x00494540) and `FillInRaceInfo` (0x0048d0e0).
 - [Fire and car lights](../src/mods/lights/MOD.md): around `MungeExplosions` (0x004eaaf0) and in `Explode`
   (0x004ead00).
 - [Eye adaptation](../src/mods/eye_adaptation/MOD.md): around `MungeExplosions` (0x004eaaf0).

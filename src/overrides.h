@@ -48,6 +48,13 @@
 #define C2_FN_PollCarControls C2_BY_MODS(PollCarControls)
 void C2_HOOK_FASTCALL C2_BY_MODS(PollCarControls)(tU32 pTime_difference);
 
+/* mainmenu.c, 0x00494540: the main menu, which C2_RACE skips when the game starts. loading.c,
+ * 0x0048d0e0: which file a race loads (mods/devtools/race_start.c). */
+#define C2_FN_DoMainScreen C2_BY_MODS(DoMainScreen)
+int C2_HOOK_FASTCALL C2_BY_MODS(DoMainScreen)(void);
+#define C2_FN_FillInRaceInfo C2_BY_MODS(FillInRaceInfo)
+void C2_HOOK_FASTCALL C2_BY_MODS(FillInRaceInfo)(tRace_info* pThe_race);
+
 /* physics.c, 0x004ba6b0: the collision overlay starts a new list of contacts (mods/devtools/collision_debug.c). */
 #define C2_FN_DoCollisions C2_BY_MODS(DoCollisions)
 void C2_HOOK_FASTCALL C2_BY_MODS(DoCollisions)(tPhysics_object** pObject_list, tWorld_callbacks* pWorld_callbacks);

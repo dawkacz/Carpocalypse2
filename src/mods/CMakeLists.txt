@@ -6,6 +6,8 @@ add_library(c2_mods STATIC
     attach.c
     devtools/collision_debug.c
     devtools/collision_debug.h
+    devtools/race_start.c
+    devtools/race_start.h
     devtools/testdrive.c
     devtools/testdrive.h
     draw_distance/draw_distance.c

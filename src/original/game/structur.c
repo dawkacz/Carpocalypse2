@@ -449,10 +449,6 @@ C2_MATCHING_INLINE void C2_HOOK_FASTCALL DoGame(void) {
     }
     InitialiseAIWorldForRace(&gCurrent_race);
     InitialiseCarsEtc(&gCurrent_race);
-    /* The main menu normally builds the car-icon actor. The race HUD translates it. */
-    if (getenv("C2_RACE") != NULL && getenv("C2_RACE")[0] != '\0') {
-        InitPolyFonts();
-    }
     InitSoundSources();
     InitLastDamageArrayEtc();
     FogificateMaterials(kRendererShadingType_Default);
@@ -1026,204 +1022,6 @@ void C2_HOOK_FASTCALL SendGameplayToHost(tNet_gameplay_mess pMess, int pParam_1,
 
 // InitialiseProgramState
 
-void C2_HOOK_FASTCALL carpocalypse2_TestRenderTrack(void) {
-    br_bounds bounds;
-    br_vector3 center;
-    br_vector3 eye;
-    br_vector3 up;
-    br_vector3 target;
-    br_vector3 forward;
-    br_vector3 right;
-    br_vector3 temp;
-    br_scalar half_width;
-    br_scalar half_height;
-    br_scalar half_depth;
-
-    const char* tn = getenv("CARMA2_TRACK");
-    if (!tn) tn = "NEWCITY2.TWT";
-    LoadTrack(tn, &gProgram_state.track_spec, &gCurrent_race);
-
-    BrActorToBounds(&bounds, gTrack_actor);
-
-    center.v[0] = (bounds.min.v[0] + bounds.max.v[0]) * 0.5f;
-    center.v[1] = (bounds.min.v[1] + bounds.max.v[1]) * 0.5f;
-    center.v[2] = (bounds.min.v[2] + bounds.max.v[2]) * 0.5f;
-
-    half_width = (bounds.max.v[0] - bounds.min.v[0]) * 0.5f;
-    half_height = (bounds.max.v[1] - bounds.min.v[1]) * 0.5f;
-    half_depth = (bounds.max.v[2] - bounds.min.v[2]) * 0.5f;
-
-    if (half_width <= 0.5f && half_depth <= 0.5f && half_height <= 0.5f) {
-        half_width = 2000.f;
-        half_height = 2000.f;
-        half_depth = 2000.f;
-        center.v[0] = 0.f;
-        center.v[1] = 0.f;
-        center.v[2] = 0.f;
-    }
-
-    eye.v[0] = center.v[0];
-    eye.v[1] = center.v[1] + half_height * 2.f + 200.f;
-    eye.v[2] = center.v[2] + (half_depth * 2.f + half_width * 2.f) * 0.5f + 500.f;
-
-    up.v[0] = 0.f;
-    up.v[1] = 1.f;
-    up.v[2] = 0.f;
-
-    target.v[0] = center.v[0];
-    target.v[1] = center.v[1] + half_height * 0.5f;
-    target.v[2] = center.v[2];
-
-    BrVector3Sub(&forward, &eye, &target);
-    BrVector3Normalise(&forward, &forward);
-    BrVector3Cross(&right, &up, &forward);
-    BrVector3Normalise(&right, &right);
-    BrVector3Cross(&temp, &forward, &right);
-
-    gCamera->t.t.mat.m[0][0] = right.v[0];
-    gCamera->t.t.mat.m[1][0] = right.v[1];
-    gCamera->t.t.mat.m[2][0] = right.v[2];
-    gCamera->t.t.mat.m[0][1] = temp.v[0];
-    gCamera->t.t.mat.m[1][1] = temp.v[1];
-    gCamera->t.t.mat.m[2][1] = temp.v[2];
-    gCamera->t.t.mat.m[0][2] = forward.v[0];
-    gCamera->t.t.mat.m[1][2] = forward.v[1];
-    gCamera->t.t.mat.m[2][2] = forward.v[2];
-    gCamera->t.t.translate.t.v[0] = eye.v[0];
-    gCamera->t.t.translate.t.v[1] = eye.v[1];
-    gCamera->t.t.translate.t.v[2] = eye.v[2];
-
-    BrZbsSceneRender(gUniverse_actor, gCamera, gBack_screen, gDepth_buffer);
-    PDScreenBufferSwap(0);
-
-    BrActorRemove(gTrack_actor);
-    ClearOutStorageSpace(&gTrack_storage_space);
-    BrResFree(gTrack_actor);
-}
-
-void C2_HOOK_FASTCALL carpocalypse2_RaceSkeleton(void) {
-    br_bounds bounds;
-    br_vector3 center;
-    br_vector3 eye;
-    br_vector3 up;
-    br_vector3 target;
-    br_vector3 forward;
-    br_vector3 right;
-    br_vector3 temp;
-    br_scalar half_width;
-    br_scalar half_height;
-    br_scalar half_depth;
-    extern int carpocalypse2_MenuQuitRequested(void);
-
-    const char* tn = getenv("CARMA2_TRACK");
-    if (!tn) tn = "NEWCITY2.TWT";
-    LoadTrack(tn, &gProgram_state.track_spec, &gCurrent_race);
-
-    BrActorToBounds(&bounds, gTrack_actor);
-
-    center.v[0] = (bounds.min.v[0] + bounds.max.v[0]) * 0.5f;
-    center.v[1] = (bounds.min.v[1] + bounds.max.v[1]) * 0.5f;
-    center.v[2] = (bounds.min.v[2] + bounds.max.v[2]) * 0.5f;
-
-    half_width = (bounds.max.v[0] - bounds.min.v[0]) * 0.5f;
-    half_height = (bounds.max.v[1] - bounds.min.v[1]) * 0.5f;
-    half_depth = (bounds.max.v[2] - bounds.min.v[2]) * 0.5f;
-
-    if (half_width <= 0.5f && half_depth <= 0.5f && half_height <= 0.5f) {
-        half_width = 2000.f;
-        half_height = 2000.f;
-        half_depth = 2000.f;
-        center.v[0] = 0.f;
-        center.v[1] = 0.f;
-        center.v[2] = 0.f;
-    }
-
-    eye.v[0] = center.v[0];
-    eye.v[1] = center.v[1] + half_height * 2.f + 200.f;
-    eye.v[2] = center.v[2] + (half_depth * 2.f + half_width * 2.f) * 0.5f + 500.f;
-
-    up.v[0] = 0.f;
-    up.v[1] = 1.f;
-    up.v[2] = 0.f;
-
-    target.v[0] = center.v[0];
-    target.v[1] = center.v[1] + half_height * 0.5f;
-    target.v[2] = center.v[2];
-
-    BrVector3Sub(&forward, &eye, &target);
-    BrVector3Normalise(&forward, &forward);
-    BrVector3Cross(&right, &up, &forward);
-    BrVector3Normalise(&right, &right);
-    BrVector3Cross(&temp, &forward, &right);
-
-    gCamera->t.t.mat.m[0][0] = right.v[0];
-    gCamera->t.t.mat.m[1][0] = right.v[1];
-    gCamera->t.t.mat.m[2][0] = right.v[2];
-    gCamera->t.t.mat.m[0][1] = temp.v[0];
-    gCamera->t.t.mat.m[1][1] = temp.v[1];
-    gCamera->t.t.mat.m[2][1] = temp.v[2];
-    gCamera->t.t.mat.m[0][2] = forward.v[0];
-    gCamera->t.t.mat.m[1][2] = forward.v[1];
-    gCamera->t.t.mat.m[2][2] = forward.v[2];
-    gCamera->t.t.translate.t.v[0] = eye.v[0];
-    gCamera->t.t.translate.t.v[1] = eye.v[1];
-    gCamera->t.t.translate.t.v[2] = eye.v[2];
-
-    {
-        br_actor* direct;
-        br_light* light;
-
-        direct = BrActorAllocate(BR_ACTOR_LIGHT, NULL);
-        light = direct->type_data;
-        light->type = BR_LIGHT_DIRECT;
-        light->colour = BR_COLOUR_RGB(255, 255, 255);
-        light->attenuation_c = 1.0f;
-        BrMatrix34RotateX(&direct->t.t.mat, BR_ANGLE_DEG(-60));
-        BrMatrix34PostRotateY(&direct->t.t.mat, BR_ANGLE_DEG(30));
-        BrActorAdd(gUniverse_actor, direct);
-        BrLightEnable(direct);
-    }
-
-    LoadFont(1);
-
-    gCar_to_view = &gProgram_state.current_car;
-    gProgram_state.which_view = eView_forward;
-    AboutToLoadFirstCar();
-    LoadCar(gOpponents[0].car_file_name,
-        eDriver_local_human,
-        &gProgram_state.current_car,
-        0,
-        gProgram_state.player_name,
-        &gOur_car_storage_space);
-    SetCarStorageTexturingLevel(&gOur_car_storage_space, GetCarTexturingLevel(), eCTL_full);
-
-    while (!carpocalypse2_MenuQuitRequested()) {
-        PollKeys();
-        if (PDAnyKeyDown() == 63) {
-            break;
-        }
-        StartRenderingHeadups();
-        gRender_screen->pixels = gBack_screen->pixels;
-        BrPixelmapFill(gBack_screen, gGraf_specs[gGraf_spec_index].black_value);
-        BrPixelmapFill(gDepth_buffer, 0xffffffff);
-        BrZbsSceneRender(gUniverse_actor, gCamera, gBack_screen, gDepth_buffer);
-        RenderTintedPolys();
-        DimAFewBits();
-        DoDamageScreen(GetTotalTime());
-        DoHeadups(GetTotalTime());
-        DoInstruments(GetTotalTime());
-        DoTestHeadup();
-        DoPSPowerupHeadups();
-        StopRenderingHeadups();
-
-        PDScreenBufferSwap(0);
-    }
-
-    BrActorRemove(gTrack_actor);
-    ClearOutStorageSpace(&gTrack_storage_space);
-    BrResFree(gTrack_actor);
-}
-
 #ifdef C2_USE_ASM
 #include "asm/game/structur/00503c50_DoProgram.c"
 #else
@@ -1268,12 +1066,6 @@ void C2_HOOK_FASTCALL DoProgram(void) {
 #else
     extern int DoMainScreen(void);
 
-    if (getenv("CARMA2_TEST_TRACK")) {
-        carpocalypse2_TestRenderTrack();
-        gProgram_state.prog_status = eProg_quit;
-        return;
-    }
-
     /* InitialiseProgramState (inlined by retail compiler) */
     gProgram_state.prog_status = eProg_idling;
     gProgram_state.last_slot = 0;
@@ -1291,11 +1083,6 @@ void C2_HOOK_FASTCALL DoProgram(void) {
     gProgram_state.cockpit_on = 1;
 #endif
     gProgram_state.frank_or_anniness = eFrankie;
-
-    /* C2_RACE skips the frontend and starts that track. */
-    if (getenv("C2_RACE") != NULL && getenv("C2_RACE")[0] != '\0') {
-        gProgram_state.prog_status = eProg_game_starting;
-    }
 
     do {
         switch (gProgram_state.prog_status) {
