@@ -1,7 +1,7 @@
 # Developer tools
 
-Tools for tuning and testing the game. The test drive is off unless its environment variables are set, the collision
-overlay until F12 is pressed.
+Tools for tuning and testing the game. The test drive and the way into a race are off unless their environment variables
+are set, the collision overlay until F12 is pressed.
 
 ## Test drive
 
@@ -25,3 +25,18 @@ overlay until F12 is pressed.
 - **Not connected:** nothing calls `CollisionDebug_Note` or `CollisionDebug_InjectWall`, and nothing ever has. So the
   text always says `contacts 0`, contact normals are not drawn, and cars drive through the test wall.
 - **Pinned by:** `test_collision_overlay` in `tests/mods/devtools_tests.c`.
+
+## Into a race without the menus
+
+- **Where:** wraps `DoMainScreen` (0x00494540, `src/original/game/mainmenu.c`) and `FillInRaceInfo` (0x0048d0e0,
+  `src/original/game/loading.c`). The code is in `race_start.c`.
+- **What differs:** with `C2_RACE=<race file>`, for example `C2_RACE=Newsumo.TXT`, the game starts with a race on that
+  track instead of the main menu. The menu comes after the race, and a race chosen there loads the same file. The letters
+  and car icons of the race screen, which the menu builds when it first opens, are built before the race. Without the
+  variable the wrappers change nothing.
+- **Why:** the scripts that drive the test track (see the test drive) and tests of the picture need a race without going
+  through the menus.
+- **Pinned by:** `race_instead_of_the_first_menu` and `race_file` in `tests/mods/devtools_tests.c`.
+- **Left out when this moved here:** `CARMA2_TEST_TRACK`, which was to load a track, show one picture of it and quit. It
+  never worked: it crashed while loading any track with pedestrians, because no race was chosen, and its camera could not
+  have seen the track. `C2_RACE` shows a track.

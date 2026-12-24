@@ -1,6 +1,7 @@
 #include "loading.h"
 
 #include "brucetrk.h"
+#include "c2_fn.h"
 #include "controls.h"
 #include "crush.h"
 #include "depth.h"
@@ -1059,22 +1060,12 @@ br_pixelmap* C2_HOOK_FASTCALL DRPixelmapLoad(char* pFile_name) {
 }
 
 // FUNCTION: CARMA2_HW 0x0048d0e0
-void C2_HOOK_FASTCALL FillInRaceInfo(tRace_info* pThe_race) {
+void C2_HOOK_FASTCALL C2_FN(FillInRaceInfo)(tRace_info* pThe_race) {
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tProgram_state, track_file_name, 0x1a1e);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tRace_info, race_spec, 0x98);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tRace_list_spec, file_name, 0x60);
 
     strcpy(gProgram_state.track_file_name, pThe_race->race_spec->file_name);
-    /* C2_RACE=Newsumo.TXT loads that pack instead of the menu's race. */
-    {
-        const char* jump_race;
-
-        jump_race = getenv("C2_RACE");
-        if (jump_race != NULL && jump_race[0] != '\0') {
-            strncpy(gProgram_state.track_file_name, jump_race, sizeof(gProgram_state.track_file_name) - 1);
-            gProgram_state.track_file_name[sizeof(gProgram_state.track_file_name) - 1] = '\0';
-        }
-    }
 }
 
 // FUNCTION: CARMA2_HW 0x0044f640

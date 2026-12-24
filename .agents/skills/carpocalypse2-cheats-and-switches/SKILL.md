@@ -75,8 +75,6 @@ Fixing only the table lets Options-mode number keys run, and leaves the player s
 
 | Variable | Effect |
 | --- | --- |
-| `CARMA2_TEST_TRACK` | Load one track, draw a frame, quit |
-| `CARMA2_TRACK` | Track for that harness; default `NEWCITY2.TWT` |
 | `C2_RENDERER` | `sdl3gpu` (default), `gl` / `opengl`, or `software` |
 | `C2_TEST_FPS` | Cap frame rate |
 | `C2_GL_SCALE` | OpenGL render scale |
@@ -106,7 +104,7 @@ Fixing only the table lets Options-mode number keys run, and leaves the player s
 | `C2_OBJLOG` | Log smash and crush objects |
 | `CARPOCALYPSE2_FOPEN_DEBUG` | Log file opens |
 | `CARPOCALYPSE2_NO_DIALOG` | Skip the fatal-error message box |
-| `C2_RACE` | Race file to load instead of the menu's choice, e.g. `Newsumo.TXT` |
+| `C2_RACE` | Start with a race on this track instead of the main menu, e.g. `Newsumo.TXT`; races chosen in the menu afterwards load it too. Not in the `classic` build |
 | `C2_TRACE` | Categories for `c2_trace.h` lines, only while they are compiled in (see `carpocalypse2-gameplay-diagnostics`) |
 | `C2_PHYS_TRACE=1` | `c2_physics_tests.exe` only: print every body every tick |
 

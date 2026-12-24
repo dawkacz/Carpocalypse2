@@ -1,5 +1,6 @@
 #include "mainmenu.h"
 
+#include "c2_fn.h"
 #include "frontend.h"
 #include "flicplay.h"
 #include "globvars.h"
@@ -223,7 +224,7 @@ int C2_HOOK_FASTCALL DoMainScreen(void) {
     }
 }
 #else
-int C2_HOOK_FASTCALL DoMainScreen(void) {
+int C2_HOOK_FASTCALL C2_FN(DoMainScreen)(void) {
     int result;
 
     result = FrontEndProcessMenus(kFrontend_menu_main);

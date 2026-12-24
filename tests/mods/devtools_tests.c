@@ -1,5 +1,6 @@
 /* Developer tools tests (src/mods/devtools), and how the tools attach to the game (src/overrides.h): the C2_TESTDRIVE
- * autopilot's steering helpers and its wrapper around PollCarControls, and the F12 collision overlay. Runs without game data, a window, a renderer or an input device.
+ * autopilot's steering helpers and its wrapper around PollCarControls, the F12 collision overlay, and starting in a race
+ * with C2_RACE. Runs without game data, a window, a renderer or an input device.
  *
  * main sets C2_TESTDRIVE=launch for the whole run, because the autopilot reads it once. The autopilot only acts once
  * the race clock runs, so the tests choose with gCountdown and the frame clock whether it does. */
@@ -9,11 +10,17 @@
 #include "controls.h"
 #include "globvars.h"
 #include "globvrpb.h"
+#include "grafdata.h"
 #include "input.h"
+#include "loading.h"
+#include "mainmenu.h"
 #include "physics.h"
+#include "polyfont.h"
 #include "devtools/collision_debug.h"
+#include "devtools/race_start.h"
 #include "devtools/testdrive.h"
 
+#include "test_font.h"
 #include "test_harness.h"
 
 #include <brender/brender.h>
@@ -232,11 +239,99 @@ static void test_collision_overlay(void) {
     gProgram_state.current_car.collision_info = NULL;
 }
 
+static void SetVariable(const char* pName, const char* pValue) {
+#ifdef _WIN32
+    _putenv_s(pName, pValue);
+#else
+    setenv(pName, pValue, 1);
+#endif
+}
+
+/* With C2_RACE the game starts with a race where the main menu would open. The letters and the car icons of the race
+ * screen, which the menu builds when it first opens, are there by then. After the race the menu comes. The game's own
+ * InitPolyFonts runs here, with fonts that have no letters. */
+static void test_race_instead_of_the_first_menu(void) {
+    static const char folder[] = "c2_devtools_test";
+    static const char* const fonts[] = { "TINYFONT", "BIGYELLOWTIMER", "MEDIUM_HEADUP", "BIG_ITALIC", "NETPOSFONT" };
+    static tGraf_data graf_data;
+    char path[128];
+    FILE* f;
+    size_t i;
+
+    SetVariable("C2_RACE", "");
+    ExpectInt("no race named: the menu", RaceStart_SkipsMenu(), 0);
+
+    EnterTestFolder(folder);
+    for (i = 0; i < CARPOCALYPSE2_ASIZE(fonts); i++) {
+        WriteTestFont(folder, fonts[i], BR_PMT_RGBA_4444, 16, 0, NULL);
+    }
+    sprintf(path, "%s/FontCol.TXT", folder); /* 27 fonts, a colour for each corner of their letters */
+    f = fopen(path, "wb");
+    if (!ExpectTrue("FontCol.TXT written", f != NULL)) {
+        return;
+    }
+    for (i = 0; i < 27 * 4; i++) {
+        fprintf(f, "1, 2, 3\n");
+    }
+    fclose(f);
+    graf_data.car_icon_height = 16;
+    gCurrent_graf_data = &graf_data;
+    gIcons_pix = BrPixelmapAllocate(BR_PMT_RGBA_4444, 16, 32, NULL, 0); /* two cars */
+    gCar_icons_model_actor = NULL;
+    gProgram_state.prog_status = eProg_idling;
+
+    SetVariable("C2_RACE", "TESTTRK.TXT");
+    ExpectInt("the game goes on", DoMainScreen(), 1);
+    ExpectInt("with a race", gProgram_state.prog_status, eProg_game_starting);
+    ExpectTrue("car icons", gCar_icons_model_actor != NULL && gCar_icons[1].model != NULL);
+    ExpectInt("letters", gPoly_fonts[kPolyfont_ingame_italic_red].available, 1);
+    ExpectInt("after the race: the menu", RaceStart_SkipsMenu(), 0);
+
+    SetVariable("C2_RACE", "");
+    remove(path);
+    for (i = 0; i < CARPOCALYPSE2_ASIZE(fonts); i++) {
+        RemoveTestFont(folder, fonts[i], 0);
+    }
+    LeaveTestFolder(folder);
+    BrPixelmapFree(gIcons_pix);
+    gIcons_pix = NULL;
+    gCurrent_graf_data = NULL;
+}
+
+/* A race loads the file that C2_RACE names, whatever was chosen in the menu, and its own without C2_RACE. A name that
+ * is too long is cut to what fits. */
+static void test_race_file(void) {
+    static tRace_list_spec chosen;
+    static tRace_info race;
+    char* file = gProgram_state.track_file_name;
+    char long_name[sizeof(gProgram_state.track_file_name) + 20];
+
+    strcpy(chosen.file_name, "Newcity1.TXT");
+    race.race_spec = &chosen;
+    memset(long_name, 'A', sizeof(long_name) - 1);
+    long_name[sizeof(long_name) - 1] = '\0';
+
+    SetVariable("C2_RACE", long_name);
+    memset(file, 'x', sizeof(gProgram_state.track_file_name));
+    FillInRaceInfo(&race);
+    ExpectTrue("long name ends in the field", memchr(file, '\0', sizeof(gProgram_state.track_file_name)) == file + sizeof(gProgram_state.track_file_name) - 1);
+    ExpectTrue("long name cut", strncmp(file, long_name, sizeof(gProgram_state.track_file_name) - 1) == 0);
+
+    SetVariable("C2_RACE", "TESTTRK.TXT");
+    FillInRaceInfo(&race);
+    ExpectTrue("the file named by C2_RACE", strcmp(file, "TESTTRK.TXT") == 0);
+    SetVariable("C2_RACE", "");
+    FillInRaceInfo(&race);
+    ExpectTrue("without it, the race's own", strcmp(file, "Newcity1.TXT") == 0);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(testdrive_steering_helpers),
     C2_TEST(testdrive_idle_keeps_player_controls), /* before the one that starts the autopilot */
     C2_TEST(testdrive_replaces_player_controls),
     C2_TEST(collision_overlay),
+    C2_TEST(race_instead_of_the_first_menu),
+    C2_TEST(race_file),
 };
 
 int main(int argc, char** argv) {
