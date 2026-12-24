@@ -4,6 +4,11 @@ import os
 import brfile
 import palette
 
+# LoadAllImagesInDirectory (world3.c) copies the names of a folder's images, without extension, into
+# tName_list.items[1000][16] and does not look at their length: a longer name runs into the next one.
+IMAGE_STEM_MAX = 15
+
+
 class DataTree:
     """Writes files below ``<root>/DATA``, creating directories as needed."""
 
@@ -14,7 +19,10 @@ class DataTree:
         return os.path.join(self.root, *rel.split("/"))
 
     def binary(self, rel, data):
-        """Write raw bytes to ``DATA/<rel>``."""
+        """Write raw bytes to ``DATA/<rel>``. ValueError for an image name the game has no room for."""
+        stem, ext = os.path.splitext(rel.rsplit("/", 1)[-1])
+        if ext.upper() in (".PIX", ".P16", ".P08", ".TIF") and len(stem) > IMAGE_STEM_MAX:
+            raise ValueError("%s: the game has room for %d letters in an image's name" % (rel, IMAGE_STEM_MAX))
         p = self.path(rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "wb") as f:
