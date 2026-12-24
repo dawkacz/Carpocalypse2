@@ -56,10 +56,6 @@ port game/errors.c dr_dprintf 1
 port game/flap.c - 2
 port game/flap.c DoFlapping 1
 port game/flap.c SendDetachBit 1
-port game/font.c - 1
-port game/font.c CreatePolyFont 1
-port game/font.c LoadFont 1
-port game/font.h - 2
 port game/graphics1.c DisposeSavedShadeTables 1
 port game/graphics1.c FUN_0044b980 1
 port game/graphics1.c InitShadow 1
@@ -900,9 +896,6 @@ helper game/font.c DrawDigitAt
 helper game/font.c InitPolyFontMaterials
 helper game/font.c IntLineWidth
 helper game/font.c KillThePixies
-helper game/font.c PolyPixGet
-helper game/font.c PolyPixGetGlyphMap
-helper game/font.c PolyPixPackFileSize
 helper game/frontend_loadgame.c LoadSlotN
 helper game/frontend_netsync.c MungePlayers
 helper game/frontend_netsync.c NetSync_Draw
