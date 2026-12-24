@@ -60,7 +60,7 @@
 # packaging/prepare-android-assets.sh) so the first launch can extract a
 # playable tree without adb push. Pass --assets-dir to reuse a prepared
 # tree, or --no-bundled-data for a libs-only APK (retail DATA must then be
-# pushed by hand as before). Extract glue is src/port/sdl3 only.
+# pushed by hand as before). src/android/first_run_data.c unpacks it.
 #
 # Produces (release key):
 #   <output-dir>/carpocalypse2-<version>-android-<arch>.apk
@@ -321,7 +321,8 @@ EOF
 
 cp "$REPO_ROOT/packaging/android/AndroidManifest.xml" "$STAGING/AndroidManifest.xml"
 
-# 2b. APK assets: synthesised DATA for first-run extract (sdl3_android_data.c).
+# 2b. APK assets: synthesised DATA for first-run extract
+# (src/android/first_run_data.c).
 # aapt -A packs the directory's contents as the APK assets/ root. Skip when
 # the caller asked for a libs-only APK (retail DATA via adb remains possible).
 ASSETS_FOR_AAPT=""

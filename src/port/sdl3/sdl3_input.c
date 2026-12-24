@@ -1,7 +1,7 @@
 #include "sdl3_input.h"
 
 #include "sdl3.h"
-#include "sdl3_touch.h"
+#include "touch.h"
 
 #include "displays.h"
 #include "globvars.h"
@@ -265,7 +265,7 @@ void C2_HOOK_FASTCALL PDSetKeyArray(int *pKeys, int pMark) {
             }
         }
     }
-    /* Virtual Android pads OR into the same key array the KEYMAP uses. */
+    /* The on-screen pads OR into the same key array the KEYMAP uses. */
     SDL3TouchApplyKeys(pKeys, pMark);
 }
 

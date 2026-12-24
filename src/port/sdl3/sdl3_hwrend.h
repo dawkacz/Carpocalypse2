@@ -2,6 +2,7 @@
 #define CARPOCALYPSE2_SDL3_HWREND_H
 
 #include "carpocalypse2_types.h"
+#include "display_settings.h"
 
 #include <SDL3/SDL.h>
 
@@ -21,12 +22,6 @@
  *
  * Both hardware drivers are built from the shared render/commonrend stack.
  */
-
-typedef enum {
-    C2_RENDERER_SOFTWARE = 0,
-    C2_RENDERER_GL,
-    C2_RENDERER_SDL3GPU,
-} carpocalypse2_renderer;
 
 /* Selected renderer (C2_RENDERER, cached after the first call). */
 carpocalypse2_renderer carpocalypse2_GetRenderer(void);

@@ -33,7 +33,7 @@ One suite per subsystem. Put a test in the suite of the source module it exercis
 | `world_fx` | world and actor helpers, oil spills, depth and sky, explosions, skid marks, lighting, graphics, frame timing (`world*.c`, `oil.c`, `depth.c`, `explosions.c`, `skidmark.c`, `lighting.c`, `graphics.c`, `mainloop.c`) |
 | `net` | wire-message layouts and sizes, guaranteed messages, scores, player bookkeeping (`network.c`, `netgame.c`, `win95net.c`) |
 | `replay` | action-replay pipe chunks, sessions, car-position replay, replay workers (`piping.c`, `replay*.c`) |
-| `controls` | joystick index cycling, actor-list callbacks, nearest-pedestrian search, key polling, headup text lists, Android touch-pad layout/hit-test (incl. widescreen UI mapping, reverse always-DEC + brake exclusivity, repair/reset KEYMAP codes) and menu-pointer helpers, APK DATA manifest line policy (`controls.c`, `input.c`, `joystick.c`, `platform/sdl3/sdl3_touch_layout.h`, `sdl3_android_data_layout.h`) |
+| `controls` | joystick index cycling, actor-list callbacks, nearest-pedestrian search, key polling, headup text lists, the check for an attached debugger (`controls.c`, `input.c`, `joystick.c`, `sdl3_debugger.h`) |
 | `hud` | headups and opponent status, cockpit hands, DR font widths, graf data, 2D pixelmap copies and fades, shadow clip planes, frame timers (`displays.c`, `font.c`, `grafdata.c`, `graphics.c` / `graphics2.c` 2D leaves, `timer.c`) |
 | `frontend` | front-end menu specs (`tFrontend_spec` tables in `interface-*.c`) and menu handler helpers (`frontend_*.c`) |
 | `s3` | S3 audio engine: 3D, channels, outlets, samples, sound sources, DRS3 dispatch (`s3/src/*.c`, `sound.c`) |
@@ -46,8 +46,16 @@ Code of the port has its suites in `tests/port`, built with every build that can
 
 | Suite | Covers |
 | --- | --- |
+| `port/display` | what the display settings in environment variables stand for (`display_settings.h`), which part of the window menus and races fill (`display_layout.c`), and a computer's answers to `host.h` |
 | `port/fonts` | the quads that the letters of the game's fonts are drawn on (`glyph_quads.c`), for a small font (`test_font.h`) that the game's own `CreatePolyFont` loads |
 | `port/movie` | Action Replay movie export: QuickTime Animation codec, `.MOV` container written through SDL3's `SDL_IOStream` (`sdlmovie.c`), the recorder (`recorder.c`), and the game's state machine and frame pacing around it (`video.c`, `movie.c`) |
+
+The Android app's code (`src/android`) has its suites in `tests/android`. They run on computers:
+
+| Suite | Covers |
+| --- | --- |
+| `android/touch` | the on-screen controls (`touch.c`): pad layout and hit-test (incl. widescreen UI mapping), which keys a pad presses, a finger as the mouse in menus |
+| `android/startup` | how the app starts (`host.c`, `first_run_data.c`, `apk_manifest.h`, `launch_window.h`), on a pretend phone: storage folders, first-run extract, the player's own data, broken APKs, the window and the wait for its surface. Not on Windows |
 
 Each mod in `src/mods` has its own suite in `tests/mods`, built only when the mods are (`CARPOCALYPSE2_MODS`):
 

@@ -15,6 +15,8 @@
  * case-insensitive match.
  */
 
+#include "host.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -84,21 +86,16 @@ const char* carpocalypse2_fix_path_case(const char* pPath) {
 #ifdef CARPOCALYPSE2_CASEFIX_WRAP
 extern FILE* __real_fopen(const char* pPath, const char* pMode);
 
-/*
- * On Android the writable app-files tree (scoped storage / FUSE) already uses
- * the retail upper-case spellings from the APK extract. Walking every path
- * component with opendir/readdir on a miss freezes the UI for tens–hundreds of
- * ms whenever the game probes an optional file that is not present — that
- * matches "sometimes freezes then recovers" on Android 15/16. Skip the walk
- * unless CARPOCALYPSE2_CASEFIX=1 forces it (BYO lower-case trees).
- */
+/* Whether a file that was not found is looked for in any mix of upper and lower case. Where the device does not want
+ * that (gHost.match_path_case), CARPOCALYPSE2_CASEFIX=1 turns it on for files opened by name. */
 static int case_fix_walk_enabled(void) {
-#if defined(__ANDROID__)
-    const char* e = getenv("CARPOCALYPSE2_CASEFIX");
+    const char* e;
+
+    if (gHost.match_path_case) {
+        return 1;
+    }
+    e = getenv("CARPOCALYPSE2_CASEFIX");
     return e != NULL && e[0] != '\0' && atoi(e) != 0;
-#else
-    return 1;
-#endif
 }
 
 FILE* __wrap_fopen(const char* pPath, const char* pMode) {

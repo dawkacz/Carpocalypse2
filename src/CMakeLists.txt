@@ -1,8 +1,9 @@
 # Joins the source layers: original/ is the 1998 game, port/ is what runs it on
-# today's machines, mods/ is what we changed on purpose. The rule is that
-# original/ never includes from the others: it reaches the platform through
-# original/include/platform.h, and mods and the port's own replacements attach
-# through overrides.h.
+# today's machines, mods/ is what we changed on purpose, android/ is what makes
+# it an Android app. The rule is that original/ never includes from the others:
+# it reaches the platform through original/include/platform.h, and mods and the
+# port's own replacements attach through overrides.h. port/ does not name
+# Android either: it asks through port/sdl3/host.h and touch.h.
 # See docs/source-layout-plan.md.
 
 # The exact build includes the original assembly from src/original/asm/<source without .c>/ in the C sources.
@@ -109,13 +110,13 @@ elseif(CARPOCALYPSE2_PLATFORM_SDL3)
     target_sources(c2_platform PRIVATE
         port/sdl3/sdl3.c
         port/sdl3/sdl3.h
+        port/sdl3/display_settings.h
         port/sdl3/gpu_options.h
+        port/sdl3/host.h
         port/sdl3/sdl3_hwrend.c
         port/sdl3/sdl3_hwrend.h
         port/sdl3/sdl3_input.c
         port/sdl3/sdl3_input.h
-        port/sdl3/sdl3_touch.c
-        port/sdl3/sdl3_touch.h
         port/sdl3/sdl3_audio.c
         port/sdl3/sdl3_net.c
         port/sdl3/sdl3_net.h
@@ -123,7 +124,15 @@ elseif(CARPOCALYPSE2_PLATFORM_SDL3)
         port/sdl3/sdl3_rend.c
         port/sdl3/sdl3_ssdx.c
         port/sdl3/sdl3_ssdx.h
+        port/sdl3/touch.h
     )
+    # "sdl3/host.h" and "render/glrend/include/brgl_display.h" are in port
+    target_include_directories(c2_platform PRIVATE port)
+    # One file answers port/sdl3/host.h: this one, or android/host.c.
+    if(NOT ANDROID)
+        target_sources(c2_platform PRIVATE port/sdl3/host_desktop.c)
+    endif()
+    add_subdirectory(android)
     target_link_libraries(c2_platform PRIVATE SDL3::SDL3)
     if(NOT CARPOCALYPSE2_MATCHING)
         # BRender hardware drivers for the retail 3dfx path. sdl3gpurend is the
@@ -145,13 +154,6 @@ elseif(CARPOCALYPSE2_PLATFORM_SDL3)
         # though Apple's linker cannot interpose fopen()/open().
         target_sources(c2_platform PRIVATE port/sdl3/sdl3_casefix.c)
     endif()
-    # APK first-run DATA extract (Android body; stub elsewhere). Lives in
-    # port/sdl3 glue only — not under matching/reimpl game C trees.
-    # See packaging/prepare-android-assets.sh and packaging/bundle-android.sh.
-    target_sources(c2_platform PRIVATE
-        port/sdl3/sdl3_android_data.c
-        port/sdl3/sdl3_android_data.h
-    )
 else()
     message(FATAL_ERROR "Unsupported platform")
 endif()
@@ -189,7 +191,7 @@ if(ANDROID)
     # not link (no main) and could not be loaded even if it did, so the game
     # is the library in this configuration.
     #
-    # scripts/packaging/bundle-android.sh renames the result to libmain.so --
+    # packaging/bundle-android.sh renames the result to libmain.so --
     # SDLActivity.getLibraries() loads {"SDL3", "main"} -- and assembles the
     # APK from packaging/android/AndroidManifest.xml plus SDL's Java sources.
     # The output directory matches where CMAKE_RUNTIME_OUTPUT_DIRECTORY puts

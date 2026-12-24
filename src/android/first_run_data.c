@@ -17,12 +17,11 @@
  * payload without needing the assets:// prefix (SDL 3.6+).
  */
 
-#include "sdl3_android_data.h"
-#include "sdl3_android_data_layout.h"
+#include "first_run_data.h"
+
+#include "apk_manifest.h"
 
 #include <SDL3/SDL.h>
-
-#if defined(SDL_PLATFORM_ANDROID)
 
 #include <dirent.h>
 #include <errno.h>
@@ -375,11 +374,3 @@ int carpocalypse2_EnsureAndroidBundledData(void) {
     }
     return 1;
 }
-
-#else /* !SDL_PLATFORM_ANDROID */
-
-int carpocalypse2_EnsureAndroidBundledData(void) {
-    return 1;
-}
-
-#endif /* SDL_PLATFORM_ANDROID */

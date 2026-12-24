@@ -7,8 +7,9 @@
 | `src/original/` | the reimplemented 1998 game: `game/`, `s3/`, `brender/`, `win32/`, `include/`, `asm/` |
 | `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers), `fonts/` (text on large and multisampled screens), `movie/` (replay movies without QuickTime) |
 | `src/mods/` | what we changed on purpose, one directory each with a `MOD.md` |
+| `src/android/` | what makes it an Android app: touch controls, first-run data, the window. The port asks for these through `src/port/sdl3/host.h` and `touch.h` |
 | `src/overrides.h` | the list of original functions that a mod or the port wraps, replaces or adds to |
-| `tests/` | the ctest suites; a mod's suite is in `tests/mods/`, one for port code in `tests/port/` |
+| `tests/` | the ctest suites; a mod's suite is in `tests/mods/`, one for port code in `tests/port/`, one for Android in `tests/android/` |
 
 A function whose C does not match the original yet has a second body, the original assembly, in
 `src/original/asm/<source without .c>/<address>_<name>.c`. The exact build compiles that one
@@ -27,7 +28,10 @@ When the original cannot work on today's machines, the replacement goes to `src/
 `C2_IN_PORT` in `src/overrides.h`. It is part of every build but the exact one. `src/port/movie/recorder.c` is
 an example.
 
-`src/original/` never includes from `src/port/` or `src/mods/`: it reaches the platform only through
+What differs between a computer and a phone goes into `tHost` or a `Host_*` function (`src/port/sdl3/host.h`), with an
+answer in both `src/port/sdl3/host_desktop.c` and `src/android/host.c`. Do not write `#if` for Android in `src/port/`.
+
+`src/original/` never includes from `src/port/`, `src/mods/` or `src/android/`: it reaches the platform only through
 `src/original/include/platform.h`. Some port code is still inside `src/original/`
 ([`docs/source-layout-plan.md`](docs/source-layout-plan.md) has the steps that move it out); do not add more.
 
@@ -46,9 +50,10 @@ fork. What must stay out of the C reimplementation tree is
 2. **Android-specific work belongs outside that directory**: `packaging/`
    (especially `packaging/android/`, `bundle-android.sh`,
    `prepare-android-assets.sh`), Android CI jobs/actions,
-   `AndroidManifest.xml`, optional `packaging/android/java/`, and platform
-   glue under `src/port/sdl3/` (input overlays, first-run
-   synthesised DATA extract in `sdl3_android_data.c`, data path wiring).
+   `AndroidManifest.xml`, optional `packaging/android/java/`, and
+   `src/android/` (`touch.c` for the on-screen controls, `first_run_data.c` for
+   the synthesised DATA extract, `host.c` for the data path, the window and the
+   settings that differ from a computer's).
    Prefer overlays and bundler scripts over editing `src/original/`.
 3. Store / Play Console / **retail**-in-APK legality stay out of the
    sideload path; synthesised `scripts/testdata` in APK assets is allowed.
@@ -86,12 +91,15 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `controls_tests.c`: controls, key polling, and joystick helpers (`controls.c`, `input.c`, `joystick.c`).
    - `hud_tests.c`: headups, cockpit hands, fonts, graf data, 2D pixelmap copies/fades, shadow clip planes, and frame timers (`displays.c`, `font.c`, `grafdata.c`, `graphics.c`/`graphics2.c` 2D leaves, `timer.c`).
    - `frontend_tests.c`: front-end menu specs, links between menus, and menu handler helpers (`interface-*.c`, `frontend_*.c`).
+   - `port/display_tests.c`: what the display settings in environment variables stand for, which part of the window menus and races fill, and a computer's answers to `host.h` (`src/port/sdl3`, `src/port/render/glrend/display_layout.c`).
    - `port/fonts_tests.c`: the quads that letters are drawn on, for a font that `CreatePolyFont` loads (`src/port/fonts`).
    - `port/movie_tests.c`: Action Replay movie export, i.e. the SDL3 QuickTime `.MOV` writer (Animation/raw codec, container, sample tables) the recorder on top of it (`src/port/movie`), and the game's state machine around both (`video.c`, `movie.c`).
    - `s3_tests.c`: S3 audio engine and sound dispatch (`s3/src/*.c`, `sound.c`).
    - `math_util_tests.c`: fast trig, matrix rotations, BRender math, and string/path/random helpers (`trig.c`, `utility.c`, BRender core math).
    - `brender_v1db_tests.c`: BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`).
    - `layout_tests.c`: cross-module struct layout and callback-signature (ABI) checks; a check that belongs to one subsystem goes in that subsystem's suite.
+   - `android/touch_tests.c`: the on-screen controls: layout, hit-test, the keys they press, a finger as the mouse (`src/android/touch.c`, `touch_layout.h`).
+   - `android/startup_tests.c`: how the app starts, with Android's own files running on a pretend phone: storage folders, first-run data, the window (`src/android/host.c`, `first_run_data.c`, `apk_manifest.h`, `launch_window.h`).
    - `mods/devtools_tests.c`: the test-drive autopilot, the F12 collision overlay, starting in a race with `C2_RACE`, and how they attach to the game (`src/mods/devtools`).
    - `mods/draw_distance_tests.c`: what `C2_DRAW_DISTANCE` stands for, its switches, and what the GPU renderer is told (`src/mods/draw_distance`).
    - `mods/eye_adaptation_tests.c`: the roof test over the camera, its switches, and what the GPU renderer is told (`src/mods/eye_adaptation`, `src/mods/attach.c`).
