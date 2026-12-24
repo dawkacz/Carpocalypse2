@@ -245,9 +245,21 @@ Each step is its own pull request and must pass its check before the next starts
 | 3 | Extract the assembly with a script (done: `scripts/extract_asm.py`). | same scores, identical port object files |
 | 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug, starting in a race), the movie writer (done) and the mods in the table above (done: lights, eye adaptation, widescreen, draw distance, sun shadows, smooth fonts), with their tests, one pull request each. | same scores, classic has no mod symbols |
 | 5 | Move Android code to `android/`, with its tests (done). A setting in the app that turns every mod off. | APK builds, sideload checklist passes |
-| 6 | Review the remaining mixed spots by hand: 287 in 88 files. | same scores; the lint below passes |
+| 6 | Check that nothing new gets in (done: `tests/original_only_tests.py`). Move out what is ours and still in the original's files, one pull request per group in the table below (done: the smash log). | same scores; the list gets shorter |
 | 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |
 | 8 | Turn on `exact-c` and the fidelity test. | see below |
+
+**What step 6 has left.** `tests/original_only_list.txt` has every spot, by function. In December 2026 there were 153 with
+port code, 90 bug fixes and 79 that depend on the platform:
+
+| Group | Examples | Where it goes |
+|---|---|---|
+| Features of ours | HUD text drawn again on top (`displays.c`), the font pack reader (`font.c`), placeholders for missing pictures (`graphics3.c`), file names in any letter case (`packfile.c`) | `src/port/`, through `C2_BY_PORT` or `C2_IN_PORT` |
+| What the hardware renderers need of BRender | begin and end of a scene (`render.c`), the default state of a model (`modrend.c`), their tokens (`br_types.h`) | `src/port/render/`, as far as a seam reaches |
+| Windows calls and their stand-ins | memory (`drmem.c`), registry (`loading1.c`), QuickTime (`movie.c`) | behind `platform.h` |
+| Checks of struct sizes that no build compiles | `C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET` in 24 functions | the exact build, where they hold, or gone |
+| Pointers of 64 bits | conversions in `tokenval.c`, alignment in `piping.c` | stays: the same game on another machine |
+| Bug fixes | mostly one line in the middle of a function | stays, unless a player could notice it: then a mod |
 
 **What step 3 moved.** 1,448 functions of `game/`, `s3/`, `brender/` and `win32/`, each to
 `src/original/asm/<source without .c>/<address>_<name>.c`. Two groups stay in their C files:
@@ -287,14 +299,17 @@ Step 7 comes late because it is separating our code from our code. It does not a
 
 ## Keeping it separated
 
-A lint script in CI fails the build when `src/original/`:
+Two tests in ctest, and so in CI, fail when `src/original/`:
 
 - includes a header from `port/`, `mods/` or `android/`;
-- mentions SDL, Android or `getenv`;
-- uses an `#if` outside a short allowed list;
-- defines a function with no original address, unless it is marked as a helper inlined by the original
-  (735 functions in `game/` and `s3/` have no address today and need sorting);
+- uses SDL, tests for Android or calls `getenv`;
+- has an `#if` for port code, a bug fix or a platform that is not in `tests/original_only_list.txt`;
+- defines a function with no original address that is not in that list (1,198 are: pieces that the original compiler
+  inlined, functions nobody has found in the original yet, and ours. They need sorting);
 - has a `C2_FN` or seam that is missing from `overrides.h`.
+
+The first four are `tests/original_only_tests.py`, the last is `tests/overrides_tests.py`. The list also fails the test
+when it names something that is gone, so it always says how much is left.
 
 Each mod directory has a `MOD.md` with today's `docs/deviations.md` fields: where, what differs, why, and
 the test that pins it. `docs/deviations.md` is then generated from those files.

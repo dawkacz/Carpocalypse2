@@ -1,6 +1,7 @@
 #include "smashing.h"
 
 #include "brucetrk.h"
+#include "c2_fn.h"
 #include "car.h"
 #include "crush.h"
 
@@ -1180,13 +1181,7 @@ void C2_HOOK_FASTCALL FlushSmashQueue(int pFlush_powerups) {
                             *identifier = '?';
                             break;
                         }
-#ifndef CARPOCALYPSE2_MATCHING
-                        if (getenv("C2_OBJLOG") != NULL) {
-                            dr_dprintf("SMASHLOG actor=%p model=%p material=%p car=%p from=%d to=%d count=%d collision=%d name=%.48s", actor,
-                                actor->model, smashable->funk_material, queued_smash->car, level, smashable->field_0x4c,
-                                smashable->count_smashable_levels, smashable->levels[smashable->field_0x4c].collision_type, identifier);
-                        }
-#endif
+                        C2_SEAM(SmashApplied);
                     }
                 }
             }
@@ -1638,29 +1633,6 @@ void C2_HOOK_FASTCALL ApplyInitialMovement(undefined4* pArg1, br_vector3* pArg2,
 }
 #endif
 
-#ifndef CARPOCALYPSE2_MATCHING
-static void LogGlassFragmentSource(br_actor* actor, int faces, int vertices, const tU16* indices) {
-    br_model* model;
-    int i, minimum = 65535, maximum = 0;
-    if (getenv("C2_OBJLOG") == NULL) return;
-    model = actor->model;
-    for (i = 0; i < vertices && i < 200; i++) {
-        if (indices[i] < minimum) minimum = indices[i];
-        if (indices[i] > maximum) maximum = indices[i];
-    }
-    dr_dprintf("GLASSFRAG actor=%p user=%p model=%p faces=%d vertices=%d indices=%p range=%d..%d",
-        actor, actor->user, model, faces, vertices, indices, minimum, maximum);
-    dr_dprintf("GLASSFRAG model_name=%.48s actor_name=%.48s",
-        model->identifier != NULL ? model->identifier : "<NULL>",
-        actor->identifier != NULL ? actor->identifier : "<NULL>");
-    dr_dprintf("GLASSFRAG model_nv=%u nf=%u flags=%04x source=%p prepared=%p stored=%p",
-        model->nvertices, model->nfaces, model->flags, model->vertices, model->prepared, model->stored);
-    for (i = 0; i < vertices && i < 200; i++) {
-        dr_dprintf("GLASSFRAG index[%d]=%u%s", i, indices[i], indices[i] >= model->nvertices ? " OUTSIDE_MODEL" : "");
-    }
-}
-#endif
-
 #ifdef C2_USE_ASM
 #include "asm/game/smashing/004ec370_CreateSmashedGlassFragments.c"
 #else
@@ -1682,9 +1654,7 @@ void C2_HOOK_FASTCALL CreateSmashedGlassFragments(tU32 pSeed, br_vector3* pDirec
         return;
     }
 
-#ifndef CARPOCALYPSE2_MATCHING
-    LogGlassFragmentSource(pSource_actor, pFace_count, pVertex_count, pSource_vertices);
-#endif
+    C2_SEAM(GlassFragments);
     saved_random_seed = rand();
     srand(pSeed);
 

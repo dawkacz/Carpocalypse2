@@ -101,7 +101,7 @@ Fixing only the table lets Options-mode number keys run, and leaves the player s
 | `C2_GL_NOLIGHT=1` | Disable dynamic lighting |
 | `C2_NO_FOG=1` | Disable fog |
 | `C2_GL_SKIPUNTEX=1` | Skip untextured draws |
-| `C2_OBJLOG` | Log smash and crush objects |
+| `C2_OBJLOG` | Log hits on windows and panels, their damage levels and the glass they make to `DIAGNOST.TXT` (`src/mods/devtools/object_log.h`); not in the `classic` build |
 | `CARPOCALYPSE2_FOPEN_DEBUG` | Log file opens |
 | `CARPOCALYPSE2_NO_DIALOG` | Skip the fatal-error message box |
 | `C2_RACE` | Start with a race on this track instead of the main menu, e.g. `Newsumo.TXT`; races chosen in the menu afterwards load it too. Not in the `classic` build |

@@ -1,0 +1,1469 @@
+# What is in src/original but not from the original game, or not known to be. Written by
+# tests/original_only_tests.py --update; that file says what the kinds mean.
+port brender/core/fw/brprintf.c BrSScanf 1
+port brender/core/fw/brprintf.c BrSprintfN 1
+port brender/core/fw/loader.c ImageLoad 1
+port brender/core/fw/resource.c UserToRes 1
+port brender/core/fw/tokenval.c BrTokenValueDump 1
+port brender/core/fw/tokenval.c BrTokenValueQuery 1
+port brender/core/fw/tokenval.c BrTokenValueSet 1
+port brender/core/fw/tokenval.c ValueQuery 1
+port brender/core/fw/tokenval.c ValueSet 1
+port brender/core/std/brmath.c BrFloatSqrt 1
+port brender/core/std/brstddiag.c BrStdioFailure 1
+port brender/core/std/brstdlib.c BrVSScanf 1
+port brender/core/v1db/modrend.c renderFaces 1
+port brender/core/v1db/prepmap.c - 1
+port brender/core/v1db/prepmatl.c - 1
+port brender/core/v1db/prepmatl.c BrMaterialUpdate 1
+port brender/core/v1db/render.c BrDbSceneRenderBegin 1
+port brender/core/v1db/render.c BrZbSceneRender 1
+port brender/core/v1db/render.c BrZbSceneRenderEnd 1
+port brender/core/v1db/render.c BrZbsSceneRender 1
+port brender/core/v1db/render.c BrZbsSceneRenderBegin 1
+port brender/core/v1db/render.c BrZbsSceneRenderEnd 1
+port brender/core/v1db/render.c BrZsSceneRender 1
+port brender/core/v1db/render.c BrZsSceneRenderEnd 1
+port brender/core/v1db/v1dbfile.c FopRead_PIXELMAP_REF 1
+port brender/drivers/ddi/tokenmap.h - 1
+port brender/drivers/softrend/gprim.c _M_br_geometry_primitives_soft_templateQuery 1
+port brender/drivers/softrend/gv1buckt.c _M_br_geometry_v1_buckets_soft_templateQuery 1
+port brender/drivers/softrend/gv1model.c _M_br_geometry_v1_model_soft_templateQuery 1
+port brender/drivers/softrend/lighting.c _M_br_geometry_lighting_soft_render 1
+port brender/drivers/softrend/lighting.c _M_br_geometry_lighting_soft_templateQuery 1
+port brender/drivers/softrend/rendfcty.c _M_br_renderer_facility_soft_rendererNew 1
+port brender/drivers/softrend/rndstate.c CheckPrimitiveState 1
+port brender/drivers/softrend/setup.c GeometryFunctionReset 1
+port brender/drivers/softrend/setup.c PrimBlockReset 1
+port brender/drivers/softrend/sstate.c _M_br_renderer_state_stored_soft_templateQuery 1
+port brender/drivers/softrend/state.c - 1
+port brender/drivers/softrend/state.c FindStateTemplate 8
+port brender/drivers/softrend/v1model.c V1Face_CullTwoSided 1
+port brender/include/brender/br_defs.h - 1
+port brender/include/brender/br_types.h - 3
+port game/aiworld.c InitPanGameAIWorld 1
+port game/car.c - 1
+port game/car.c InitialiseCar2 1
+port game/car.c SwitchCarModels 1
+port game/controls.c - 1
+port game/crush.c PredicateSpamPanel 1
+port game/crush1.c DisposeMasterCrushData 1
+port game/displays.c - 1
+port game/displays.c DoDamageScreen 1
+port game/drmem.c DRStdlibAllocate 1
+port game/drmem.c DRStdlibFree 1
+port game/drmem.c TouchMemoryPages 1
+port game/errors.c OpenDiagnostics 1
+port game/errors.c dr_dprintf 1
+port game/flap.c - 2
+port game/flap.c DoFlapping 1
+port game/flap.c SendDetachBit 1
+port game/font.c - 1
+port game/font.c CreatePolyFont 1
+port game/font.c LoadFont 1
+port game/font.h - 2
+port game/graphics1.c DisposeSavedShadeTables 1
+port game/graphics1.c FUN_0044b980 1
+port game/graphics1.c InitShadow 1
+port game/graphics1.c StopRenderingHeadups 1
+port game/graphics3.c InitMap 5
+port game/init.c AllocateCamera 1
+port game/loading.c LoadDrone 1
+port game/loading1.c - 1
+port game/loading1.c GetALineWithNoPossibleService 2
+port game/loading1.c GetRegisterSourceLocation 1
+port game/loading2.c FinishLoadingGeneral 1
+port game/mainloop.c FUN_00492840 1
+port game/mainmenu.c - 2
+port game/network.c - 1
+port game/network.c NetSendMessageStacks 1
+port game/oil.c ProcessOilSpills 1
+port game/opponent.c - 1
+port game/opponent.c GetCarSpec 1
+port game/opponent.c NearestSectionInStraight 1
+port game/opponent.c NewCalcGetNearPlayerRoute 1
+port game/opponent.c ProcessFollowPath 1
+port game/opponent.h - 1
+port game/packfile.c PFfclose 1
+port game/packfile.h - 1
+port game/pedestrn.c CBLoadPersonality 1
+port game/pedestrn.c MungeCharacterAnimation 2
+port game/pedestrn.c ScalePedForm 1
+port game/pedestrn.h - 1
+port game/physics.c - 3
+port game/physics.h - 1
+port game/piping.c - 1
+port game/piping.c ARAddDataToSession 1
+port game/piping.c ARAddVariedDataToSession 1
+port game/piping.c ARAdvanceChunkPtr 1
+port game/piping.c ARGetStartTime 1
+port game/piping.c LengthOfChunk 1
+port game/piping.h - 2
+port game/powerups.c FillInMine 1
+port game/powerups.c ReadPowerupSmashable 1
+port game/racemem.c AccumulateRuntimeVariable 1
+port game/racemem.c GetRuntimeVariable 1
+port game/racemem.c ToggleRuntimeVariable 1
+port game/raycast.c InitRayCasting 1
+port game/replay.c DisposeActionReplay 1
+port game/smashing.c MungeDelayedSideEffects 1
+port game/smashing.c MungeGlassFragments 1
+port game/spark.c - 1
+port game/structur.c - 1
+port game/structur.c DoProgram 2
+port game/temp.c - 1
+port game/temp.c FogificateMaterials 1
+port game/timer.c - 1
+port game/utility.c FRONTEND_Redraw 1
+port game/video.c InitMovie 1
+port game/world.c AddFunkotronics 1
+port game/world.c AddGroovidelics 1
+port game/world.c ObjectGrooveBastard 1
+port game/world.c PathGrooveBastard 1
+port game/world.c ReadConnotations 1
+port game/world3.c - 1
+port game/world3.c DodgyModelUpdate 1
+port include/c2_fn.h - 1
+port include/c2_hooks.h - 4
+port include/c2_sys_stat.h - 1
+port include/carpocalypse2_macros.h - 1
+port win32/win32.c PDEnterDebugger 1
+fix brender/core/fw/datafile.c - 2
+fix brender/core/fw/diag.c BrFailure 1
+fix brender/core/fw/image.c BrImageDereference 1
+fix brender/core/fw/lexer.c BrParseMatrixFixed 1
+fix brender/core/fw/lexer.c BrParseMatrixFloat 1
+fix brender/core/fw/lexer.c BrParseVectorFixed 1
+fix brender/core/fw/lexer.c BrParseVectorFloat 1
+fix brender/core/fw/loader.c ImageLoad 2
+fix brender/core/fw/objectc.c _M_br_object_container_find 1
+fix brender/core/fw/resource.c BrResDump 1
+fix brender/core/fw/resource.c UserToRes 1
+fix brender/core/pixelmap/pmfile.c WritePixelmap 1
+fix brender/core/std/brstdlib.c BrMemSet 1
+fix brender/core/v1db/otable.c BrZsPrimitiveBucketSelect 1
+fix brender/core/v1db/render.c actorRender 1
+fix brender/core/v1db/v1dbfile.c BrMaterialSaveMany 1
+fix brender/include/brender/br_types.h - 1
+fix game/depth.c InitDepthEffects 1
+fix game/drone.c InitDroneCollisionObject 1
+fix game/errors.c FatalError 2
+fix game/finteray.c - 1
+fix game/finteray.c ActorFindFace 1
+fix game/finteray.c DRModelPick2D__finteray 1
+fix game/finteray.c ModelPickBox 1
+fix game/font.c InitPolyFonts 2
+fix game/font.c PolyFontText 1
+fix game/font.c TransparentPolyFontText 1
+fix game/graphics.c ProcessShadow 1
+fix game/interface.c CreditsScreenInfunc 4
+fix game/interface.c FRONTEND_CreateMenuButton 1
+fix game/interface.c FuckWithWidths 1
+fix game/interface.c LoadMenuImages 1
+fix game/interface.c LoadMenuModels 1
+fix game/interface.c LoadMenuSettings 2
+fix game/loading.c DRfsetpos 1
+fix game/loading.c GetDamageProgram 1
+fix game/loading.c LoadCar 2
+fix game/loading.c LoadSpeedo 1
+fix game/loading.c LoadTacho 1
+fix game/loading.c ReadMechanics 1
+fix game/loading1.c GetALineWithNoPossibleService 1
+fix game/loading2.c LoadGeneralParameters 1
+fix game/mainmenu.c DoOptionsMenu 1
+fix game/opponent.c WeightedFindNearestNodeAndSection 1
+fix game/options.c StripControls 2
+fix game/packfile.c - 1
+fix game/packfile.c OpenPackFile 1
+fix game/packfile.c PFfopen 1
+fix game/packfile.c PFfread 1
+fix game/pedestrn.c ReadMove 1
+fix game/pedestrn.c SetRandomOmega 1
+fix game/pedestrn.c SpawnPedsOnFace 1
+fix game/physics.c PHILMungeObjects 1
+fix game/powerup.c RemoveFromCloakingList 1
+fix game/raycast.c - 1
+fix game/raycast.c DRModelPick2D_raycast 1
+fix game/replay.c PositionExternalCamera 1
+fix game/smashing.c DoDelayedNonCar 1
+fix game/sound.c BuggerModelName 1
+fix game/sound.c ReadSoundSpec 1
+fix game/sound.c UsePathFileToDetermineIfFullInstallation 1
+fix game/sound.c WriteOutSoundSpec 1
+fix game/spark.c RecordReplaySplash 1
+fix game/timer.c Timers_Init 1
+fix game/tintedpoly.c TurnTintedPolyOff 1
+fix game/utility.c PathCat 1
+fix game/world.c FindSpecialVolume 1
+fix game/world.c FunkThoseTronics 1
+fix game/world2.c DisposeSuffixedMaterials 1
+fix game/world3.c InitTreeSurgery 1
+fix s3/src/audio.c S3LoadSoundBankFile 3
+fix win32/win32_dinput.c KeyBegin 1
+fix win32/win32_dinput.c RegisterJoystickFFBForces 3
+fix win32/win32net.c MakeMessageToSend 1
+fix win32/winmain.c WinMain 2
+platform brender/core/host/cpuid.c - 1
+platform brender/core/host/himage.c - 1
+platform brender/core/host/himage.c HostImageLoad 1
+platform brender/core/host/himage.c HostImageLookupName 1
+platform brender/core/host/hostcfg.c - 1
+platform brender/core/host/hostcfg.c HostIniQuery 1
+platform brender/core/host/hostcfg.c HostIniSectionExists 1
+platform brender/core/host/hostcfg.c HostRegistryQuery 1
+platform brender/dll/dllmain.c - 3
+platform brender/drivers/d3d/backend.c DetectD3DDevices 1
+platform game/controls.c - 2
+platform game/controls.c FUN_0045c5d0 1
+platform game/controls.c FUN_0045c760 1
+platform game/controls.c ShowCurrentJoystickName 1
+platform game/crush.c - 1
+platform game/finteray.c - 2
+platform game/interface.c LoadGameUpdateFunc 2
+platform game/interface.c PrintAPO 2
+platform game/joystick.c - 1
+platform game/joystick.c PlayExclusiveFFBEffect 1
+platform game/loading1.c - 1
+platform game/loadtif.c - 1
+platform game/loadtif_zlib.c - 1
+platform game/movie.c FUN_0056a940 1
+platform game/movie.c FUN_0056abe0 1
+platform game/movie.c FUN_0056b240 1
+platform game/movie.c FUN_0056b260 1
+platform game/movie.c FUN_0056b360 1
+platform game/movie.c FUN_0056b380 1
+platform game/movie.c FUN_0056b460 1
+platform game/movie.c FUN_0056baa0 1
+platform game/movie.c FUN_0056bac0 1
+platform game/movie.c FUN_0056c600 1
+platform game/movie.c FUN_0056c620 1
+platform game/movie.c FUN_0056c800 1
+platform game/movie.c FUN_0056d800 1
+platform game/movie.c FUN_0056dac0 1
+platform game/movie.c FUN_00570ac0 1
+platform game/movie.c FUN_00575340 1
+platform game/movie.c FUN_00575360 1
+platform game/physics.c - 1
+platform game/physics.c FUN_00421fd0 2
+platform game/physics.c FUN_004222c0 1
+platform game/piping.c ARAddVariedDataToSession 1
+platform game/piping.c ARDoSingleVariedSession 1
+platform game/spark.c ReplaySparks 2
+platform game/structur.c - 1
+platform game/timers.h - 1
+platform game/world.c GetLastModificationTime 1
+platform game/world.c IsValidFile 1
+platform game/world3.c - 1
+platform include/c2_hooks.c - 1
+platform include/c2_hooks.c carpocalypse2_error 1
+platform include/c2_hooks.h - 2
+platform include/c2_io.h - 1
+platform include/c2_math.h - 1
+platform include/c2_stdio.h - 1
+platform include/c2_stdlib.h - 1
+platform include/c2_string.h - 2
+platform include/c2_sys/c2_stat.h - 1
+platform include/c2_sys_stat.h - 1
+platform include/carpocalypse2_types.h - 1
+platform s3/src/audio.c - 3
+platform s3/src/sample.c S3PlaySample 1
+platform win32/win32.c - 1
+platform win32/win32_dinput.c Win32DInputJoystickEnum 2
+helper brender/core/fw/assocarr.c Set_Associative_Array_Value
+helper brender/core/fw/datafile.c BlockWriteSetup
+helper brender/core/fw/datafile.c EnumFromString
+helper brender/core/fw/datafile.c EnumToString
+helper brender/core/fw/datafile.c scalarTypeConvert
+helper brender/core/fw/devlist.c AddRequestedDrivers
+helper brender/core/fw/epiprolog.c _PRO
+helper brender/core/fw/image.c imageLoadHost
+helper brender/core/fw/lexer.c lexerAdvanceDump
+helper brender/core/fw/resource.c InternalResourceDump
+helper brender/core/fw/resource.c ResToUser
+helper brender/core/fw/resource.c ResToUserWithClass
+helper brender/core/fw/resource.c UserToRes
+helper brender/core/fw/tokenval.c BrTokenValueDup
+helper brender/core/fw/tokenval.c ConvertFixedToFloat
+helper brender/core/fw/tokenval.c ConvertFloatToFixed
+helper brender/core/fw/tokenval.c ConvertLongCopy
+helper brender/core/fw/tokenval.c DumpMatrixFixed
+helper brender/core/fw/tokenval.c DumpMatrixFloat
+helper brender/core/fw/tokenval.c DumpMatrixInteger
+helper brender/core/fw/tokenval.c DumpObject
+helper brender/core/fw/tokenval.c parseTokenValue
+helper brender/core/fw/tokenval.c templateResolveNames
+helper brender/core/host/cpuid.c CPUInfo
+helper brender/core/host/farmem.c HostFarBlockFill
+helper brender/core/host/farmem.c HostFarBlockRead
+helper brender/core/host/farmem.c HostFarBlockWrite
+helper brender/core/host/farmem.c HostFarByteRead
+helper brender/core/host/farmem.c HostFarByteWrite
+helper brender/core/host/farmem.c HostFarDWordRead
+helper brender/core/host/farmem.c HostFarDWordWrite
+helper brender/core/host/farmem.c HostFarStringRead
+helper brender/core/host/farmem.c HostFarStringWrite
+helper brender/core/host/farmem.c HostFarWordRead
+helper brender/core/host/farmem.c HostFarWordWrite
+helper brender/core/host/prot.c HostExceptionGet
+helper brender/core/host/prot.c HostExceptionSet
+helper brender/core/host/prot.c HostInterruptCall
+helper brender/core/host/prot.c HostInterruptGet
+helper brender/core/host/prot.c HostInterruptSet
+helper brender/core/host/prot.c HostRegistersGet
+helper brender/core/host/prot.c HostSelectorCS
+helper brender/core/host/prot.c HostSelectorDS
+helper brender/core/host/prot.c HostSelectorES
+helper brender/core/host/prot.c HostSelectorSS
+helper brender/core/host/real.c HostRealAllocate
+helper brender/core/host/real.c HostRealFree
+helper brender/core/host/real.c HostRealInterruptCall
+helper brender/core/host/real.c HostRealInterruptGet
+helper brender/core/host/real.c HostRealInterruptSet
+helper brender/core/host/real.c HostSelectorReal
+helper brender/core/host/real.c RealSelectorBegin
+helper brender/core/host/realmem.c HostRealBlockFill
+helper brender/core/host/realmem.c HostRealBlockRead
+helper brender/core/host/realmem.c HostRealBlockWrite
+helper brender/core/host/realmem.c HostRealByteRead
+helper brender/core/host/realmem.c HostRealByteWrite
+helper brender/core/host/realmem.c HostRealDWordRead
+helper brender/core/host/realmem.c HostRealDWordWrite
+helper brender/core/host/realmem.c HostRealStringRead
+helper brender/core/host/realmem.c HostRealStringWrite
+helper brender/core/host/realmem.c HostRealWordRead
+helper brender/core/host/realmem.c HostRealWordWrite
+helper brender/core/math/fixed.c fixed_lut_interpolate
+helper brender/core/pixelmap/pmfile.c FopWrite_ADD_MAP
+helper brender/core/pixelmap/pmfile.c FopWrite_PIXELMAP
+helper brender/core/pixelmap/pmfile.c FopWrite_PIXELS
+helper brender/core/pixelmap/pmmem.c MemLinePlot
+helper brender/core/std/logwrite.c BrLogWrite
+helper brender/core/v1db/actsupt.c BrMatrix34ApplyBounds
+helper brender/core/v1db/custsupt.c calculate_outcode
+helper brender/core/v1db/dbsetup.c BrZbEnd
+helper brender/core/v1db/enables.c actorDisable
+helper brender/core/v1db/enables.c actorEnable
+helper brender/core/v1db/enables.c setupView
+helper brender/core/v1db/prepmesh.c BrPrepareEdges
+helper brender/core/v1db/prepmesh.c PrepareBoundingBox
+helper brender/core/v1db/prepmesh.c PrepareBoundingRadius
+helper brender/core/v1db/prepmesh.c PrepareFaceNormals
+helper brender/core/v1db/prepmesh.c PrepareGroups
+helper brender/core/v1db/prepmesh.c addEdge
+helper brender/core/v1db/render.c SetOrigin
+helper brender/core/v1db/render.c SetViewport
+helper brender/core/v1db/render.c prependActorTransform
+helper brender/core/v1db/render.c sceneRenderWorld
+helper brender/core/v1db/sys_conf.c Is_Valid_Sys_Config_Token
+helper brender/core/v1db/sys_conf.c LoadIniConfig
+helper brender/core/v1db/sys_conf.c LoadRegistryConfig
+helper brender/core/v1db/v1dbfile.c FopWrite_ACTOR
+helper brender/core/v1db/v1dbfile.c FopWrite_ACTOR_ADD_CHILD
+helper brender/core/v1db/v1dbfile.c FopWrite_ACTOR_BOUNDS
+helper brender/core/v1db/v1dbfile.c FopWrite_ACTOR_CAMERA
+helper brender/core/v1db/v1dbfile.c FopWrite_ACTOR_CLIP_PLANE
+helper brender/core/v1db/v1dbfile.c FopWrite_ACTOR_LIGHT
+helper brender/core/v1db/v1dbfile.c FopWrite_ACTOR_MATERIAL
+helper brender/core/v1db/v1dbfile.c FopWrite_ACTOR_MODEL
+helper brender/core/v1db/v1dbfile.c FopWrite_ACTOR_TRANSFORM
+helper brender/core/v1db/v1dbfile.c FopWrite_BOUNDS
+helper brender/core/v1db/v1dbfile.c FopWrite_CAMERA
+helper brender/core/v1db/v1dbfile.c FopWrite_FACES
+helper brender/core/v1db/v1dbfile.c FopWrite_FACE_MATERIAL
+helper brender/core/v1db/v1dbfile.c FopWrite_LIGHT
+helper brender/core/v1db/v1dbfile.c FopWrite_MATERIAL
+helper brender/core/v1db/v1dbfile.c FopWrite_MATERIAL_INDEX
+helper brender/core/v1db/v1dbfile.c FopWrite_MODEL
+helper brender/core/v1db/v1dbfile.c FopWrite_PIXELMAP_REF
+helper brender/core/v1db/v1dbfile.c FopWrite_PLANE
+helper brender/core/v1db/v1dbfile.c FopWrite_TRANSFORM
+helper brender/core/v1db/v1dbfile.c FopWrite_VERTEX_UV
+helper brender/core/v1db/v1dbfile.c FopWrite_VERTICES
+helper brender/dll/brcore1.c BrAbort
+helper brender/dll/brcore1.c BrAddHead
+helper brender/dll/brcore1.c BrAddTail
+helper brender/dll/brcore1.c BrDevAdd
+helper brender/dll/brcore1.c BrDevAddStatic
+helper brender/dll/brcore1.c BrDevBegin
+helper brender/dll/brcore1.c BrDevBeginVar
+helper brender/dll/brcore1.c BrDevCheckAdd
+helper brender/dll/brcore1.c BrDevContainedCount
+helper brender/dll/brcore1.c BrDevContainedFind
+helper brender/dll/brcore1.c BrDevContainedFindMany
+helper brender/dll/brcore1.c BrDevCount
+helper brender/dll/brcore1.c BrDevFind
+helper brender/dll/brcore1.c BrDevFindMany
+helper brender/dll/brcore1.c BrDevLastBeginQuery
+helper brender/dll/brcore1.c BrDevLastBeginSet
+helper brender/dll/brcore1.c BrDevRemove
+helper brender/dll/brcore1.c BrFailure
+helper brender/dll/brcore1.c BrFatal
+helper brender/dll/brcore1.c BrFileAdvance
+helper brender/dll/brcore1.c BrFileAttributes
+helper brender/dll/brcore1.c BrFileClose
+helper brender/dll/brcore1.c BrFileEof
+helper brender/dll/brcore1.c BrFileGetChar
+helper brender/dll/brcore1.c BrFileGetLine
+helper brender/dll/brcore1.c BrFileOpenRead
+helper brender/dll/brcore1.c BrFileOpenWrite
+helper brender/dll/brcore1.c BrFilePrintf
+helper brender/dll/brcore1.c BrFilePutChar
+helper brender/dll/brcore1.c BrFilePutLine
+helper brender/dll/brcore1.c BrFileRead
+helper brender/dll/brcore1.c BrFileWrite
+helper brender/dll/brcore1.c BrGetEnv
+helper brender/dll/brcore1.c BrImageAdd
+helper brender/dll/brcore1.c BrImageDereference
+helper brender/dll/brcore1.c BrImageLookupName
+helper brender/dll/brcore1.c BrImageLookupOrdinal
+helper brender/dll/brcore1.c BrImageReference
+helper brender/dll/brcore1.c BrImageRemove
+helper brender/dll/brcore1.c BrInsert
+helper brender/dll/brcore1.c BrIsAlpha
+helper brender/dll/brcore1.c BrIsDigit
+helper brender/dll/brcore1.c BrIsPrint
+helper brender/dll/brcore1.c BrIsSpace
+helper brender/dll/brcore1.c BrLastErrorGet
+helper brender/dll/brcore1.c BrLastErrorSet
+helper brender/dll/brcore1.c BrLexerAllocate
+helper brender/dll/brcore1.c BrLexerCommentSet
+helper brender/dll/brcore1.c BrLexerDumpSet
+helper brender/dll/brcore1.c BrLexerErrorSet
+helper brender/dll/brcore1.c BrLexerFree
+helper brender/dll/brcore1.c BrLexerPop
+helper brender/dll/brcore1.c BrLexerPosition
+helper brender/dll/brcore1.c BrLexerPushFile
+helper brender/dll/brcore1.c BrLexerPushString
+helper brender/dll/brcore1.c BrLexerTokenError
+helper brender/dll/brcore1.c BrLogPrintf
+helper brender/dll/brcore1.c BrMemAllocate
+helper brender/dll/brcore1.c BrMemCalloc
+helper brender/dll/brcore1.c BrMemCmp
+helper brender/dll/brcore1.c BrMemCpy
+helper brender/dll/brcore1.c BrMemFree
+helper brender/dll/brcore1.c BrMemInquire
+helper brender/dll/brcore1.c BrMemSet
+helper brender/dll/brcore1.c BrMemStrDup
+helper brender/dll/brcore1.c BrNamePatternMatch
+helper brender/dll/brcore1.c BrNewList
+helper brender/dll/brcore1.c BrObjectContainerFree
+helper brender/dll/brcore1.c BrObjectListAllocate
+helper brender/dll/brcore1.c BrParseFixed
+helper brender/dll/brcore1.c BrParseFloat
+helper brender/dll/brcore1.c BrParseInteger
+helper brender/dll/brcore1.c BrParseMatrixFixed
+helper brender/dll/brcore1.c BrParseMatrixFloat
+helper brender/dll/brcore1.c BrParseVectorFixed
+helper brender/dll/brcore1.c BrParseVectorFloat
+helper brender/dll/brcore1.c BrPrimitiveLibraryFind
+helper brender/dll/brcore1.c BrQsort
+helper brender/dll/brcore1.c BrRegistryAdd
+helper brender/dll/brcore1.c BrRegistryAddMany
+helper brender/dll/brcore1.c BrRegistryAddStatic
+helper brender/dll/brcore1.c BrRegistryClear
+helper brender/dll/brcore1.c BrRegistryCount
+helper brender/dll/brcore1.c BrRegistryEnum
+helper brender/dll/brcore1.c BrRegistryFind
+helper brender/dll/brcore1.c BrRegistryFindMany
+helper brender/dll/brcore1.c BrRegistryNew
+helper brender/dll/brcore1.c BrRegistryNewStatic
+helper brender/dll/brcore1.c BrRegistryRemove
+helper brender/dll/brcore1.c BrRegistryRemoveMany
+helper brender/dll/brcore1.c BrRegistryRemoveStatic
+helper brender/dll/brcore1.c BrRemHead
+helper brender/dll/brcore1.c BrRemTail
+helper brender/dll/brcore1.c BrRemove
+helper brender/dll/brcore1.c BrRendererFacilityFind
+helper brender/dll/brcore1.c BrResAdd
+helper brender/dll/brcore1.c BrResAllocate
+helper brender/dll/brcore1.c BrResCheck
+helper brender/dll/brcore1.c BrResChildEnum
+helper brender/dll/brcore1.c BrResClass
+helper brender/dll/brcore1.c BrResDump
+helper brender/dll/brcore1.c BrResFree
+helper brender/dll/brcore1.c BrResFreeNoCallback
+helper brender/dll/brcore1.c BrResIsChild
+helper brender/dll/brcore1.c BrResRemove
+helper brender/dll/brcore1.c BrResSize
+helper brender/dll/brcore1.c BrResSizeTotal
+helper brender/dll/brcore1.c BrResStrDup
+helper brender/dll/brcore1.c BrSScanf
+helper brender/dll/brcore1.c BrScratchAllocate
+helper brender/dll/brcore1.c BrScratchFlush
+helper brender/dll/brcore1.c BrScratchFree
+helper brender/dll/brcore1.c BrScratchInquire
+helper brender/dll/brcore1.c BrScratchString
+helper brender/dll/brcore1.c BrScratchStringSize
+helper brender/dll/brcore1.c BrSimpleAddHead
+helper brender/dll/brcore1.c BrSimpleInsert
+helper brender/dll/brcore1.c BrSimpleNewList
+helper brender/dll/brcore1.c BrSimpleRemHead
+helper brender/dll/brcore1.c BrSimpleRemove
+helper brender/dll/brcore1.c BrSprintf
+helper brender/dll/brcore1.c BrSprintfN
+helper brender/dll/brcore1.c BrStrCat
+helper brender/dll/brcore1.c BrStrCmp
+helper brender/dll/brcore1.c BrStrCpy
+helper brender/dll/brcore1.c BrStrICmp
+helper brender/dll/brcore1.c BrStrLen
+helper brender/dll/brcore1.c BrStrNCmp
+helper brender/dll/brcore1.c BrStrNCpy
+helper brender/dll/brcore1.c BrStrNICmp
+helper brender/dll/brcore1.c BrStrRChr
+helper brender/dll/brcore1.c BrStrToD
+helper brender/dll/brcore1.c BrStrToF
+helper brender/dll/brcore1.c BrStrToL
+helper brender/dll/brcore1.c BrStrToUL
+helper brender/dll/brcore1.c BrStringToTokenValue
+helper brender/dll/brcore1.c BrSwap16
+helper brender/dll/brcore1.c BrSwap32
+helper brender/dll/brcore1.c BrSwapBlock
+helper brender/dll/brcore1.c BrSwapFloat
+helper brender/dll/brcore1.c BrTVTemplateAllocate
+helper brender/dll/brcore1.c BrTVTemplateFree
+helper brender/dll/brcore1.c BrTokenCount
+helper brender/dll/brcore1.c BrTokenCreate
+helper brender/dll/brcore1.c BrTokenFind
+helper brender/dll/brcore1.c BrTokenFindMany
+helper brender/dll/brcore1.c BrTokenIdentifier
+helper brender/dll/brcore1.c BrTokenType
+helper brender/dll/brcore1.c BrTokenValueCompare
+helper brender/dll/brcore1.c BrTokenValueDump
+helper brender/dll/brcore1.c BrTokenValueQuery
+helper brender/dll/brcore1.c BrTokenValueQueryAll
+helper brender/dll/brcore1.c BrTokenValueQueryAllSize
+helper brender/dll/brcore1.c BrTokenValueQueryMany
+helper brender/dll/brcore1.c BrTokenValueQueryManySize
+helper brender/dll/brcore1.c BrTokenValueSet
+helper brender/dll/brcore1.c BrTokenValueSetMany
+helper brender/dll/brcore1.c BrVSScanf
+helper brender/dll/brcore1.c BrVSprintf
+helper brender/dll/brcore1.c BrVSprintfN
+helper brender/dll/brcore1.c BrWarning
+helper brender/dll/brcore1.c _BrAssert
+helper brender/dll/brcore1.c _BrExceptionBegin
+helper brender/dll/brcore1.c _BrExceptionEnd
+helper brender/dll/brcore1.c _BrExceptionResource
+helper brender/dll/brcore1.c _BrExceptionThrow
+helper brender/dll/brcore1.c _BrExceptionValueFetch
+helper brender/dll/brcore1.c _BrUAssert
+helper brender/dll/brcore1.c _DllMainCRTStartup
+helper brender/dll/brcore1.c _EPI
+helper brender/dll/brcore1.c _M_br_object_container_addFront
+helper brender/dll/brcore1.c _M_br_object_container_count
+helper brender/dll/brcore1.c _M_br_object_container_find
+helper brender/dll/brcore1.c _M_br_object_container_findMany
+helper brender/dll/brcore1.c _M_br_object_container_remove
+helper brender/dll/brcore1.c _M_br_object_container_removeFront
+helper brender/dll/brcore1.c _M_br_object_container_tokensMatch
+helper brender/dll/brcore1.c _M_br_object_container_tokensMatchBegin
+helper brender/dll/brcore1.c _M_br_object_container_tokensMatchEnd
+helper brender/dll/brcore1.c _M_br_object_query
+helper brender/dll/brcore1.c _M_br_object_queryAll
+helper brender/dll/brcore1.c _M_br_object_queryAllSize
+helper brender/dll/brcore1.c _M_br_object_queryBuffer
+helper brender/dll/brcore1.c _M_br_object_queryMany
+helper brender/dll/brcore1.c _M_br_object_queryManySize
+helper brender/dll/brcore1.c _PRO
+helper brender/dll/brhost1.c HostExceptionHook
+helper brender/dll/brhost1.c HostExceptionUnhook
+helper brender/dll/brhost1.c HostFarBlockFill
+helper brender/dll/brhost1.c HostFarBlockRead
+helper brender/dll/brhost1.c HostFarBlockWrite
+helper brender/dll/brhost1.c HostFarByteRead
+helper brender/dll/brhost1.c HostFarByteWrite
+helper brender/dll/brhost1.c HostFarDWordRead
+helper brender/dll/brhost1.c HostFarDWordWrite
+helper brender/dll/brhost1.c HostFarStringRead
+helper brender/dll/brhost1.c HostFarStringWrite
+helper brender/dll/brhost1.c HostFarWordRead
+helper brender/dll/brhost1.c HostFarWordWrite
+helper brender/dll/brhost1.c HostInfo
+helper brender/dll/brhost1.c HostInterruptCall
+helper brender/dll/brhost1.c HostInterruptHook
+helper brender/dll/brhost1.c HostInterruptUnhook
+helper brender/dll/brhost1.c HostLock
+helper brender/dll/brhost1.c HostRealAllocate
+helper brender/dll/brhost1.c HostRealBlockFill
+helper brender/dll/brhost1.c HostRealBlockRead
+helper brender/dll/brhost1.c HostRealBlockWrite
+helper brender/dll/brhost1.c HostRealByteRead
+helper brender/dll/brhost1.c HostRealByteWrite
+helper brender/dll/brhost1.c HostRealDWordRead
+helper brender/dll/brhost1.c HostRealDWordWrite
+helper brender/dll/brhost1.c HostRealFree
+helper brender/dll/brhost1.c HostRealInterruptCall
+helper brender/dll/brhost1.c HostRealInterruptGet
+helper brender/dll/brhost1.c HostRealInterruptSet
+helper brender/dll/brhost1.c HostRealStringRead
+helper brender/dll/brhost1.c HostRealStringWrite
+helper brender/dll/brhost1.c HostRealWordRead
+helper brender/dll/brhost1.c HostRealWordWrite
+helper brender/dll/brhost1.c HostRegistersGet
+helper brender/dll/brhost1.c HostSelectorAllocate
+helper brender/dll/brhost1.c HostSelectorAllocateAlias
+helper brender/dll/brhost1.c HostSelectorAllocateLinear
+helper brender/dll/brhost1.c HostSelectorAllocatePhysical
+helper brender/dll/brhost1.c HostSelectorBaseQuery
+helper brender/dll/brhost1.c HostSelectorBaseSet
+helper brender/dll/brhost1.c HostSelectorCS
+helper brender/dll/brhost1.c HostSelectorDS
+helper brender/dll/brhost1.c HostSelectorES
+helper brender/dll/brhost1.c HostSelectorFree
+helper brender/dll/brhost1.c HostSelectorLimitQuery
+helper brender/dll/brhost1.c HostSelectorLimitSet
+helper brender/dll/brhost1.c HostSelectorReal
+helper brender/dll/brhost1.c HostSelectorSS
+helper brender/dll/brhost1.c HostUnlock
+helper brender/dll/brhost1.c _DllMainCRTStartup
+helper brender/dll/brpmap1.c PixelmapCopyBitsClip
+helper brender/dll/brpmap1.c PixelmapLineClip
+helper brender/dll/brpmap1.c PixelmapPointClip
+helper brender/dll/brpmap1.c PixelmapRectangleClip
+helper brender/dll/brpmap1.c PixelmapRectangleClipTwo
+helper brender/dll/brpmap1.c _DllMainCRTStartup
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_copy
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_copyBits
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_copyDirty
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_copyFrom
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_copyFromDirty
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_copyTo
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_copyToDirty
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_directLock
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_directUnlock
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_doubleBuffer
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_doubleBufferDirty
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_fill
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_fillDirty
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_flush
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_line
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_rectangle
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_rectangle2
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_synchronise
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_text
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_gen_textBounds
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_allocateSub
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_copyBits
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_copyDirty
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_copyFrom
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_copyFromDirty
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_copyTo
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_copyToDirty
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_directLock
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_directUnlock
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_doubleBuffer
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_doubleBufferDirty
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_fill
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_fillDirty
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_flush
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_line
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_match
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_originSet
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_pixelAddressQuery
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_pixelAddressSet
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_pixelQuery
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_pixelSet
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_rectangleCopyFrom
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_rectangleCopyTo
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_rectangleFill
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_rectangleStretchCopyFrom
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_rectangleStretchCopyTo
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_resize
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_rowQuery
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_rowSet
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_rowSize
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_synchronise
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_mem_validSource
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_copyBits
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_copyDirty
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_copyFrom
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_copyFromDirty
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_copyTo
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_copyToDirty
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_doubleBuffer
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_doubleBufferDirty
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_fill
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_fillDirty
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_pixelAddressQuery
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_pixelAddressSet
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_pixelQuery
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_pixelSet
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_rectangleCopyFrom
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_rectangleCopyTo
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_rectangleFill
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_rectangleStretchCopyFrom
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_rectangleStretchCopyTo
+helper brender/dll/brpmap1.c _M_br_device_pixelmap_null_resize
+helper brender/dll/dllmain.c DllMain
+helper brender/dll/dllmain.c entry
+helper brender/drivers/d3d/devpixmp.c _M_br_device_pixelmap_d3d_fill
+helper brender/drivers/d3d/devpixmp.c _M_br_device_pixelmap_d3d_flush
+helper brender/drivers/d3d/devpixmp.c _M_br_device_pixelmap_d3d_rectangleCopy
+helper brender/drivers/d3d/devpixmp.c _M_br_device_pixelmap_d3d_rectangleCopyFrom
+helper brender/drivers/d3d/devpixmp.c _M_br_device_pixelmap_d3d_rectangleStretchCopyFrom
+helper brender/drivers/d3d/devpixmp.c _M_br_device_pixelmap_d3d_resize
+helper brender/drivers/d3d/devpixmp.c _M_br_device_pixelmap_d3d_synchronise
+helper brender/drivers/d3d/match.c BR_CMETHOD_DECL
+helper brender/drivers/d3d/match.c Clear3DfxStateCache
+helper brender/drivers/d3d/match.c FXCacheTexture
+helper brender/drivers/d3d/match.c FXTextureFreedCallback
+helper brender/drivers/d3d/match.c RecalculateFog
+helper brender/drivers/d3d/match.c Set3DfxState
+helper brender/drivers/d3d/match.c initConstantRanges
+helper brender/drivers/d3d/match.c updateRanges
+helper brender/drivers/d3d/outfcty.c _M_br_output_facility_d3d_listQuery
+helper brender/drivers/d3d/outfcty.c _M_br_output_facility_d3d_validSource
+helper brender/drivers/d3d/plib.c _M_br_primitive_d3d_library_flush
+helper brender/drivers/d3d/pstate.c _M_br_primitive_state_d3d_stateQueryPerformance
+helper brender/drivers/softrend/clip.c ClipFaceToPlane
+helper brender/drivers/softrend/faceops.c triangleSubdivideCheck
+helper brender/drivers/softrend/heap.c heapCheck
+helper brender/drivers/softrend/heap.c heapPrimitiveAdd
+helper brender/drivers/softrend/heap.c heapVertexAdd
+helper brender/drivers/softrend/rndstate.c convertBounds3FixedToFloat
+helper brender/drivers/softrend/rndstate.c convertM34FixedToFloat
+helper brender/drivers/softrend/setup.c eyeInModel
+helper brender/drivers/softrend/subdiv.c OUTCODE_ORDINATE
+helper brender/drivers/softrend/v1model.c AddReplicateConstant
+helper brender/drivers/softrend/v1model.c V1Faces_GeometryFnsUpdate
+helper brender/drivers/softrend/zsrmacro.h SoftrendOrderTableBucket
+helper game/brucetrk.c AllocateActorMatrix
+helper game/brucetrk.c AssertNonCars
+helper game/brucetrk.c DisposeActorMatrix
+helper game/brucetrk.c DisposeRuntimeBuiltModels
+helper game/brucetrk.c ProcessModels
+helper game/car.c AmIGettingBoredWatchingCameraSpin
+helper game/car.c CalcForce_case0
+helper game/car.c CalcForce_case1
+helper game/car.c CalcForce_case2
+helper game/car.c CalcForce_case3
+helper game/car.c CheckCameraHither
+helper game/car.c CheckForWall
+helper game/car.c DoCameraControls
+helper game/car.c Dot3
+helper game/car.c DrVector3RotateY
+helper game/car.c GetNonCars
+helper game/car.c MoveWithWheels
+helper game/car.c NormalPositionExternalCamera
+helper game/car.c PipeNonCars
+helper game/car.c PositionDroneCam
+helper game/car.c PositionPedCam
+helper game/car.c PushCameraOutOfNearbyFaces
+helper game/car.c RememberSafePosition
+helper game/car.c SetAmbientPratCam
+helper game/car.c SetCarMaterialToSolidGreenCB
+helper game/car.c SetPanningFieldOfView
+helper game/car.c SetTextureBits
+helper game/car.c StopSkid
+helper game/car.c TractionControlDriveCut
+helper game/controls.c BrakeInstantly
+helper game/controls.c CheckForBeingOutOfThisWorld
+helper game/controls.c CheckHornLocal
+helper game/controls.c CheckHorns
+helper game/controls.c CheckMapRenderMove
+helper game/controls.c CheckToggles
+helper game/controls.c DoEditModeKey
+helper game/controls.c ExplodeCar
+helper game/controls.c GotPowerupN
+helper game/controls.c RecoverCar
+helper game/controls.c SetQuickRecovery
+helper game/controls.c SortOutRecover
+helper game/controls.c SteelBollock
+helper game/controls.c ToggleMap2
+helper game/controls.c TradeInAPO
+helper game/crush.c CalculateReferencePoints
+helper game/crush.c CheckHingePointOrder
+helper game/crush.c CheckWheelPositions
+helper game/crush.c ClearCrushLists
+helper game/crush.c ClipPointToPolyhedron
+helper game/crush.c CompletelyUnBendCollisionShapes
+helper game/crush.c CompletelyUnBendOtherThings
+helper game/crush.c CopyShapePolyhedron
+helper game/crush.c CrushShapeDistSq
+helper game/crush.c DoCompletelyUnBentThings
+helper game/crush.c DoCrushing
+helper game/crush.c DoDroneCrushing
+helper game/crush.c DoShapeSwapping
+helper game/crush.c DoSpams
+helper game/crush.c FindCrushBitActorByUID
+helper game/crush.c FindNearestParentVertex
+helper game/crush.c InitModelCrushData
+helper game/crush.c InitModelMasterCrushData
+helper game/crush.c InitModelVertexData
+helper game/crush.c InitPhysCrushData
+helper game/crush.c InitShapeStuff
+helper game/crush.c InitVertexData
+helper game/crush.c LoadNoncarActivation
+helper game/crush.c MoveCarToSensiblePlace
+helper game/crush.c PointIsOutsideLimits
+helper game/crush.c PointIsOutsideShape
+helper game/crush.c QuantizeVector3
+helper game/crush.c ReadAward
+helper game/crush.c SendCrush
+helper game/crush.c SmashFindTriangleApex
+helper game/crush.c SmashOrderTriangleByLongestEdge
+helper game/crush.c SmashQuadAddFacePair
+helper game/crush.c SmashQuadAddVertex
+helper game/crush.c SmashQuadEdgePoint
+helper game/crush.c SmashQuadSetCore
+helper game/crush.c SmashQuadSetFace
+helper game/crush.c SmashQuadVertexIndex
+helper game/crush.c SmashSpecApplyRecordedEdgeFlags
+helper game/crush.c SmashSpecMarkCutEdge
+helper game/crush.c SmashSpecMarkEdgeFace
+helper game/crush.c SmashSpecRecordEdgeFace
+helper game/crush.c SoftnessOfNearestPoint
+helper game/crush.c SphericizeModel
+helper game/crush.c SphericizePhysics
+helper game/crush.c SplitCarPieceVelocity
+helper game/crush.c SwapCarShapes
+helper game/crush.c TotallyRepairModel
+helper game/crush1.c CalculateAmountRepairedFraction
+helper game/crush1.c DistanceToBounds
+helper game/crush1.c NearestAxis
+helper game/crush1.c PointSimplexDistSq
+helper game/crush1.c QuantizePlane
+helper game/crush1.c ReadCrushSettings
+helper game/crush1.c RemoveDuplicatePoints
+helper game/crush1.c TotallyRepairCarCB
+helper game/crush1.c WithinBounds
+helper game/depth.c CalculateWrappingMultiplier
+helper game/depth.c CreateHorizonModel
+helper game/depth.c DepthCueingShiftToDistance
+helper game/depth.c EdgeU
+helper game/depth.c FogCars
+helper game/depth.c FrobFog
+helper game/depth.c Log2
+helper game/depth.c Tan
+helper game/displays.c CarArrowColour
+helper game/displays.c DoDirectionFinderStuff
+helper game/displays.c DoNearestOpponentRelativeheightMarkerStuff
+helper game/displays.c DrawCarArrow
+helper game/displays.c DrawSmashBlip
+helper game/displays.c FinishMap
+helper game/displays.c IsHeadupTextClever
+helper game/displays.c KillOldestQueuedHeadup
+helper game/displays.c LoadHeadupMessageFile
+helper game/displays.c LookForChar
+helper game/displays.c RedrawHeadupTexts
+helper game/drone.c AddDroneToPHIL
+helper game/drone.c AllocateAndInitDrones
+helper game/drone.c CrappyLittleDrivingStateInfoDprintf
+helper game/drone.c DoDroneDistanceChecks
+helper game/drone.c DroneHasCollided
+helper game/drone.c DroneOrientationChanged
+helper game/drone.c InitDroneDrivingInfo
+helper game/drone.c NewDroneState
+helper game/drone.c PauseDroneState
+helper game/drone.c PossiblyPipeDroneMovement
+helper game/drone.c ReallyRemoveDroneFromPHIL
+helper game/drone.c RemoveDroneFromPHIL
+helper game/drone.c ResetDroneModel
+helper game/drone.c SemiInitDroneSpec
+helper game/drone.c StartProcessingThisDrone
+helper game/drone.c UnPauseDroneState
+helper game/drone.c UpdateEditModels
+helper game/explosions.c PointOutOfSightNotAR
+helper game/finteray.c ActorIsPowerup
+helper game/finteray.c BadDiv__finteray
+helper game/finteray.c BoundsTransformTest
+helper game/finteray.c ClipToPlaneGE
+helper game/finteray.c ClipToPlaneLE
+helper game/finteray.c DRSceneRayPick2D
+helper game/finteray.c DRVector2AccumulateScale__finteray
+helper game/finteray.c DrGroupMaterial
+helper game/finteray.c FinterayBoxCopyScalar
+helper game/finteray.c FinterayBoxNaN
+helper game/finteray.c FinterayBoxStoreScalar
+helper game/finteray.c FinterayEdgeDifference
+helper game/finteray.c FinterayEdgeScalar
+helper game/finteray.c FinterayScalar
+helper game/finteray.c FinterayShapeLoadScalar
+helper game/finteray.c FinterayShapePlaneCount
+helper game/finteray.c FinterayShapePlanes
+helper game/finteray.c FinteraySphereFacePoint
+helper game/finteray.c TestSegmentBox
+helper game/flap.c BendCarBitIsOutsideBendReach
+helper game/flap.c BendCarDetachOrReattachBits
+helper game/flap.c BendCarOneForce
+helper game/flap.c BitIsInBentPartOfCar
+helper game/flap.c FlapBits
+helper game/flap.c FlapInvScale
+helper game/flap.c QuantizeAngle
+helper game/flap.c SendDetachBit
+helper game/flap.c StartFlapping
+helper game/flicplay.c DoColour256
+helper game/flicplay.c DoColourMap
+helper game/flicplay.c DoDeltaTrans
+helper game/flicplay.c DoDeltaX
+helper game/flicplay.c DoMini
+helper game/flicplay.c GetPanelFlicFrameIndex
+helper game/flicplay.c mem_write_u16
+helper game/font.c CreateFontCharacterModel
+helper game/font.c DrawDigitAt
+helper game/font.c InitPolyFontMaterials
+helper game/font.c IntLineWidth
+helper game/font.c KillThePixies
+helper game/font.c PolyPixGet
+helper game/font.c PolyPixGetGlyphMap
+helper game/font.c PolyPixPackFileSize
+helper game/frontend_loadgame.c LoadSlotN
+helper game/frontend_netsync.c MungePlayers
+helper game/frontend_netsync.c NetSync_Draw
+helper game/frontend_network.c DoMultiplayerStartStuff
+helper game/frontend_network.c FRONTEND_KeyEndsMouseMode
+helper game/frontend_network.c NetworkJoinGoAhead
+helper game/frontend_network.c NetworkJoinSetup
+helper game/frontend_network.c NetworkJoinUpdateScroller
+helper game/frontend_network.c NetworkUpdateSelectedGameInfo
+helper game/frontend_network.c SaveSinglePlayerState
+helper game/frontend_network.c UpdateNetGameTypeScroller
+helper game/frontend_network.c UpdateNetTrackScroller
+helper game/frontend_network_options.c BackupNetworkOptions
+helper game/frontend_network_options.c DisplayNetworkOptions
+helper game/frontend_network_options.c NetOptions_GenericInfunc
+helper game/frontend_network_options.c RestoreNetworkOptions
+helper game/frontend_networksummary.c NetworkSummarySetup
+helper game/frontend_networksummary.c SortGameScores
+helper game/frontend_wrecks.c GetCarSelectedByMouse
+helper game/frontend_wrecks.c GotItAlready
+helper game/funks.c SetSightDistance
+helper game/graphics.c CalculateWobblitude
+helper game/graphics.c CopyMapToScreen
+helper game/graphics.c DR8BitFancyDrawLine
+helper game/graphics.c InitNearestCar
+helper game/graphics.c OppositeColour
+helper game/graphics.c StartMap
+helper game/graphics.c TryThisEdge
+helper game/graphics1.c CleanPolyFontDangler
+helper game/graphics1.c SetShadowLevel
+helper game/graphics2.c DRSetPalette2
+helper game/graphics2.c DRSetPalette3
+helper game/graphics2.c Darken
+helper game/graphics2.c DeallocateAllTransientBitmaps
+helper game/graphics2.c DeallocateTransientBitmap
+helper game/graphics3.c MapChanged
+helper game/graphics3.c ReadMoodMessages
+helper game/init.c DoDevelopmentThings
+helper game/init.c InitBRFonts
+helper game/init.c InitRaceHeadups
+helper game/init.c InstallFindFailedHooks
+helper game/init.c LoadInTrack
+helper game/input.c AnyModifiersDown
+helper game/interface-options.c DisplayVolumeSettings
+helper game/interface-scrollers.c RefreshNetRacesScroller
+helper game/interface.c ChangeKeyMapIndex
+helper game/interface.c Controls_Infunc
+helper game/interface.c Controls_JoystickDpadToggle
+helper game/interface.c Controls_KeyDown
+helper game/interface.c Controls_KeyUp
+helper game/interface.c Controls_Ok
+helper game/interface.c Controls_Outfunc
+helper game/interface.c Controls_SlotActivated
+helper game/interface.c Controls_SwitchKeymapSet
+helper game/interface.c CreditsScreenOutfunc
+helper game/interface.c DefaultInfunc
+helper game/interface.c DetermineKeyArrayIndex
+helper game/interface.c FRONTEND_DrawMenu
+helper game/interface.c FRONTEND_GenericMenuHandler
+helper game/interface.c FillInRaceDescription
+helper game/interface.c FindNextActiveItem
+helper game/interface.c FrontendRedrawMenu
+helper game/interface.c Frontend_FindNextVisibleItem
+helper game/interface.c Generic_EventEffect
+helper game/interface.c Generic_FindPrevActiveItem
+helper game/interface.c Generic_LinkInEffect
+helper game/interface.c Generic_LinkOutEffect
+helper game/interface.c Generic_MenuHandler
+helper game/interface.c Generic_MungeActiveItems
+helper game/interface.c Generic_UnMungeActiveItems
+helper game/interface.c GetActiveSlider
+helper game/interface.c GetAnyActiveSlider
+helper game/interface.c GetScrollSet
+helper game/interface.c GetUpDown
+helper game/interface.c LoadMenuImages
+helper game/interface.c LoadMenuModels
+helper game/interface.c MenuSetCarImage
+helper game/interface.c MenuSetDriverImage
+helper game/interface.c PrepareSliders
+helper game/interface.c ProcessInputString
+helper game/interface.c RaceIndex
+helper game/interface.c ResetInterfaceTimeout
+helper game/interface.c SaveKeyMapping
+helper game/interface.c ScrollDn
+helper game/interface.c ScrollSet_DisplayEntry
+helper game/interface.c ScrollSet_TranslateItemToIndex
+helper game/interface.c ScrollUp
+helper game/interface.c SetLevelBar
+helper game/interface.c Slider_ForceProc
+helper game/interface.c Slider_XProc
+helper game/interface.c Slider_YProc
+helper game/interface.c TranslateSliderItem
+helper game/intrface.c ChoiceDisabled
+helper game/intrface.c RecopyAreas
+helper game/intrface.c ResetInterfaceTimeout__intrface
+helper game/istring.c IString_Free
+helper game/joystick.c GetNextJoystickIndex
+helper game/joystick.c InitJoysticks
+helper game/joystick.c Joystick_BackupSettings
+helper game/joystick.c SetupFFBValues
+helper game/loading.c AddRefOffset
+helper game/loading.c AdjustCarCoordinates
+helper game/loading.c FindDroneChildActor
+helper game/loading.c GetAVector
+helper game/loading.c GetAxisFromString
+helper game/loading.c GetFourFloats
+helper game/loading.c GetReversenessFromString
+helper game/loading.c GetSpeedControlFromString
+helper game/loading.c LinkDroneActorsToModelsAndSetRenderStyle
+helper game/loading.c LoadDrone
+helper game/loading.c LoadDroneTypeInfo
+helper game/loading.c LoadGear
+helper game/loading.c LoadOpponentsCars_AboutToLoadFirstCar
+helper game/loading.c MatchFGType
+helper game/loading.c OpenRaceFile
+helper game/loading.c ReadMechanics
+helper game/loading.c ReadPastBoundsShapesHeader
+helper game/loading.c ReadPastThisLine
+helper game/loading.c ResetDroneCrushyModel
+helper game/loading.c SetModelFlags
+helper game/loading.c TWT_Unmount
+helper game/loading1.c DecodeLine2
+helper game/loading1.c EncodeLine2
+helper game/loading1.c OldDRfopen
+helper game/loading1.c StripCRNLPrefix
+helper game/loading2.c FinishLoadingGeneral
+helper game/loading2.c GetHithers
+helper game/loading2.c ImplicitOpponentClass
+helper game/loading2.c LoadBunchOFloatParameters
+helper game/loading2.c LoadBunchOParameters
+helper game/loading2.c LoadInRegisteeDir
+helper game/loadsave.c Encryptificate
+helper game/loadsave.c RestoreSinglePlayerState
+helper game/loadtif.c BuildPathWithDirAndSuffix
+helper game/loadtif.c CheckPixOutdated
+helper game/loadtif.c FindPaletteColourRGB565
+helper game/loadtif.c FindPaletteColourXRGB8888
+helper game/loadtif.c LoadDefaultPalette
+helper game/loadtif.c LoadTiffUsingPalette
+helper game/loadtif.c RGB565Error
+helper game/loadtif.c XRGB8888Error
+helper game/mainloop.c CalculateFrameRate
+helper game/mainloop.c CheckActiveCarList
+helper game/mainloop.c CheckTimer
+helper game/mainloop.c LoseOldestWastedMessage
+helper game/mainloop.c MungeRaceFinished
+helper game/mainmenu.c DoMainScreen
+helper game/mainmenu.c QuitVerifyStart
+helper game/movie.c FUN_0056abe0
+helper game/movie.c FUN_0056b240
+helper game/movie.c FUN_0056b360
+helper game/movie.c FUN_0056baa0
+helper game/movie.c FUN_0056c600
+helper game/movie.c FUN_0056c800
+helper game/movie.c FUN_0056dac0
+helper game/movie.c FUN_00570ac0
+helper game/movie.c FUN_00575340
+helper game/netgame.c DisableCar
+helper game/netgame.c SendPlayerScores
+helper game/network.c ApplyPlayerStatus
+helper game/network.c CheckCheckSum
+helper game/network.c DisposeCurrentJoinPollGame
+helper game/network.c DisposeExcessMemory
+helper game/network.c DisposeNetStorageSpace
+helper game/network.c GetCheckSum
+helper game/network.c LeaveTempGame
+helper game/network.c NetAllocatePIDGameDetails
+helper game/network.c NetClearCarReferencesTo
+helper game/network.c NetExtractGameID
+helper game/network.c NetExtractPlayerID
+helper game/network.c NetFreeExcessMemory
+helper game/network.c NetJoinGameLowLevel
+helper game/network.c NetLeaveGameLowLevel
+helper game/network.c NetPlayerInfoFromWire
+helper game/network.c NetPlayerInfoToWire
+helper game/network.c NetReallyDisposeMessage
+helper game/network.c NetSendHeadupToEverybody
+helper game/network.c NetShutdown
+helper game/network.c ReceivedJoin
+helper game/network.c ReceivedNonCarActivation
+helper game/network.c ReceivedStartRace
+helper game/network.c ReceivedStatusReport
+helper game/network.c ReceivedWasted
+helper game/network.c StatReceivePacket
+helper game/newgame.c DisposeJoinList
+helper game/newgame.c DisposeJoinableGame
+helper game/newgame.c InitGamesToJoin
+helper game/newgame.c ReadNetGameChoices
+helper game/newgame.c SetGameTarget
+helper game/newgame.c SetUpOtherNetThings
+helper game/oil.c GetOilSpillRayDirection
+helper game/oil.c MungeOilsHeightAboveGround
+helper game/oil.c MungeOilsHeightAeGround
+helper game/oil.c OKToSpillOil
+helper game/opponent.c AlreadyPursuingCar
+helper game/opponent.c ApplyPursueeVisibility
+helper game/opponent.c CalcNextTrailSection
+helper game/opponent.c ChoosePursueSightAction
+helper game/opponent.c ChoosePursueTrailStep
+helper game/opponent.c ClassifyPursueeVisibility
+helper game/opponent.c ClearOpponentsProjectedRoute
+helper game/opponent.c ClearTwattageOccurrenceVariables
+helper game/opponent.c DisplayOpponentRecoveringHeadup
+helper game/opponent.c Distance2D
+helper game/opponent.c FindNearestPathSection
+helper game/opponent.c FindOpponentRespawnFloor
+helper game/opponent.c GetOpponentRespawnHeading
+helper game/opponent.c GetOpponentRespawnNudge
+helper game/opponent.c HeadOnWithPlayerPossible
+helper game/opponent.c IsNetCarActive
+helper game/opponent.c LastTwatteeAPlayer
+helper game/opponent.c LastTwatterAPlayer
+helper game/opponent.c MassageOpponentPosition
+helper game/opponent.c MaxCurvatureForCarSpeed
+helper game/opponent.c NearestSectionInStraight
+helper game/opponent.c NoteCarsCurrentlyUsed
+helper game/opponent.c OiStopCheating
+helper game/opponent.c OpponentAdd
+helper game/opponent.c OpponentDivide
+helper game/opponent.c OpponentFloatDifference
+helper game/opponent.c OpponentHybridLengthSquared
+helper game/opponent.c OpponentMultiply
+helper game/opponent.c OpponentRepairNecessary
+helper game/opponent.c OpponentScalarRound
+helper game/opponent.c OpponentSqrt
+helper game/opponent.c OpponentSubtract
+helper game/opponent.c PlaceCopAtStartPoint
+helper game/opponent.c ProcessCompleteRace
+helper game/opponent.c ProcessFrozen
+helper game/opponent.c ProcessRunAway
+helper game/opponent.c PursueEnterTrail
+helper game/opponent.c PursueFollowTrail
+helper game/opponent.c PursueTrailSectionUsable
+helper game/opponent.c ReallocExtraPathNodes
+helper game/opponent.c ReallocExtraPathSections
+helper game/opponent.c RecordNextTrailNode
+helper game/opponent.c ResetCopForRaceStart
+helper game/opponent.c SectionLength2D
+helper game/opponent.c SetCurvature
+helper game/opponent.c StartToCheat
+helper game/opponent.c StuffDataFromCorner
+helper game/opponent.c StunTheBugger
+helper game/opponent.c TeleportCopToStart
+helper game/opponent.c TimeToBeBrakingWhenStruggling
+helper game/opponent.c UnStunTheBugger
+helper game/opponent.c UpdatePursueeVisibility
+helper game/opponent.c WeightedFindNearestNodeAndSection
+helper game/oppoproc.c FollowCheatyPath
+helper game/oppoproc.c NavigationAdd
+helper game/oppoproc.c NavigationCornerSectionLength
+helper game/oppoproc.c NavigationDivide
+helper game/oppoproc.c NavigationFloatDifference
+helper game/oppoproc.c NavigationLessOrUnordered
+helper game/oppoproc.c NavigationMultiply
+helper game/oppoproc.c NavigationOrderedGreater
+helper game/oppoproc.c NavigationScalarRound
+helper game/oppoproc.c NavigationSqrt
+helper game/oppoproc.c NavigationSubtract
+helper game/oppoproc.c NavigationTruncate
+helper game/oppoproc.c Vector2Cross
+helper game/options.c BackupKeyMappings
+helper game/options.c DisposeKeyNames
+helper game/options.c LoadKeyNames
+helper game/packfile.c CI_FopenCaseInsensitive
+helper game/pedestrn.c AcceleratePed
+helper game/pedestrn.c AnimationDrivenPedestrian
+helper game/pedestrn.c AreaOfTriangle
+helper game/pedestrn.c BonerCloneModel
+helper game/pedestrn.c BuildPedestrian
+helper game/pedestrn.c CalcBoundsRadius
+helper game/pedestrn.c CheckForAvoidingAction
+helper game/pedestrn.c CheckPowerupMoveSubstitution
+helper game/pedestrn.c Flip3DStoBRaxes
+helper game/pedestrn.c GetPedestrianMovementVelocity
+helper game/pedestrn.c GetRootObjectInline
+helper game/pedestrn.c InitFaceCaches
+helper game/pedestrn.c InitOtherPedStuff
+helper game/pedestrn.c InitProcessData
+helper game/pedestrn.c KillNapalmBolt
+helper game/pedestrn.c MakeEmBleed
+helper game/pedestrn.c MakePedVanish
+helper game/pedestrn.c MakeRandomPointInTriangle
+helper game/pedestrn.c MungePedHeadAnim
+helper game/pedestrn.c PedAnimCausesMovement
+helper game/pedestrn.c PedAnimationVelocityState
+helper game/pedestrn.c PedFallingForever
+helper game/pedestrn.c PedestrianOwnsPassiveRoot
+helper game/pedestrn.c PossiblePedSmear
+helper game/pedestrn.c RandomWander
+helper game/pedestrn.c ReadSettingsFile
+helper game/pedestrn.c ReadSmashableInitialModel
+helper game/pedestrn.c RefreshPedestrianAfterInterpolation
+helper game/pedestrn.c RemapModelAxis
+helper game/pedestrn.c RemapVector
+helper game/pedestrn.c ResetAnimation
+helper game/pedestrn.c ResetNapalmBolts
+helper game/pedestrn.c ResetPedFaceCache
+helper game/pedestrn.c ResetPedSystem
+helper game/pedestrn.c ResetScanDirection
+helper game/pedestrn.c ScarePedestrian
+helper game/pedestrn.c SetCharacterPositionAR
+helper game/pedestrn.c SetModelCallbacks
+helper game/pedestrn.c SetNextRandomTurn
+helper game/pedestrn.c SetOnGroundVector
+helper game/pedestrn.c SetPedHeadAnim
+helper game/pedestrn.c SetPedStartRun
+helper game/pedestrn.c SetRandomOmega
+helper game/pedestrn.c SmoothTurnPedestrian
+helper game/pedestrn.c StillifyCorpse
+helper game/pedestrn.c StopSmoothTurning
+helper game/phil.c PhilOrientationScalar
+helper game/physics.c AddObjectToReducedList
+helper game/physics.c CheckObjectsPostionInList
+helper game/physics.c FlushQueuedAddsAndRemoves
+helper game/physics.c HullCrossNormalise
+helper game/physics.c InitContactScratch
+helper game/physics.c MakeObjectDoSomething
+helper game/physics.c PHILInterpolateObjects
+helper game/physics.c PHILMungeObjects
+helper game/physics.c PlaneValue
+helper game/physics.c ProcessDrag
+helper game/physics.c SizeOfObjectNetworkStuff
+helper game/physics.c SwapPair
+helper game/physics.c WakeObjectOwner
+helper game/physics.c calculate_plane_side
+helper game/piping.c AddCarToPipingSession
+helper game/piping.c AddDamageToPipingSession
+helper game/piping.c AddNonCarToPipingSession
+helper game/piping.c LengthOfChunkData
+helper game/piping.c SaveReducedPos
+helper game/piping.c StartPipingSession2
+helper game/polyfont.c RenderPolyTextLine
+helper game/powerup.c PowerupNotAllowedHere
+helper game/powerup.c ResetPowerupIconMaterial
+helper game/powerups.c AutoGoody
+helper game/powerups.c CarVulnerableByMine
+helper game/powerups.c CheckRespawnQueue
+helper game/powerups.c DRMapFindMeAPixie
+helper game/powerups.c DrawKeyPowerups
+helper game/powerups.c DrawPowerupIcons2
+helper game/powerups.c DuplicateModel
+helper game/powerups.c FillInMine
+helper game/powerups.c GetNextGoodyTime
+helper game/powerups.c GotPowerupXX
+helper game/powerups.c InitRepulseEffects
+helper game/powerups.c InitTail
+helper game/powerups.c LoseAllLocalPowerups
+helper game/powerups.c LoseAllSimilarPowerups
+helper game/powerups.c LosePowerup
+helper game/powerups.c MungeKeyboardPowerup
+helper game/powerups.c PaletteFuckedUpByDrugs
+helper game/powerups.c ReadAwardInline
+helper game/powerups.c ReadPowerupSmashable
+helper game/powerups.c RemoveRepulseEffect
+helper game/powerups.c ResetRepulseEffects
+helper game/racestrt.c CheckPlayersAreResponding
+helper game/racestrt.c DoGridPosition
+helper game/raycast.c BadDiv_raycast
+helper game/raycast.c DRActorToRoot
+helper game/raycast.c DRScenePick2D
+helper game/raycast.c DRVector2AccumulateScale_raycast
+helper game/raycast.c DrGroupMaterial
+helper game/replay.c IsCameraTypeAllowed
+helper game/replay_callbacks.c swGetChunk
+helper game/replay_workers.c WorkerPowerupRespawn
+helper game/shrapnel.c AddMaterialToFogification
+helper game/shrapnel.c ReadShrapnelSpec_InitialPosition
+helper game/shrapnel.c ReadShrapnelSpec_LoadActor
+helper game/shrapnel.c ReadShrapnelSpec_MovementSpec
+helper game/shrapnel.c ReadShrapnelSpec_TimeInfo
+helper game/smash.c AddRepairAnimationToQueue
+helper game/smash.c InitDecals
+helper game/smash.c InitExplosions
+helper game/smash.c InitGlassFragments
+helper game/smashing.c ActorCollectibleIndex
+helper game/smashing.c CollectibleIndexOf
+helper game/smashing.c DoDelayedNonCar
+helper game/smashing.c DoDelayedSmash
+helper game/smashing.c FlushPowerupQueue
+helper game/smashing.c KillFragment
+helper game/smashing.c MungeAnimationRepairs
+helper game/smashing.c MungeInternalCarGlass
+helper game/smashing.c SplondificatalizeIdentifier
+helper game/smashing.c TouchCollectibleActor
+helper game/sound.c BuggerModelName
+helper game/sound.c DRS3StopCDA
+helper game/spark.c DrawTheGlow
+helper game/spark.c ForEveryModelMaterial
+helper game/spark.c InitShrapnel
+helper game/spark.c KillShrapnel
+helper game/spark.c ModelScale
+helper game/spark.c MungeSplash
+helper game/spark.c RecordSmokeCircle
+helper game/spark.c ReplayShrapnel
+helper game/spark.c ReplaySmoke
+helper game/spark.c ReplaySmokeColumn
+helper game/spark.c ReplaySparks
+helper game/spark.c SetWorldToScreen
+helper game/spark.c SmokeCircle3D
+helper game/spark.c SmokeScalarBits
+helper game/spark.c SmokeScalarRound
+helper game/spark.c SparkClipDepth
+helper game/spark.c SparkClipInteger
+helper game/spark.c SparkFtol
+helper game/spark.c SplashReplayMoving
+helper game/spark.c SplashSubtractFromScalar
+helper game/structur.c DoGame
+helper game/structur.c DoLogos
+helper game/structur.c DoProgOpeningAnimation
+helper game/structur.c DoProgramDemo
+helper game/structur.c InitialiseProgramState
+helper game/structur.c NumberOfOpponentsStillRunning
+helper game/structur.c RayHitFace
+helper game/structur.c SwapNetCarsDispose
+helper game/structur.c SwapNetCarsLoad
+helper game/temp.c LoadTemporaryMaterial
+helper game/timer.c TimerCurrentDuration
+helper game/timers.h Timers_Force
+helper game/timers.h Timers_Pop
+helper game/timers.h Timers_Push
+helper game/tintedpoly.c BuildTintedPolyMaterial
+helper game/tintedpoly.c GetRangeOfValuesFromPixelmap
+helper game/tintedpoly.c SetTintedPolyRefMaterial
+helper game/utility.c BRPM_convert
+helper game/utility.c BlendifyMaterialPrimitively
+helper game/utility.c BlendifyMaterialTablishly
+helper game/utility.c BuildShadeTablePath
+helper game/utility.c CompressScalarWithScale3
+helper game/utility.c DrPixelmapRectangleCopyPossibleLock
+helper game/utility.c FindBestMatch
+helper game/utility.c GetBlendificatiousnessOfMaterialPrimitively
+helper game/utility.c GetBlendificatiousnessOfMaterialTablishly
+helper game/utility.c GetBlenficatiousnessOfMaterialPrimitively
+helper game/utility.c GetBlenficatiousnessOfMaterialTablishly
+helper game/utility.c LoadGeneratedShadeTable
+helper game/utility.c PrintScreenFile16
+helper game/utility.c RGBDifferenceSqr
+helper game/utility.c Rand15
+helper game/utility.c SaveGeneratedShadeTable
+helper game/utility.c ScaleFromBits
+helper game/video.c FreeOffQTshite
+helper game/video.c FreeS3SoundOutput
+helper game/video.c TrapS3SoundOutput
+helper game/win95net.c PDNetMakeLocalPlayerID
+helper game/win95net.c PDNetPackAddressBytes
+helper game/world.c AddExceptionToList
+helper game/world.c AddFunkGrooveBinding
+helper game/world.c AddNewFunkotronic
+helper game/world.c AddNewGroovidelic
+helper game/world.c CalculateTextureBitsValue
+helper game/world.c CheckNonCarModelBounds
+helper game/world.c CreatePathLink
+helper game/world.c DeleteAnyZeroBastards
+helper game/world.c DoSaveAdditionalStuff
+helper game/world.c FindBestMatch_ShadeTable
+helper game/world.c FindLastOccurrenceOfString_CaseInsensitive
+helper game/world.c FindSmashableMaterial
+helper game/world.c FreeExceptions
+helper game/world.c LoadExceptionsFile
+helper game/world.c LoadExceptionsFileForTrack
+helper game/world.c LoadTiffTexture_16BitRGB
+helper game/world.c LoadTiffTexture_MappedToShadeTable
+helper game/world.c LoadTiffTexture_WithShadeTable
+helper game/world.c MapSawToTriangle
+helper game/world.c ModelIsATree
+helper game/world.c NormaliseDegreeAngle
+helper game/world.c PerformTreeSurgery
+helper game/world.c PossibleTreeSurgery
+helper game/world.c PutAdditionalNonCarsOnToAdditionalActors
+helper game/world.c PutAdditionalNonCarsOnToNonTrackActor
+helper game/world.c ReadConnotations
+helper game/world.c ReadSideEffects
+helper game/world.c ReadSmashReplace
+helper game/world.c ReadSmashSounds
+helper game/world.c ReadSmashTexture
+helper game/world.c ReadSmokeFireChance
+helper game/world.c ReadSpecialEffectsSpec
+helper game/world.c ReadVariableChanges
+helper game/world.c Read_DEFAULT_ACT
+helper game/world.c RemoveBoundsStructures
+helper game/world.c ResolveTexturePathLink
+helper game/world.c ShiftBoundGrooveFunks
+helper game/world.c TryThisFunkLink
+helper game/world.c TwatPIX16
+helper game/world.c UseNativeDirSeparator
+helper game/world.c texture_string_to_bits
+helper game/world1.c FindSpecVolIndex
+helper game/world1.c SetSpecVolMatSize
+helper game/world1.c UpdateSpecVol
+helper game/world2.c ProcessModelFaceMaterials
+helper game/world2.c RevealStoredTextures
+helper game/world2.c ShowTimerString
+helper game/world2.c SuffixedMaterial
+helper game/world3.c AddShadeTables
+helper game/world3.c MungeTrackModel
+helper include/c2_hooks.c carpocalypse2_error
+helper include/c2_hooks.c carpocalypse2_not_implemented
+helper include/c2_sys/c2_stat.c c2_stat32
+helper include/carpocalypse2_logging.c carpocalypse2_log_warn
+helper s3/src/3d.c S3NormaliseVector3
+helper s3/src/3d.c S3ScaleRateByFixed
+helper s3/src/3d.c S3VelocityComponent
+helper s3/src/audio.c FUN_0056a900
+helper s3/src/audio.c FUN_0056a920
+helper s3/src/audio.c FUN_0056ac00
+helper s3/src/audio.c FUN_0056b340
+helper s3/src/audio.c FUN_0056b440
+helper s3/src/audio.c FUN_0056c640
+helper s3/src/audio.c FUN_0056c660
+helper s3/src/audio.c FUN_0056c6e0
+helper s3/src/audio.c FUN_0056c700
+helper s3/src/audio.c FUN_0056c740
+helper s3/src/audio.c FUN_0056c820
+helper s3/src/audio.c FUN_0056d7e0
+helper s3/src/audio.c FUN_0056d8a0
+helper s3/src/audio.c FUN_0056d8c0
+helper s3/src/audio.c FUN_0056d8e0
+helper s3/src/audio.c FUN_0056dae0
+helper s3/src/audio.c FUN_0056e760
+helper s3/src/audio.c FUN_0056e780
+helper s3/src/audio.c FUN_0056fde0
+helper s3/src/audio.c FUN_0056fe00
+helper s3/src/audio.c FUN_005705c0
+helper s3/src/audio.c FUN_005705e0
+helper s3/src/audio.c FUN_00570600
+helper s3/src/audio.c FUN_00570620
+helper s3/src/audio.c FUN_005707e0
+helper s3/src/audio.c FUN_00570800
+helper s3/src/audio.c FUN_00570a40
+helper s3/src/audio.c FUN_00570a60
+helper s3/src/audio.c FUN_00570ae0
+helper s3/src/audio.c FUN_00575730
+helper s3/src/audio.c LoadQuickTimeModule
+helper s3/src/audio.c S3Rand15
+helper win32/win32.c DeActivateApp
+helper win32/win32.c PDDisplayFlush
+helper win32/win32.c PDDrawAbove2D
+helper win32/win32.c PDGetRegisterSourceLocation
+helper win32/win32.c PDPageInProcessMemory
+helper win32/win32.c PDReadSourceLocation
+helper win32/win32.c PDSetWidescreenWorld
+helper win32/win32.c PDmemicmp
+helper win32/win32.c carpocalypse2_MenuQuitRequested
+helper win32/win32.c carpocalypse2_RequestQuit
+helper win32/win32_br_platform.c PDMapImageSection
+helper win32/win32_dinput.c AcquireDInputJoystickDevice
+helper win32/win32_dinput.c CloseDirectInput
+helper win32/win32_dinput.c InitDirectInput
+helper win32/win32_dinput.c PDPlayFFBEffectIndex
+helper win32/win32_dinput.c ResetForceFeedback
+helper win32/win32_sound.c PDS3CreateSoundBuffer
+helper win32/win32_sound.c PDS3IsSamplePlaying
+helper win32/win32_sound.c PDS3PlaySample
+helper win32/win32_windows.c PDDisposeActionReplayBuffer
+helper win32/win32net.c BroadcastMessage
+helper win32/win32net.c GetMessageTypeFromMessage
+helper win32/win32net.c MakeMessageToSend
+helper win32/win32net.c PDNetExtractPlayerID
+helper win32/win32net.c ReceiveHostResponses
+helper win32/win32net.c SameEthernetAddress

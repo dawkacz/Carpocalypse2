@@ -46,6 +46,9 @@ if(Python3_Interpreter_FOUND)
     # src/overrides.h, the table of original functions that we wrap or replace, against both sides of it.
     add_test(NAME overrides_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/overrides_tests.py")
+    # What is in src/original but not from the original game, against tests/original_only_list.txt.
+    add_test(NAME original_only_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/original_only_tests.py")
     # Plain C99 `inline` in sources the matching build (Visual C++ 5) compiles too.
     add_test(NAME matching_inline_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/matching_inline_tests.py")
