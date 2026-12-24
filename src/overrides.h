@@ -64,6 +64,14 @@ void C2_HOOK_FASTCALL C2_BY_MODS(DepthEffectSky)(br_pixelmap* pRender_buffer, br
 #define C2_FN_RenderTintedPolys C2_BY_MODS(RenderTintedPolys)
 void C2_HOOK_FASTCALL C2_BY_MODS(RenderTintedPolys)(void);
 
+/* graphics.c, 0x004e74d0: the flat shadows of cars, which give way to the sun's. brucetrk.c, in RenderTrack
+ * (0x0040d7c0), once it has the range of track columns in view: more columns, for what is out of view but casts a
+ * shadow into it (mods/sun_shadows/sun_shadows.c). */
+#define C2_FN_RenderShadows C2_BY_MODS(RenderShadows)
+void C2_HOOK_FASTCALL C2_BY_MODS(RenderShadows)(br_actor* pWorld, tTrack_spec* pTrack_spec, br_actor* pCamera, br_matrix34* pCamera_to_world_transform);
+#define C2_SEAM_RenderTrackColumns C2_IN_MODS(SunShadows_WidenColumns(&min_x, &max_x, &min_z, &max_z, scale, pCamera_to_world, pTrack_spec))
+void C2_HOOK_FASTCALL SunShadows_WidenColumns(tU8* pMin_x, tU8* pMax_x, tU8* pMin_z, tU8* pMax_z, float pReach, br_matrix34* pCamera_to_world, tTrack_spec* pTrack_spec);
+
 /* port/sdl3/sdl3_hwrend.c, when a hardware renderer has opened: it can draw a view across a wide window
  * (mods/widescreen/widescreen.c). */
 #define C2_SEAM_HardwareScreenOpened C2_IN_MODS(Widescreen_ScreenOpened(PDSetWidescreenWorld))

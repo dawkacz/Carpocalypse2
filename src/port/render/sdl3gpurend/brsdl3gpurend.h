@@ -63,7 +63,7 @@ void SDL3GPUREND_SetAnisotropy(int level);
 void SDL3GPUREND_SetMSAA(int samples);
 
 /* Sun shadows: shadow-map size in texels (512..8192, a power of two), 0 = off (the original look, only
- * the game's own flat car shadows). The platform turns them on by default (C2_SHADOWS). Read when the device opens, so call it before BrDevBeginVar. */
+ * the game's own flat car shadows). Read when the device opens, so call it before BrDevBeginVar. */
 void SDL3GPUREND_SetShadows(int size);
 
 /* Half-width of the shadow box around the camera, in view-space units; 0 = derived from the scene's
