@@ -34,7 +34,7 @@ Android **uses the same C game code** as desktop SDL3 (`libcarpocalypse2.so`).
 Android-specific custom code (APK assembly/signing, manifest, touch/data
 glue, first-run DATA extract) stays **outside** the C reimplementation tree
 (`src/original/game/` / matching ports) and lives under `packaging/` and
-`src/port/sdl3/` instead. Full boundary + smoke notes:
+`src/android/` instead. Full boundary + smoke notes:
 [`packaging/android/README.md`](packaging/android/README.md).
 
 CI publishes **per-ABI APKs** (not a fat APK): prefer `Android-arm64-v8a` on
@@ -54,7 +54,7 @@ key has to be uninstalled once first. Details: [Development builds](packaging/an
 Release/sideload APKs embed a **synthesised** `DATA/` tree from
 `scripts/testdata` (copyright-free smoke content, not retail Carmageddon II)
 via `packaging/prepare-android-assets.sh`. On first launch the app copies
-that tree into its app-specific files directory (`sdl3_android_data.c`), so
+that tree into its app-specific files directory (`src/android/first_run_data.c`), so
 races can start with no `adb push`. Existing `DATA/` (retail or a previous
 extract) is left alone. Pass `--no-bundled-data` to `bundle-android.sh` for
 a libs-only APK.

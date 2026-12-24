@@ -7,7 +7,7 @@ first-run extract contract that sideload smoke relies on:
   * LOADSCRN.PIX is emitted for every GRAF_DIRS mode (StartLoadingScreen)
   * prepare-android-assets-style manifests list only DATA/ paths + stamp
   * host extract simulation: stage under _c2_apk_extracting/, rename to DATA/,
-    leave an existing DATA/ tree alone (matches sdl3_android_data.c policy)
+    leave an existing DATA/ tree alone (matches src/android/first_run_data.c)
 
 Full prepare-android-assets.sh (make_boot_data.py) is exercised by
 packaging/android/host-assets-smoke.sh — too heavy for every ctest pass.
@@ -26,6 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, ".."))
 TESTDATA = os.path.join(REPO, "scripts", "testdata")
 PREPARE = os.path.join(REPO, "packaging", "prepare-android-assets.sh")
+APP_MANIFEST = os.path.join(REPO, "packaging", "android", "AndroidManifest.xml")
 sys.path.insert(0, TESTDATA)
 
 EXTRACT_DIR = "_c2_apk_extracting"
@@ -61,7 +62,7 @@ def write_manifest(assets_dir: str) -> tuple[str, int]:
 def parse_manifest_data_paths(manifest_text: str) -> tuple[list[str], list[str]]:
     """Return (bundled_paths, invalid_lines) using the same skip/root rules as C.
 
-    Bundled paths live under DATA/ or MUSIC/ (sdl3_android_data_layout.h).
+    Bundled paths live under DATA/ or MUSIC/ (src/android/apk_manifest.h).
     """
     data_paths: list[str] = []
     invalid: list[str] = []
@@ -102,7 +103,7 @@ def host_extract_music(assets_dir: str, cwd: str) -> int:
 
 
 def host_extract(assets_dir: str, cwd: str) -> int:
-    """Simulate sdl3_android_data.c extract: stage, stamp, rename to DATA/.
+    """Simulate the extract of src/android/first_run_data.c: stage, stamp, rename to DATA/.
 
     Matches EnsureAndroidBundledData policy: an existing DATA/ directory is
     never overwritten (retail adb push or a previous extract). In that case only
@@ -262,6 +263,14 @@ class ManifestAndExtractPolicy(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(cwd, "DATA", "GENERAL.TXT")))
             self.assertTrue(os.path.isfile(os.path.join(cwd, "MUSIC", "Track02.ogg")))
             self.assertFalse(os.path.exists(os.path.join(cwd, "DATA", "MUSIC")))
+
+
+class ManifestOrientation(unittest.TestCase):
+    """The window code (src/android/launch_window.h) counts on an activity that lies on its side."""
+
+    def test_activity_is_landscape(self):
+        with open(APP_MANIFEST, encoding="utf-8") as fh:
+            self.assertIn('android:screenOrientation="sensorLandscape"', fh.read())
 
 
 class PrepareScriptSmoke(unittest.TestCase):

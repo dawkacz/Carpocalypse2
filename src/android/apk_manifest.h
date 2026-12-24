@@ -1,5 +1,5 @@
-#ifndef CARPOCALYPSE2_SDL3_ANDROID_DATA_LAYOUT_H
-#define CARPOCALYPSE2_SDL3_ANDROID_DATA_LAYOUT_H
+#ifndef CARPOCALYPSE2_ANDROID_APK_MANIFEST_H
+#define CARPOCALYPSE2_ANDROID_APK_MANIFEST_H
 
 /*
  * Pure helpers for Android APK-bundled synthesised DATA extract.
@@ -10,7 +10,7 @@
  *   C2_APK_DATA_STAMP.txt     — stamp copied to DATA/.c2_apk_testdata
  *   DATA/...                  — file payloads
  *
- * sdl3_android_data.c stages under _c2_apk_extracting/ then renames to DATA/.
+ * first_run_data.c stages under _c2_apk_extracting/ then renames to DATA/.
  */
 
 #ifdef __cplusplus
@@ -138,4 +138,4 @@ static inline int C2ApkCountManifestDataPaths(char* manifest, int* out_invalid) 
 }
 #endif
 
-#endif /* CARPOCALYPSE2_SDL3_ANDROID_DATA_LAYOUT_H */
+#endif /* CARPOCALYPSE2_ANDROID_APK_MANIFEST_H */

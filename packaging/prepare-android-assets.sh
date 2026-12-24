@@ -61,7 +61,7 @@ if [[ ! -d "$OUTPUT_DIR/DATA" ]]; then
 fi
 
 # One relative path per line (forward slashes). The first-run extractor in
-# sdl3_android_data.c loads this via SDL_LoadFile from the APK assets, then
+# src/android/first_run_data.c loads this via SDL_LoadFile from the APK assets, then
 # copies each path into the writable app files directory.
 MANIFEST="$OUTPUT_DIR/C2_APK_DATA_MANIFEST.txt"
 {

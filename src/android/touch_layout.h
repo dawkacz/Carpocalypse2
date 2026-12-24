@@ -1,5 +1,5 @@
-#ifndef CARPOCALYPSE2_SDL3_TOUCH_LAYOUT_H
-#define CARPOCALYPSE2_SDL3_TOUCH_LAYOUT_H
+#ifndef CARPOCALYPSE2_ANDROID_TOUCH_LAYOUT_H
+#define CARPOCALYPSE2_ANDROID_TOUCH_LAYOUT_H
 
 /*
  * Pure layout / hit-test helpers for Android virtual controls.
@@ -14,7 +14,7 @@
  * window space at the screen edges, for renderers that draw over the window.
  */
 
-#include "sdl3_android_display.h"
+#include "render/glrend/include/brgl_display.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -401,7 +401,7 @@ static inline void C2TouchNormToWindow(float nx, float ny, int win_w, int win_h,
 
 /*
  * Map SDL finger samples (normalised to the full window) into the 4:3 UI rect
- * the race overlay is drawn into. Matches C2AndroidMenuOutputRect / C2GLUIRect
+ * the race overlay is drawn into (C2GLUIRect):
  * pillarboxing on wide (C2_WIDESCREEN) and letterboxing on tall windows.
  * Writes UI-normalised coords (0..1 across the UI rect; may fall outside when
  * the finger is in the bars) and the UI pixel size for C2TouchHitTestDrawn.
@@ -415,7 +415,7 @@ static inline void C2TouchWindowNormToUiNorm(float nx, float ny, int win_w, int 
     float wx;
     float wy;
 
-    C2AndroidMenuOutputRect(win_w, win_h, &ux, &uy, &uw, &uh);
+    C2GLUIRect(win_w, win_h, &ux, &uy, &uw, &uh);
     if (uw < 1) {
         uw = 1;
     }
@@ -463,4 +463,4 @@ static inline int C2TouchMenuScrollDelta(float start_y, float cur_y, float thres
 }
 #endif
 
-#endif /* CARPOCALYPSE2_SDL3_TOUCH_LAYOUT_H */
+#endif /* CARPOCALYPSE2_ANDROID_TOUCH_LAYOUT_H */

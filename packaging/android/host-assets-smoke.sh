@@ -3,8 +3,8 @@
 #
 # Runs prepare-android-assets.sh, checks gameplay invariants (LOADSCRN in
 # every graf PIXELMAP tree, manifest DATA/-only paths, stamp present), then
-# simulates the first-run extract (stage → rename) that sdl3_android_data.c
-# performs on Android.
+# simulates the first-run extract (stage → rename) that
+# src/android/first_run_data.c performs on Android.
 #
 # Usage:
 #   packaging/android/host-assets-smoke.sh [--keep-dir <dir>]
@@ -82,7 +82,7 @@ done < "$MANIFEST"
 FILE_COUNT=$(grep -c '^DATA/' "$MANIFEST" || true)
 echo "[host-assets-smoke] manifest OK ($FILE_COUNT DATA files, LOADSCRN present)"
 
-# Host extract simulation (same staging policy as sdl3_android_data.c).
+# Host extract simulation (same staging policy as src/android/first_run_data.c).
 STAGE="$APPFILES/_c2_apk_extracting"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"

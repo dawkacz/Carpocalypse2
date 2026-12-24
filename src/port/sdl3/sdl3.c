@@ -2,11 +2,12 @@
 
 #include <SDL3/SDL.h>
 
+#include "host.h"
 #include "sdl3_debugger.h"
 #include "sdl3_input.h"
-#include "sdl3_touch.h"
 #include "sdl3_hwrend.h"
 #include "sdl3_ssdx.h"
+#include "touch.h"
 
 #include "grafdata.h"
 #include "drmem.h"
@@ -497,7 +498,7 @@ static int C2DebuggerAttached(void) {
     }
 #if defined(SDL_PLATFORM_WINDOWS)
     return IsDebuggerPresent() ? 1 : 0;
-#elif defined(SDL_PLATFORM_LINUX) || defined(SDL_PLATFORM_ANDROID)
+#elif defined(__linux__) /* Android too */
     {
         char status[4096];
         size_t n;
@@ -550,15 +551,15 @@ int PDFileUnlock(const char *pThe_path) {
 #endif
 }
 
-#if defined(CARPOCALYPSE2_FIX_BUGS) && !defined(SDL_PLATFORM_WINDOWS) && !defined(SDL_PLATFORM_ANDROID)
+#if defined(CARPOCALYPSE2_FIX_BUGS) && !defined(SDL_PLATFORM_WINDOWS)
 /* Case-insensitive path resolver for directory enumeration. The retail game
  * hard-codes directory names such as ".../COMMON/BOOM" and path segments that
  * differ in case from what ships on disk (".../COMMON/boom", "DATA" vs "data"),
  * which makes case-sensitive hosts (Linux) enumerate zero files. Windows gets
  * neither this resolver nor the dirent.h it is built on: its filesystem is
- * case-insensitive. Android skips this walker (scoped-storage paths are already
- * correctly cased; intermediate opendir can truncate). Resolve each component
- * case-insensitively. Handles redundant separators. */
+ * case-insensitive. Skipped on devices that do not want it
+ * (gHost.match_path_case). Resolve each component case-insensitively. Handles
+ * redundant separators. */
 static int CI_ResolveDirCaseInsensitive(const char* pPath, char* out, size_t out_size) {
     char resolved[256];
     char comp[256];
@@ -657,10 +658,10 @@ int PDEnumPath(const char* path, tEnumPathCallback pCallback, void* data) {
 
     strncpy(resolved_path, path, sizeof(resolved_path) - 1);
     resolved_path[sizeof(resolved_path) - 1] = '\0';
-#if defined(CARPOCALYPSE2_FIX_BUGS) && !defined(SDL_PLATFORM_ANDROID)
-    /* Android app-files paths are already correctly cased; the case walker
-     * also truncates when intermediate opendir fails under scoped storage. */
-    CI_ResolveDirCaseInsensitive(path, resolved_path, sizeof(resolved_path));
+#if defined(CARPOCALYPSE2_FIX_BUGS)
+    if (gHost.match_path_case) {
+        CI_ResolveDirCaseInsensitive(path, resolved_path, sizeof(resolved_path));
+    }
 #endif
     dir = opendir(resolved_path[0] == '\0' ? "." : resolved_path);
     if (dir == NULL) {

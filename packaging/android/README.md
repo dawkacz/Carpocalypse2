@@ -13,7 +13,8 @@ codebase.
 | Layer | Where | Rule |
 |-------|-------|------|
 | Shared C game | `src/original/game/`, matching / `CARPOCALYPSE2_MATCHING` ports, physics/collision/damage, reccmp | Portable logic only. **No** Android-only custom code here. |
-| Android-specific | `packaging/` (this tree, `bundle-android.sh`, `prepare-android-assets.sh`), Android CI/actions, Manifest/icons, optional `packaging/android/java/`, glue under `src/port/sdl3/` (incl. `sdl3_android_data.c`) | Touch overlays, APK/data path wiring, synthesised DATA assets, signing, sideload docs. |
+| Android-specific | `packaging/` (this tree, `bundle-android.sh`, `prepare-android-assets.sh`), Android CI/actions, Manifest/icons, optional `packaging/android/java/`, and `src/android/`: touch controls (`touch.c`), first-run data (`first_run_data.c`), the window and the settings that differ from a computer's (`host.c`) | Touch overlays, APK/data path wiring, synthesised DATA assets, signing, sideload docs. |
+| Shared platform layer | `src/port/sdl3/` | SDL3 on every device. It asks `host.h` and `touch.h` for what differs; no `#if` for Android there. |
 
 **Also out of this sideload path:** Play Store listing, Play App Signing,
 privacy forms, and shipping **retail** assets inside the APK (BYO-retail
@@ -72,8 +73,11 @@ debug-signed APK.
 
 By default `bundle-android.sh` runs `prepare-android-assets.sh` (which calls
 `scripts/testdata/make_boot_data.py`) and packs `DATA/` into APK assets.
-On first launch, `sdl3_android_data.c` extracts that tree into the app files
+On first launch, `src/android/first_run_data.c` extracts that tree into the app files
 directory when no `DATA/` is present. Existing `DATA/` is never overwritten.
+The app would do the same for tracks in `MUSIC/`, and add them to an installation
+that has only `DATA/`, but `prepare-android-assets.sh` does not put any in the
+APK yet.
 Use `--no-bundled-data` for a libs-only APK, or `--assets-dir` to reuse a
 prepared assets tree.
 
@@ -83,7 +87,7 @@ Android uses the same **SDL3 GPU (Vulkan)** default as desktop. On Android
 15/16 a black SurfaceView after launch is usually a window/surface race:
 `SDL_WINDOW_RESIZABLE` combined with immersive fullscreen, portrait-first
 display metrics before `sensorLandscape` settles, or claiming Vulkan without
-`SDL_WINDOW_VULKAN`. The SDL3 platform glue creates a non-resizable fullscreen
+`SDL_WINDOW_VULKAN`. `src/android/host.c` asks for a non-resizable fullscreen
 window with the Vulkan flag, waits until landscape pixel size is ready, then
 starts the game. `C2_RENDERER=gl` is experimental on Android (glrend/glad still
 unreliable on real ES 3.0 contexts).
@@ -104,8 +108,8 @@ unreliable on real ES 3.0 contexts).
    `adb push /path/to/C2/DATA /sdcard/Android/data/com.carpocalypse2.game/files/DATA`
    (some Android 11+ devices block this path; retail importer is planned).
 6. Relaunch: menus map touch onto the mouse/click path (tap to activate,
-   drag for sliders). During a race, on-screen virtual pads (SDL3 glue under
-   `src/port/sdl3/`) map steer/accel/brake/handbrake/repair/reset (recover)
+   drag for sliders). During a race, on-screen virtual pads
+   (`src/android/touch.c`) map steer/accel/brake/handbrake/repair/reset (recover)
    plus camera/pause onto `KEYMAP_*.TXT` slots. With the default SDL3 GPU
    renderer the pads sit at the physical screen edges (steering at the left
    edge, gas/brake/handbrake at the right, pause/repair/reset and camera in the
@@ -141,7 +145,8 @@ unreliable on real ES 3.0 contexts).
 
 | Layer | Command | What it covers |
 |-------|---------|----------------|
-| C unit (ctest) | `c2_controls_tests` | Race pad hit regions / KEYMAP codes (incl. brake = DEC only, handbrake pad = HANDBRAKE only, repair/reset, widescreen UI hit mapping), menu pointer policy, APK manifest line parsing (`sdl3_touch_layout.h`, `sdl3_android_data_layout.h`) |
+| C unit (ctest) | `c2_touch_tests` | Race pad hit regions / KEYMAP codes (incl. brake = DEC only, handbrake pad = HANDBRAKE only, repair/reset, widescreen UI hit mapping), menu pointer policy, and what a finger does to the keys and the mouse (`src/android/touch.c`, `touch_layout.h`) |
+| C unit (ctest, not on Windows) | `c2_startup_tests` | How the app starts, with `src/android/host.c` and `first_run_data.c` running on a pretend phone: which storage folder, first-run extract, the player's own `DATA/`, a broken APK, a start that was killed half way, the window and the wait for its surface |
 | Python (ctest) | `android_apk_assets_tests` | LOADSCRN under every graf tree, manifest DATA/-only paths, host extract simulation (stage → `DATA/`, no overwrite) |
 | Host packaging | `packaging/android/host-assets-smoke.sh` | Full `prepare-android-assets.sh` (~tens of seconds) + LOADSCRN in manifest + extract simulation |
 | Device / emulator | `packaging/android/sideload-smoke.sh --apk path/to.apk` | `adb install`, launch, best-effort `DATA/` + LOADSCRN + logcat probe |

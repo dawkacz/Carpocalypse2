@@ -17,9 +17,10 @@
  */
 #include "sdl3_hwrend.h"
 
+#include "display_settings.h"
 #include "gpu_options.h"
+#include "host.h"
 #include "sdl3.h"
-#include "sdl3_android_display.h"
 
 #include "c2_fn.h"
 
@@ -72,40 +73,7 @@ carpocalypse2_renderer carpocalypse2_GetRenderer(void) {
         return g_renderer;
     }
 
-    {
-        const char* e = SDL_getenv("C2_RENDERER");
-
-#if defined(SDL_PLATFORM_ANDROID)
-        /* Same tokens as desktop; default is still Vulkan (see
-         * C2AndroidDefaultRenderer). Window flags + surface wait in main.c
-         * address the Android 16 black-SurfaceView race. */
-        switch (C2AndroidDefaultRenderer(e)) {
-        case 1:
-            g_renderer = C2_RENDERER_GL;
-            break;
-        case 2:
-            g_renderer = C2_RENDERER_SDL3GPU;
-            break;
-        default:
-            g_renderer = C2_RENDERER_SOFTWARE;
-            break;
-        }
-#else
-        if (e == NULL || e[0] == '\0') {
-            /* The software screen is the broken path; default to hardware. */
-            g_renderer = C2_RENDERER_SDL3GPU;
-        } else if (SDL_strcasecmp(e, "gl") == 0 || SDL_strcasecmp(e, "opengl") == 0) {
-            g_renderer = C2_RENDERER_GL;
-        } else if (SDL_strcasecmp(e, "sdl3gpu") == 0 || SDL_strcasecmp(e, "gpu") == 0
-                || SDL_strcasecmp(e, "vulkan") == 0 || SDL_strcasecmp(e, "3dfx") == 0
-                || SDL_strcasecmp(e, "d3d") == 0) {
-            g_renderer = C2_RENDERER_SDL3GPU;
-        } else {
-            g_renderer = C2_RENDERER_SOFTWARE;
-        }
-#endif
-    }
-
+    g_renderer = C2ParseRenderer(SDL_getenv("C2_RENDERER"));
     SDL_Log("carpocalypse2: renderer '%s' (C2_RENDERER=%s)", renderer_name(g_renderer),
         g_renderer == C2_RENDERER_SOFTWARE ? "software" : (g_renderer == C2_RENDERER_GL ? "gl" : "sdl3gpu"));
     return g_renderer;
@@ -126,56 +94,33 @@ int carpocalypse2_UseSDL3GPU(void) {
 SDL_WindowFlags carpocalypse2_RendererWindowFlags(void) {
     carpocalypse2_renderer r = carpocalypse2_GetRenderer();
 
-#if defined(SDL_PLATFORM_ANDROID)
-    /* On Android the SurfaceView backend is sticky: creating without the
-     * matching flag (OPENGL vs VULKAN) lets EGL own the native window and
-     * Vulkan ClaimWindow then fails with NATIVE_WINDOW_IN_USE — or worse,
-     * presents black. Request the right API up front. */
     if (r == C2_RENDERER_SDL3GPU) {
-        return SDL_WINDOW_VULKAN;
+        return gHost.sdl3gpu_window_flags;
     }
-#endif
-
     if (r != C2_RENDERER_GL) {
         return 0;
     }
 
-#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-#else
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
-#endif
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, gHost.gl_profile);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, gHost.gl_major);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, gHost.gl_minor);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     return SDL_WINDOW_OPENGL;
 }
 
-/* Default frame cap. The game records one action-replay frame per rendered frame into a fixed buffer (and
- * replays one per rendered frame), and its timing was built for at most 100fps (the original 10ms frame-period
- * floor). Uncapped, races ran at ~1000fps and filled the replay buffer in a few seconds.
+/* Caps the frame rate: gHost.frame_cap, or C2_TEST_FPS=n (n > 0 caps at n, e.g. 30 to match a slow target; 0 turns the
+ * cap off). Sleeps until 1/fps seconds have passed since the previous frame.
  *
- * Android defaults to 60: sdl3gpurend prefers MAILBOX (non-blocking) present, so without a tighter
- * cap the CPU/GPU race at native resolution (~100fps target) and hitch under GC / FUSE I/O. Desktop
- * keeps 100. C2_TEST_FPS always wins when set. */
-#if defined(SDL_PLATFORM_ANDROID)
-#define RENDERER_DEFAULT_FPS_CAP 60
-#else
-#define RENDERER_DEFAULT_FPS_CAP 100
-#endif
-
-/* Caps the frame rate: RENDERER_DEFAULT_FPS_CAP, or C2_TEST_FPS=n (n > 0 caps at n, e.g. 30 to match a slow
- * target; 0 turns the cap off). Sleeps until 1/fps seconds have passed since the previous frame. */
+ * The game records one action-replay frame per rendered frame into a fixed buffer (and replays one per rendered frame).
+ * Uncapped, races ran at ~1000fps and filled the replay buffer in a few seconds. */
 static void renderer_frame_limit(void) {
     static int fps = -1;
     static Uint64 last;
 
     if (fps < 0) {
         const char* e = SDL_getenv("C2_TEST_FPS");
-        fps = e != NULL ? SDL_atoi(e) : RENDERER_DEFAULT_FPS_CAP;
+        fps = e != NULL ? SDL_atoi(e) : gHost.frame_cap;
     }
     if (fps > 0) {
         /* Nanoseconds: whole milliseconds would round 100fps to 10ms but 60fps to 16ms (62.5fps). */
@@ -204,17 +149,10 @@ static void C2_HOOK_CDECL renderer_get_viewport(int* x, int* y, float* width_mul
     }
 }
 
-/* Automatic render-target height cap for sdl3gpurend: Android renders at most 600 lines and upscales in the
- * present blit (see C2RenderTargetSize); desktop keeps the window size. C2_RENDER_HEIGHT overrides it. */
-#if defined(SDL_PLATFORM_ANDROID)
-#define RENDERER_AUTO_RENDER_MAX_HEIGHT C2_RENDER_SCALE_AUTO_MAX_HEIGHT
-#else
-#define RENDERER_AUTO_RENDER_MAX_HEIGHT 0
-#endif
-
-/* Size, in pixels, of sdl3gpurend's offscreen render target: the window's pixel size scaled by
- * C2_RENDER_SCALE (or the automatic cap above). The driver sizes its colour/depth targets from this
- * (get_window_size callback) and stretches the target over the whole swapchain image when it presents. */
+/* Size, in pixels, of sdl3gpurend's offscreen render target: the window's pixel size scaled by C2_RENDER_SCALE, or
+ * else at most C2_RENDER_HEIGHT lines, or else at most gHost.render_max_height. The driver sizes its colour/depth
+ * targets from this (get_window_size callback) and stretches the target over the whole swapchain image when it
+ * presents. */
 static void renderer_gpu_render_size(int* width, int* height) {
     static int logged_w, logged_h;
     int w = 640, h = 480;
@@ -225,7 +163,7 @@ static void renderer_gpu_render_size(int* width, int* height) {
     {
         int max_h = C2ParseRenderHeight(SDL_getenv("C2_RENDER_HEIGHT"));
         C2RenderTargetSize(w, h, SDL_getenv("C2_RENDER_SCALE"),
-            max_h > 0 ? max_h : RENDERER_AUTO_RENDER_MAX_HEIGHT, width, height);
+            max_h > 0 ? max_h : gHost.render_max_height, width, height);
     }
     if (*width != logged_w || *height != logged_h) {
         /* Once per size change (start-up, rotation, window resize), not per frame. */
@@ -437,7 +375,7 @@ static br_error open_sdl3gpu_screen(br_pixelmap** screen) {
     {
         /* Screen-space ambient occlusion (creases, corners, under cars), on by default; C2_SSAO=0 is the
          * original look. */
-        int ssao = C2AndroidWidescreenEnabled(SDL_getenv("C2_SSAO"), 1);
+        int ssao = C2ParseOnOff(SDL_getenv("C2_SSAO"), 1);
         SDL3GPUREND_SetSSAO(ssao);
         SDL_Log("sdl3gpurend: ambient occlusion %s (C2_SSAO)", ssao ? "on" : "off");
     }
@@ -453,7 +391,7 @@ static br_error open_sdl3gpu_screen(br_pixelmap** screen) {
     SDL_Log("sdl3gpurend: eye adaptation %s", g_gpu_options.eye_adaptation ? "on" : "off");
     {
         /* Colour-key-aware mip chains, on by default; C2_MIPMAPS=0 keeps the original single level. */
-        int mips = C2AndroidWidescreenEnabled(SDL_getenv("C2_MIPMAPS"), 1);
+        int mips = C2ParseOnOff(SDL_getenv("C2_MIPMAPS"), 1);
         SDL3GPUREND_SetMipmaps(mips);
         SDL_Log("sdl3gpurend: texture mipmaps %s (C2_MIPMAPS)", mips ? "on" : "off");
     }

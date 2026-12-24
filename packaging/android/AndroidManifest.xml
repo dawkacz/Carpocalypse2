@@ -37,7 +37,7 @@
 
     <!-- No storage / INTERNET permissions: synthesised DATA is extracted from
          APK assets into the app's own external/internal files directory on
-         first run (sdl3_android_data.c / main.c). Retail Carmageddon II DATA
+         first run (src/android/first_run_data.c). Retail Carmageddon II DATA
          may still be adb-pushed into that same app-specific tree; neither
          path needs a permission. This repository ships no retail assets. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

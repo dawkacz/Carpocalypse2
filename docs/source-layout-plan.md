@@ -147,8 +147,8 @@ offers at the seams `GpuRendererOpens` and `GpuFrameShown`. All zero is the orig
 
 This is the goal. `original/`, `port/sdl3/`, `port/render/`, `port/fonts/`, `port/movie/`, `mods/devtools/`,
 `mods/lights/`, `mods/eye_adaptation/`, `mods/widescreen/`, `mods/draw_distance/`, `mods/sun_shadows/`,
-`mods/smooth_fonts/`, `tests/port/` and `tests/mods/` exist. The other suites are still directly in `tests/` because they
-mix the layers. The other directories come with the steps that fill them.
+`mods/smooth_fonts/`, `android/`, `tests/port/`, `tests/mods/` and `tests/android/` exist. The other suites are still
+directly in `tests/` because they mix the layers. The other directories come with the steps that fill them.
 
 ```
 src/
@@ -171,7 +171,7 @@ src/
     lights/  eye_adaptation/  texture_filtering/  grading/  smooth_fonts/
     devtools/            testdrive, collision_debug, race_start
     attach.c             wrappers shared by several mods
-  android/             touch controls, first-run data, display setup, packaging
+  android/             touch controls, first-run data, the window
   overrides.h          the one table that joins the layers
 tests/
   original/  port/  mods/  android/
@@ -192,7 +192,7 @@ through `platform.h`, as the 1998 code did.
 
 `exact`, `classic` and `enhanced` are CMake presets; the option behind the last two is `CARPOCALYPSE2_MODS`. For now
 classic leaves out only what has moved to `mods/`. `enhanced` and `android` also get one master switch that turns
-every mod off at runtime: `C2_CLASSIC=1` on desktop (done, `src/mods/mods.h`), a setting on Android (with step 5).
+every mod off at runtime: `C2_CLASSIC=1` on desktop (done, `src/mods/mods.h`), a setting in the app on Android (step 5).
 Like the classic build, it only covers what has moved to `mods/` so far. A mod's own variable still wins, so
 `C2_CLASSIC=1 C2_FIRE_LIGHT=1` runs just that one mod.
 
@@ -226,10 +226,12 @@ classic has them. A fix the player could notice is a mod.
 of a raw offset. If the result differs, as with 8-byte replay-pipe alignment, it is a setting in a port
 header.
 
-**Android** has 16 `#if` blocks across `main.c`, `sdl3_hwrend.c`, `sdl3.c`, `sdl3_touch.c` and
-`sdl3_casefix.c`. They become a small table of host callbacks (prepare data, window flags, frame cap, wait
-for surface) that `android/` fills in. `sdl3_android_display.h` also holds desktop settings such as MSAA and
-anisotropy; those move to `port/` or to their mod.
+**Android** had 16 `#if` blocks across `main.c`, `sdl3_hwrend.c`, `sdl3.c`, `sdl3_touch.c` and
+`sdl3_casefix.c`. They became a small table and three functions in `port/sdl3/host.h` (done). A computer's answers are
+in `port/sdl3/host_desktop.c`, Android's in `android/host.c`, and CMake builds one of the two. Our code in `port/` has
+no `#if` for Android left. The display settings that were in `sdl3_android_display.h`, such as MSAA and anisotropy, are
+in `port/sdl3/display_settings.h`. The touch controls are part of every SDL3 build, because `C2_TOUCH_CONTROLS=1` turns
+them on on a computer too. The packaging scripts stay in `packaging/`, next to those of the other platforms.
 
 ## Steps
 
@@ -242,7 +244,7 @@ Each step is its own pull request and must pass its check before the next starts
 | 2 | Move directories (done). Inside C files, only `#include` paths and paths in comments change. Update CMake, `reccmp-project.yml`, scripts, skills. | same scores, tests pass |
 | 3 | Extract the assembly with a script (done: `scripts/extract_asm.py`). | same scores, identical port object files |
 | 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug, starting in a race), the movie writer (done) and the mods in the table above (done: lights, eye adaptation, widescreen, draw distance, sun shadows, smooth fonts), with their tests, one pull request each. | same scores, classic has no mod symbols |
-| 5 | Move Android code to `android/`, with its tests. | APK builds, sideload checklist passes |
+| 5 | Move Android code to `android/`, with its tests (done). A setting in the app that turns every mod off. | APK builds, sideload checklist passes |
 | 6 | Review the remaining mixed spots by hand: 287 in 88 files. | same scores; the lint below passes |
 | 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |
 | 8 | Turn on `exact-c` and the fidelity test. | see below |

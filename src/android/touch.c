@@ -1,7 +1,10 @@
-#include "sdl3_touch.h"
+#include "sdl3/touch.h"
 
-#include "sdl3.h"
-#include "sdl3_hwrend.h"
+#include "touch_layout.h"
+
+#include "sdl3/host.h"
+#include "sdl3/sdl3.h"
+#include "sdl3/sdl3_hwrend.h"
 
 #include "globvars.h"
 #include "graphics.h"
@@ -97,11 +100,7 @@ int SDL3TouchControlsEnabled(void) {
         gTouch_enabled = SDL_atoi(env) != 0;
         return gTouch_enabled;
     }
-#if defined(SDL_PLATFORM_ANDROID)
-    gTouch_enabled = 1;
-#else
-    gTouch_enabled = 0;
-#endif
+    gTouch_enabled = gHost.touch_controls;
     return gTouch_enabled;
 }
 

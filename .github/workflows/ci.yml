@@ -444,8 +444,8 @@ jobs:
   # job to the rolling `dev` pre-release. There is no fat/universal
   # APK and no AAB in CI (see packaging/android/README.md). The bundler embeds
   # synthesised DATA from scripts/testdata (prepare-android-assets.sh) so
-  # first launch can extract without adb push; platform extract glue is
-  # sdl3_android_data.c only. The game links as a shared library on Android
+  # first launch can extract without adb push (src/android/first_run_data.c).
+  # The game links as a shared library on Android
   # (see src/CMakeLists.txt); SDL3 is built per ABI with the
   # same 16 KB page-size flags the APK's libraries must carry.
   android:

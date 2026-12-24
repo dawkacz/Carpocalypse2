@@ -123,6 +123,23 @@ c2_add_test_suite(port/fonts)
 c2_add_test_suite(port/movie)
 target_link_libraries(c2_movie_tests PRIVATE c2_movie)
 
+if(CARPOCALYPSE2_PLATFORM_SDL3)
+    find_package(SDL3 REQUIRED CONFIG)
+    c2_add_test_suite(port/display)
+    target_link_libraries(c2_display_tests PRIVATE c2_platform SDL3::SDL3)
+
+    # Suites of the Android app's code, in tests/android. They run on computers.
+    c2_add_test_suite(android/touch)
+    target_include_directories(c2_touch_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
+    target_link_libraries(c2_touch_tests PRIVATE c2_platform SDL3::SDL3)
+    if(UNIX)
+        # This one includes Android's own files, which use POSIX.
+        c2_add_test_suite(android/startup)
+        target_include_directories(c2_startup_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
+        target_link_libraries(c2_startup_tests PRIVATE SDL3::SDL3)
+    endif()
+endif()
+
 # The mods' own suites, in tests/mods. The classic build has neither the mods nor these.
 if(CARPOCALYPSE2_MODS)
     foreach(mod devtools draw_distance eye_adaptation lights smooth_fonts sun_shadows widescreen)

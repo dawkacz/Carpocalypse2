@@ -5,13 +5,9 @@
 #if defined(_WIN32)
 #include <windows.h>
 #endif
-#if defined(SDL_PLATFORM_ANDROID)
-#include <unistd.h>
-#endif
 
+#include "host.h"
 #include "sdl3.h"
-#include "sdl3_android_data.h"
-#include "sdl3_android_display.h"
 #include "sdl3_hwrend.h"
 #include "sdl3_platform.h"
 
@@ -112,64 +108,6 @@ static void carpocalypse2_SignalHandler(int sig) {
     carpocalypse2_RequestQuit();
 }
 
-#if defined(SDL_PLATFORM_ANDROID)
-// Android starts an app with "/" as the working directory, which is
-// read-only, and the engine resolves everything against the working
-// directory: PDBuildAppPath() below is SDL_GetCurrentDirectory() + "DATA",
-// MUSIC/TrackNN.ogg is opened relative to it, and DATA/OPTIONS.TXT,
-// DATA/SAVEDGAMES.ARS and DIAGNOST.TXT are written back into the same tree.
-// So the process has to chdir into storage it owns before GameMain runs.
-//
-// Prefer the app's own external files directory
-// (/storage/emulated/0/Android/data/com.carpocalypse2.game/files): it needs
-// no storage permission and it is where the APK's install notes tell the
-// player to push retail DATA/ and MUSIC/ with adb when not using the
-// synthesised tree bundled in the APK. Fall back to the internal files
-// directory if the external one cannot be entered (unmounted card, locked
-// profile). After chdir, carpocalypse2_EnsureAndroidBundledData() (in
-// sdl3_android_data.c — platform/SDL3 glue only) extracts APK assets into
-// DATA/ on first run when none is present.
-//
-// SDL_CreateDirectory() makes exactly one level and reports an
-// already-present directory as a failure, so walk the path creating each
-// level and ignore those returns: chdir() is what decides.
-static int carpocalypse2_TryDataDir(const char *root) {
-    char buf[1024];
-    char *p;
-    size_t len;
-
-    len = SDL_strlen(root);
-    if (len == 0 || len >= sizeof(buf)) {
-        return 0;
-    }
-    SDL_memcpy(buf, root, len + 1);
-    for (p = buf + 1; *p != '\0'; p++) {
-        if (*p == '/') {
-            *p = '\0';
-            SDL_CreateDirectory(buf);
-            *p = '/';
-        }
-    }
-    SDL_CreateDirectory(buf);
-    return chdir(buf) == 0;
-}
-
-static int carpocalypse2_EnterAndroidDataDir(void) {
-    const char *root;
-
-    // Called after SDL_Init: both accessors go through SDL's JNI binding.
-    root = SDL_GetAndroidExternalStoragePath();
-    if (root != NULL && carpocalypse2_TryDataDir(root)) {
-        return 1;
-    }
-    root = SDL_GetAndroidInternalStoragePath();
-    if (root != NULL && carpocalypse2_TryDataDir(root)) {
-        return 1;
-    }
-    return 0;
-}
-#endif
-
 int main(int argc, char *argv[]) {
     int i;
     char *path;
@@ -201,33 +139,19 @@ int main(int argc, char *argv[]) {
         }
     }
 
-    // Before the first path lookup: on Android this chdirs into the data
-    // directory, and SDL_GetCurrentDirectory() below must report where the
-    // game actually runs from afterwards.
+    // Before the first path lookup: Host_PrepareData() needs SDL and can change
+    // the current directory, and SDL_GetCurrentDirectory() below must report
+    // where the game actually runs from afterwards.
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL_Init failed (%s)", SDL_GetError());
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "SDL_Init failed", SDL_GetError(), NULL);
         return 1;
     }
 
-#if defined(SDL_PLATFORM_ANDROID)
-    if (!carpocalypse2_EnterAndroidDataDir()) {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "No writable data directory (%s)", SDL_GetError());
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "carpocalypse2",
-            "No writable data directory on this device.", NULL);
+    if (!Host_PrepareData()) {
         SDL_Quit();
         return 1;
     }
-    /* Platform/SDL3 glue only: extract synthesised DATA from APK assets when
-     * the writable tree has none yet (see sdl3_android_data.c). */
-    if (!carpocalypse2_EnsureAndroidBundledData()) {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Failed to extract bundled DATA (%s)", SDL_GetError());
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "carpocalypse2",
-            "Failed to extract bundled game data from the APK.", NULL);
-        SDL_Quit();
-        return 1;
-    }
-#endif
 
     path = SDL_GetCurrentDirectory();
     if (path == NULL) {
@@ -237,78 +161,17 @@ int main(int argc, char *argv[]) {
         return 1;
     }
     SDL_strlcpy(gPathNetworkIni, path, SDL_arraysize(gPathNetworkIni));
-#if defined(SDL_PLATFORM_ANDROID)
-    /* Strip a trailing slash so PathCat does not produce files//DATA/... */
-    {
-        size_t n = SDL_strlen(gPathNetworkIni);
-        while (n > 1 && (gPathNetworkIni[n - 1] == '/' || gPathNetworkIni[n - 1] == '\\')) {
-            gPathNetworkIni[--n] = '\0';
-        }
-    }
-#endif
     SDL_free(path);
 
     g_PerformanceFrequency = SDL_GetPerformanceFrequency();
 
     {
-        /* C2_RESOLUTION=WxH sets the starting window size (e.g. 1920x1080); C2_FULLSCREEN=1 starts in
-         * borderless desktop fullscreen. The game still works in 640x480 coordinates: hardware renderers
-         * draw the 3D at the window's pixel size and scale the 2D, so this only changes the output.
-         *
-         * Android: always immersive fullscreen at the device native pixel size (landscape). Race /
-         * gameplay may Hor+ fill that aspect when widescreen is on; frontend menus stay in a 4:3
-         * pillar/letterbox (C2GLUIRect) and are never stretched. */
-        int win_w = 640, win_h = 480;
-        const char* res = SDL_getenv("C2_RESOLUTION");
+        /* The game still works in 640x480 coordinates: hardware renderers draw the 3D at the window's pixel size and
+         * scale the 2D, so the window's size only changes the output. */
+        int win_w, win_h;
         SDL_WindowFlags flags = carpocalypse2_RendererWindowFlags();
 
-#if defined(SDL_PLATFORM_ANDROID)
-        {
-            SDL_DisplayID display = SDL_GetPrimaryDisplay();
-            const SDL_DisplayMode* dm = NULL;
-            int display_w = 0;
-            int display_h = 0;
-            int want_fs = 1;
-
-            /* Immersive fullscreen must not also be RESIZABLE: on API 35/36 that
-             * combination races SurfaceView teardown during sensorLandscape and
-             * leaves Vulkan/GLES presenting black. */
-            if (display != 0) {
-                dm = SDL_GetCurrentDisplayMode(display);
-                if (dm == NULL) {
-                    dm = SDL_GetDesktopDisplayMode(display);
-                }
-            }
-            if (dm != NULL) {
-                display_w = dm->w;
-                display_h = dm->h;
-            }
-            C2AndroidLaunchWindow(display_w, display_h, res, &win_w, &win_h, &want_fs);
-            if (want_fs) {
-                flags |= SDL_WINDOW_FULLSCREEN;
-            }
-            SDL_Log("carpocalypse2: Android launch %dx%d fullscreen (native display %dx%d)",
-                win_w, win_h, display_w, display_h);
-        }
-#else
-        {
-            const char* fs = SDL_getenv("C2_FULLSCREEN");
-
-            flags |= SDL_WINDOW_RESIZABLE;
-            if (res != NULL && SDL_sscanf(res, "%dx%d", &win_w, &win_h) != 2) {
-                win_w = 640;
-                win_h = 480;
-            }
-            if (win_w < 320 || win_h < 240) {
-                win_w = 640;
-                win_h = 480;
-            }
-            if (fs != NULL && SDL_atoi(fs) > 0) {
-                /* shortcut: desktop resolution only, no exclusive mode switch; add SDL_SetWindowFullscreenMode if needed. */
-                flags |= SDL_WINDOW_FULLSCREEN;
-            }
-        }
-#endif
+        Host_LaunchWindow(&win_w, &win_h, &flags);
         g_SDL_Window = SDL_CreateWindow("carpocalypse2", win_w, win_h, flags);
     }
     if (g_SDL_Window == NULL) {
@@ -317,40 +180,7 @@ int main(int argc, char *argv[]) {
         SDL_Quit();
         return 1;
     }
-#if defined(SDL_PLATFORM_ANDROID)
-    /* Reinforce immersive fullscreen, then wait until the SurfaceView reports
-     * a stable landscape pixel size. Opening sdl3gpurend against a still-portrait
-     * or mid-rotation buffer is a common Android 16 black-screen path. */
-    if (!SDL_SetWindowFullscreen(g_SDL_Window, true)) {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "SDL_SetWindowFullscreen failed (%s)", SDL_GetError());
-    }
-    {
-        int i;
-        int px_w = 0;
-        int px_h = 0;
-        int stable = 0;
-        int last_w = -1;
-        int last_h = -1;
-
-        for (i = 0; i < 90; i++) {
-            SDL_PumpEvents();
-            SDL_GetWindowSizeInPixels(g_SDL_Window, &px_w, &px_h);
-            if (C2AndroidWindowPixelsReady(px_w, px_h) && px_w == last_w && px_h == last_h) {
-                stable++;
-                if (stable >= 3) {
-                    break;
-                }
-            } else {
-                stable = 0;
-            }
-            last_w = px_w;
-            last_h = px_h;
-            SDL_Delay(16);
-        }
-        SDL_Log("carpocalypse2: Android surface ready %dx%d after %d waits (stable=%d)",
-            px_w, px_h, i, stable);
-    }
-#endif
+    Host_WindowCreated(g_SDL_Window);
     gHWnd = g_SDL_Window;
 
     const char* args[] = { "carpocalypse2", NULL };
