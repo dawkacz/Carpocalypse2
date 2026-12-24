@@ -7,8 +7,9 @@ sunny cartoon day, with a sky texture, grass, a winding road with esses, a hairp
 and a few box houses and trees), eight vehicles (`VEHICLES`: the player's red car
 `CARS/TESTCAR`, with an analogue tacho because the digital one overruns `gRevs`, plus a blue pickup,
 an orange off-roader, a purple lorry, three extra cars — `COUPE`, `HATCHBACK` and `FLATBED` — and an
-amber wheel loader, `LOADER`).
-Every stem's menu picture is a `carart.py` side elevation of its race mesh.
+amber wheel loader, `LOADER`). A second, realistic track and six more vehicles are described under
+[The lakeside village](#the-lakeside-village).
+The menu picture of each of these is a `carart.py` side elevation of its race mesh.
 Cars, pickups and the off-roader have hinged bonnet, door and trunk/tailgate actors; the lorry cab
 stays on the body and the freight is a detachable cargo box with barn doors; the loader's bucket is
 a detachable actor in front of its front frame. The generator also writes
@@ -49,10 +50,11 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 | Module | Role |
 | --- | --- |
 | `datatree.py` | `DataTree`, text-line helpers (`v`, `bunch`, crush settings splice) |
-| `vehicles/` | `specs`, `handling` (tuned grip and power, written by `tools/autotune_handling.py`), `mesh`, `parts`, `crush`, `carfile`, `images`, `lorry_cargo` (box + barn doors), `loader` (bucket actor), `body_asset` (Blender OBJ reader) |
+| `vehicles/` | `specs`, `handling` (tuned grip and power, written by `tools/autotune_handling.py`), `mesh`, `parts`, `crush`, `carfile`, `images`, `lorry_cargo` (box + barn doors), `loader` (bucket actor), `body_asset` (Blender OBJ reader), `skinned` (the realistic vehicles) |
 | `track/` | `layout.py` (centreline geometry), `surface.py` (arched road and pavement ribbons), `elevation.py` (hills, camber, verge ripple), `river.py` (river bed, water sheet, bridges), `water.py` (water texture, FUNK drift, underwater volumes), `constants`, `props`, `perimeter`, `mesh`, `write` |
+| `lakeside/` | The lakeside village track, from `assets/tracks/lakeside` |
 | `generators/` | `core`, `races`, `world`, and the `GENERATORS` registry |
-| `blender/` | `build_vehicles.py`: models the vehicle bodies in Blender (bpy) and exports `assets/vehicles/` |
+| `blender/` | What needs Blender (bpy) and only writes to `assets/`: `build_vehicles.py` (the classic vehicles' bodies), `cars/` (the realistic vehicles), `lakeside/` (land, textures and models of the village) |
 | `geom.py` | Vectors, arc/fillet sampling, `sample_arc_road`, `height_at`, `seeded_rng` |
 | `meshkit.py` | `loft_strip`, `panel_box` (flap hinge indices), `loft_road_edges`, `extrude_quad_ring` |
 
@@ -61,9 +63,22 @@ Leaf modules (`brfile.py`, `carart.py`, `hud.py`, `menus.py`, `sounds.py`, …) 
 `python3 scripts/testdata/test_geom_meshkit.py` exercises the geometry helpers only.
 `python3 scripts/testdata/test_lorry_cargo.py` checks the lorry cargo box and barn doors.
 `python3 scripts/testdata/test_body_assets.py` checks the Blender vehicle bodies (also CTest `vehicle_asset_tests`).
+`python3 scripts/testdata/test_skinned.py` checks the realistic vehicles (also CTest `vehicle_skin_tests`).
+`python3 scripts/testdata/test_lakeside.py` checks the lakeside village (also CTest `lakeside_track_tests`).
 `python3 scripts/testdata/test_handling.py` checks the vehicles' tuned handling (also CTest `vehicle_handling_tests`).
 
-## The track layout
+## The lakeside village
+
+`RACES/LAKEVIL` ("Lakeside Village" in the race menu, `C2_RACE=LAKEVIL.TXT`) is a realistic track: a village
+of 39 houses on a lake that mirrors them, with textures photographed from Blender models.
+[`assets/tracks/lakeside/README.md`](../../assets/tracks/lakeside/README.md) describes it. The six opponents,
+whom `RACES.TXT` names, are villagers in realistic vehicles: an estate car, a tiny runabout, a camper van, a
+roadster, a fire engine and a tractor ([`assets/vehicles/README.md`](../../assets/vehicles/README.md)).
+`C2_CAR=ROADSTER.TXT` puts the player in one of them, on any track.
+
+A race on the test track is against as many opponents as before, drawn from the whole list.
+
+## The test track's layout
 
 `track/layout.py` holds the whole layout (import as `track` for tests), so the road, the ground, the
 gates and the opponents' routes cannot drift apart. Run `python3 scripts/testdata/track_preview.py out.png [px-per-unit]` to draw it (road,
@@ -137,7 +152,8 @@ checkered finish line; opponents drive the road and some take the shortcut.
 Everything is built to real-world size at the engine's scale of 1 unit = 6.9 m: a 4 m car, an 8 m
 lorry, a 14 m road, 10 m houses. `OPPONENT.TXT` entry 0 is the player's own car, because a new game
 owns opponent 0's car and `ChooseOpponent` never picks that entry. A race asking for more opponents
-than the other entries makes `ChooseOpponent` loop forever, so races ask for exactly that many.
+than the other entries makes `ChooseOpponent` loop forever; the test track asks for seven, and the lakeside
+race names its six.
 Arrow keys drive and Space is the handbrake. Action Replay images are not generated, so don't press the
 replay key.
 
@@ -154,7 +170,8 @@ fatal error. It can also save a screenshot (this needs `xwd` and ImageMagick):
 scripts/testdata/smoke_test.sh build/carpocalypse2 15 menu.png
 ```
 
-Generation takes about a dozen seconds (most of it synthesising audio) and writes about 20 MB, so the output is not committed.
+Generation takes about half a minute and writes about 130 MB (29 MB when compressed), so the output is not committed.
+Two thirds of that are the textures of the lakeside village, which are written in both colour depths.
 
 ## Where the content comes from
 
@@ -170,8 +187,9 @@ strings, tables or images are copied from, converted from or derived from the or
 | Crush settings (`crush_settings.txt`) | Synthetic race force scale (wall hit ≈ 0.16–0.26): flaps open before they detach, and both happen before the car splits |
 | Fonts (`glyphs.py`) | A hand-drawn 5×7 bitmap font, used for the `.FNT` fonts and the polygon fonts |
 | Images, models, materials | Flat colours, gradients, quads and boxes |
-| Vehicle bodies (`assets/vehicles/`) | Own design, modelled in Blender by `blender/build_vehicles.py` around the synthetic specs |
-| Names | Generic (`Test Race One`, `Test Driver One`, `TESTCAR.TXT`, `COUPE.TXT`, `FLATBED.TXT`…) |
+| Vehicles (`assets/vehicles/`) | Own design, modelled in Blender by `blender/build_vehicles.py` around the synthetic specs, and by `blender/cars/`. The realistic ones look like their time but copy no make |
+| Lakeside village (`assets/tracks/lakeside/`) | Own design, modelled and rendered in Blender by `blender/lakeside/` |
+| Names | Made up for the village and its vehicles, else generic (`Test Race One`, `Test Driver One`, `TESTCAR.TXT`, `COUPE.TXT`, `FLATBED.TXT`…) |
 | Menu text and layouts (`menus.py`) | Labels named after what each item does; positions chosen for this data |
 | Key names (`KEYNAMES.TXT`) | The SDL3 port's own key-code table (`sdl3_input.c`) |
 
@@ -433,7 +451,8 @@ It needs a built SDL3 binary, `xvfb-run` and Mesa (it uses the GL renderer at 32
 needs only the binary: the game runs hidden on SDL's offscreen video driver with the software renderer.
 A run takes about 30 s, mostly start-up; a measurement is one launch and three skid-pad runs. Leave the
 machine otherwise idle while it tunes: a stalled frame spoils a trace, which the tuner then runs again.
-`--measure-only` prints the current values' measurements, `--vehicles` limits it to some stems and
+`--measure-only` prints the current values' measurements, `--vehicles` limits it to some stems (with `--write`
+the others keep their values) and
 `--fresh` starts the power and the brakes from the model's guesses. The printed `a20-25` column compares the measured 20
 to 25 m/s acceleration with the power model, the check on the top speeds it prints.
 

@@ -16,6 +16,7 @@ reverse, both.
 """
 import math
 
+from vehicles import skinned
 from vehicles.specs import VEHICLES
 
 # Power-of-two paint map. Large enough that panel lines stay sharp when the
@@ -147,6 +148,8 @@ def vehicle_paint_materials(spec):
         elif name == tail:
             entry["colour"] = 0xFFFFFF
             entry["colour_map"] = tail_map_name(spec, "OFF")
+        elif "skin" in spec:
+            entry["colour_map"] = skinned.glass_map(spec)
         mats.append(entry)
     mats.append(dict(
         name=reflective_material_name(spec), colour=0xC8E0F0, colour_map=reflective_map_name(spec),
@@ -181,6 +184,9 @@ def funk_lines(spec):
 
 def write_vehicle_pixelmaps(t, spec):
     """Write paint and TAIL FUNK frame PIX under ``CARS/<name>/`` for ``spec``."""
+    if "skin" in spec:
+        skinned.write_pixelmaps(t, spec, paint_map_name(spec), {f: tail_map_name(spec, f) for f in TAIL_FRAME_SUFFIXES})
+        return
     d = "CARS/" + spec["name"]
     t.image(d, paint_map_name(spec), PAINT_SIZE, PAINT_SIZE, rgb=paint_pixels(spec))
     for frame in TAIL_FRAME_SUFFIXES:

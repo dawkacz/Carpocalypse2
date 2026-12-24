@@ -31,6 +31,12 @@ HANDLING = {
     # top 227 km/h (red line 232)
     "FLATBED": dict(accel=2.341, grip=(80.35, 81.35), traction=1.348, brake=0.464),
     # top 226 km/h (red line 240)
+    "ESTATE": dict(accel=3.087, grip=(80.65, 81.65), traction=1.714, brake=0.475),
+    "MICRO": dict(accel=3.087, grip=(80.65, 81.65), traction=1.714, brake=0.475),
+    "CAMPER": dict(accel=2.341, grip=(80.35, 81.35), traction=1.348, brake=0.464),
+    "ROADSTER": dict(accel=3.428, grip=(81.56, 82.56), traction=1.778, brake=0.523),
+    "FIRETRK": dict(accel=1.035, grip=(75.28, 76.78), traction=1.0, brake=0.36),
+    "TRACTOR": dict(accel=1.035, grip=(75.28, 76.78), traction=1.0, brake=0.36),
     "LOADER": dict(accel=0.786, grip=(73.19, 74.69), traction=2.0, brake=0.35),
     # top 127 km/h (red line 152)
 }
@@ -43,5 +49,6 @@ MEASURED = {
     "COUPE": dict(lat_g=1.228, launch_g=0.791, brake_g=1.221, lock=0.00, first_gear=0.81),
     "HATCHBACK": dict(lat_g=1.109, launch_g=0.723, brake_g=1.139, lock=0.01, first_gear=0.85),
     "FLATBED": dict(lat_g=1.061, launch_g=0.603, brake_g=1.047, lock=0.04, first_gear=0.85),
+    "ESTATE": dict(lat_g=1.109, launch_g=0.723, brake_g=1.139, lock=0.01, first_gear=0.85),
     "LOADER": dict(lat_g=0.730, launch_g=0.200, brake_g=0.690, lock=0.00, first_gear=0.37),
 }

@@ -27,6 +27,10 @@ if(Python3_Interpreter_FOUND)
     # OBJ exports; Blender itself is not needed.
     add_test(NAME vehicle_asset_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_body_assets.py")
+    # The realistic vehicles in assets/vehicles/ (scripts/testdata/blender/cars): crush vertex limit, collision
+    # box, hinges, wheels against the car file, picture sizes. Reads the committed files without Blender.
+    add_test(NAME vehicle_skin_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_skinned.py")
     # The synthetic vehicles' tuned handling (scripts/testdata/vehicles/handling.py, written by
     # tools/autotune_handling.py): every stem tuned, power at the red-line top speed, grip split, turning
     # circles, car-file plumbing and the tuner's telemetry metrics. The tuning itself needs the game.

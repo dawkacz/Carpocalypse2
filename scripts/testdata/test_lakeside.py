@@ -19,6 +19,7 @@ import datatree  # noqa: E402
 from generators import races  # noqa: E402
 from lakeside import assets, bridges, layout as L, paths, props, scatter, scene, write  # noqa: E402
 from lakeside.constants import METRE, TRACK_NAME  # noqa: E402
+from vehicles.specs import LAKE_OPPONENTS, OPPONENTS, VEHICLE_SCALE, VEHICLES  # noqa: E402
 
 # Fixed tables of the engine (LoadTrack's storage spaces, BRender's 16-bit
 # vertex numbers) and what one column may cost collision tests.
@@ -96,6 +97,42 @@ class RaceTests(unittest.TestCase):
         tx, tz = L.MAIN.tangent_at(paths.START_S)
         a = math.radians(yaw)
         self.assertGreater(-math.sin(a) * tx - math.cos(a) * tz, 0.99)
+
+    @staticmethod
+    def grid_slots(cars):
+        """(x, z) of the first places on the grid, as SetInitialPosition
+        works them out from its start and direction."""
+        (x, _, z), yaw = paths.start()
+        c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        for i in range(cars):
+            dx, dz = -(i % 2), (i % 2) * 0.4 + (i // 2) * 2.0
+            yield x + dx * c + dz * s, z - dx * s + dz * c
+
+    def test_every_grid_place_is_on_the_cobbles(self):
+        """The player gets any of the places, so none may lie on the
+        pavement or in a house front."""
+        half = max(v["max"][0] for v in VEHICLES) * VEHICLE_SCALE
+        for x, z in self.grid_slots(len(LAKE_OPPONENTS) + 1):
+            self.assertLess(road_gap(x, z, [L.MAIN]) + half, L.STREET_HALF - L.ROAD_HALF)
+
+    def test_named_opponents_have_a_start_point_each(self):
+        """The engine puts opponents that RACES.TXT names on the network
+        start points, and all of them on (0, 0, 0) when there are none."""
+        starts = paths.network_starts()
+        self.assertGreaterEqual(len(starts), len(LAKE_OPPONENTS))
+        self.assertLessEqual(len(starts), 24)                  # tRace_info.net_starts
+        length = max(v["max"][2] - v["min"][2] for v in VEHICLES) * VEHICLE_SCALE
+        width = max(v["max"][0] - v["min"][0] for v in VEHICLES) * VEHICLE_SCALE
+        taken = list(self.grid_slots(len(LAKE_OPPONENTS) + 1))
+        for (x, y, z), yaw in starts:
+            tx, tz = L.MAIN.tangent_at(L.MAIN.closest_s(x, z))
+            self.assertGreater(-math.sin(math.radians(yaw)) * tx - math.cos(math.radians(yaw)) * tz, 0.99)
+            self.assertLess(road_gap(x, z, [L.MAIN]) + width / 2, L.STREET_HALF - L.ROAD_HALF)
+            self.assertLess(abs(y - assets.ground().height(x, z)), 0.1)
+            for px, pz in taken:                               # beside or behind the others, never in them
+                along, across = abs((px - x) * tx + (pz - z) * tz), abs((px - x) * tz - (pz - z) * tx)
+                self.assertTrue(along > length or across > width, (x, z, px, pz))
+            taken.append((x, z))
 
     def test_gates_span_the_road_in_driving_order(self):
         self.assertLessEqual(len(paths.GATES), 5)              # the engine's limit
@@ -282,6 +319,20 @@ class GeneratedFilesTests(unittest.TestCase):
             self.assertIn("LV%s.DAT" % model, self.lines)
             self.assertIn(b"LV%s.DAT\0" % model.encode(), models)
             self.assertIn(scene.material(how["shard"]).encode() + b"\0", materials)
+
+    def test_the_villagers_race_from_their_start_points(self):
+        """RACES.TXT names them one by one, and the track file has the start
+        points that the engine then looks for."""
+        with open(os.path.join(self.data, "RACES.TXT"), encoding="latin-1") as f:
+            lines = [re.split(r"\s*//", ln.rstrip("\n"))[0] for ln in f]
+        at = lines.index(TRACK_NAME + ".TXT") + 2
+        count = len(LAKE_OPPONENTS)
+        self.assertEqual(lines[at:at + 2 + count], [str(k) for k in (count, count, *LAKE_OPPONENTS)])
+        self.assertEqual(OPPONENTS[LAKE_OPPONENTS[-1]][0], "The Farmer")
+        starts = paths.network_starts()
+        first = self.lines.index("%.3f,%.3f,%.3f" % starts[0][0])
+        self.assertEqual(self.lines[first - 1], str(len(starts)))
+        self.assertEqual(self.lines[first + 1:first + 3], [str(starts[0][1]), "%.3f,%.3f,%.3f" % starts[1][0]])
 
     def test_non_car_files(self):
         for model, how in props.NON_CARS.items():

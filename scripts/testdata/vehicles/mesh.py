@@ -11,6 +11,7 @@ separate actor in ``lorry_cargo.py``.
 """
 import meshkit
 
+from vehicles import skinned
 from vehicles.body_asset import body_asset_mesh
 
 # How far the lorry cab extends back from the nose (min z), in model units.
@@ -19,7 +20,10 @@ from vehicles.body_asset import body_asset_mesh
 LORRY_CAB_LENGTH = 0.25
 
 def vehicle_cabin(spec):
-    """(min, max) corners of the vehicle's glass cabin box, by kind."""
+    """(min, max) corners of the vehicle's glass cabin box: its own
+    (``cabin``), or the one of its kind."""
+    if "cabin" in spec:
+        return spec["cabin"]
     (_, _, z0), (_, y1, z1) = spec["min"], spec["max"]
     bx = spec["body_x"]
     return {
@@ -37,7 +41,8 @@ NO_FLAP_KINDS = ("lorry", "loader")
 
 
 def flap_panels(spec):
-    """Flap panels for car, pickup and off-road. Empty for a lorry or loader.
+    """Flap panels for car, pickup and off-road. Empty for a lorry or loader,
+    and for a vehicle with a ``skin``, whose flaps are modelled in Blender.
 
     Each dict is one child actor. ``suffix`` is appended to the lower-case
     car name (``doorl`` / ``doorr`` contain ``door``, which is how
@@ -55,7 +60,7 @@ def flap_panels(spec):
     upright hatch or off-road tailgate hinges along its top; a pickup
     tailgate hinges along its bottom.
     """
-    if spec["kind"] in NO_FLAP_KINDS:
+    if spec["kind"] in NO_FLAP_KINDS or "skin" in spec:
         return []
     n = spec["name"]
     body, dark = n + ".MAT", n + "TYRE.MAT"
@@ -185,8 +190,11 @@ def vehicle_mesh(spec):
     ``scripts/testdata/blender/build_vehicles.py``). The flaps, bumpers,
     panes and lorry freight stay separate procedural actors
     (``vehicles/parts.py``) because their boxes and hinges are crush data.
-    Raises ``ValueError`` for a stem without a design.
+    Raises ``ValueError`` for a stem without a design. A ``skin`` has its
+    own body (``vehicles/skinned.py``).
     """
+    if "skin" in spec:
+        return skinned.part_mesh(spec, "body")
     if not spec.get("body_asset"):
         raise ValueError("%s has no body_asset; model its body in scripts/testdata/blender/build_vehicles.py"
                          % spec["name"])

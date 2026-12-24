@@ -1,6 +1,7 @@
 # Vehicle bodies (Blender)
 
-Each folder is one body design for the synthetic test vehicles, modelled in Blender:
+The classic test vehicles come first, [the realistic ones](#the-realistic-vehicles) below. Each of these folders
+is one body design for the synthetic test vehicles, modelled in Blender:
 
 | Design | Stems (`scripts/testdata/vehicles/specs.py`) | Look |
 | --- | --- | --- |
@@ -49,5 +50,39 @@ generate `DATA/`). Contract, checked by the script and by `scripts/testdata/test
 - clear of every flap, bumper and pane box, with a small post by each flap hinge so the crush loader
   pins the flap to its own edge;
 - every part closed and wound outward.
+
+## The realistic vehicles
+
+Six more vehicles race round the [lakeside village](../tracks/lakeside/README.md). They are made in another way,
+which gives them curved bodywork, chrome, number plates, interiors and dirt:
+
+| Folder | Stem | Name in the game | Look |
+| --- | --- | --- | --- |
+| `estate/` | `ESTATE` | Viator Estate | Boxy dark green family estate of the eighties with a roof rack |
+| `micro/` | `MICRO` | Kropka 650 | Tiny yellow rear-engined runabout of the seventies |
+| `camper/` | `CAMPER` | Wanderer Camper | Two-tone camper van with curtains and a kayak on the roof |
+| `roadster/` | `ROADSTER` | Lagune Roadster | Open blue sports car of the sixties, wire wheels, a suitcase on the boot |
+| `firetrk/` | `FIRETRK` | Lakeside Fire Engine | The village's fire engine: ladders, roller shutters, blue lamps |
+| `tractor/` | `TRACTOR` | Bocian 28 | Old orange farm tractor, open seat, big ribbed rear tyres |
+
+Each is one Python module in `scripts/testdata/blender/cars/` that describes the bodywork once. The kit makes three
+models of it: a detailed one that Cycles photographs from every side, the one that the game draws and dents
+(a few hundred vertices per part), and a coarse one for the distance. The game's models wear the photographs.
+
+- `<name>.obj`: every part of the vehicle, in metres, with the hinges of doors and lids in comment lines.
+- `skin.png`: the photographs, all on one 1024 x 1024 picture.
+- `tail_off.png`, `tail_brk.png`, `tail_rev.png`, `tail_both.png`: the rear lamp in its four states.
+- `menu.png`: the picture in the menus. `<name>.png`: a portrait, for people only.
+
+```sh
+python scripts/testdata/blender/cars/build.py [name ...] [--draft] [--no-bake]
+```
+
+`--draft` renders quickly and roughly, `--no-bake` only writes the meshes. `scripts/testdata/vehicles/skinned.py`
+reads the files, without Blender. The rules are those above, except that mirrors and lamps may stick out of the
+collision box by 24 cm, and that the parts are open shells. `scripts/testdata/test_skinned.py` (ctest:
+`vehicle_skin_tests`) checks them.
+
+`C2_CAR=ESTATE.TXT` starts a race in any of them.
 
 Everything here is an original design; nothing is taken from retail game data.

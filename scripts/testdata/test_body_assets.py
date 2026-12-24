@@ -73,8 +73,9 @@ def _signed_volume(verts, tris):
 
 class BodyAssetTests(unittest.TestCase):
     def test_every_stem_uses_a_committed_design(self):
-        """Every stem has a Blender body; each design ships .blend, .obj and a preview."""
-        self.assertEqual(len(DESIGN_SPECS), len(VEHICLES))
+        """Every stem has a Blender body; each design ships .blend, .obj and a preview.
+        (The realistic vehicles have a skin instead: test_skinned.py.)"""
+        self.assertEqual([s["name"] for s in VEHICLES if s not in DESIGN_SPECS and "skin" not in s], [])
         for spec in DESIGN_SPECS:
             for kind, path in asset_paths(spec["body_asset"]).items():
                 self.assertTrue(os.path.isfile(path), path)
@@ -506,18 +507,20 @@ class VehicleScaleTests(unittest.TestCase):
                 game_spec(game)
 
     def test_car_and_crush_files_are_in_game_units(self):
-        """car_text's collision corners and wheel diameter, and crush_text's
+        """car_text's collision corners and wheel diameters, and crush_text's
         bend points, are the scaled design values (the box's bottom is the
-        ride clearance, RIDE_CLEARANCE scaled wheel radii)."""
+        ride clearance, RIDE_CLEARANCE scaled radii of the smaller wheels)."""
         from vehicles.specs import RIDE_CLEARANCE, game_spec
         for spec in VEHICLES:
             game = game_spec(spec)
+            front = game.get("front_radius", game["radius"])
             values = [line.split("\t")[0] for line in car_text(spec)]
             for x in (game["min"][0], game["max"][0]):
-                for y in (round(RIDE_CLEARANCE * game["radius"], 4), game["max"][1]):
+                for y in (round(RIDE_CLEARANCE * min(front, game["radius"]), 4), game["max"][1]):
                     for z in (game["min"][2], game["max"][2]):
                         self.assertIn("%s,%s,%s" % (x, y, z), values, spec["name"])
-            self.assertIn(str(2 * game["radius"]), values, spec["name"])
+            for radius in (front, game["radius"]):
+                self.assertIn(str(2 * radius), values, spec["name"])
             crush = [str(line).split("\t")[0] for line in crush_text(spec)]
             self.assertIn(str(game["min"][2]), crush, spec["name"])
             self.assertIn(str(game["max"][2]), crush, spec["name"])
@@ -659,14 +662,18 @@ class LodShellTests(unittest.TestCase):
     """#87: low-detail ``.1`` model and ``SHELL`` in the car DAT / TXT."""
 
     def test_simple_and_shell_fit_the_box_and_are_cheap(self):
-        """LOD and SHELL stay inside the collision box with far fewer verts than the body."""
+        """LOD and SHELL stay inside the collision box. The LOD has far fewer
+        verts than the body; SHELL is the body with every hinged and loose
+        part, because the engine draws it in their place until the first dent."""
         from vehicles.lod import lod_and_shell_meshes, lod_model_name, simple_mesh, shell_mesh
         for spec in DESIGN_SPECS:
             body = vehicle_mesh(spec)
             simple = simple_mesh(spec)
             shell = shell_mesh(spec)
             self.assertLess(len(simple.vertices), len(body.vertices) // 2, spec["name"])
-            self.assertLessEqual(len(shell.vertices), 8, spec["name"])
+            whole = [body, *vehicle_parts(spec).values()]
+            self.assertEqual(len(shell.vertices), sum(len(m.vertices) for m in whole), spec["name"])
+            self.assertEqual(len(shell.faces), sum(len(m.faces) for m in whole), spec["name"])
             extras = lod_and_shell_meshes(spec)
             self.assertEqual(set(extras), {lod_model_name(spec), "SHELL"})
             (x0, y0, z0), (x1, y1, z1) = spec["min"], spec["max"]

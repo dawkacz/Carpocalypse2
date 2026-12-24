@@ -1,4 +1,5 @@
 """Vehicle stems, opponents, and shared colour tables."""
+from vehicles.body_asset import WORLD_SCALE
 from vehicles.handling import HANDLING
 
 # Data directories per graphics mode (gGraf_specs in grafdata.c).
@@ -21,9 +22,20 @@ OPPONENTS = [
     ("Test Driver Six", "SIX", "Test Flatbed", "FLATBED.TXT"),
     ("Test Driver Seven", "SEVEN", "Test Loader", "LOADER.TXT"),
 ]
-# ChooseOpponent loops forever when a race asks for more opponents than
-# there are entries besides the player's.
+# A race on the test track is against as many as these, whoever they are.
+# (ChooseOpponent loops forever when a race asks for more opponents than
+# there are entries besides the player's.)
 RACE_OPPONENTS = len(OPPONENTS) - 1
+# The villagers, who race round the lake: by their numbers in the list.
+OPPONENTS += [
+    ("The Schoolteacher", "TEACHER", "Viator Estate", "ESTATE.TXT"),
+    ("The Pensioner", "GRANDPA", "Kropka 650", "MICRO.TXT"),
+    ("The Kayaker", "KAYAKER", "Wanderer Camper", "CAMPER.TXT"),
+    ("The Painter", "PAINTER", "Lagune Roadster", "ROADSTER.TXT"),
+    ("The Fire Chief", "CHIEF", "Lakeside Fire Engine", "FIRETRK.TXT"),
+    ("The Farmer", "FARMER", "Bocian 28", "TRACTOR.TXT"),
+]
+LAKE_OPPONENTS = list(range(RACE_OPPONENTS + 1, len(OPPONENTS)))
 
 
 # The synthetic vehicles, in design units: model units (WORLD_SCALE: 1 unit =
@@ -107,6 +119,50 @@ VEHICLES = [
          mass=7.0, speed=95, turn=0.72, handling="loader"),
 ]
 
+
+def _real(name, skin, kind, handling, width, height, front, rear, radius, axles, track, cabin, mass, speed, colour, **more):
+    """A realistic vehicle (``vehicles/skinned.py``), given in metres.
+
+    ``width`` and ``height`` are those of its bodywork, without mirrors;
+    ``front`` and ``rear`` the z of its bumpers, ``track`` the x of its
+    wheels and ``cabin`` the corners of the space round the driver.
+    ``front_radius`` and ``front_track`` are given when the front wheels are
+    smaller and closer together.
+    """
+    m = lambda q: round(q / WORLD_SCALE, 4)
+    tracks = more.get("front_track", track), track
+    wheels = [(sign * m(tracks[k]), m(z), int(k == 0)) for k, z in enumerate(axles) for sign in (-1, 1)]
+    spec = dict(name=name, skin=skin, kind=kind, handling=handling, colour=colour, extra={},
+                min=(-m(width / 2), 0.0, m(front)), max=(m(width / 2), m(height), m(rear)), body_x=m(width / 2 - 0.05), radius=m(radius),
+                axles=tuple(map(m, axles)), wheels=wheels, cabin=tuple(tuple(map(m, p)) for p in cabin), mass=mass, speed=speed,
+                turn=round(TURN_WHEELBASES[kind] * m(axles[1] - axles[0]), 3))
+    if "front_radius" in more:
+        spec["front_radius"] = m(more["front_radius"])
+    return spec
+
+
+# Full-lock turning radius in wheelbases, by kind (the "turn" spec field).
+# The engine's own road cars turn about as tight as their wheelbase, so light
+# vehicles get 1.1; the heavy ones keep the wide 2.0 (a 30 degree lock).
+TURN_WHEELBASES = {"car": 1.1, "pickup": 1.1, "offroad": 1.1, "lorry": 2.0, "loader": 2.0, "van": 1.1, "truck": 1.2, "tractor": 1.1}
+
+# The realistic vehicles, raced round the lakeside village. Their shapes are
+# in scripts/testdata/blender/cars, one module per ``skin``.
+VEHICLES += [
+    _real("ESTATE", "estate", "car", "hatch", 1.74, 1.52, -2.32, 2.32, 0.315, (-1.40, 1.30), 0.73, ((-0.70, 0.40, -0.90), (0.70, 1.38, 1.90)),
+          1.3, 145, 0x1F4A35),
+    _real("MICRO", "micro", "car", "hatch", 1.40, 1.33, -1.53, 1.56, 0.258, (-0.98, 0.90), 0.58, ((-0.60, 0.32, -0.55), (0.60, 1.24, 1.00)),
+          0.7, 140, 0xE9B21C),
+    _real("CAMPER", "camper", "van", "pickup", 1.79, 2.24, -2.34, 2.28, 0.325, (-1.30, 1.12), 0.74, ((-0.80, 0.45, -1.90), (0.80, 1.66, 1.90)),
+          1.7, 135, 0x2F8C88),
+    _real("ROADSTER", "roadster", "car", "sports", 1.53, 1.14, -2.11, 2.05, 0.302, (-1.18, 1.12), 0.62, ((-0.55, 0.28, -0.40), (0.55, 1.08, 0.66)),
+          1.0, 155, 0x1B3A6B),
+    _real("FIRETRK", "firetrk", "truck", "lorry", 2.31, 2.80, -3.42, 3.42, 0.470, (-2.05, 1.55), 0.96, ((-1.05, 1.06, -3.00), (1.05, 2.30, -0.80)),
+          6.0, 120, 0xB3150F),
+    _real("TRACTOR", "tractor", "tractor", "lorry", 1.72, 1.78, -1.58, 1.47, 0.655, (-1.12, 0.74), 0.68, ((-0.30, 0.85, -0.10), (0.30, 1.60, 0.90)),
+          1.9, 100, 0xD2561B, front_radius=0.310, front_track=0.56),
+]
+
 # Design units -> game model units for every synthetic vehicle. Next to the
 # retail cars the real-size designs looked small: the chase camera's distance
 # and height are fixed in the engine (gCamera_zoom, gMin_camera_car_distance),
@@ -117,7 +173,7 @@ VEHICLES = [
 VEHICLE_SCALE = 1.3
 # Spec fields that are lengths (scalars, tuples of scalars, or for "wheels"
 # (x, z, steerable) triples whose x and z are lengths).
-LENGTH_KEYS = ("min", "max", "body_x", "radius", "axles", "turn", "front_bumper_z")
+LENGTH_KEYS = ("min", "max", "body_x", "radius", "axles", "turn", "front_bumper_z", "front_radius")
 
 
 def game_spec(spec):
@@ -195,11 +251,6 @@ MAX_BRAKE_LOCK = 0.35
 # full brakes ramp from brake to brake * (1 + BRAKE_RAMP) over one second.
 BRAKE_RAMP = 0.5
 
-# Full-lock turning radius in wheelbases, by kind (the "turn" spec field).
-# The engine's own road cars turn about as tight as their wheelbase, so light
-# vehicles get 1.1; the heavy ones keep the wide 2.0 (a 30 degree lock).
-TURN_WHEELBASES = {"car": 1.1, "pickup": 1.1, "offroad": 1.1, "lorry": 2.0, "loader": 2.0}
-
 # Ride layout written into the car file (car_text), in the engine's own cars'
 # proportions. ReadMechanics ignores the wheels' y and puts the suspension
 # mounts at the ride height, the collision box's bottom + 0.01, and the springs
@@ -240,6 +291,9 @@ VEHICLE_PART_COLOURS = {"GLASS": 0x9BD7F5, "WINDOW": 0xDDF4FF, "TYRE": 0x202020,
 def vehicle_colours(spec):
     """Material name -> RGB for one vehicle: its body, the shared parts and
     its extra colours, all named after the vehicle."""
+    if "skin" in spec:
+        # Everything but glass and lamps is on one picture.
+        return {spec["name"] + part + ".MAT": 0xFFFFFF for part in ("", "WINDOW", "TAIL")}
     colours = {spec["name"] + ".MAT": spec["colour"]}
     for part, colour in list(VEHICLE_PART_COLOURS.items()) + list(spec["extra"].items()):
         colours["%s%s.MAT" % (spec["name"], part)] = colour

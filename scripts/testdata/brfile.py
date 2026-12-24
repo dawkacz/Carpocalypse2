@@ -325,6 +325,13 @@ class Mesh:
                  (cx, cy + height, cz), (cx, cy - height, cz)]
         self.convex(verts, [(k, (k + 1) % 4, apex) for apex in (4, 5) for k in range(4)], material)
 
+    def append(self, other):
+        """Add a copy of ``other``'s faces to this mesh."""
+        names = [other.materials[m - 1] for m in other.face_materials]
+        bits = [other.face_smoothing.get(k, 1) for k in range(len(other.faces))]
+        uvs = [other.vertex_uvs.get(k, (0.0, 0.0)) for k in range(len(other.vertices))] if other.vertex_uvs else None
+        self.triangles(other.vertices, other.faces, names, bits, uvs)
+
     def scaled(self, factor):
         """A copy of this mesh with every vertex multiplied by ``factor``
         about the model origin.

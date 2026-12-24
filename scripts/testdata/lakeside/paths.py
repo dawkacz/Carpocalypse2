@@ -4,10 +4,17 @@ import math
 from lakeside import layout as L
 from lakeside.assets import ground
 
-# Distances along the lake road. The grid stands in the village street; the
-# plank bridge leaves after gate 1 and comes ashore before gate 2, so the
-# short cut misses no gate. The last gate is the finish, behind the grid.
-START_S = 27.0
+# Distances along the lake road. The grid stands in the village street, whose
+# straight is as long as its four rows from here back. The plank bridge leaves
+# after gate 1 and comes ashore before gate 2, so the short cut misses no gate.
+# The last gate is the finish, behind the grid.
+START_S = 22.0
+# The player starts somewhere on that grid. The opponents, whom RACES.TXT
+# names, take the network start points instead, in the file's order
+# (SetInitialPosition): two by two in the street ahead of the player.
+OPPONENT_ROWS = (30.4, 28.2, 26.0)
+# More start points for network games, where the cars start apart.
+NETWORK_S = (62.0, 90.0, 118.0, 150.0, 180.0, 212.0, 245.0, 268.0)
 GATES = [L.MAIN.closest_s(-2.0, -30.5), L.MAIN.closest_s(-12.0, 43.6), L.MAIN.closest_s(-43.0, 19.0),
          L.MAIN.closest_s(-46.6, -12.0), L.MAIN.closest_s(-27.5, -28.2)]
 GATE_HALF_WIDTH = L.ROAD_HALF + 1.5
@@ -31,8 +38,19 @@ def start():
     SetInitialPosition puts every other car one unit to the left, so the
     first slot is half a unit right of the centre line.
     """
-    x, z = L.MAIN.offset_at(START_S, 0.45)
+    x, z = L.MAIN.offset_at(START_S, 0.5)
     return (x, ground().height(x, z) + 0.06, z), round(heading_degrees(L.MAIN, START_S))
+
+
+def network_starts():
+    """((x, y, z), yaw) of every network start point: the opponents' places
+    first, then those round the lake."""
+    out = []
+    for s, sides in [(s, (0.5, -0.5)) for s in OPPONENT_ROWS] + [(s, (0.0,)) for s in NETWORK_S]:
+        for side in sides:
+            x, z = L.MAIN.offset_at(s, side)
+            out.append(((x, ground().height(x, z) + 0.06, z), round(heading_degrees(L.MAIN, s))))
+    return out
 
 
 def checkpoint_quads():

@@ -20,6 +20,10 @@ import carart  # noqa: E402
 import make_boot_data  # noqa: E402
 import palette  # noqa: E402
 
+# The vehicles whose menu picture is drawn by carart and whose flaps are boxes.
+# The realistic ones bring both from Blender (test_skinned.py).
+CLASSIC = [spec for spec in make_boot_data.VEHICLES if "skin" not in spec]
+
 
 def mean_colour(px):
     n = len(px)
@@ -137,7 +141,7 @@ class VehicleStyleTests(unittest.TestCase):
         self.assertEqual((w, h), (192 * len(carart.DOOR_DAMAGE_STATES), 128 * len(carart.STYLES)))
 
     def test_menu_art_vehicles_use_carart_styles(self):
-        """Every stem, including TESTCAR, uses a carart style whose outline is
+        """Every classic stem, including TESTCAR, uses a carart style whose outline is
         that stem's race mesh. Style+paint+livery triples are unique.
         TESTCAR and COUPE share the deck-lid mesh and the red paint; COUPE's
         shoulder band is inside the outline. PICKUP and FLATBED share the
@@ -145,7 +149,7 @@ class VehicleStyleTests(unittest.TestCase):
         separate models."""
         from vehicles.images import car_picture_pixels as flat_box_pixels
 
-        vehicles = list(make_boot_data.VEHICLES)
+        vehicles = CLASSIC
         self.assertTrue(all(v.get("menu_style") for v in vehicles))
         triples = [(v["menu_style"], v["menu_paint"], v.get("menu_livery", 0)) for v in vehicles]
         self.assertEqual(len(set(triples)), len(triples))
@@ -201,7 +205,7 @@ class VehicleStyleTests(unittest.TestCase):
                     return y
             return None
 
-        for spec in make_boot_data.VEHICLES:
+        for spec in CLASSIC:
             art = carart.car_picture(
                 192, 128, spec["menu_paint"], spec["menu_style"],
                 livery=spec.get("menu_livery", 0), spec=spec)
@@ -534,9 +538,9 @@ class FlapPartTests(unittest.TestCase):
     def test_flap_actors_and_wam_match(self):
         from vehicles.mesh import flap_mesh_and_hinges, flap_panels
         from vehicles.parts import vehicle_parts
-        from vehicles.specs import VEHICLE_PARTS, VEHICLES
+        from vehicles.specs import VEHICLE_PARTS
 
-        for spec in VEHICLES:
+        for spec in CLASSIC:
             panels = flap_panels(spec)
             parts = vehicle_parts(spec)
             bare = self._bare(spec)
@@ -597,9 +601,8 @@ class FlapPartTests(unittest.TestCase):
     def test_hinge_axes_and_body_pins(self):
         """Doors hinge vertically, lids along X, and each hinge vertex has its own nearby body vertex."""
         from vehicles.mesh import flap_mesh_and_hinges, flap_panels, vehicle_mesh
-        from vehicles.specs import VEHICLES
 
-        for spec in VEHICLES:
+        for spec in CLASSIC:
             panels = flap_panels(spec)
             if not panels:
                 continue
@@ -629,9 +632,9 @@ class FlapPartTests(unittest.TestCase):
     def test_cabin_is_inside_the_body_and_parts_stay_in_the_box(self):
         from vehicles.mesh import vehicle_cabin, vehicle_mesh
         from vehicles.parts import vehicle_parts
-        from vehicles.specs import VEHICLE_PARTS, VEHICLES, vehicle_colours
+        from vehicles.specs import VEHICLE_PARTS, vehicle_colours
 
-        for spec in VEHICLES:
+        for spec in CLASSIC:
             colours = set(vehicle_colours(spec))
             meshes = {spec["name"]: vehicle_mesh(spec)}
             meshes.update(vehicle_parts(spec))

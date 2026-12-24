@@ -184,6 +184,7 @@ def gen_lakeside(t):
     textures = write_models(t)
     write_textures(t, textures)
     start, yaw = paths.start()
+    starts = paths.network_starts()
     quads = paths.checkpoint_quads()
     nodes, sections = paths.path_graph()
     lines = [
@@ -254,7 +255,11 @@ def gen_lakeside(t):
                   v(1, "smoke type"), v("NONE", "skid mark material")]
     lines += write_non_cars(t) + [
         v(0, "number of smoke shade tables"),
-        v(0, "number of network start points"),
+        v(len(starts), "number of network start points"),
+    ]
+    for at, direction in starts:
+        lines += [v("%.3f,%.3f,%.3f" % at, "network start"), v(direction, "its direction (yaw, degrees)")]
+    lines += [
         v(0, "number of splash types"),
         v(1.0, "yon multiplier"),
         TRACK_NAME + ".TXT",

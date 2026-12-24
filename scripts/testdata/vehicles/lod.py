@@ -2,12 +2,19 @@
 
 Retail cars ship a ``simple_*`` extra LOD (``LinkCrushModel`` pairs
 ``<stem>.1`` with the body actor) and a single-mesh ``SHELL`` model
-(``LoadCar`` looks it up by identifier). These are intentionally crude
-procedural boxes — not Blender art — so distant cars stay cheap and
-``ToggleShellModel`` has something to draw.
+(``LoadCar`` looks it up by identifier). The former is an intentionally
+crude pair of boxes, so distant cars stay cheap.
+
+``SHELL`` is not a stand-in for the distance, though: while a car is
+undamaged, ``DoLODCarModels`` hides its parts and draws this one mesh in
+their place, however close it is. So it is the whole car but the wheels.
+A vehicle with a ``skin`` brings its own coarse mesh from Blender.
 """
 import brfile
 
+from vehicles import skinned
+from vehicles.mesh import vehicle_mesh
+from vehicles.parts import vehicle_parts
 from vehicles.specs import game_spec
 
 # Linear distance (design units) at which the body switches to the ``.1``
@@ -29,6 +36,8 @@ def simple_mesh(spec):
     Uses the BODY material so paint still reads at range. Far fewer vertices
     than the Blender body so ``LinkCrushModel`` ranks it as detail level 1.
     """
+    if "skin" in spec:
+        return skinned.far_mesh(spec)
     n = spec["name"]
     body = n + ".MAT"
     (x0, y0, z0), (x1, y1, z1) = spec["min"], spec["max"]
@@ -46,16 +55,17 @@ def simple_mesh(spec):
 
 
 def shell_mesh(spec):
-    """Single-mesh ``SHELL``: one box of the collision volume.
+    """Single-mesh ``SHELL``: the body with every hinged and loose part.
 
     ``LoadCar`` finds this by identifier ``SHELL`` and stores it on
-    ``tCar_spec.shell_model`` for shell-mode drawing.
+    ``tCar_spec.shell_model``. It is never crushed, so the vertex limit of
+    the crushable models does not apply.
     """
-    body = spec["name"] + ".MAT"
-    (x0, y0, z0), (x1, y1, z1) = spec["min"], spec["max"]
+    if "skin" in spec:
+        return skinned.shell_mesh(spec)
     mesh = brfile.Mesh()
-    # Slight inset so the shell stays inside the collision polyhedron.
-    mesh.box((x0 + 0.005, y0, z0 + 0.005), (x1 - 0.005, y1 - 0.005, z1 - 0.005), body)
+    for part in [vehicle_mesh(spec), *vehicle_parts(spec).values()]:
+        mesh.append(part)
     return mesh
 
 
