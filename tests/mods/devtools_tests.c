@@ -1,6 +1,6 @@
 /* Developer tools tests (src/mods/devtools), and how the tools attach to the game (src/overrides.h): the C2_TESTDRIVE
- * autopilot's steering helpers and its wrapper around PollCarControls, the F12 collision overlay, and starting in a race
- * with C2_RACE. Runs without game data, a window, a renderer or an input device.
+ * autopilot's steering helpers and its wrapper around PollCarControls, the F12 collision overlay, the smash log, and
+ * starting in a race with C2_RACE. Runs without game data, a window, a renderer or an input device.
  *
  * main sets C2_TESTDRIVE=launch for the whole run, because the autopilot reads it once. The autopilot only acts once
  * the race clock runs, so the tests choose with gCountdown and the frame clock whether it does. */
@@ -17,6 +17,7 @@
 #include "physics.h"
 #include "polyfont.h"
 #include "devtools/collision_debug.h"
+#include "devtools/object_log.h"
 #include "devtools/race_start.h"
 #include "devtools/testdrive.h"
 
@@ -241,9 +242,13 @@ static void test_collision_overlay(void) {
 
 static void SetVariable(const char* pName, const char* pValue) {
 #ifdef _WIN32
-    _putenv_s(pName, pValue);
+    _putenv_s(pName, pValue != NULL ? pValue : ""); /* an empty value takes the variable away */
 #else
-    setenv(pName, pValue, 1);
+    if (pValue != NULL) {
+        setenv(pName, pValue, 1);
+    } else {
+        unsetenv(pName);
+    }
 #endif
 }
 
@@ -325,11 +330,184 @@ static void test_race_file(void) {
     ExpectTrue("without it, the race's own", strcmp(file, "Newcity1.TXT") == 0);
 }
 
+extern FILE* gDiagnostic_file;
+extern int gCount_queued_smashes;
+extern tQueued_smash gQueued_smashes[20];
+extern tSmash_vertex gSmash_glass_fragments[200];
+extern br_actor* gUniverse_actor;
+extern tSmashable_level* C2_HOOK_FAKE_THISCALL FUN_004ee290(tCar_spec* pCar, tPhysics_object* pCollision_info, br_vector3* pPosition, br_vector3* pOptional_position, br_actor* pActor, tSmashable_item_spec* pArg6, tCar_crush_smashable_part* pSmashable, float pArg8, undefined4 pArg9, undefined4 pArg10);
+extern void C2_HOOK_FASTCALL FlushSmashQueue(int pFlush_powerups);
+extern void C2_HOOK_FASTCALL CreateSmashedGlassFragments(tU32 pSeed, br_vector3* pDirection, br_actor* pSource_actor, tU32 pTime, int pFace_count, const tU16* pSource_faces, int pVertex_count, const tU16* pSource_vertices, br_material* pOwner, tU32 pFlags, float pLongest_edge_squared, tSmashable_initial_speed_spec* pInitial_speed, const int* pLifetime_range, tU32 pFragment_owner, br_matrix34* pSource_transform);
+
+/* A window on an actor with a model of one triangle. Its first damage level needs a hit of 10, the next one 20, ... */
+typedef struct {
+    tCar_crush_smashable_part part;
+    tSmashable_level levels[5];
+    br_material material;
+    char name[16];
+    br_actor* actor;
+    br_model model;
+    br_vertex vertices[3];
+} tWindow;
+
+static tWindow* NewWindow(int pLevels) {
+    static tWindow window;
+    int i;
+
+    memset(&window, 0, sizeof(window));
+    strcpy(window.name, "?SCREEN.MAT");
+    window.material.identifier = window.name;
+    window.part.funk_material = &window.material;
+    window.part.funk = -1; /* no animated texture */
+    window.part.count_smashable_levels = pLevels;
+    window.part.levels = window.levels;
+    for (i = 0; i < pLevels; i++) {
+        window.levels[i].trigger_threshold = 10.f * i;
+    }
+    window.model.identifier = "WINDOW.DAT";
+    window.model.nvertices = 3;
+    window.model.nfaces = 1;
+    window.model.vertices = window.vertices;
+    window.actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+    window.actor->identifier = "WINDOW.ACT";
+    window.actor->model = &window.model;
+    return &window;
+}
+
+/* From here on the game's diagnostics go to a temporary file. */
+static void StartDiagnostics(void) {
+    gDiagnostic_file = tmpfile();
+}
+
+/* What was written since the start or the last call. */
+static const char* Diagnostics(void) {
+    static char text[16384];
+    size_t size;
+
+    rewind(gDiagnostic_file);
+    size = fread(text, 1, sizeof(text) - 1, gDiagnostic_file);
+    text[size] = '\0';
+    fclose(gDiagnostic_file);
+    StartDiagnostics();
+    return text;
+}
+
+static void StopDiagnostics(void) {
+    fclose(gDiagnostic_file);
+    gDiagnostic_file = NULL;
+}
+
+static int Times(const char* pText, const char* pWord) {
+    int n = 0;
+
+    while ((pText = strstr(pText, pWord)) != NULL) {
+        pText++;
+        n++;
+    }
+    return n;
+}
+
+/* Each line of the log says what object_log.h promises, and there are none without C2_OBJLOG. */
+static void test_smash_log(void) {
+    static const tU16 indices[3] = { 2, 0, 7 };
+    tWindow* window = NewWindow(5);
+    tQueued_smash smash;
+    const char* text;
+
+    memset(&smash, 0, sizeof(smash));
+    window->part.field_0x4c = 2;
+    window->levels[2].collision_type = kTextureLevelCollisionChange_PassThrough;
+    StartDiagnostics();
+
+    ObjectLog_SmashInput(&window->part, window->actor, 12.5f, 1);
+    ObjectLog_SmashApplied(&smash, &window->part, window->actor, 1);
+    ObjectLog_GlassFragments(window->actor, 1, 3, indices);
+    ExpectStr("nothing without the switch", Diagnostics(), "");
+
+    SetVariable("C2_OBJLOG", "1");
+    ObjectLog_SmashInput(&window->part, window->actor, 12.5f, 1);
+    text = Diagnostics();
+    ExpectTrue("the hit", strstr(text, "input=12.5 current=1 count=5") != NULL);
+    ExpectInt("three levels at most", Times(text, "SMASHTHRESH"), 3);
+    ExpectTrue("what level 3 needs", strstr(text, "level=3 threshold=30 collision=0") != NULL);
+
+    ObjectLog_SmashApplied(&smash, &window->part, window->actor, 1);
+    ExpectTrue("the new level", strstr(Diagnostics(), "from=1 to=2 count=5 collision=1 name=?SCREEN.MAT") != NULL);
+
+    ObjectLog_GlassFragments(window->actor, 1, 3, indices);
+    text = Diagnostics();
+    ExpectTrue("which vertices", strstr(text, "faces=1 vertices=3") != NULL && strstr(text, "range=0..7") != NULL);
+    ExpectTrue("which model", strstr(text, "model_name=WINDOW.DAT actor_name=WINDOW.ACT") != NULL);
+    ExpectInt("one that the model does not have", Times(text, "OUTSIDE_MODEL"), 1);
+    ExpectTrue("it is this one", strstr(text, "index[2]=7 OUTSIDE_MODEL") != NULL);
+
+    window->model.identifier = NULL;
+    ObjectLog_GlassFragments(window->actor, 1, 3, indices);
+    ExpectTrue("no name", strstr(Diagnostics(), "model_name=<NULL>") != NULL);
+
+    SetVariable("C2_OBJLOG", NULL);
+    StopDiagnostics();
+    BrActorFree(window->actor);
+}
+
+/* The game's own functions write the log: for a hit that is too weak, a window that breaks, and glass. */
+static void test_smash_log_from_the_game(void) {
+    static const tU16 face[3] = { 0, 1, 2 };
+    static const int lifetime[2] = { 1000, 2000 };
+    br_actor* universe = gUniverse_actor;
+    tWindow* window = NewWindow(3);
+    tSmashable_initial_speed_spec speed;
+    br_vector3 point;
+    br_matrix34 mat;
+    const char* text;
+    size_t i;
+
+    memset(&speed, 0, sizeof(speed));
+    memset(&point, 0, sizeof(point));
+    BrMatrix34Identity(&mat);
+    gUniverse_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    BrActorAdd(gUniverse_actor, window->actor);
+    SetVariable("C2_OBJLOG", "1");
+    StartDiagnostics();
+
+    gCount_queued_smashes = 0;
+    ExpectTrue("too weak", FUN_004ee290(NULL, NULL, &point, NULL, window->actor, NULL, &window->part, 5.f, 0, 0) == NULL);
+    text = Diagnostics();
+    ExpectTrue("the hit is logged", strstr(text, "SMASHINPUT") != NULL);
+    ExpectInt("with the two levels there are", Times(text, "SMASHTHRESH"), 2);
+
+    window->levels[1].flags = 1; /* no shrapnel on the way to level 2, which would need a camera */
+    window->levels[2].flags = 1;
+    window->levels[2].collision_type = kTextureLevelCollisionChange_PassThrough;
+    memset(&gQueued_smashes[0], 0, sizeof(gQueued_smashes[0]));
+    gQueued_smashes[0].actor = window->actor;
+    gQueued_smashes[0].smashable = &window->part;
+    gQueued_smashes[0].field_0x38 = 2; /* the level it goes to */
+    gCount_queued_smashes = 1;
+    FlushSmashQueue(1);
+    ExpectTrue("the broken window is logged", strstr(Diagnostics(), "from=0 to=2 count=3 collision=1 name=>SCREEN.MAT") != NULL);
+
+    for (i = 0; i < CARPOCALYPSE2_ASIZE(gSmash_glass_fragments); i++) {
+        gSmash_glass_fragments[i].end_time = 1; /* all in use for something more important, so no glass is made */
+        gSmash_glass_fragments[i].priority = 255;
+    }
+    CreateSmashedGlassFragments(1, &point, window->actor, 0, 1, face, 3, face, NULL, 0, 1000.f, &speed, lifetime, 0, &mat);
+    ExpectTrue("the glass is logged", strstr(Diagnostics(), "GLASSFRAG actor=") != NULL);
+    memset(gSmash_glass_fragments, 0, sizeof(gSmash_glass_fragments));
+
+    SetVariable("C2_OBJLOG", NULL);
+    StopDiagnostics();
+    BrActorFree(gUniverse_actor);
+    gUniverse_actor = universe;
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(testdrive_steering_helpers),
     C2_TEST(testdrive_idle_keeps_player_controls), /* before the one that starts the autopilot */
     C2_TEST(testdrive_replaces_player_controls),
     C2_TEST(collision_overlay),
+    C2_TEST(smash_log),
+    C2_TEST(smash_log_from_the_game),
     C2_TEST(race_instead_of_the_first_menu),
     C2_TEST(race_file),
 };

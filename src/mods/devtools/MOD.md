@@ -1,7 +1,7 @@
 # Developer tools
 
-Tools for tuning and testing the game. The test drive and the way into a race are off unless their environment variables
-are set, the collision overlay until F12 is pressed.
+Tools for tuning and testing the game. The test drive, the way into a race and the smash log are off unless their
+environment variables are set, the collision overlay until F12 is pressed.
 
 ## Test drive
 
@@ -25,6 +25,18 @@ are set, the collision overlay until F12 is pressed.
 - **Not connected:** nothing calls `CollisionDebug_Note` or `CollisionDebug_InjectWall`, and nothing ever has. So the
   text always says `contacts 0`, contact normals are not drawn, and cars drive through the test wall.
 - **Pinned by:** `test_collision_overlay` in `tests/mods/devtools_tests.c`.
+
+## Smash log
+
+- **Where:** the code is in `object_log.c`; `object_log.h` lists the lines it writes. The game calls it at three points:
+  `SmashInput` in `FUN_004ee290` (0x004ee290, `src/original/game/crush.c`), and `SmashApplied` in `FlushSmashQueue`
+  (0x004ecfb0) and `GlassFragments` in `CreateSmashedGlassFragments` (0x004ec370), both in
+  `src/original/game/smashing.c`.
+- **What differs:** with `C2_OBJLOG` set to anything, hits on windows and panels, the damage levels they reach and the
+  glass they make are written to the game's `DIAGNOST.TXT`. Nothing else changes, and without it nothing is written.
+- **Why:** to find out why a window does not break, or breaks into the wrong glass.
+- **Not part of it:** the OpenGL renderer writes a line of its own (`ALPHALOG`) with the same switch.
+- **Pinned by:** `smash_log` and `smash_log_from_the_game` in `tests/mods/devtools_tests.c`.
 
 ## Into a race without the menus
 

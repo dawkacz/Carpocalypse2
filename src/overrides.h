@@ -102,6 +102,16 @@ void C2_HOOK_FASTCALL CollisionDebug_Draw(void);
 #define C2_SEAM_RenderPassText C2_IN_MODS(CollisionDebug_DrawText())
 void C2_HOOK_FASTCALL CollisionDebug_DrawText(void);
 
+/* The log of what gets smashed (mods/devtools/object_log.c): crush.c, in FUN_004ee290 (0x004ee290), a hit on a part of a
+ * model; smashing.c, in FlushSmashQueue (0x004ecfb0), a part that went to another level, and in
+ * CreateSmashedGlassFragments (0x004ec370), what glass is made from. */
+#define C2_SEAM_SmashInput C2_IN_MODS(ObjectLog_SmashInput(pSmashable, pActor, pArg8, lower_level))
+void C2_HOOK_FASTCALL ObjectLog_SmashInput(const tCar_crush_smashable_part* pSmashable, const br_actor* pActor, float pImpulse, int pLevel);
+#define C2_SEAM_SmashApplied C2_IN_MODS(ObjectLog_SmashApplied(queued_smash, smashable, actor, level))
+void C2_HOOK_FASTCALL ObjectLog_SmashApplied(const tQueued_smash* pSmash, const tCar_crush_smashable_part* pSmashable, const br_actor* pActor, int pOld_level);
+#define C2_SEAM_GlassFragments C2_IN_MODS(ObjectLog_GlassFragments(pSource_actor, pFace_count, pVertex_count, pSource_vertices))
+void C2_HOOK_FASTCALL ObjectLog_GlassFragments(const br_actor* pActor, int pFace_count, int pVertex_count, const tU16* pIndices);
+
 /* explosions.c, 0x004eaaf0: once per race frame, the fire and car lights and the roof test of the eye adaptation
  * (mods/attach.c). */
 #define C2_FN_MungeExplosions C2_BY_MODS(MungeExplosions)

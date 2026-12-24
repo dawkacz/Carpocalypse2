@@ -1061,7 +1061,7 @@ tCar_texturing_level C2_HOOK_FASTCALL GetCarTexturingLevel(void) {
 #include "asm/game/world2/00447650_SetCarTexturingLevel.c"
 #else
 // FUNCTION: CARMA2_C 0x00447650
-    void C2_HOOK_FASTCALL SetCarTexturingLevel(tCar_texturing_level pLevel) {
+void C2_HOOK_FASTCALL SetCarTexturingLevel(tCar_texturing_level pLevel) {
 
     if (gCar_texturing_level != pLevel) {
         if (gOur_car_storage_space.models_count != 0) {

@@ -1,7 +1,7 @@
 /* Original assembly of SetCarTexturingLevel. world2.c includes this file in place of the C body when C2_USE_ASM is set
  * (the exact build); it is not compiled on its own. */
 // FUNCTION: CARMA2_HW 0x00447650
-    void C2_NAKED C2_HOOK_FASTCALL SetCarTexturingLevel(tCar_texturing_level pLevel) {
+void C2_NAKED C2_HOOK_FASTCALL SetCarTexturingLevel(tCar_texturing_level pLevel) {
     __asm {
             push ecx
             mov eax, ecx

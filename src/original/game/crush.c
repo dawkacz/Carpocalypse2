@@ -7,6 +7,7 @@ extern void __cdecl _ftol(void);
 #endif
 
 #include "animation.h"
+#include "c2_fn.h"
 #include "car.h"
 #include "compress.h"
 #include "controls.h"
@@ -1139,17 +1140,7 @@ tSmashable_level* C2_HOOK_FAKE_THISCALL FUN_004ee290(tCar_spec* pCar, tPhysics_o
     if (level_index <= lower_level) {
         goto final_failure;
     }
-#ifndef CARPOCALYPSE2_MATCHING
-    if (getenv("C2_OBJLOG") != NULL) {
-        int log_level;
-        dr_dprintf("SMASHINPUT part=%p material=%p actor=%p input=%.7g current=%d count=%d",
-            pSmashable, pSmashable->funk_material, pActor, pArg8, lower_level, pSmashable->count_smashable_levels);
-        for (log_level = 1; log_level < pSmashable->count_smashable_levels && log_level <= 3; ++log_level) {
-            dr_dprintf("SMASHTHRESH part=%p level=%d threshold=%.7g collision=%d", pSmashable, log_level,
-                pSmashable->levels[log_level].trigger_threshold, pSmashable->levels[log_level].collision_type);
-        }
-    }
-#endif
+    C2_SEAM(SmashInput);
     while (pArg8 < pSmashable->levels[level_index].trigger_threshold) {
         level_index--;
         if (level_index <= lower_level) {
