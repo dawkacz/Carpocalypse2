@@ -11,6 +11,7 @@ import hud
 import loadscrn
 import menus
 import palette
+import replay_controls
 import sounds
 
 from datatree import (
@@ -626,10 +627,11 @@ def gen_misc_pixelmaps(t):
     """Images the engine loads by name at start-up: the flat-colour ones in
     MISC_PIXELMAPS, the HUD images InitHeadups (displays.c) loads (hud.py,
     RGBA_4444 like the HUD textures they are copied into), the map markers
-    InitMap (graphics3.c) converts to the back-screen format, and
-    LOADSCRN.PIX for StartLoadingScreen (cutscene.c) → SplashScreenWith
-    (graphics2.c). Android APK synthesised DATA picks this up via
-    prepare-android-assets.sh → make_boot_data.py."""
+    InitMap (graphics3.c) converts to the back-screen format, the Action
+    Replay's control panel (replay_controls.py), and LOADSCRN.PIX for
+    StartLoadingScreen (cutscene.c) → SplashScreenWith (graphics2.c). Android
+    APK synthesised DATA picks this up via prepare-android-assets.sh →
+    make_boot_data.py."""
     splash = loadscrn.loadscrn_pixels()
     for d in GRAF_DIRS:
         pix = d + "/PIXELMAP"
@@ -638,6 +640,8 @@ def gen_misc_pixelmaps(t):
         for name, (w, h, px) in hud.hud_images().items():
             t.image(pix, name, w, h, rgb=px, argb4444=True)
         for name, (w, h, px) in (("CPNUMB.PIX", hud.checkpoint_digits()), ("SMASHY.PIX", hud.smash_dot())):
+            t.image(pix, name, w, h, rgb=px)
+        for name, (w, h, px) in replay_controls.replay_images().items():
             t.image(pix, name, w, h, rgb=px)
         # Full-screen race-load splash (hi-res back buffer). Both PIX8 and
         # PIX16 so LoadPixelmap finds it in either depth; SDL3 uses PIX16.
