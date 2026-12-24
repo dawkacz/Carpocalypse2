@@ -75,8 +75,9 @@ By default `bundle-android.sh` runs `prepare-android-assets.sh` (which calls
 `scripts/testdata/make_boot_data.py`) and packs `DATA/` into APK assets.
 On first launch, `src/android/first_run_data.c` extracts that tree into the app files
 directory when no `DATA/` is present. Existing `DATA/` is never overwritten.
-The same goes for the tracks in `MUSIC/`, which an installation with `DATA/` but
-no `MUSIC/` also gets.
+The app would do the same for tracks in `MUSIC/`, and add them to an installation
+that has only `DATA/`, but `prepare-android-assets.sh` does not put any in the
+APK yet.
 Use `--no-bundled-data` for a libs-only APK, or `--assets-dir` to reuse a
 prepared assets tree.
 
