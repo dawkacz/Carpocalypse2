@@ -527,6 +527,138 @@ static void test_pipe_sessions_aligned(void) {
     gProgram_state.racing = 0;
 }
 
+/* What it takes of a car to be torn in two: one model on the car's own actor, and an actor for the other half. */
+typedef struct {
+    tCar_crush_spec crush;
+    br_actor body_actor;
+    br_actor other_actor;
+    br_model* models[2];
+    br_model* whole;
+} tTorn_car;
+
+/* A flat square around the origin, two triangles, from -1 to 1 in x and z. */
+static br_model* MakeSquareModel(void) {
+    br_model* model = BrModelAllocate("square", 4, 2);
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        BrVector3Set(&model->vertices[i].p, (i & 1) ? 1.f : -1.f, 0.f, (i & 2) ? 1.f : -1.f);
+    }
+    model->faces[0].vertices[0] = 0;
+    model->faces[0].vertices[1] = 2;
+    model->faces[0].vertices[2] = 1;
+    model->faces[1].vertices[0] = 1;
+    model->faces[1].vertices[1] = 2;
+    model->faces[1].vertices[2] = 3;
+    model->flags |= BR_MODF_KEEP_ORIGINAL | BR_MODF_UPDATEABLE; /* as on the game's cars: tearing reads the vertices */
+    BrModelAdd(model);
+    return model;
+}
+
+static void MakeCarToTear(tTorn_car* pTorn, tCar_spec* pCar, int pCar_ID) {
+    memset(pTorn, 0, sizeof(*pTorn));
+    memset(pCar, 0, sizeof(*pCar));
+    pTorn->whole = MakeSquareModel();
+    pTorn->models[0] = pTorn->whole;
+    BrMatrix34Identity(&pTorn->body_actor.t.t.mat);
+    pTorn->body_actor.model = pTorn->whole;
+    pTorn->body_actor.user = pTorn->models;
+    pTorn->crush.model_actor = &pTorn->other_actor;
+    pCar->car_ID = (tU16)pCar_ID;
+    pCar->car_model_actor = &pTorn->body_actor;
+    pCar->car_crush_spec = &pTorn->crush;
+    pCar->count_detail_levels = 1;
+}
+
+/* The car is in two halves on the right sides of the plane x = 0.25, with the whole model put aside; or it is whole. */
+static void ExpectTorn(const char* pName, const tTorn_car* pTorn, int pTorn_in_two) {
+    static const float ragged = 0.03f; /* FUN_00430150 moves the vertices of a cut by up to 0.029 */
+    char name[96];
+    int i;
+
+    sprintf(name, "%s: whole model on the car", pName);
+    ExpectInt(name, pTorn->models[0] == pTorn->whole, !pTorn_in_two);
+    sprintf(name, "%s: actor shows the car's model", pName);
+    ExpectPtr(name, pTorn->body_actor.model, pTorn->models[0]);
+    if (pTorn_in_two && pTorn->models[0] != pTorn->whole) {
+        sprintf(name, "%s: whole model put aside", pName);
+        ExpectPtr(name, pTorn->crush.field_0x4c4[0], pTorn->whole);
+        for (i = 0; i < pTorn->models[0]->nvertices; i++) {
+            sprintf(name, "%s: vertex %d of the car's half", pName, i);
+            ExpectInt(name, pTorn->models[0]->vertices[i].p.v[0] >= 0.25f - ragged, 1);
+        }
+        for (i = 0; i < pTorn->other_actor.model->nvertices; i++) {
+            sprintf(name, "%s: vertex %d of the other half", pName, i);
+            ExpectInt(name, pTorn->other_actor.model->vertices[i].p.v[0] <= 0.25f + ragged, 1);
+        }
+    }
+}
+
+/* Invariant: a replay runs over the moment when a car is torn in two, and over its repair, in both directions, for the
+ * player's car and for another one. Both functions took the chunk's car_ID for a pointer, so rewinding over a torn car
+ * crashed the game. */
+static void test_replay_of_a_torn_car(void) {
+    static const float plane[4] = { 1.f, 0.f, 0.f, 0.25f };
+    static tU8 local_buffer_raw[15000 + C2_PIPE_ALIGNMENT];
+    static tU8 record_raw[0x1000 + C2_PIPE_ALIGNMENT];
+    static tCar_spec other_car;
+    static tTorn_car torn[2];
+    tU8* record = ALIGNED_PIPE_BUFFER(record_raw);
+    tCar_spec* cars[2];
+    tPipe_chunk* chunk;
+    int i;
+    int welded;
+
+    cars[0] = &gProgram_state.current_car;
+    cars[1] = &other_car;
+    gProgram_state.AI_vehicles.opponents[0].car_spec = &other_car;
+    gLocal_buffer = ALIGNED_PIPE_BUFFER(local_buffer_raw);
+    gPipe_buffer_start = record;
+    gPipe_buffer_oldest = NULL;
+    gPipe_buffer_phys_end = record + 0x1000;
+    gPipe_callbacks = gReplay_callbacks;
+    gPed_676914 = 0;
+    gProgram_state.racing = 1;
+    MakeCarToTear(&torn[0], cars[0], 0);
+    MakeCarToTear(&torn[1], cars[1], eVehicle_opponent << 8);
+    for (i = 0; i < 2; i++) {
+        for (welded = 0; welded < 2; welded++) {
+            memset(record, 0, 0x1000);
+            gPipe_record_ptr = record;
+            gPipe_buffer_working_end = record;
+            FUN_004c86f0(cars[i]->car_ID, (void*)plane, !welded);
+            ExpectInt("torn car session type", ((tPipe_chunk*)record)->type, 0x1b);
+
+            chunk = (tPipe_chunk*)(record + sizeof(tPipe_chunk));
+            if (welded) {
+                gReplay_callbacks[0x1b].undo(&chunk, NULL);
+                ExpectTorn("welded, backwards", &torn[i], 1);
+                ExpectTorn("welded, backwards, other car", &torn[!i], 0);
+                gReplay_callbacks[0x1b].apply(&chunk);
+                ExpectTorn("welded, forwards", &torn[i], 0);
+            } else {
+                gReplay_callbacks[0x1b].apply(&chunk);
+                ExpectTorn("torn, forwards", &torn[i], 1);
+                ExpectTorn("torn, forwards, other car", &torn[!i], 0);
+                gReplay_callbacks[0x1b].undo(&chunk, NULL);
+                ExpectTorn("torn, backwards", &torn[i], 0);
+            }
+        }
+    }
+    for (i = 0; i < 2; i++) {
+        BrModelRemove(torn[i].whole);
+        BrModelFree(torn[i].whole);
+    }
+    memset(&gProgram_state.current_car, 0, sizeof(gProgram_state.current_car));
+    gProgram_state.AI_vehicles.opponents[0].car_spec = NULL;
+    gPipe_buffer_start = NULL;
+    gPipe_record_ptr = NULL;
+    gPipe_buffer_working_end = NULL;
+    gPipe_buffer_phys_end = NULL;
+    gLocal_buffer = NULL;
+    gProgram_state.racing = 0;
+}
+
 static const tC2_test g_tests[] = {
 
     C2_TEST(replay_chunk_lengths),
@@ -537,6 +669,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(find_next_chunk),
     C2_TEST(pipe_sessions_aligned),
     C2_TEST(replay_powerup_respawn_worker),
+    C2_TEST(replay_of_a_torn_car),
 };
 
 int main(int argc, char** argv) {

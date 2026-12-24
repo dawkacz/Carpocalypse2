@@ -1266,7 +1266,7 @@ helper game/raycast.c DRScenePick2D
 helper game/raycast.c DRVector2AccumulateScale_raycast
 helper game/raycast.c DrGroupMaterial
 helper game/replay.c IsCameraTypeAllowed
-helper game/replay_callbacks.c swGetChunk
+helper game/replay_callbacks.c CarFromID
 helper game/replay_workers.c WorkerPowerupRespawn
 helper game/shrapnel.c AddMaterialToFogification
 helper game/shrapnel.c ReadShrapnelSpec_InitialPosition
