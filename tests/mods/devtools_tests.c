@@ -1,6 +1,6 @@
 /* Developer tools tests (src/mods/devtools), and how the tools attach to the game (src/overrides.h): the C2_TESTDRIVE
  * autopilot's steering helpers and its wrapper around PollCarControls, the F12 collision overlay, the smash log, and
- * starting in a race with C2_RACE. Runs without game data, a window, a renderer or an input device.
+ * starting in a race with C2_RACE and in a car with C2_CAR. Runs without game data, a window, a renderer or an input device.
  *
  * main sets C2_TESTDRIVE=launch for the whole run, because the autopilot reads it once. The autopilot only acts once
  * the race clock runs, so the tests choose with gCountdown and the frame clock whether it does. */
@@ -285,14 +285,30 @@ static void test_race_instead_of_the_first_menu(void) {
     gCar_icons_model_actor = NULL;
     gProgram_state.prog_status = eProg_idling;
 
+    gNumber_of_races = 3; /* the last one, which closes its group, is on the chosen track */
+    strcpy(gRace_list[0].file_name, "Newcity1.TXT");
+    strcpy(gRace_list[1].file_name, "Newsumo.TXT");
+    strcpy(gRace_list[2].file_name, "testtrk.txt");
+    gRace_list[2].is_boundary = 1;
+    gRace_list[2].group = &gRace_groups[1];
+    gProgram_state.current_race_index = 0;
+
     SetVariable("C2_RACE", "TESTTRK.TXT");
     ExpectInt("the game goes on", DoMainScreen(), 1);
+    ExpectInt("the race of that track", gProgram_state.current_race_index, 2);
+    ExpectTrue("its group", gCurrent_race_group == &gRace_groups[1]);
+    ExpectInt("its kind", gIs_boundary_race, 1);
     ExpectInt("with a race", gProgram_state.prog_status, eProg_game_starting);
     ExpectTrue("car icons", gCar_icons_model_actor != NULL && gCar_icons[1].model != NULL);
     ExpectInt("letters", gPoly_fonts[kPolyfont_ingame_italic_red].available, 1);
     ExpectInt("after the race: the menu", RaceStart_SkipsMenu(), 0);
 
     SetVariable("C2_RACE", "");
+    memset(gRace_list, 0, 3 * sizeof(gRace_list[0]));
+    gNumber_of_races = 0;
+    gProgram_state.current_race_index = 0;
+    gCurrent_race_group = NULL;
+    gIs_boundary_race = 0;
     remove(path);
     for (i = 0; i < CARPOCALYPSE2_ASIZE(fonts); i++) {
         RemoveTestFont(folder, fonts[i], 0);
@@ -328,6 +344,46 @@ static void test_race_file(void) {
     SetVariable("C2_RACE", "");
     FillInRaceInfo(&race);
     ExpectTrue("without it, the race's own", strcmp(file, "Newcity1.TXT") == 0);
+}
+
+/* The player starts the race in the car that C2_CAR names, and owns it once from then on. An unknown name, or none,
+ * leaves the player's own car. */
+static void test_race_car(void) {
+    static tRace_list_spec chosen;
+    static tRace_info race;
+    static tOpponent cars[3];
+    tOpponent* opponents = gOpponents;
+    int count = gNumber_of_racers;
+
+    race.race_spec = &chosen;
+    strcpy(cars[0].car_file_name, "TESTCAR.TXT");
+    strcpy(cars[1].car_file_name, "PICKUP.TXT");
+    strcpy(cars[2].car_file_name, "FIRETRK.TXT");
+    gOpponents = cars;
+    gNumber_of_racers = 3;
+    gProgram_state.number_of_cars = 1;
+    gProgram_state.cars_available[0] = 0;
+    gProgram_state.current_car_index = 0;
+
+    SetVariable("C2_CAR", "");
+    FillInRaceInfo(&race);
+    ExpectInt("no car named: the player's own", gProgram_state.current_car_index, 0);
+    SetVariable("C2_CAR", "NOSUCH.TXT");
+    FillInRaceInfo(&race);
+    ExpectInt("unknown car: the player's own", gProgram_state.current_car_index, 0);
+    ExpectInt("unknown car: none added", gProgram_state.number_of_cars, 1);
+    SetVariable("C2_CAR", "firetrk.txt");
+    FillInRaceInfo(&race);
+    FillInRaceInfo(&race);
+    ExpectInt("the car named by C2_CAR", gProgram_state.current_car_index, 2);
+    ExpectInt("owned once", gProgram_state.number_of_cars, 2);
+    ExpectInt("in the garage", gProgram_state.cars_available[1], 2);
+
+    SetVariable("C2_CAR", "");
+    gOpponents = opponents;
+    gNumber_of_racers = count;
+    gProgram_state.number_of_cars = 1;
+    gProgram_state.current_car_index = 0;
 }
 
 extern FILE* gDiagnostic_file;
@@ -510,6 +566,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(smash_log_from_the_game),
     C2_TEST(race_instead_of_the_first_menu),
     C2_TEST(race_file),
+    C2_TEST(race_car),
 };
 
 int main(int argc, char** argv) {

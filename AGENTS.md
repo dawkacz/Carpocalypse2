@@ -103,7 +103,7 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `layout_tests.c`: cross-module struct layout and callback-signature (ABI) checks; a check that belongs to one subsystem goes in that subsystem's suite.
    - `android/touch_tests.c`: the on-screen controls: layout, hit-test, the keys they press, a finger as the mouse (`src/android/touch.c`, `touch_layout.h`).
    - `android/startup_tests.c`: how the app starts, with Android's own files running on a pretend phone: storage folders, first-run data, the window (`src/android/host.c`, `first_run_data.c`, `apk_manifest.h`, `launch_window.h`).
-   - `mods/devtools_tests.c`: the test-drive autopilot, the F12 collision overlay, the smash log (`C2_OBJLOG`), starting in a race with `C2_RACE`, and how they attach to the game (`src/mods/devtools`).
+   - `mods/devtools_tests.c`: the test-drive autopilot, the F12 collision overlay, the smash log (`C2_OBJLOG`), starting in a race with `C2_RACE` and in a car with `C2_CAR`, and how they attach to the game (`src/mods/devtools`).
    - `mods/draw_distance_tests.c`: what `C2_DRAW_DISTANCE` stands for, its switches, and what the GPU renderer is told (`src/mods/draw_distance`).
    - `mods/eye_adaptation_tests.c`: the roof test over the camera, its switches, and what the GPU renderer is told (`src/mods/eye_adaptation`, `src/mods/attach.c`).
    - `mods/lights_tests.c`: the fire and car lights, how they attach to the game, and the switches that turn mods off (`src/mods/lights`, `src/mods/mods.c`).
