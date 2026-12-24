@@ -427,6 +427,20 @@ class MoodAndHudStringTests(unittest.TestCase):
         self.assertEqual(lines[175], "ARMOUR UPGRADED")
 
 
+class RegistryTests(unittest.TestCase):
+    """DATA/REG: tables and lights loaded at boot."""
+
+    def test_there_is_one_sun(self):
+        """DRLoadLights (loading3.c) makes a directional light per file in
+        REG/LIGHTS: none leaves every track without sun and shadows."""
+        from datatree import DataTree
+        from generators.core import gen_registry
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gen_registry(DataTree(tmp))
+            self.assertEqual(len(os.listdir(os.path.join(tmp, "DATA", "REG", "LIGHTS"))), 1)
+
+
 class PowerupsLayoutTests(unittest.TestCase):
     """LoadPowerups + disable-TIFF needs POWERUPS root .PIX for directory enum."""
 

@@ -214,9 +214,9 @@ def gen_track(t):
         # here, so the whole world renders nearly black.
         "VERSION 1",
         v("255,250,235", "directional light colour (warm white sun)"),
-        v("0.65,0.45", "ambient, diffuse when plaything ambient is 0"),
-        v("0.65,0.45", "ambient, diffuse when plaything ambient is 1"),
-        v("0.65,0.45", "ambient, diffuse otherwise (all track materials)"),
+        v("0.55,0.45", "ambient, diffuse when plaything ambient is 0"),
+        v("0.55,0.45", "ambient, diffuse when plaything ambient is 1"),
+        v("0.55,0.45", "ambient, diffuse otherwise (all track materials)"),
         v("%s,%s,%s" % TRACK_START, "grid start"),
         v(0, "grid direction (yaw, degrees)"),
         v(len(quads), "number of checkpoints"),

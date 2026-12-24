@@ -583,6 +583,10 @@ def gen_registry(t):
                  brfile.pixelmap_file([(name, 1, 256, pal, brfile.BR_PMT_RGBX_888)]))
     # IDENTITY.TAB (looked up by InitOilSpills, oil.c): a one-row shade table
     # that maps every index to itself.
+    # The sun: DRLoadLights (loading3.c) makes one directional light for every
+    # file in REG/LIGHTS and never opens the file. Without one there is only
+    # ambient light, and no sun shadows.
+    t.text("REG/LIGHTS/SUN.TXT", ["// One directional light. The game counts this file; it does not read it."])
     t.binary("REG/SHADETAB/IDENTITY.TAB",
              brfile.pixelmap_file([("IDENTITY.TAB", 256, 1, bytes(range(256)))]))
 
