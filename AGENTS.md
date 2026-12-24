@@ -5,7 +5,7 @@
 | Directory | Holds |
 |---|---|
 | `src/original/` | the reimplemented 1998 game: `game/`, `s3/`, `brender/`, `win32/`, `include/`, `asm/` |
-| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers), `movie/` (replay movies without QuickTime) |
+| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers), `fonts/` (text on large and multisampled screens), `movie/` (replay movies without QuickTime) |
 | `src/mods/` | what we changed on purpose, one directory each with a `MOD.md` |
 | `src/overrides.h` | the list of original functions that a mod or the port wraps, replaces or adds to |
 | `tests/` | the ctest suites; a mod's suite is in `tests/mods/`, one for port code in `tests/port/` |
@@ -86,6 +86,7 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `controls_tests.c`: controls, key polling, and joystick helpers (`controls.c`, `input.c`, `joystick.c`).
    - `hud_tests.c`: headups, cockpit hands, fonts, graf data, 2D pixelmap copies/fades, shadow clip planes, and frame timers (`displays.c`, `font.c`, `grafdata.c`, `graphics.c`/`graphics2.c` 2D leaves, `timer.c`).
    - `frontend_tests.c`: front-end menu specs, links between menus, and menu handler helpers (`interface-*.c`, `frontend_*.c`).
+   - `port/fonts_tests.c`: the quads that letters are drawn on, for a font that `CreatePolyFont` loads (`src/port/fonts`).
    - `port/movie_tests.c`: Action Replay movie export, i.e. the SDL3 QuickTime `.MOV` writer (Animation/raw codec, container, sample tables) the recorder on top of it (`src/port/movie`), and the game's state machine around both (`video.c`, `movie.c`).
    - `s3_tests.c`: S3 audio engine and sound dispatch (`s3/src/*.c`, `sound.c`).
    - `math_util_tests.c`: fast trig, matrix rotations, BRender math, and string/path/random helpers (`trig.c`, `utility.c`, BRender core math).
@@ -95,6 +96,7 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `mods/draw_distance_tests.c`: what `C2_DRAW_DISTANCE` stands for, its switches, and what the GPU renderer is told (`src/mods/draw_distance`).
    - `mods/eye_adaptation_tests.c`: the roof test over the camera, its switches, and what the GPU renderer is told (`src/mods/eye_adaptation`, `src/mods/attach.c`).
    - `mods/lights_tests.c`: the fire and car lights, how they attach to the game, and the switches that turn mods off (`src/mods/lights`, `src/mods/mods.c`).
+   - `mods/smooth_fonts_tests.c`: the switches, the filtering of letters, and the clear texels of font pages (`src/mods/smooth_fonts`).
    - `mods/sun_shadows_tests.c`: what `C2_SHADOWS` stands for, its switches, the flat car shadows that give way, and the track around the camera (`src/mods/sun_shadows`).
    - `mods/widescreen_tests.c`: which race views get wider and reach further, how the sky and the screen-wide tints follow, and the widescreen switches (`src/mods/widescreen`, `src/mods/attach.c`).
    - `overrides_tests.py`: `src/overrides.h` against the original functions it lists and the mods that define them.

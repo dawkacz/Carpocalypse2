@@ -135,7 +135,7 @@ In the exact build `C2_FN(name)` is just `name`. In the enhanced build it rename
 caller reaches the mod, including callers in the same file. Linker tricks (`--wrap`, weak symbols) miss
 those callers or do not work on all of Windows, macOS and Android. If the mod is missing, the link fails.
 What the port has to replace uses the same marker with `C2_BY_PORT`, which is on in classic as well: the movie
-recorder in `port/movie/` today, fixes in `port/fixes/` later.
+recorder in `port/movie/` and the letters' quads in `port/fonts/` today, fixes in `port/fixes/` later.
 
 A function has one wrapper. When several mods need the same one (lights and eye adaptation both follow
 `MungeExplosions`), the wrapper lives in `src/mods/attach.c` and calls each mod in a fixed order.
@@ -145,10 +145,10 @@ offers at the seams `GpuRendererOpens` and `GpuFrameShown`. All zero is the orig
 
 ## Directory layout
 
-This is the goal. `original/`, `port/sdl3/`, `port/render/`, `port/movie/`, `mods/devtools/`, `mods/lights/`,
-`mods/eye_adaptation/`, `mods/widescreen/`, `mods/draw_distance/`, `mods/sun_shadows/`, `tests/port/` and `tests/mods/`
-exist. The other suites are still directly in `tests/` because they mix the layers. The other directories come with the
-steps that fill them.
+This is the goal. `original/`, `port/sdl3/`, `port/render/`, `port/fonts/`, `port/movie/`, `mods/devtools/`,
+`mods/lights/`, `mods/eye_adaptation/`, `mods/widescreen/`, `mods/draw_distance/`, `mods/sun_shadows/`,
+`mods/smooth_fonts/`, `tests/port/` and `tests/mods/` exist. The other suites are still directly in `tests/` because they
+mix the layers. The other directories come with the steps that fill them.
 
 ```
 src/
@@ -163,6 +163,7 @@ src/
   port/                same game, on today's machines
     sdl3/                from carma2/platform/sdl3
     render/              from brender/drivers/commonrend, sdl3gpurend, glrend
+    fonts/               text on large and multisampled screens
     movie/               the .MOV writer and the recorder that replaces QuickTime
     fixes/               crash and leak fixes for original bugs
   mods/                changes we chose to make, one directory each
@@ -209,8 +210,9 @@ These are the changes to original functions found so far.
 | Fire and car lights (done) | `MainGameLoop` 0x00492980 | wrap `MungeExplosions` |
 | No light from blood clouds (done) | `Explode` 0x004ead00 | seam |
 | Eye adaptation (done) | `MainGameLoop` 0x00492980 | wrap `MungeExplosions` |
-| Smooth fonts: material | `CreatePolyMaterial` 0x00464cf0 | wrap |
-| Smooth fonts: glyph size | `CreatePolyFont` 0x004643f0 | seam |
+| Smooth fonts: material (done) | `CreatePolyMaterial` 0x00464cf0 | wrap |
+| Smooth fonts: clear texels (done) | `CreatePolyFont` 0x004643f0 | wrap |
+| Letters' quads, in the port: MSAA needs them in classic too (done) | `CreatePolyFont` 0x004643f0 | wrap `CreateFontCharacterModel` |
 | Test drive (done) | `PollCarControls` 0x00443e80 | wrap |
 | Collision debug: start of a physics step (done) | `DoCollisions` 0x004ba6b0 | wrap |
 | Collision debug: drawing (done) | `DoARenderPass` 0x004e5680 | seam |
@@ -237,7 +239,7 @@ Each step is its own pull request and must pass its check before the next starts
 | 1 | Try the assembly switch on one function (done: `GetOilFrictionFactors`). | its reccmp score is unchanged |
 | 2 | Move directories (done). Inside C files, only `#include` paths and paths in comments change. Update CMake, `reccmp-project.yml`, scripts, skills. | same scores, tests pass |
 | 3 | Extract the assembly with a script (done: `scripts/extract_asm.py`). | same scores, identical port object files |
-| 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug), the movie writer (done) and the mods in the table above (done: lights, eye adaptation, widescreen, draw distance, sun shadows), with their tests, one pull request each. | same scores, classic has no mod symbols |
+| 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug), the movie writer (done) and the mods in the table above (done: lights, eye adaptation, widescreen, draw distance, sun shadows, smooth fonts), with their tests, one pull request each. | same scores, classic has no mod symbols |
 | 5 | Move Android code to `android/`, with its tests. | APK builds, sideload checklist passes |
 | 6 | Review the remaining mixed spots by hand: 287 in 88 files. | same scores; the lint below passes |
 | 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |

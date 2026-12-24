@@ -46,6 +46,7 @@ Code of the port has its suites in `tests/port`, built with every build that can
 
 | Suite | Covers |
 | --- | --- |
+| `port/fonts` | the quads that the letters of the game's fonts are drawn on (`glyph_quads.c`), for a small font (`test_font.h`) that the game's own `CreatePolyFont` loads |
 | `port/movie` | Action Replay movie export: QuickTime Animation codec, `.MOV` container written through SDL3's `SDL_IOStream` (`sdlmovie.c`), the recorder (`recorder.c`), and the game's state machine and frame pacing around it (`video.c`, `movie.c`) |
 
 Each mod in `src/mods` has its own suite in `tests/mods`, built only when the mods are (`CARPOCALYPSE2_MODS`):
@@ -56,6 +57,7 @@ Each mod in `src/mods` has its own suite in `tests/mods`, built only when the mo
 | `mods/draw_distance` | the draw distance (`draw_distance.c`): what `C2_DRAW_DISTANCE` stands for, its switches, and what the GPU renderer is told |
 | `mods/eye_adaptation` | eye adaptation (`eye_adaptation.c`): how much roof is over the camera, its switches, how it attaches to `MungeExplosions` and what the GPU renderer is told (`attach.c`) |
 | `mods/lights` | the fire and car lights (`lights.c`): which fires and cars get one and where, how they attach to `MungeExplosions` and `Explode`, and the switches, `C2_CLASSIC` included (`mods.c`) |
+| `mods/smooth_fonts` | smooth fonts (`smooth_fonts.c`): the switches, the filtering of letters, and the clear texels of every page of a font (`test_font.h`) that the game's own `CreatePolyFont` loads |
 | `mods/sun_shadows` | sun shadows (`sun_shadows.c`): what `C2_SHADOWS` stands for, its switches, the flat car shadows that give way, and the track around the camera, through the game's own `RenderShadows` and `RenderTrack` |
 | `mods/widescreen` | which race views get wider and reach further (`attach.c`), how the sky and the screen-wide tints follow, and the switches (`widescreen.c`); a stand-in renderer (`stand_in_renderer.h`) records the scenes that the original drawing functions start |
 

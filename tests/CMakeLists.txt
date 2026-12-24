@@ -119,16 +119,18 @@ c2_add_test_suite(layout)
 c2_add_test_suite(loading ASM asm_loading_leaves.c)
 
 # Suites of the port's own code, in tests/port.
+c2_add_test_suite(port/fonts)
 c2_add_test_suite(port/movie)
 target_link_libraries(c2_movie_tests PRIVATE c2_movie)
 
 # The mods' own suites, in tests/mods. The classic build has neither the mods nor these.
 if(CARPOCALYPSE2_MODS)
-    foreach(mod devtools draw_distance eye_adaptation lights sun_shadows widescreen)
+    foreach(mod devtools draw_distance eye_adaptation lights smooth_fonts sun_shadows widescreen)
         c2_add_test_suite(mods/${mod})
         target_include_directories(c2_${mod}_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/mods")
     endforeach()
     # The stand-in for the renderer (stand_in_renderer.h) goes into BRender's own state.
+    target_link_libraries(c2_smooth_fonts_tests PRIVATE BRender::DDI)
     target_link_libraries(c2_sun_shadows_tests PRIVATE BRender::DDI)
     target_link_libraries(c2_widescreen_tests PRIVATE BRender::DDI)
 endif()

@@ -1729,66 +1729,6 @@ static void test_portable_timer_text_uses_polyfont(void) {
     memset(font, 0, sizeof(*font));
 }
 
-/* A glyph quad narrower than its texture cell is that many units wide and maps the same share of the cell:
- * the texels keep their size and the next glyph in the page stays out of reach. */
-static void test_portable_glyph_quad_width(void) {
-    tPolyFont* font = &gPoly_fonts[kPolyfont_ingame_big_timer];
-    const struct v11model* prepared;
-    br_model* model;
-    float max_u = 0.f;
-    int i;
-
-    memset(font, 0, sizeof(*font));
-    font->fontSize = 32;
-    model = CreateFontCharacterModel(kPolyfont_ingame_big_timer, '4', 8, 32, "test");
-    ExpectInt("quad width", (int)model->bounds.max.v[0], 8);
-    ExpectInt("quad height", (int)model->bounds.min.v[1], -32);
-    prepared = model->prepared;
-    for (i = 0; i < prepared->groups[0].nvertices; i++) {
-        if (prepared->groups[0].vertices[i].map.v[0] > max_u) {
-            max_u = prepared->groups[0].vertices[i].map.v[0];
-        }
-    }
-    ExpectInt("quarter of the cell mapped (percent)", (int)(max_u * 100.f + 0.5f), 25);
-    BrModelRemove(model);
-    memset(font, 0, sizeof(*font));
-}
-
-/* The last row is dropped from the quad only when it holds no ink (a cedilla can reach it). */
-static void test_portable_glyph_quad_height(void) {
-    tU16 px[2 * 2] = { 0xffff, 0xffff, 0x0000, 0x0000 };
-    br_pixelmap map;
-
-    memset(&map, 0, sizeof(map));
-    map.pixels = px;
-    map.row_bytes = 2 * 2;
-    ExpectInt("empty last row", GlyphQuadHeight(&map, 2), 1);
-    px[3] = 0x1fff;
-    ExpectInt("ink in the last row", GlyphQuadHeight(&map, 2), 2);
-}
-
-/* Only the fully clear texels of the given cell turn transparent white: soft edges keep their alpha, the
- * neighbouring cells are left alone, and a page without an alpha channel is not touched. */
-static void test_portable_whiten_clear_texels(void) {
-    static const tU16 before[4 * 2] = { 0x0000, 0x7fff, 0x0000, 0xffff, 0x0f0f, 0xffff, 0x0000, 0x0000 };
-    static const tU16 after[4 * 2] = { 0x0fff, 0x7fff, 0x0000, 0xffff, 0x0fff, 0xffff, 0x0000, 0x0000 };
-    tU16 px[4 * 2];
-    br_pixelmap page;
-
-    memset(&page, 0, sizeof(page));
-    page.pixels = px;
-    page.width = 4;
-    page.height = 2;
-    page.row_bytes = 4 * 2;
-    memcpy(px, before, sizeof(px));
-    page.type = BR_PMT_RGB_565;
-    WhitenClearTexels(&page, 0, 0, 2);
-    ExpectInt("565 page untouched", memcmp(px, before, sizeof(px)), 0);
-    page.type = BR_PMT_RGBA_4444;
-    WhitenClearTexels(&page, 0, 0, 2);
-    ExpectInt("clear texels of the left cell whitened", memcmp(px, after, sizeof(px)), 0);
-}
-
 /* DrawMapSmallBlip (the ped/powerup map dot) on a 16-bit screen lands at byte y*row_bytes + x*2, as in the
  * original; it used to index 16-bit pixels by y*row_bytes and put every dot on the wrong row (or off the map). */
 static void test_portable_map_small_blip_16bit(void) {
@@ -1986,9 +1926,6 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_pixel_doubler),
     C2_TEST(portable_set_faded_palette),
     C2_TEST(portable_timer_text_uses_polyfont),
-    C2_TEST(portable_glyph_quad_width),
-    C2_TEST(portable_glyph_quad_height),
-    C2_TEST(portable_whiten_clear_texels),
     C2_TEST(portable_map_small_blip_16bit),
     C2_TEST(portable_pack_file_size_rejects_directory),
     C2_TEST(portable_pack_file_size_regular_file),

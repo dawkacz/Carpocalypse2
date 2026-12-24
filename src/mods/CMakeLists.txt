@@ -16,6 +16,7 @@ add_library(c2_mods STATIC
     lights/lights.h
     mods.c
     mods.h
+    smooth_fonts/smooth_fonts.c
     sun_shadows/sun_shadows.c
     sun_shadows/sun_shadows.h
     widescreen/widescreen.c

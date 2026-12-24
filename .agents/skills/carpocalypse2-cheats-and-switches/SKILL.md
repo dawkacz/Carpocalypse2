@@ -90,12 +90,13 @@ Fixing only the table lets Options-mode number keys run, and leaves the player s
 | `C2_MSAA` | SDL3 GPU multisample anti-aliasing, `2`/`4`/`8`; default `4`. Smooth polygon edges, stepped down to what the GPU supports. `0` = original aliased edges |
 | `C2_SHADOWS` | SDL3 GPU sun shadows cast by everything onto everything in the race view: default on (2048 map); a size `512`–`8192` changes the map, `0` = original look (only the game's own car shadows) |
 | `C2_SHADOW_RANGE` | Half-width of the `C2_SHADOWS` box around the camera, in view units; default a quarter of the far plane. Bigger covers more track, blurrier |
-| `C2_CLASSIC=1` | Turns off every change of ours that has moved to `src/mods` and is on by default: so far the fire and car lights, eye adaptation, widescreen, draw distance and sun shadows. A mod's own variable still wins |
+| `C2_CLASSIC=1` | Turns off every change of ours that has moved to `src/mods` and is on by default: so far the fire and car lights, eye adaptation, widescreen, draw distance, sun shadows and smooth fonts. A mod's own variable still wins |
 | `C2_FIRE_LIGHT` | Explosions and burning cars light their surroundings (warm point lights; SDL3 GPU lights every surface with them per pixel): default on, `0` = original look |
 | `C2_CAR_LIGHTS` | Faint headlights and red brake lights (while braking) on the lamp polygons of the 3 cars nearest the camera; cars with painted-on lamps get brake lights only: default on, `0` = original look |
 | `C2_SSAO` | SDL3 GPU screen-space ambient occlusion in the race view (creases, wall bases, contact shadows under cars): default on, `0` = original look |
 | `C2_EYE_ADAPT` | Eye adaptation: under a roof (tunnels, covered areas, found by rays cast up from the camera) the view brightens over about a second and glares briefly on the way out; open sky stays as drawn, shade or not (SDL3 GPU): default on, `0` = original look |
 | `C2_DRAW_DISTANCE` | Forward view and mirror reach this many times the game's draw distance (fog unchanged, SDL3 GPU): default `2`, `1` = original, max `4` |
+| `C2_SMOOTH_FONTS` | Filtered letters in menus and on the race screen: default on, `0` = original blocky look |
 | `C2_BOOT_SPLASH=0` | Skip the loading screen shown while the game boots |
 | `C2_TOUCH_CONTROLS` | On-screen touch pads, `1` on / `0` off (default on only on Android) |
 | `C2_TOUCH_EDGE=0` | Keep the touch pads inside the 4:3 HUD rect instead of the screen edges |
