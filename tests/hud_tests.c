@@ -1832,6 +1832,104 @@ static void test_portable_map_small_blip_16bit(void) {
     gRender_palette = NULL;
 }
 
+/* --- The race's map (graphics3.c): InitMap --- */
+
+/* Writes a 16-bit picture <folder>/PIXELMAP/<name>.P16, filled with pColour. */
+static void WriteMapPicture(const char* pFolder, const char* pName, int pWidth, int pHeight, tU16 pColour) {
+    char path[128];
+    br_pixelmap* map = BrPixelmapAllocate(BR_PMT_RGB_565, pWidth, pHeight, NULL, 0);
+
+    BrPixelmapFill(map, pColour);
+    sprintf(path, "%s/PIXELMAP/%s.P16", pFolder, pName);
+    ExpectTrue("picture written", BrPixelmapSave(path, map) != 0);
+    BrPixelmapFree(map);
+}
+
+/* Invariant: the map takes the checkpoint digits, the dot of a smash target and the height meter from the game's files, and
+ * the size of a digit from its picture. CARICONS.PIX is the only one that may be missing, as in the original. (The port
+ * went on without the others, too, with pictures of whatever was in memory.) */
+static void test_portable_map_pictures(void) {
+    static const char folder[] = "c2_hud_map";
+    static const struct {
+        const char* name;
+        br_pixelmap** map;
+        int width, height;
+        tU16 colour;
+    } pictures[] = {
+        { "CPNUMB", &gCheckpoint_numbers, 6, 90, 0x1234 },
+        { "SMASHY", &gSmashy_dot, 4, 5, 0x2345 },
+        { "ALTMETER", &gAlt_meter, 16, 64, 0x3456 },
+    };
+    static tGraf_data graf_data;
+    tGraf_data* saved_graf_data = gCurrent_graf_data;
+    br_pixelmap* saved_screen = gBack_screen;
+    br_pixelmap* screen = BrPixelmapAllocate(BR_PMT_RGB_565, 640, 480, NULL, 0);
+    char path[128];
+    FILE* f;
+    size_t i;
+
+    EnterTestFolder(folder);
+    sprintf(path, "%s/PIXELMAP", folder);
+    C2_TEST_FONT_MKDIR(path);
+    for (i = 0; i < CARPOCALYPSE2_ASIZE(pictures); i++) {
+        WriteMapPicture(folder, pictures[i].name, pictures[i].width, pictures[i].height, pictures[i].colour);
+        *pictures[i].map = NULL;
+    }
+    sprintf(path, "%s/STATUS.TXT", folder); /* InitMap also reads what opponents are up to: no messages for any mood */
+    f = fopen(path, "wb");
+    if (ExpectTrue("STATUS.TXT written", f != NULL)) {
+        for (i = 0; i < 32; i++) {
+            fputs("0\n", f);
+        }
+        fclose(f);
+        gBack_screen = screen;
+        gCurrent_graf_data = &graf_data;
+        gHeadup_map_x = 560;
+        gHeadup_map_y = 400;
+        gHeadup_map_w = 64;
+        gHeadup_map_h = 64;
+        gMini_map = NULL;
+        gMap_overlay = NULL;
+        gInitMap_done = 0;
+
+        InitMap();
+
+        for (i = 0; i < CARPOCALYPSE2_ASIZE(pictures); i++) {
+            const br_pixelmap* map = *pictures[i].map;
+
+            if (ExpectTrue(pictures[i].name, map != NULL)) {
+                ExpectInt("width", map->width, pictures[i].width);
+                ExpectInt("height", map->height, pictures[i].height);
+                ExpectInt("colour", *(const tU16*)map->pixels, pictures[i].colour);
+            }
+        }
+        ExpectInt("height of a digit", gCheckpoint_digit_height, 9);
+        ExpectInt("middle of a digit across", gCheckpoint_digit_center_x, 3);
+        ExpectInt("middle of a digit down", gCheckpoint_digit_center_y, 4);
+        ExpectPtr("no car icons", gIcons_pix, NULL);
+        BrPixelmapFree(gMini_map);
+        BrPixelmapFree(gMap_overlay);
+        gMini_map = NULL;
+        gMap_overlay = NULL;
+        gInitMap_done = 0;
+    }
+    remove(path);
+    for (i = 0; i < CARPOCALYPSE2_ASIZE(pictures); i++) {
+        if (*pictures[i].map != NULL) {
+            BrPixelmapFree(*pictures[i].map);
+            *pictures[i].map = NULL;
+        }
+        sprintf(path, "%s/PIXELMAP/%s.P16", folder, pictures[i].name);
+        remove(path);
+    }
+    sprintf(path, "%s/PIXELMAP", folder);
+    C2_TEST_FONT_RMDIR(path);
+    LeaveTestFolder(folder);
+    gBack_screen = saved_screen;
+    gCurrent_graf_data = saved_graf_data;
+    BrPixelmapFree(screen);
+}
+
 /* --- Polygon fonts (font.c): fonts in pack files --- */
 
 /* Writes <folder>/FONTS/<font>.TWT, as the fonts come on the original's disc: FONT.TXT, and PIXIES.P16 with every letter in
@@ -2021,6 +2119,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_timer_text_uses_polyfont),
     C2_TEST(portable_headup_texts_are_drawn_once),
     C2_TEST(portable_map_small_blip_16bit),
+    C2_TEST(portable_map_pictures),
     C2_TEST(portable_fonts_from_pack_files),
     C2_TEST(portable_load_font_needs_no_picture),
 };
