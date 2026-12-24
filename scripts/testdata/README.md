@@ -56,7 +56,7 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 | `geom.py` | Vectors, arc/fillet sampling, `sample_arc_road`, `height_at`, `seeded_rng` |
 | `meshkit.py` | `loft_strip`, `panel_box` (flap hinge indices), `loft_road_edges`, `extrude_quad_ring` |
 
-Leaf modules (`brfile.py`, `carart.py`, `hud.py`, `menus.py`, `sounds.py`, …) are unchanged.
+Leaf modules (`brfile.py`, `carart.py`, `hud.py`, `menus.py`, `replay_controls.py`, `sounds.py`, …) are unchanged.
 
 `python3 scripts/testdata/test_geom_meshkit.py` exercises the geometry helpers only.
 `python3 scripts/testdata/test_lorry_cargo.py` checks the lorry cargo box and barn doors.
@@ -138,8 +138,8 @@ Everything is built to real-world size at the engine's scale of 1 unit = 6.9 m: 
 lorry, a 14 m road, 10 m houses. `OPPONENT.TXT` entry 0 is the player's own car, because a new game
 owns opponent 0's car and `ChooseOpponent` never picks that entry. A race asking for more opponents
 than the other entries makes `ChooseOpponent` loop forever, so races ask for exactly that many.
-Arrow keys drive and Space is the handbrake. Action Replay images are not generated, so don't press the
-replay key.
+Arrow keys drive and Space is the handbrake. The full stop key opens the Action Replay; its control panel is drawn by
+`replay_controls.py`, and `python3 scripts/testdata/test_replay_controls.py` checks it against the game's own tables.
 
 ```sh
 python3 scripts/testdata/make_boot_data.py <out-dir> [--clean]   # writes <out-dir>/DATA
@@ -442,7 +442,7 @@ with three more manoeuvres and the extra telemetry columns they need (per-system
 `oldd`, loaded bumper/cockpit offsets, live camera mode). `crash` aims the grid at the map cliff and
 accelerates into it; `ram` aims yaw 90° at the neighbour in the next grid slot; `bumps` cruises the
 rippled grass verge. Every run also sets `C2_CAMERA=internal` so the Action Replay car-mounted view is
-exercised without the replay UI (Action Replay images are not generated — see the smoke-test note above):
+exercised without opening a replay:
 
 ```sh
 python3 scripts/testdata/tools/playtest_damage.py --game build/carpocalypse2

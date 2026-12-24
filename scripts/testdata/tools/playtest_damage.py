@@ -25,8 +25,7 @@ What each manoeuvre does:
   Reports the peak-to-peak travel of each wheel's ``oldd``.
 
 Every run also forces ``C2_CAMERA=internal`` so the Action Replay car-mounted
-view is exercised without the replay UI (replay screens are not in the
-synthetic test data).
+view is exercised without opening a replay.
 """
 from __future__ import print_function
 

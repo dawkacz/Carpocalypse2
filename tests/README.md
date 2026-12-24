@@ -81,6 +81,8 @@ still there is in `original_only_list.txt`, which `python3 tests/original_only_t
 `testdata_boundary_tests`
 (`testdata_boundary_tests.py`: the synthetic test map's perimeter woods, cliff and mountains, and that the
 gameplay objects and checkpoint gate stay inside them; see `scripts/testdata/README.md`),
+`testdata_replay_controls_tests` (`scripts/testdata/test_replay_controls.py`: the synthetic Action Replay pictures
+against the names, places and click areas in `replay.c` and `grafdata.c`),
 `vehicle_asset_tests` (the Blender vehicle bodies), `vehicle_handling_tests` (the synthetic vehicles'
 tuned grip and power, `scripts/testdata/test_handling.py`) and `android_apk_assets_tests` (LOADSCRN
 splash under every graf tree, APK manifest DATA/-only paths, host first-run extract simulation — no
