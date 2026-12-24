@@ -182,10 +182,38 @@ def is_street(s):
     return (s % WAYS[0][1].length > L.STREET[0]) & (s % WAYS[0][1].length < L.STREET[1])
 
 
-def elevation(xz):
-    """Ground height with the roads, their verges and pavements laid in."""
+PAD, PAD_BLEND = 0.10, 0.9      # level ground round a building, and the slope away from it
+
+
+def footprint_gap(b, xz):
+    """Distance to a building's walls, 0 inside (layout.footprint_distance)."""
+    _, bx, bz, yaw, width, depth = b
+    a = math.radians(yaw)
+    dx, dz = xz[:, 0] - bx, xz[:, 1] - bz
+    u, v = dx * math.cos(a) - dz * math.sin(a), dx * math.sin(a) + dz * math.cos(a)
+    return np.hypot(np.maximum(np.abs(u) - width * METRE / 2, 0), np.maximum(np.abs(v) - depth * METRE / 2, 0))
+
+
+def pad_heights():
+    """Ground level of every building: that of the road side of its front."""
+    front = []
+    for b in L.BUILDINGS:
+        a = math.radians(b[3])
+        reach = b[5] * METRE / 2 + PAD
+        front.append((b[1] + reach * math.sin(a), b[2] + reach * math.cos(a)))
+    return elevation(front, pads=False)
+
+
+_pads = None
+
+
+def elevation(xz, pads=True):
+    """Ground height with the roads, their verges and pavements laid in, and
+    the plots of the buildings levelled."""
+    global _pads
     xz = np.asarray(xz, float)
     h = natural(xz)
+    room = np.full(len(xz), 99.0)       # to the nearest pavement or verge
     square = inside(L.SQUARE, xz)
     for (w, line), prof in reversed(list(zip(WAYS, PROFILES))):
         lat, s, dist = line.project(xz)
@@ -203,6 +231,14 @@ def elevation(xz):
             # The church square is level with the street it opens onto.
             sq = square & (dist > w.half + side)
             h = np.where(sq, road + 0.022 + 0.012 * np.minimum(a - w.half, 6), h)
+        room = np.minimum(room, dist - w.half - side)
+    if pads:
+        if _pads is None:
+            _pads = pad_heights()
+        gaps = np.stack([footprint_gap(b, xz) for b in L.BUILDINGS])
+        near = np.argmin(gaps, 0)
+        t = smoothstep(PAD + PAD_BLEND, PAD, gaps[near, np.arange(len(xz))]) * smoothstep(0.0, 0.06, room)
+        h = h * (1 - t) + _pads[near] * t
     return h
 
 
@@ -256,6 +292,12 @@ def build_lines():
             for lat in (-blend, blend):
                 out.append((line.offset(lat, 1.0), True))
     out.append((np.asarray(L.SQUARE), True))
+    out.append((np.asarray(L.TERRACE), True))
+    for b in L.BUILDINGS:
+        for grow in (PAD, PAD + PAD_BLEND * 0.6):
+            corners = np.array(L.footprint_corners(b, grow))
+            line = Line(corners, True)
+            out.append((line.offset(0.0, 1.2), True))
     size = 2 * HALF / L.COLUMNS
     for k in range(L.COLUMNS + 1):
         v = -HALF + k * size
@@ -370,6 +412,7 @@ def classify(v, f):
         sg = 1 if area(line.p) > 0 else -1
         strip((line.project(mid)[2] < WOOD_BLEND) & (shore > 0), line, lambda q: 0.5 - sg * q / (2 * WOOD_BLEND), STRIP_M, "SANDMEAD")
     planar(inside(L.SQUARE, mid), "COBBLE")
+    planar(inside(L.TERRACE, mid), "SLABS")
     quay = (mid[:, 1] < -20.5) & (mid[:, 0] > L.QUAY_WALL[0]) & (mid[:, 0] < L.QUAY_WALL[1])
     planar(quay & (shore > 0) & (shore < 0.95), "SLABS")
     for w, line in reversed(WAYS):

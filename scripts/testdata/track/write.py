@@ -32,11 +32,17 @@ from track.perimeter import track_ground_material
 from track.props import mesh_bounds, prop_mesh
 
 def non_car_text(spec):
-    """Lines of NONCARS/<model>.TXT for one NON_CARS entry, in
-    ReadNonCarMechanicsData's version-100 order: the collision box comes from
-    the prop's model, the centre of mass sits half way up it and the joint it
-    snaps off (when snap is non-zero) is at its foot."""
-    (x0, y0, z0), (x1, y1, z1) = mesh_bounds(prop_mesh(spec["model"]))
+    """Lines of NONCARS/<model>.TXT for one NON_CARS entry."""
+    mesh = prop_mesh(spec["model"])
+    return non_car_lines(spec, mesh_bounds(mesh), PROP_COLOURS[mesh.materials[0]])
+
+
+def non_car_lines(spec, bounds, colour):
+    """A non-car file in ReadNonCarMechanicsData's version-100 order: the
+    collision box is ``bounds`` (the prop's model), the centre of mass sits
+    half way up it and the joint it snaps off (when snap is non-zero) is at
+    its foot. ``colour`` (0xRRGGBB) is that of the chips that fly off."""
+    (x0, y0, z0), (x1, y1, z1) = bounds
     return [
         v(100, "version"),
         v(spec["index"], "non-car number"),
@@ -51,7 +57,7 @@ def non_car_text(spec):
         v(spec["snap"], "bend angle before snapping (degrees, 0 = loose)"),
         v(spec["torque"], "torque needed to move it (kN m)"),
         v(1, "number of shrapnel materials"),
-        "%d,%d,%d" % rgb_tuple(PROP_COLOURS[prop_mesh(spec["model"]).materials[0]]),
+        "%d,%d,%d" % rgb_tuple(colour),
     ]
 def smash_spec_lines(spec):
     """Lines of one smashable spec in the track file (ReadSmashableEnvironment,

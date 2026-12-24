@@ -103,6 +103,7 @@ CAMP = (37.5, 25.0, 5.0)
 
 # Cobbled church square on the north side of the street, and yards of gravel.
 SQUARE = [(-6.5, -30.0), (-6.5, -36.4), (10.5, -36.4), (10.5, -29.5)]
+TERRACE = [(-3.25, -25.62), (0.45, -25.62), (0.45, -24.70), (-3.25, -24.70)]      # slabs before the inn
 YARDS = [
     [(20.0, -36.0), (20.0, -41.5), (28.5, -41.5), (28.5, -33.0)],       # fire station
     [(-33.0, -30.0), (-33.0, -37.0), (-24.0, -37.0), (-24.0, -30.0)],   # farmyard
@@ -125,7 +126,7 @@ TREES = [
     ("WILLOW1", -29.5, -21.2), ("WILLOW1", 30.6, -20.9), ("WILLOW1", -8.4, 6.6), ("WILLOW1", 26.5, 34.6),
     ("WILLOW1", -33.6, 31.6), ("WILLOW1", 37.4, -12.6), ("WILLOW1", -41.0, -15.6),
     ("LIME1", -5.4, -35.4), ("LIME1", 9.4, -35.4), ("LIME2", -5.6, -32.6), ("LIME2", 9.6, -32.2),
-    ("BIRCH1", -8.6, 2.6), ("BIRCH2", -7.4, 0.4), ("BIRCH1", -0.2, 5.4), ("BIRCH2", -2.2, 7.7), ("BIRCH2", 0.2, 2.4), ("PINE2", -5.4, 7.6),
+    ("BIRCH1", -8.6, 2.6), ("BIRCH2", -7.4, 0.4), ("BIRCH1", -0.2, 5.4), ("BIRCH2", -3.5, 8.0), ("BIRCH2", 0.2, 2.4), ("PINE2", -5.4, 7.6),
     ("LIME2", -14.6, -26.2), ("BIRCH2", -4.0, -26.0), ("LIME2", 7.6, -26.3), ("BIRCH1", 18.4, -26.6),
 ]
 # Keep the avenue off these views and places.
@@ -134,9 +135,78 @@ OPEN = [
     [(36, -14), (44, -14), (46, 8), (36, 8)],
     [(3, 32), (15, 32), (15, 40), (3, 40)],
 ]
-# Buildings: (model, x, z, yaw in degrees, width, depth). Yaw 0 looks south
-# (+z), 90 east; width and depth of the footprint in metres.
-BUILDINGS = []
+
+
+# --- buildings ------------------------------------------------------------
+
+# Outer walls in metres (width along the front, depth): blender/lakeside/
+# buildings.py. The church's include its tower and apse.
+BUILDING_SIZE = {
+    "HOUSE1": (11.4, 8.8), "HOUSE1B": (11.4, 8.8), "HOUSE2": (8.6, 11.0), "HOUSE2B": (8.6, 11.0), "HOUSE3": (10.6, 8.6),
+    "COTTAGE": (11.0, 7.4), "COTTAGEB": (11.0, 7.4), "SHOP": (11.0, 9.4), "INN": (17.6, 10.4), "BARN": (15.0, 9.6),
+    "BOATHSE": (6.4, 9.4), "FIRESTN": (15.4, 10.0), "CHURCH": (11.0, 29.0),
+}
+# From the edge of a road to the front wall: behind the pavement, behind a
+# verge, and with a front garden (cottages have a porch 2 m deep).
+AT_PAVEMENT, AT_VERGE, AT_GARDEN = 0.58, 0.62, 1.05
+
+
+def _placed(model, x, z, yaw):
+    """A building whose centre is at (x, z); yaw 0 faces south, 90 east."""
+    return (model, x, z, yaw % 360, *BUILDING_SIZE[model])
+
+
+def _beside(way, x, z, side, model, gap):
+    """A building beside ``way`` near (x, z), its front to the road; ``side``
+    is -1 for left and 1 for right of the way's direction."""
+    s = way.closest_s(x, z)
+    bx, bz = way.offset_at(s, side * (way.half + gap + BUILDING_SIZE[model][1] * METRE / 2))
+    cx, cz = way.point_at(s)
+    return _placed(model, bx, bz, math.degrees(math.atan2(cx - bx, cz - bz)))
+
+
+# (model, x, z, yaw in degrees, width, depth in metres).
+BUILDINGS = [
+    # North side of the street, from the west: farm, houses, square, fire station.
+    _placed("BARN", -28.6, -37.4, 0), _placed("COTTAGE", -34.6, -33.4, 80),
+    _beside(MAIN, -21.9, -29.6, -1, "HOUSE2", AT_PAVEMENT), _beside(MAIN, -16.55, -31, -1, "HOUSE1", AT_PAVEMENT),
+    _beside(MAIN, -14.15, -31.3, -1, "HOUSE3", AT_PAVEMENT), _beside(MAIN, -12.2, -31.2, -1, "HOUSE2B", AT_PAVEMENT),
+    _beside(MAIN, -9.95, -31, -1, "HOUSE1B", AT_PAVEMENT),
+    _placed("SHOP", -7.6, -35.45, 90), _placed("CHURCH", 2.0, -39.6, 0), _placed("HOUSE3", 11.35, -35.3, 270),
+    _beside(MAIN, 13.35, -30.6, -1, "HOUSE2", AT_PAVEMENT), _beside(MAIN, 15.35, -30.9, -1, "COTTAGEB", AT_GARDEN),
+    _placed("FIRESTN", 24.4, -39.6, 0),
+    # Its south side.
+    _beside(MAIN, -22.6, -29.4, 1, "HOUSE1", AT_PAVEMENT), _beside(MAIN, -19.2, -30.3, 1, "HOUSE3", AT_PAVEMENT),
+    _beside(MAIN, -12.0, -31.2, 1, "HOUSE2", AT_PAVEMENT), _beside(MAIN, -6.7, -30.8, 1, "HOUSE1B", AT_PAVEMENT),
+    _beside(MAIN, 4.9, -29.7, 1, "HOUSE1", AT_PAVEMENT), _beside(MAIN, 10.2, -30.2, 1, "HOUSE3", AT_PAVEMENT),
+    _beside(MAIN, 15.3, -30.8, 1, "HOUSE2B", AT_PAVEMENT), _beside(MAIN, 19.4, -31.4, 1, "COTTAGE", AT_GARDEN),
+    _beside(MAIN, 23.6, -31.9, 1, "HOUSE1", AT_PAVEMENT),
+    # The quay: the inn beside the bridge, houses, the boat shed.
+    _beside(QUAY, -19.8, -23.4, -1, "HOUSE1B", AT_PAVEMENT), _beside(QUAY, -17.25, -23.4, -1, "HOUSE2B", AT_PAVEMENT),
+    _beside(QUAY, -11.8, -23.4, -1, "HOUSE3", AT_PAVEMENT), _beside(QUAY, -7.3, -23.4, -1, "HOUSE2", AT_PAVEMENT),
+    _beside(QUAY, -1.4, -23.4, -1, "INN", 1.35), _beside(QUAY, 15.4, -23.4, -1, "HOUSE1", AT_PAVEMENT),
+    _placed("BOATHSE", 28.0, -23.8, 12),
+    # Up the church lane.
+    _beside(CHURCH_LANE, -16.0, -44.3, 1, "COTTAGEB", AT_GARDEN), _beside(CHURCH_LANE, -11.0, -45.6, 1, "HOUSE1", AT_VERGE),
+    _beside(CHURCH_LANE, -14.0, -45.0, -1, "COTTAGE", AT_GARDEN), _beside(CHURCH_LANE, 8.5, -46.6, -1, "HOUSE1B", AT_VERGE),
+    _beside(CHURCH_LANE, 11.5, -46.0, 1, "COTTAGE", AT_GARDEN),
+    # Farms out along the lake road.
+    _beside(MAIN, 47.0, 21.0, -1, "COTTAGEB", 1.6), _beside(MAIN, 18.0, 41.0, -1, "HOUSE3", 1.5),
+    _beside(MAIN, -20.0, 43.0, -1, "COTTAGE", 1.8), _placed("BARN", -25.6, 45.6, 340),
+    _beside(MAIN, -46.8, -2.0, -1, "COTTAGEB", 1.7),
+]
+
+
+
+def footprint_corners(building, grow=0.0):
+    """Corners of a building's walls, moved out by ``grow`` units."""
+    _, bx, bz, yaw, width, depth = building
+    a = math.radians(yaw)
+    out = []
+    for i, k in ((-1, 1), (1, 1), (1, -1), (-1, -1)):
+        u, v = i * (width * METRE / 2 + grow), k * (depth * METRE / 2 + grow)
+        out.append((bx + u * math.cos(a) + v * math.sin(a), bz - u * math.sin(a) + v * math.cos(a)))
+    return out
 
 
 def footprint_distance(building, x, z):

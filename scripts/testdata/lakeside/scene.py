@@ -1,9 +1,13 @@
 """Put the lakeside pieces together: columns of ground with what stands on them.
 
 The game draws and collides one track column at a time, so everything is
-sorted into a COLUMNS x COLUMNS grid. A column's own model is its ground (plus
-the unseen wall at the map's edge); trees and buildings are child actors that
-share a model; the greenery cars drive through is merged into one child model.
+sorted into a COLUMNS x COLUMNS grid. A column's own model holds everything
+solid that never moves: its ground, houses, boats, tree trunks and the unseen
+wall at the map's edge. One model instead of an actor per house keeps the
+number of draw calls down. Child actors are the crowns of trees (which have to
+be sorted by distance) and the things cars knock over, break or pick up. The
+greenery cars drive through, the water and the mirror image are merged in
+blocks of BLOCK x BLOCK columns.
 
 The lake is drawn as a mirror: under the translucent, drifting water sheet lie
 upside-down copies of the land, the trees and the houses, and past them the
@@ -13,7 +17,7 @@ lake's bed is solid but entirely clear, so it does not hide them.
 import math
 
 import brfile
-from lakeside import assets, layout as L, props, scatter
+from lakeside import assets, bridges, layout as L, props, scatter
 from lakeside.constants import METRE
 
 # Greenery is made of cut-out cards; ">" (first letter of the material) lets
@@ -21,7 +25,7 @@ from lakeside.constants import METRE
 # order of the triangles, so crowns are one-sided shells: only the near side
 # is drawn and no far leaf shows on top of a near one.
 FOLIAGE = {"LIME", "BIRCH", "PINE", "SPRUCE", "WILLOW", "REEDS", "TALLGRASS", "FLOWERS", "BUSH", "TREELINE"}
-TWO_SIDED = {"REEDS", "TALLGRASS", "FLOWERS", "SPRUCE"}
+TWO_SIDED = {"REEDS", "TALLGRASS", "FLOWERS", "SPRUCE", "GLASS"}
 # Digits select the material modifiers in write.MODIFIERS (grip of tyres).
 GRIP = {
     "COBBLE": "0", "SLABS": "0", "KERBS": "0",
@@ -46,9 +50,16 @@ def mirrored(texture):
     return ">MV" + texture
 
 
-def column_of(x, z):
+# The game draws the columns that the view reaches and one more all round
+# (RenderTrack, brucetrk.c). So a model that spans two columns each way can
+# hang on one of them and is never missed.
+BLOCK = 2
+
+
+def column_of(x, z, block=1):
+    """The column of a point, or the first one of its block of columns."""
     size = 2 * L.GROUND_HALF / L.COLUMNS
-    return tuple(max(0, min(L.COLUMNS - 1, int((q + L.GROUND_HALF) / size))) for q in (x, z))
+    return tuple(max(0, min(L.COLUMNS - 1, int((q + L.GROUND_HALF) / size))) // block * block for q in (x, z))
 
 
 class Columns:
@@ -57,10 +68,50 @@ class Columns:
     def __init__(self):
         self.ground, self.soft, self.mirror, self.water = {}, {}, {}, {}
         self.children = {}
+        self.non_cars = 0
 
     def add(self, layer, tri, texture, at=None):
         x, z = at or (sum(p[0] for p, _ in tri) / 3, sum(p[2] for p, _ in tri) / 3)
-        layer.setdefault(column_of(x, z), {}).setdefault(texture, []).append(tri)
+        layer.setdefault(column_of(x, z, 1 if layer is self.ground else BLOCK), {}).setdefault(texture, []).append(tri)
+
+    def reflect(self, tri, texture, at=None):
+        """The part of a triangle that is above the water, for the mirror."""
+        if max(p[1] for p, _ in tri) > 0:
+            self.add(self.mirror, tuple(((p[0], max(p[1], 0.0), p[2]), uv) for p, uv in tri), texture, at)
+
+    def build(self, tri, texture):
+        """A solid triangle, cut at the column borders."""
+        for part in cut(tri):
+            self.add(self.ground, part, texture)
+
+
+def cut(tri):
+    """A triangle cut along the column borders, as a list of triangles."""
+    size = 2 * L.GROUND_HALF / L.COLUMNS
+    polys = [list(tri)]
+    for axis in (0, 2):
+        done = []
+        while polys:
+            poly = polys.pop()
+            lo, hi = min(p[axis] for p, _ in poly), max(p[axis] for p, _ in poly)
+            line = (math.floor((lo + L.GROUND_HALF) / size + 1e-6) + 1) * size - L.GROUND_HALF
+            if hi <= line + 1e-6:
+                done.append(poly)
+                continue
+            sides = ([], [])
+            for (p, uv), (q, uw) in zip(poly, poly[1:] + poly[:1]):
+                for k, sign in ((0, -1), (1, 1)):
+                    if (p[axis] - line) * sign >= 0:
+                        sides[k].append((p, uv))
+                if (p[axis] - line) * (q[axis] - line) < 0:
+                    t = (line - p[axis]) / (q[axis] - p[axis])
+                    mix = lambda a, b: tuple(i + (j - i) * t for i, j in zip(a, b))
+                    for side in sides:
+                        side.append((mix(p, q), mix(uv, uw)))
+            polys.append(sides[1])
+            done.append(sides[0])
+        polys = done
+    return [(poly[0], poly[k], poly[k + 1]) for poly in polys for k in range(1, len(poly) - 1)]
 
 
 def _moved(tri, x, y, z, rows, scale=METRE):
@@ -134,11 +185,11 @@ def treelines(cols, ground):
             d, e = ((x1, y1 + h, z1), (u[k + 1], TREELINE_TOP)), ((x0, y0 + h, z0), (u[k], TREELINE_TOP))
             for tri in ((a, b, d), (a, d, e)):
                 cols.add(cols.soft, tri, "TREELINE")
-                cols.add(cols.mirror, tri, "TREELINE")
+                cols.reflect(tri, "TREELINE")
 
 
 def build():
-    """Everything placed. Returns (columns, used models, mirrored models)."""
+    """Everything placed. Returns (columns, the models its actors use)."""
     g = assets.ground()
     cols = Columns()
     for texture, tris in g.groups.items():
@@ -148,33 +199,56 @@ def build():
             if min(ys) < 0:
                 # The water's surface over it (it dips under the banks).
                 cols.add(cols.water, tuple(((p[0], 0.0, p[2]), (p[0] / (WATER_M * METRE), p[2] / (WATER_M * METRE))) for p, _ in tri), WATER)
-            if texture != "BED" and max(ys) > 0:
-                cols.add(cols.mirror, tuple(((q[0], max(q[1], 0.0), q[2]), uv) for q, uv in tri), texture)
+            if texture != "BED":
+                cols.reflect(tri, texture)
     edge_wall(cols, g)
     treelines(cols, g)
+
+    def bridge(tri, texture):
+        cols.build(tri, texture)
+        cols.reflect(tri, texture)
+    bridges.build(bridge)
     solid, soft = scatter.grow()
     shapes = {}
     for model, x, y, z, yaw in soft:
-        shape = shapes.setdefault(model, assets.read_model(model))
+        shape = shapes.setdefault(model, props.shape(model))
         rows = assets.yaw_rows(yaw)
         reflect = scatter.shore_gap(x, z) < REFLECT_SOFT
         for texture, tris in shape.items():
             for tri in tris:
                 moved = _moved(tri, x, y, z, rows)
                 cols.add(cols.soft, moved, texture, (x, z))
-                if reflect and max(p[1] for p, _ in moved) > 0:
-                    cols.add(cols.mirror, tuple(((p[0], max(p[1], 0.0), p[2]), uv) for p, uv in moved), texture, (x, z))
-    used, reflected = set(), set()
-    things = solid + props.standing(g)
+                if reflect:
+                    cols.reflect(moved, texture, (x, z))
+    used = set()
+    # Merged crowns in the mirror are drawn in this order: those farthest from
+    # the lake first.
+    things = sorted(solid, key=lambda p: -math.hypot(p[1], p[3])) + props.standing(g)
     for i, (model, x, y, z, yaw) in enumerate(things):
-        used.add(model)
         rows = assets.yaw_rows(yaw)
-        child = cols.children.setdefault(column_of(x, z), [])
-        child.append(dict(name="LVT%04d.ACT" % i, model="LV" + model, translation=(x, y, z), rotation=rows))
-        if scatter.shore_gap(x, z) < REFLECT_THINGS:
-            reflected.add(model)
-            child.append(dict(name="LVM%04d.ACT" % i, model="MV" + model, translation=(x, -y, z), rotation=rows))
-    return cols, used, reflected
+        child = dict(name="LVT%04d.ACT" % i, model="LV" + model, translation=(x, y, z), rotation=rows)
+        if model in props.NON_CARS:
+            child["name"] = "&%02dx%04d.ACT" % (props.NON_CARS[model]["index"], cols.non_cars)
+            cols.non_cars += 1
+        elif model in props.COLLECTIBLES:
+            child["name"] = "&\xa3%02d%04d.ACT" % (props.COLLECTIBLES[model], i)
+        elif model in props.SMASHABLES:
+            child["model"] += ".DAT"
+        else:
+            shape = shapes.setdefault(model, props.shape(model))
+            near = scatter.shore_gap(x, z) < REFLECT_THINGS
+            for texture, tris in shape.items():
+                for tri in tris:
+                    moved = _moved(tri, x, y, z, rows)
+                    if texture not in FOLIAGE:
+                        cols.build(moved, texture)
+                    if near:
+                        cols.reflect(moved, texture, (x, z))
+            if not FOLIAGE & set(shape):
+                continue
+        used.add(model)
+        cols.children.setdefault(column_of(x, z), []).append(child)
+    return cols, used
 
 
 def mesh_of(groups, name_of, mirror=False):
@@ -182,9 +256,12 @@ def mesh_of(groups, name_of, mirror=False):
     return assets.build_mesh(groups, lambda t: t if t == WATER else name_of(t), mirror=mirror)
 
 
-def model_mesh(name, mirror=False):
-    """A committed scenery model in game units."""
-    return assets.build_mesh(assets.read_model(name), mirrored if mirror else material, METRE, mirror)
+def model_mesh(name):
+    """An actor's model in game units: of a tree only the crown, its trunk is
+    part of the column."""
+    shape = props.shape(name)
+    crown = {t: tris for t, tris in shape.items() if t in FOLIAGE}
+    return assets.build_mesh(crown or shape, material, METRE)
 
 
 def materials(textures):
@@ -197,8 +274,9 @@ def materials(textures):
     for texture in sorted(textures):
         two = brfile.BR_MATF_TWO_SIDED if texture in TWO_SIDED else 0
         flags = brfile.BR_MATF_LIGHT | brfile.BR_MATF_SMOOTH | two
-        out.append(dict(name=material(texture), colour_map="LV" + texture, flags=flags))
-        out.append(dict(name=mirrored(texture), colour_map="MV" + texture, flags=flags))
+        see = {} if texture != "GLASS" else dict(opacity=GLASS_OPACITY)
+        out.append(dict(name=material(texture), colour_map="LV" + texture, flags=flags, **see))
+        out.append(dict(name=mirrored(texture), colour_map="MV" + texture, flags=flags, **see))
     out.append(dict(name=WATER, colour_map="LVWATER", opacity=WATER_OPACITY,
                     flags=brfile.BR_MATF_LIGHT | brfile.BR_MATF_TWO_SIDED))
     return out
@@ -206,3 +284,4 @@ def materials(textures):
 
 # The sheet lets most of the mirror image through (0..255).
 WATER_OPACITY = 96
+GLASS_OPACITY = 70

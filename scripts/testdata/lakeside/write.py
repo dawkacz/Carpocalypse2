@@ -2,9 +2,11 @@
 import brfile
 import sounds
 from datatree import v
-from lakeside import assets, layout as L, paths, scene
+from lakeside import assets, layout as L, paths, props, scene
 from lakeside.constants import SKY_BOTTOM, SKY_HEIGHT, SKY_REPETITIONS, SKY_TOP, TRACK_NAME
 from track import water as river_water
+from track.props import mesh_bounds
+from track.write import non_car_lines, smash_spec_lines
 
 DIR = "RACES/" + TRACK_NAME
 
@@ -72,13 +74,13 @@ def map_pixels():
 
 def write_models(t):
     """The column models, the shared scenery models and the track actor."""
-    cols, used, reflected = scene.build()
+    cols, used = scene.build()
     textures = set()
     for layer in (cols.ground, cols.soft, cols.mirror):
         for groups in layer.values():
             textures |= set(groups)
     for name in used:
-        textures |= set(assets.read_model(name))
+        textures |= set(props.shape(name))
     textures.discard(scene.WATER)
     out = brfile.file_info(brfile.FILE_TYPE_MODEL)
     columns = []
@@ -100,13 +102,12 @@ def write_models(t):
                 children.append(dict(name="LVW%s.ACT" % tag, model="LVW" + tag, translation=(0, 0, 0)))
             columns.append(dict(name="%d %d" % key, model="LVG" + tag, children=children))
     for name in sorted(used):
-        out += scene.model_mesh(name).chunks("LV" + name)
-    for name in sorted(reflected):
-        out += scene.model_mesh(name, mirror=True).chunks("MV" + name)
+        # A model trigger looks for a name that ends ".DAT".
+        out += scene.model_mesh(name).chunks("LV" + name + (".DAT" if name in props.SMASHABLES else ""))
     t.binary(DIR + "/%s.DAT" % TRACK_NAME, out)
     t.binary(DIR + "/%s.MAT" % TRACK_NAME, brfile.material_file(scene.materials(textures)))
     t.binary(DIR + "/%s.ACT" % TRACK_NAME, brfile.actor_file(dict(
-        name="%d %d 0.000 %d" % (L.COLUMNS, L.COLUMNS, 0), children=columns)))
+        name="%d %d 0.000 %d" % (L.COLUMNS, L.COLUMNS, cols.non_cars), children=columns)))
     return textures
 
 
@@ -120,6 +121,26 @@ def write_textures(t, textures):
     # All clear: the lake bed and the wall at the map's edge.
     t.image(DIR, "LVBED", 8, 8, rgb=[(0, 0, 0, 0)] * 64, argb4444=True)
     t.image(DIR, "LVMAP", MAP_W, MAP_H, rgb=map_pixels())
+
+
+def smashable_lines():
+    """The breakables, one spec per model."""
+    lines = [v(len(props.SMASHABLES), "number of smashable specs")]
+    for model, how in props.SMASHABLES.items():
+        lines += smash_spec_lines(dict(model="LV" + model, threshold=how["threshold"], shard=scene.material(how["shard"])))
+    return lines
+
+
+def write_non_cars(t):
+    """DATA/NONCARS files of the things cars knock over; returns the lines
+    that name them in the track file."""
+    lines = [v(len(props.NON_CARS), "number of non-car objects")]
+    for model, how in props.NON_CARS.items():
+        name = "LV%s.TXT" % model
+        bounds = mesh_bounds(scene.model_mesh(model))
+        t.text("NONCARS/" + name, non_car_lines(dict(how, snap=0.0), bounds, how["colour"]))
+        lines.append(v(name, "non-car %d" % how["index"]))
+    return lines
 
 
 def lake_volume_lines():
@@ -179,8 +200,7 @@ def gen_lakeside(t):
         lines += [v("%d,%d,%d" % ((CHECKPOINT_TIMER,) * 3), "checkpoint %d: timer increment, each skill level" % (k + 1)),
                   v(1, "checkpoint %d: number of quads" % (k + 1))]
         lines += [v("%.3f,%.3f,%.3f" % p, "quad point %d" % i) for i, p in enumerate(quad)]
-    lines += [
-        v(0, "number of smashable specs"),
+    lines += smashable_lines() + [
         v(0, "number of ped spawn specs"),
         v("LVADD.DAT", "additional models and actors (none exist)"),
         v("LVSKY", "sky texture"),
@@ -232,8 +252,7 @@ def gen_lakeside(t):
         lines += [v(wall, "%s: car wall friction" % what), v(tyre, "tyre road friction"), v(down, "down force"), v(bump, "bumpiness"),
                   v(0, "tyre sound index"), v(0, "crash sound index"), v(0, "scrape noise index"), v(1.0, "sparkiness"),
                   v(1, "smoke type"), v("NONE", "skid mark material")]
-    lines += [
-        v(0, "number of non-car objects"),
+    lines += write_non_cars(t) + [
         v(0, "number of smoke shade tables"),
         v(0, "number of network start points"),
         v(0, "number of splash types"),

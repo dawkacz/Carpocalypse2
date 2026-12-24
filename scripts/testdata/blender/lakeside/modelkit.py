@@ -151,11 +151,16 @@ def place(name, at=(0, 0, 0), yaw=0.0, scale=1.0):
         c.mesh_object(name, v, f, uv, [mat])
 
 
-def textured(tex):
-    """A Blender material showing a stored texture, with its holes."""
+def picture(tex):
+    """A stored texture as a linear [h, w, 4] array."""
     from PIL import Image
     im = np.asarray(Image.open(os.path.join(c.TRACK_ASSETS, "textures", tex + ".png")).convert("RGBA")) / 255.0
-    im, alpha = im[..., :3], im[..., 3]
     lin = np.where(im <= 0.04045, im / 12.92, ((im + 0.055) / 1.055) ** 2.4)
-    cut = alpha.min() < 1
-    return c.material(tex, image=np.dstack([lin, alpha]), rough=0.9, spec=0.1, alpha_image=cut, translucent=0.25 if cut else 0.0)
+    return np.dstack([lin[..., :3], im[..., 3]])
+
+
+def textured(tex):
+    """A Blender material showing a stored texture, with its holes."""
+    im = picture(tex)
+    cut = im[..., 3].min() < 1
+    return c.material(tex, image=im, rough=0.9, spec=0.1, alpha_image=cut, translucent=0.25 if cut else 0.0)

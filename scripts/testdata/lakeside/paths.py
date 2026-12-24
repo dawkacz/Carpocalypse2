@@ -41,22 +41,52 @@ def checkpoint_quads():
     out = []
     for s in GATES:
         (lx, lz), (rx, rz) = L.MAIN.offset_at(s, -GATE_HALF_WIDTH), L.MAIN.offset_at(s, GATE_HALF_WIDTH)
-        ly, ry = ground().height(lx, lz) - 0.3, ground().height(rx, rz) - 0.3
+        # On a slope the verge can lie higher than the road.
+        road = ground().height(*L.MAIN.point_at(s))
+        ly, ry = (min(road, ground().height(x, z)) - 0.3 for x, z in ((lx, lz), (rx, rz)))
         out.append([(lx, ly, lz), (lx, ly + GATE_HEIGHT, lz), (rx, ry + GATE_HEIGHT, rz), (rx, ry, rz)])
     return out
 
 
+# Between these distances along BRIDGE lies its deck; before and after them
+# the way runs over the quay and the lake road's verge.
+DECK = (1.52, L.BRIDGE.length - 1.25)
+DECK_STEP = 0.25
+
+
+def _deck_profile():
+    """Deck heights every DECK_STEP: level over the water, a boardwalk just
+    above the ground on the island, and flush with the land at both ends."""
+    n = int(round((DECK[1] - DECK[0]) / DECK_STEP))
+    land = [ground().height(*L.BRIDGE.point_at(DECK[0] + (DECK[1] - DECK[0]) * k / n)) for k in range(n + 1)]
+    want = [max(L.DECK_Y, h + 0.035) for h in land]
+    want[0], want[-1] = land[0] + 0.004, land[-1] + 0.004
+    # Widen the humps, then smooth: never below what is wanted.
+    r = 4
+    high = [max(want[max(0, k - r):k + r + 1]) for k in range(n + 1)]
+    out = [sum(high[max(0, k - r):k + r + 1]) / len(high[max(0, k - r):k + r + 1]) for k in range(n + 1)]
+    for end, step in ((0, 1), (n, -1)):          # come down (or up) to the land
+        for k in range(8):
+            i, t = end + step * k, k / 8
+            t = t * t * (3 - 2 * t)
+            out[i] = max(want[end] * (1 - t) + out[i] * t, land[i] + 0.004)
+    return out
+
+
+_deck = None
+
+
 def deck_height(s):
-    """Height of the plank bridge's deck at distance ``s`` along it."""
-    n = L.BRIDGE.length
-    ends = [ground().height(*L.BRIDGE.point_at(e)) for e in (0.0, n)]
-    k = 2.6      # a ramp at each end
-    lift = L.DECK_Y
-    if s < k:
-        return ends[0] + (lift - ends[0]) * s / k
-    if s > n - k:
-        return ends[1] + (lift - ends[1]) * (n - s) / k
-    return lift
+    """Height of the plank bridge's surface at distance ``s`` along it; past
+    its ends, of the ground."""
+    global _deck
+    if not DECK[0] <= s <= DECK[1]:
+        return ground().height(*L.BRIDGE.point_at(min(max(s, 0.0), L.BRIDGE.length)))
+    if _deck is None:
+        _deck = _deck_profile()
+    f = (s - DECK[0]) / (DECK[1] - DECK[0]) * (len(_deck) - 1)
+    k = min(int(f), len(_deck) - 2)
+    return _deck[k] + (_deck[k + 1] - _deck[k]) * (f - k)
 
 
 def path_graph():
