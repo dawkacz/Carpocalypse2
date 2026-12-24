@@ -267,7 +267,9 @@ Two things to know when taking something out:
   become letter shapes in the same scene as the panels, so the second time only did harm: darker edges, and the race's
   texts over a replay.
 - A declaration that goes from a header can change the code of other functions, because Visual C++ 5 depends on the names
-  it has seen. So compare the machine code of the whole exact build, not only of the file.
+  it has seen, and on the folder that it compiles in. So compare the whole exact build, and let the scoring run
+  (`reccmp-report.yaml`) have the last word. Taking two false declarations out of `displays.h` cost
+  `DoACompleteRenderPass` its exact match, until two functions that the header lacked took their place.
 
 **What step 3 moved.** 1,448 functions of `game/`, `s3/`, `brender/` and `win32/`, each to
 `src/original/asm/<source without .c>/<address>_<name>.c`. Two groups stay in their C files:

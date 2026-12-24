@@ -126,6 +126,10 @@ void C2_HOOK_FASTCALL DrawCockpitHands(void);
 
 extern void C2_HOOK_FASTCALL DoHeadups(tU32 pThe_time);
 
+extern void C2_HOOK_FASTCALL BuildOppoBar(int pX, int pY);
+
+extern tOpponent_Status C2_HOOK_FASTCALL GetOpponentStatus(tCar_spec* pCar);
+
 extern void C2PortDrawFpsCounter(void);
 
 extern void C2_HOOK_FASTCALL DoInstruments(tU32 pThe_time);
