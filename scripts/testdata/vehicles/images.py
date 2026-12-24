@@ -131,14 +131,28 @@ def cockpit_pixels(view):
     return c.px
 
 
+# Grid portraits in the car file's order: the car's own opponent, Frank, Annie.
+GRID_PORTRAITS = ("OPP", "FRNK", "ANNE")
+# LoadCar copies each name with strcpy into tCar_spec.grid_icon_names[3][14].
+GRID_NAME_MAX = 13
+
+
 def grid_portrait_name(spec, which):
-    """Pixelmap id for one grid portrait: ``which`` is OPP, FRANK or ANNIE."""
-    return spec["name"] + which
+    """Pixelmap id for one grid portrait: ``which`` is one of ``GRID_PORTRAITS``.
+
+    Raises ``ValueError`` for a name longer than ``GRID_NAME_MAX``: LoadCar
+    would write past its buffer (``HATCHBACKANNIE`` did, and a build with
+    ``_FORTIFY_SOURCE`` aborted while loading the opponents).
+    """
+    name = spec["name"] + which
+    if len(name) > GRID_NAME_MAX:
+        raise ValueError("grid image name %r is over %d characters" % (name, GRID_NAME_MAX))
+    return name
 
 
 def grid_image_line(spec):
     """Comma-separated grid image names for the car file (opponent, frank, annie)."""
-    return ",".join(grid_portrait_name(spec, w) for w in ("OPP", "FRANK", "ANNIE"))
+    return ",".join(grid_portrait_name(spec, w) for w in GRID_PORTRAITS)
 
 
 def reflective_material_name(spec):
@@ -174,8 +188,8 @@ def write_car_view_pixelmaps(t, spec):
     d = "CARS/" + spec["name"]
     colours = {
         "OPP": PORTRAIT_COLOURS[0],
-        "FRANK": (240, 200, 120),
-        "ANNIE": (220, 120, 180),
+        "FRNK": (240, 200, 120),
+        "ANNE": (220, 120, 180),
     }
     for which, colour in colours.items():
         t.image(d, grid_portrait_name(spec, which), 64, 64,

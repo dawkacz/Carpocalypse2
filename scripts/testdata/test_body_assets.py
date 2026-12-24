@@ -601,12 +601,37 @@ class CockpitGridReflectTests(unittest.TestCase):
             self.assertTrue(any(ln.startswith(view + "\t") for ln in screen), view)
         self.assertFalse(any(ln.startswith("none\t// cockpit") for ln in screen))
 
+    def test_grid_image_names_fit_the_engine_buffer(self):
+        """LoadCar strcpys each name into grid_icon_names[3][14]; a longer one overruns the car spec."""
+        from vehicles.images import GRID_NAME_MAX, grid_image_line, grid_portrait_name
+        self.assertEqual(GRID_NAME_MAX, 13)
+        for spec in VEHICLES:
+            names = grid_image_line(spec).split(",")
+            self.assertEqual(len(names), 3)
+            for name in names:
+                self.assertLessEqual(len(name), 13, name)
+        with self.assertRaises(ValueError):
+            grid_portrait_name({"name": "HATCHBACK"}, "ANNIE")
+
+    def test_image_stems_fit_the_engine_file_list(self):
+        """tName_list keeps 16 bytes per file; a longer stem runs into the next file's name."""
+        from datatree import image_stem
+        from vehicles.images import GRID_PORTRAITS, grid_portrait_name, reflective_map_name
+        from vehicles.textures import TAIL_FRAME_SUFFIXES, paint_map_name, tail_map_name
+        for spec in VEHICLES:
+            for name in ([paint_map_name(spec), reflective_map_name(spec)]
+                         + [tail_map_name(spec, f) for f in TAIL_FRAME_SUFFIXES]
+                         + [grid_portrait_name(spec, w) for w in GRID_PORTRAITS]):
+                self.assertLessEqual(len(image_stem(name)), 15, name)
+        with self.assertRaises(ValueError):
+            image_stem("HATCHBACKTAILREV.PIX")
+
     def test_gen_car_writes_the_pixelmaps_and_reflect_mat(self):
         """Grid/reflect PIX land under the car; cockpit overlays under each graf PIXELMAP."""
         import tempfile
         from datatree import DataTree
         from vehicles.carfile import gen_car
-        from vehicles.images import COCKPIT_VIEWS, grid_portrait_name, reflective_map_name
+        from vehicles.images import COCKPIT_VIEWS, GRID_PORTRAITS, grid_portrait_name, reflective_map_name
         from vehicles.specs import GRAF_DIRS
         from vehicles.textures import vehicle_paint_materials
         from vehicles.images import reflective_material_name
@@ -617,7 +642,7 @@ class CockpitGridReflectTests(unittest.TestCase):
         self.assertEqual(mats[reflective_material_name(spec)]["colour_map"], reflective_map_name(spec))
         with tempfile.TemporaryDirectory() as tmp:
             gen_car(DataTree(tmp))
-            for which in ("OPP", "FRANK", "ANNIE"):
+            for which in GRID_PORTRAITS:
                 path = os.path.join(tmp, "DATA", "CARS", spec["name"], "PIX16",
                                     grid_portrait_name(spec, which) + ".PIX")
                 self.assertTrue(os.path.isfile(path), path)

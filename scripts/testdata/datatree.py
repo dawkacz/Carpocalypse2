@@ -4,6 +4,13 @@ import os
 import brfile
 import palette
 
+# LoadAllImagesInDirectory lists a directory's image stems in tName_list
+# (items[1000][16]) with an unchecked strcpy: a stem of 16 characters loses its
+# NUL and runs into the next file's name, and the game stops with "Can't load
+# pixelmap file" (HATCHBACKTAILREV + HATCHBACKFRANK).
+MAX_IMAGE_STEM = 15
+
+
 class DataTree:
     """Writes files below ``<root>/DATA``, creating directories as needed."""
 
@@ -60,7 +67,7 @@ class DataTree:
             indices = [0 if len(c) > 3 and c[3] < 8 else palette.nearest(*c[:3]) for c in rgb]
         elif indices is None:
             indices = [palette.index(fill)] * (width * height)
-        stem = name.rsplit(".", 1)[0]
+        stem = image_stem(name)
         self.binary("%s/PIX8/%s.PIX" % (rel_dir, stem),
                     brfile.pixelmap_file([(name, width, height, bytes(indices))]))
         if rgb is not None and argb4444:
@@ -73,6 +80,14 @@ class DataTree:
             deep = (palette.to_rgb565(indices), brfile.BR_PMT_RGB_565)
         self.binary("%s/PIX16/%s.PIX" % (rel_dir, stem),
                     brfile.pixelmap_file([(name, width, height) + deep]))
+
+
+def image_stem(name):
+    """The file stem of image ``name``; ``ValueError`` if the engine cannot list it."""
+    stem = name.rsplit(".", 1)[0]
+    if len(stem) > MAX_IMAGE_STEM:
+        raise ValueError("image stem %r is over %d characters" % (stem, MAX_IMAGE_STEM))
+    return stem
 
 
 def v(value, comment):
