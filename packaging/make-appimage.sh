@@ -74,9 +74,11 @@ mv -v ./build/carpocalypse2 ./AppDir/bin/
 
 # Desktop entry + icon. The icon must be the entry's Icon= value with no
 # extension, next to the .desktop file; quick-sharun surfaces that as the
-# AppImage icon.
+# AppImage icon. icon_256.png is icon_source.png scaled down: appimagetool has a
+# slot of 128 KiB for the icon and the desktop entry together, and the source is
+# bigger than that (tests/appimage_icon_tests.py).
 cp -v ./packaging/carpocalypse2.desktop ./AppDir/carpocalypse2.desktop
-cp -v ./packaging/icon_source.png ./AppDir/carpocalypse2.png
+cp -v ./packaging/icon_256.png ./AppDir/carpocalypse2.png
 
 # First-run hook: creates the per-user data directory, explains what to copy
 # into it, and cd's there so the game's cwd-relative DATA/ lookups land in

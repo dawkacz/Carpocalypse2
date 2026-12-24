@@ -101,6 +101,7 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `mods/widescreen_tests.c`: which race views get wider and reach further, how the sky and the screen-wide tints follow, and the widescreen switches (`src/mods/widescreen`, `src/mods/attach.c`).
    - `overrides_tests.py`: `src/overrides.h` against the original functions it lists and the mods that define them.
    - `extract_asm_tests.py`: the original assembly in `src/original/asm` and the script that moves it there (`scripts/extract_asm.py`).
+   - `appimage_icon_tests.py`: the Linux AppImage's icon against the size limit of the packaging tool (`packaging/make-appimage.sh`).
    - `loading_tests.c`: pack files and VFS streams, text-line readers, file encoding, save records, and gzip skipping (`packfile.c`, `loading.c`, `loading1.c`, `loadsave.c`, `loadtif_zlib.c`, `drfile.c`, `options.c`).
    Write tests with the shared `test_harness.h` (`C2_TEST`, `Expect*`, `C2_RUN_TESTS`). A new subsystem gets its own suite: one `c2_add_test_suite(<name>)` line in `tests/CMakeLists.txt`.
 3. **Keep tests self-contained and portable**: tests must run via `ctest` without game data, a window, or a renderer, and compile cleanly on both 32-bit and 64-bit targets (guard x86-only inline asm differential tests with `#if defined(_M_IX86)`).
