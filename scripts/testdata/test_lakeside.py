@@ -19,6 +19,7 @@ import datatree  # noqa: E402
 from generators import races  # noqa: E402
 from lakeside import assets, bridges, layout as L, paths, props, scatter, scene, write  # noqa: E402
 from lakeside.constants import METRE, TRACK_NAME  # noqa: E402
+from vehicles.handling import MEASURED  # noqa: E402
 from vehicles.specs import LAKE_OPPONENTS, OPPONENTS, VEHICLE_SCALE, VEHICLES  # noqa: E402
 
 # Fixed tables of the engine (LoadTrack's storage spaces, BRender's 16-bit
@@ -169,9 +170,44 @@ class RaceTests(unittest.TestCase):
     def test_path_nodes_lie_on_the_road(self):
         g = assets.ground()
         for x, y, z in paths.path_graph()[0]:
-            on_bridge = math.dist(L.BRIDGE.point_at(L.BRIDGE.closest_s(x, z)), (x, z)) < 0.2
-            want = paths.deck_height(L.BRIDGE.closest_s(x, z)) if on_bridge else g.height(x, z)
-            self.assertAlmostEqual(y, want, delta=0.05)
+            self.assertAlmostEqual(y, g.height(x, z), delta=0.05)
+
+    def test_opponents_keep_to_wide_ways(self):
+        """They turn off at random where ways meet. In the cross lanes they
+        got stuck between the houses, and the plank bridge threw them into
+        the lake. Every way of theirs is wider than the fire engine by half
+        a car on each side."""
+        nodes, sections = paths.path_graph()
+        widest = max(v["max"][0] for v in VEHICLES) * VEHICLE_SCALE
+        self.assertGreater(min(half for _, _, _, half in sections), widest * 1.5)
+        for way in (L.BRIDGE, *L.CROSS_LANES):
+            x, z = way.point_at(way.length / 2)
+            self.assertGreater(min(math.dist((x, z), (n[0], n[2])) for n in nodes), 1.5, way.name)
+
+    def test_opponents_find_every_node(self):
+        """A car reaches the next section only within a third of the shorter
+        section from the node between them. Sections of 2 to 3 units, as they
+        were, lost many a car that another one pushed: it left the road."""
+        nodes, sections = paths.path_graph()
+        flat = [(x, z) for x, _, z in nodes]
+        lengths = sorted(math.dist(flat[a], flat[b]) for a, b, _, _ in sections)
+        self.assertGreater(lengths[0], 3.0)
+        self.assertGreater(lengths[len(lengths) // 10], 4.4)
+        self.assertLess(lengths[-1], 12.5)
+        for a, b, _, half in sections:
+            for i in range(21):
+                x, z = (p + (q - p) * i / 20 for p, q in zip(flat[a], flat[b]))
+                off = min(math.dist(w.point_at(w.closest_s(x, z)), (x, z)) for w in paths.OPPONENT_WAYS)
+                self.assertLess(off, 0.45, "section %d-%d leaves the road" % (a, b))
+
+    def test_opponents_slow_down_for_bends(self):
+        """The limits are in metres a second: 190 was none at all."""
+        nodes, sections = paths.path_graph()
+        slowest = min(v["lat_g"] for v in MEASURED.values())
+        for a, b, speed, _ in sections:
+            self.assertTrue(10 <= speed <= 45, speed)
+        self.assertLess(paths.BEND_G, slowest)
+        self.assertGreater(sum(speed < 30 for _, _, speed, _ in sections), 15)
 
     def test_the_deck_is_drivable(self):
         """Above water and land, without steps, and flush at both ends."""

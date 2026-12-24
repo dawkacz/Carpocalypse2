@@ -75,13 +75,14 @@ models of it: a detailed one that Cycles photographs from every side, the one th
 - `menu.png`: the picture in the menus. `<name>.png`: a portrait, for people only.
 
 ```sh
-python scripts/testdata/blender/cars/build.py [name ...] [--draft] [--no-bake]
+python scripts/testdata/blender/cars/build.py [name ...] [--draft] [--no-bake | --pictures]
 ```
 
-`--draft` renders quickly and roughly, `--no-bake` only writes the meshes. `scripts/testdata/vehicles/skinned.py`
-reads the files, without Blender. The rules are those above, except that mirrors and lamps may stick out of the
-collision box by 24 cm, and that the parts are open shells. `scripts/testdata/test_skinned.py` (ctest:
-`vehicle_skin_tests`) checks them.
+`--draft` renders quickly and roughly, `--no-bake` only writes the meshes and `--pictures` adds the last two
+pictures to them. `scripts/testdata/vehicles/skinned.py` reads the files, without Blender.
+
+The rules are those above, with two exceptions: mirrors and lamps may stick out of the collision box by 24 cm,
+and the parts are open shells. `scripts/testdata/test_skinned.py` (ctest: `vehicle_skin_tests`) checks them.
 
 `C2_CAR=ESTATE.TXT` starts a race in any of them.
 

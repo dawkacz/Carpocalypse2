@@ -1,12 +1,12 @@
 """Build the realistic vehicles with Blender.
 
-    python scripts/testdata/blender/cars/build.py [names] [--draft] [--no-bake]
+    python scripts/testdata/blender/cars/build.py [names] [--draft] [--no-bake | --pictures]
 
 For every vehicle writes assets/vehicles/<name>/: ``<name>.obj`` with every
 part of the game model (and one coarse mesh for cars far away), ``skin.png``
 with its photographs, ``tail_*.png`` with the lamps, ``menu.png`` and the
 portrait ``<name>.png``. ``--draft`` renders with few samples; ``--no-bake``
-only writes the meshes.
+only writes the meshes, ``--pictures`` only the last two pictures besides.
 """
 import importlib
 import os
@@ -85,7 +85,7 @@ def merge(actors):
     return out
 
 
-def build(name, draft=False, bake=True):
+def build(name, draft=False, bake=True, photographs=True):
     car = importlib.import_module(name)
     folder = os.path.join(ASSETS, name)
     os.makedirs(folder, exist_ok=True)
@@ -104,9 +104,10 @@ def build(name, draft=False, bake=True):
     studio.scene(samples=16 if draft else 96)
     high = kit.Car("high", atlas, car.GRID, car.PAINTS)
     car.build(high)
-    studio.bake(high, os.path.join(folder, "skin.png"))
-    studio.lamps(high, high.tail_box, folder)
-    eye, at = car.PORTRAIT if hasattr(car, "PORTRAIT") else ((-4.6, 2.1, -5.6), (0.0, 0.62, 0.05))
+    if photographs:
+        studio.bake(high, os.path.join(folder, "skin.png"))
+        studio.lamps(high, high.tail_box, folder)
+    eye, at = car.PORTRAIT if hasattr(car, "PORTRAIT") else ((-5.4, 2.4, -6.6), (0.0, 0.66, 0.05))
     studio.picture(high, os.path.join(folder, name + ".png"), (960, 600), eye, at, samples=24 if draft else 160)
     eye, at = car.MENU if hasattr(car, "MENU") else ((-5.2, 1.7, -6.4), (0.0, 0.66, 0.05))
     studio.picture(high, os.path.join(folder, "menu.png"), (384, 256), eye, at, lens=58, samples=48 if draft else 256, shrink=2)
@@ -115,4 +116,4 @@ def build(name, draft=False, bake=True):
 if __name__ == "__main__":
     flags = [a for a in sys.argv[1:] if a.startswith("--")]
     for n in [a for a in sys.argv[1:] if not a.startswith("--")] or NAMES:
-        build(n, "--draft" in flags, "--no-bake" not in flags)
+        build(n, "--draft" in flags, "--no-bake" not in flags, "--pictures" not in flags)
