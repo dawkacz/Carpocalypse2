@@ -310,6 +310,33 @@ static void test_players_data_stays(void) {
     ThrowPhoneAway();
 }
 
+/* Invariant: an installation that has its data but no music, because the APK had none at the time or the player brought
+ * only DATA, gets the APK's tracks, and keeps its data. Music that is there stays as it is. */
+static void test_missing_music_is_added(void) {
+    NewPhone();
+    PutFile(g_external, "DATA/GENERAL.TXT", "retail");
+    ExpectInt("starts", StartApp(), 1);
+    ExpectStr("the APK's track", FileText(g_external, "MUSIC/Track02.ogg"), "track 2");
+    ExpectStr("the player's data stays", FileText(g_external, "DATA/GENERAL.TXT"), "retail");
+    ExpectInt("no more data", Exists(g_external, "DATA/RACES"), 0);
+    ExpectInt("nothing half done", Exists(g_external, C2_APK_EXTRACT_DIR), 0);
+
+    PutFile(g_external, "MUSIC/Track02.ogg", "the player's");
+    ExpectInt("starts again", StartApp(), 1);
+    ExpectStr("the player's track stays", FileText(g_external, "MUSIC/Track02.ogg"), "the player's");
+    ThrowPhoneAway();
+}
+
+/* Invariant: a player who brought only music keeps it, and gets the APK's data. */
+static void test_players_music_stays(void) {
+    NewPhone();
+    PutFile(g_external, "MUSIC/Track02.ogg", "the player's");
+    ExpectInt("starts", StartApp(), 1);
+    ExpectStr("the player's track stays", FileText(g_external, "MUSIC/Track02.ogg"), "the player's");
+    ExpectStr("the APK's data", FileText(g_external, "DATA/GENERAL.TXT"), "general");
+    ThrowPhoneAway();
+}
+
 /* Invariant: without external storage the game lives in the internal folder; without both it does not start, and says
  * so. */
 static void test_which_storage(void) {
@@ -364,6 +391,11 @@ static void test_start_killed_half_way(void) {
     ExpectStr("unpacked", FileText(g_external, "DATA/GENERAL.TXT"), "general");
     ExpectInt("without the leftover", Exists(g_external, "DATA/LEFTOVER.TXT"), 0);
     ExpectInt("nothing half done", Exists(g_external, C2_APK_EXTRACT_DIR), 0);
+
+    /* The same when there is nothing to unpack. */
+    PutFile(g_external, C2_APK_EXTRACT_DIR "/MUSIC/Track02.ogg", "old");
+    ExpectInt("starts again", StartApp(), 1);
+    ExpectInt("removed", Exists(g_external, C2_APK_EXTRACT_DIR), 0);
     ThrowPhoneAway();
 }
 
@@ -422,6 +454,8 @@ static const tC2_test g_tests[] = {
     C2_TEST(apk_manifest_line_policy),
     C2_TEST(first_start_unpacks_data),
     C2_TEST(players_data_stays),
+    C2_TEST(missing_music_is_added),
+    C2_TEST(players_music_stays),
     C2_TEST(which_storage),
     C2_TEST(apk_without_data),
     C2_TEST(broken_apk),

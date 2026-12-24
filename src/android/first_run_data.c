@@ -337,10 +337,12 @@ static int carpocalypse2_ExtractBundledData(int music_only) {
 }
 
 int carpocalypse2_EnsureAndroidBundledData(void) {
-    SDL_PathInfo info;
+    /* stat(), not SDL_GetPathInfo(): that one looks in the internal files directory and then in the APK, never in the
+     * current directory, so MUSIC would always seem to be there when the APK has it (SDL 3.4, SDL_sysfsops.c). */
+    struct stat st;
 
     /* Clear a crashed previous attempt so the next launch can retry. */
-    if (SDL_GetPathInfo(C2_APK_EXTRACT_DIR, &info)) {
+    if (stat(C2_APK_EXTRACT_DIR, &st) == 0) {
         SDL_Log("bundled DATA: removing incomplete extract %s", C2_APK_EXTRACT_DIR);
         carpocalypse2_RemoveTree(C2_APK_EXTRACT_DIR);
     }
@@ -348,9 +350,7 @@ int carpocalypse2_EnsureAndroidBundledData(void) {
     if (carpocalypse2_DataDirPresent()) {
         /* Retail adb push or a previous extract: never overwrite DATA/. An install
          * whose DATA/ predates the bundled MUSIC/ still needs the tracks, so fill those in. */
-        SDL_PathInfo music_info;
-        if (!SDL_GetPathInfo("MUSIC", &music_info)) {
-            SDL_ClearError();
+        if (stat("MUSIC", &st) != 0) {
             carpocalypse2_ExtractBundledData(1);
         }
         return 1;
