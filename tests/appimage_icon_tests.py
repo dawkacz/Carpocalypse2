@@ -25,7 +25,8 @@ def read(*path):
 
 def staged_icon():
     """The file in packaging/ that make-appimage.sh copies to the AppDir as the icon."""
-    names = re.findall(r"^cp -v \./packaging/(\S+) \./AppDir/carpocalypse2\.png$", read("make-appimage.sh").decode(), re.M)
+    script = read("make-appimage.sh").decode().replace("\r\n", "\n")  # Git on Windows checks it out with CRLF.
+    names = re.findall(r"^cp -v \./packaging/(\S+) \./AppDir/carpocalypse2\.png$", script, re.M)
     assert len(names) == 1, names
     return names[0]
 
