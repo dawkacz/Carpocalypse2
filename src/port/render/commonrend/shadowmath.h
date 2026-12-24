@@ -187,6 +187,23 @@ static inline int C2AoRect(float x, float y, float w, float h, int ao_w, int ao_
 }
 
 /*
+ * How far behind the AO depth texture a sample must lie to count as buried, in view units: the same sum as
+ * ambientOcclusion() in brender.frag, for the tests. One texel holds one depth, and across it a surface seen
+ * at a low angle spans more depth than the plain 2% of the radius.
+ *   depth:  distance of the fragment along the view.
+ *   facing: cosine of the angle between the surface's facing and the line of sight.
+ *   proj11: the projection's vertical scale; its sign (which way y goes) does not matter.
+ *   rows:   texture rows the viewport covers (ao_rect's dv times the texture's height).
+ */
+static inline float C2AoMargin(float depth, float facing, float proj11, float rows) {
+    float f = fabsf(facing) > 0.02f ? fabsf(facing) : 0.02f;
+    float texel = 2.f * depth / (fabsf(proj11) * rows);
+    float slope = f < 1.f ? sqrtf(1.f - f * f) / f : 0.f;
+    float margin = texel * slope;
+    return margin > 0.02f * C2_AO_RADIUS ? margin : 0.02f * C2_AO_RADIUS;
+}
+
+/*
  * Whether an object the camera does not see may still cast into the near shadow cascade.
  *   centre: view-space centre of its bounding sphere; radius: that sphere's radius.
  *   range:  the near cascade's half-size (view units).
