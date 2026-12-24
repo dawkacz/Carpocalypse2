@@ -1278,55 +1278,33 @@ void C2_HOOK_FASTCALL ApplyIdentity(tPipe_chunk** pChunk) {
     BrMatrix34Identity(&((br_actor*)((tPipe_chunk_actor_trans*)*pChunk)->field_0x4)->t.t.mat);
 }
 
-static tPipe_chunk_split_weld* swGetChunk(tPipe_chunk** pp) {
-    return (tPipe_chunk_split_weld*)*(tPipe_chunk** volatile)pp;
+/* The car whose car_ID a chunk starts with: vehicle type in the high byte, index in the low byte. Type 0 is the player. */
+static __inline tCar_spec* CarFromID(tU32 pId) {
+    if ((pId & 0xffffff00u) == 0) {
+        return &gProgram_state.current_car;
+    }
+    return GetCarSpec(pId >> 8, pId & 0xffu);
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/replay_callbacks/004c98b0_ApplySplitWeld.c"
-#else
-// FUNCTION: CARMA2_C 0x004c98b0
+/* Replays a car being torn in two along a plane (field_0x14 set), or welded together again (field_0x14 clear). */
+// FUNCTION: CARMA2_HW 0x004c98b0
 void C2_HOOK_FASTCALL ApplySplitWeld(tPipe_chunk** pChunk) {
-    tU32 fn = (*(tPipe_chunk_split_weld**)*pChunk)->field_0x0;
-
-    if ((*(tPipe_chunk_split_weld**)*pChunk)->field_0x14) {
-        if ((fn & 0xffffff00u) == 0) {
-            return FUN_0043c240(&gProgram_state.current_car, (float*)&swGetChunk(pChunk)->field_0x4);
-        }
-
-        return FUN_0043c240(GetCarSpec(fn >> 8, fn & 0xffu), (float*)&swGetChunk(pChunk)->field_0x4);
+    if (((tPipe_chunk_split_weld*)*pChunk)->field_0x14) {
+        FUN_0043c240(CarFromID(((tPipe_chunk_split_weld*)*pChunk)->field_0x0), (float*)&((tPipe_chunk_split_weld*)*pChunk)->field_0x4);
+    } else {
+        ARUndoSplitWeld(CarFromID(((tPipe_chunk_split_weld*)*pChunk)->field_0x0));
     }
-
-    if ((fn & 0xffffff00u) == 0) {
-        return ARUndoSplitWeld(&gProgram_state.current_car);
-    }
-
-    return ARUndoSplitWeld(GetCarSpec(fn >> 8, fn & 0xffu));
 }
-#endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/replay_callbacks/004c9fd0_UndoSplitWeld.c"
-#else
-// FUNCTION: CARMA2_C 0x004c9fd0
+/* The same while the replay runs backwards: a car torn in two is whole again, a welded one is torn again. */
+// FUNCTION: CARMA2_HW 0x004c9fd0
 void C2_HOOK_FASTCALL UndoSplitWeld(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
-    tU32 fn = (*(tPipe_chunk_split_weld**)*pChunk)->field_0x0;
-
-    if ((*(tPipe_chunk_split_weld**)*pChunk)->field_0x14) {
-        if ((fn & 0xffffff00u) == 0) {
-            return ARUndoSplitWeld(&gProgram_state.current_car);
-        }
-
-        return ARUndoSplitWeld(GetCarSpec(fn >> 8, fn & 0xffu));
+    if (((tPipe_chunk_split_weld*)*pChunk)->field_0x14) {
+        ARUndoSplitWeld(CarFromID(((tPipe_chunk_split_weld*)*pChunk)->field_0x0));
+    } else {
+        FUN_0043c240(CarFromID(((tPipe_chunk_split_weld*)*pChunk)->field_0x0), (float*)&((tPipe_chunk_split_weld*)*pChunk)->field_0x4);
     }
-
-    if ((fn & 0xffffff00u) == 0) {
-        return FUN_0043c240(&gProgram_state.current_car, (float*)&swGetChunk(pChunk)->field_0x4);
-    }
-
-    return FUN_0043c240(GetCarSpec(fn >> 8, fn & 0xffu), (float*)&swGetChunk(pChunk)->field_0x4);
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004c9930
 void C2_HOOK_FASTCALL ApplyBend(tPipe_chunk** pChunk) {

@@ -713,10 +713,10 @@ typedef struct {
 } tPipe_chunk_shrapnel_replay;
 
 typedef struct {
-    uintptr_t field_0x0;   /* owner */
-    br_vector3 field_0x4;
-    tU8 field_0x10[4];
-    tU32 field_0x14;
+    uintptr_t field_0x0;   /* owner: car_ID */
+    br_vector3 field_0x4;  /* normal of the plane that cuts the car */
+    tU8 field_0x10[4];     /* and its distance, a float: FUN_0043c240 reads both as float[4] */
+    tU32 field_0x14;       /* 1: torn in two, 0: welded together again */
 } tPipe_chunk_split_weld;
 
 /* Shrapnel shower chunk (PipeSingleShrapnelShower writes it, Apply/UndoShrapnelShower read it). Names keep
