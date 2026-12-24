@@ -51,6 +51,7 @@
 #include "tinted.h"
 #include "tintedpoly.h"
 
+#include "stand_in_renderer.h"
 #include "test_harness.h"
 
 #include <brender/brender.h>
@@ -1729,6 +1730,85 @@ static void test_portable_timer_text_uses_polyfont(void) {
     memset(font, 0, sizeof(*font));
 }
 
+static int g_scenes;
+
+static void C2_HOOK_CDECL CountScene(br_renderer* pRenderer) {
+    (void)pRenderer;
+    g_scenes++;
+}
+
+/* The HUD of a frame is one scene: the panels, and the letters that DoHeadups has queued on top of them. The port once
+ * drew the texts again after it, each in a scene of its own. That made their soft edges darker, and showed them during
+ * a replay too, when the game does not call DoHeadups. */
+static void test_portable_headup_texts_are_drawn_once(void) {
+    static br_material material;
+    static br_actor letters[2];
+    static br_pixelmap depth;
+    tPolyFont* font = &gPoly_fonts[kPolyfont_ingame_medium_red];
+    br_pixelmap* screen = BrPixelmapAllocate(BR_PMT_RGB_565, 64, 48, NULL, 0);
+    br_pixelmap* saved_screens[3] = { gRender_screen, gBack_screen, gDepth_buffer };
+    br_actor* saved_actors[3] = { gHUD_root, gHUD_camera, gString_root_actor };
+    void* saved_renderer = v1db.renderer;
+    tHeadup* headup = &gHeadups[3];
+    int saved_id = gFonts[2].id;
+    int i;
+
+    UseStandInRenderer(CountScene, NULL);
+    gRender_screen = gBack_screen = screen;
+    gDepth_buffer = &depth;
+    gHUD_root = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    gHUD_camera = BrActorAdd(gHUD_root, BrActorAllocate(BR_ACTOR_CAMERA, NULL));
+    gString_root_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    memset(letters, 0, sizeof(letters));
+    for (i = 0; i < 2; i++) {
+        letters[i].type = BR_ACTOR_NONE; /* the stand-in renderer does not know models */
+        gPolyfont_glyph_actors[i] = &letters[i];
+    }
+    memset(font, 0, sizeof(*font));
+    font->available = 1;
+    font->glyphs['A'].used = 1;
+    font->glyphs['A'].glyph_width = 10;
+    material.user = (void*)(uintptr_t)('A' | (kPolyfont_ingame_medium_red << 8));
+    font->glyphs['A'].material = &material;
+    gFonts[2].id = 2;
+    gDRFont_to_polyfont_mapping[2] = kPolyfont_ingame_medium_red;
+    memset(gHeadups, 0, sizeof(gHeadups));
+    headup->type = eHeadup_coloured_text;
+    headup->data.coloured_text_info.coloured_font = &gFonts[2];
+    strcpy(headup->data.coloured_text_info.text, "AA");
+    gTimer_headup = -1;
+    gQueued_headup_count = 0;
+    gHeadup_detail_level = 2;
+
+    StartRenderingHeadups();
+    DoHeadups(1000);
+    ExpectInt("both letters wait for the panels", gCount_polyfont_glyph_actors, 2);
+    g_scenes = 0;
+    StopRenderingHeadups();
+    ExpectInt("the HUD of a race is one scene", g_scenes, 1);
+    ExpectInt("no letter is left", gCount_polyfont_glyph_actors, 0);
+
+    StartRenderingHeadups();
+    g_scenes = 0;
+    StopRenderingHeadups();
+    ExpectInt("no text without DoHeadups, as in a replay", g_scenes, 1);
+
+    memset(gHeadups, 0, sizeof(gHeadups));
+    memset(font, 0, sizeof(*font));
+    gFonts[2].id = saved_id;
+    gPolyfont_glyph_actors[0] = gPolyfont_glyph_actors[1] = NULL;
+    BrActorFree(gHUD_root);
+    BrActorFree(gString_root_actor);
+    gHUD_root = saved_actors[0];
+    gHUD_camera = saved_actors[1];
+    gString_root_actor = saved_actors[2];
+    gRender_screen = saved_screens[0];
+    gBack_screen = saved_screens[1];
+    gDepth_buffer = saved_screens[2];
+    v1db.renderer = saved_renderer;
+    BrPixelmapFree(screen);
+}
+
 /* DrawMapSmallBlip (the ped/powerup map dot) on a 16-bit screen lands at byte y*row_bytes + x*2, as in the
  * original; it used to index 16-bit pixels by y*row_bytes and put every dot on the wrong row (or off the map). */
 static void test_portable_map_small_blip_16bit(void) {
@@ -1926,6 +2006,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_pixel_doubler),
     C2_TEST(portable_set_faded_palette),
     C2_TEST(portable_timer_text_uses_polyfont),
+    C2_TEST(portable_headup_texts_are_drawn_once),
     C2_TEST(portable_map_small_blip_16bit),
     C2_TEST(portable_pack_file_size_rejects_directory),
     C2_TEST(portable_pack_file_size_regular_file),

@@ -126,12 +126,6 @@ void C2_HOOK_FASTCALL DrawCockpitHands(void);
 
 extern void C2_HOOK_FASTCALL DoHeadups(tU32 pThe_time);
 
-extern void C2_HOOK_FASTCALL RedrawHeadupTexts(tU32 pThe_time);
-
-extern int C2PortGetShowFps(void);
-
-extern void C2PortSetShowFps(int pOn);
-
 extern void C2PortDrawFpsCounter(void);
 
 extern void C2_HOOK_FASTCALL DoInstruments(tU32 pThe_time);
