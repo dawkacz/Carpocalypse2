@@ -72,6 +72,17 @@ void C2_HOOK_FASTCALL C2_BY_MODS(RenderShadows)(br_actor* pWorld, tTrack_spec* p
 #define C2_SEAM_RenderTrackColumns C2_IN_MODS(SunShadows_WidenColumns(&min_x, &max_x, &min_z, &max_z, scale, pCamera_to_world, pTrack_spec))
 void C2_HOOK_FASTCALL SunShadows_WidenColumns(tU8* pMin_x, tU8* pMax_x, tU8* pMin_z, tU8* pMax_z, float pReach, br_matrix34* pCamera_to_world, tTrack_spec* pTrack_spec);
 
+/* font.c, 0x00464cf0 and 0x004643f0: the letters of the game's fonts are drawn smoothed
+ * (mods/smooth_fonts/smooth_fonts.c). */
+#define C2_FN_CreatePolyMaterial C2_BY_MODS(CreatePolyMaterial)
+br_material* C2_HOOK_FASTCALL C2_BY_MODS(CreatePolyMaterial)(int pTexture_id);
+#define C2_FN_CreatePolyFont C2_BY_MODS(CreatePolyFont)
+void C2_HOOK_FASTCALL C2_BY_MODS(CreatePolyFont)(const char* pName, int pSize, int pIndex);
+
+/* font.c, the quad of one letter (part of 0x004643f0): only as large as the letter (port/fonts/glyph_quads.c). */
+#define C2_FN_CreateFontCharacterModel C2_BY_PORT(CreateFontCharacterModel)
+br_model* C2_HOOK_FASTCALL C2_BY_PORT(CreateFontCharacterModel)(int pIndex, int pAscii, int pWidth, int pHeight, const char* pName);
+
 /* port/sdl3/sdl3_hwrend.c, when a hardware renderer has opened: it can draw a view across a wide window
  * (mods/widescreen/widescreen.c). */
 #define C2_SEAM_HardwareScreenOpened C2_IN_MODS(Widescreen_ScreenOpened(PDSetWidescreenWorld))

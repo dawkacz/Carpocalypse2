@@ -80,13 +80,6 @@ extern void C2_HOOK_FASTCALL SolidPolyFontText(const char* pText, int pX, int pY
 
 extern void C2_HOOK_FASTCALL InitPolyFontMaterials(void);
 
-#ifndef CARPOCALYPSE2_MATCHING
-/* Quad height for a glyph of a pSize font: pSize, or one less when pMap's last row is empty. */
-int C2_HOOK_FASTCALL GlyphQuadHeight(const br_pixelmap* pMap, int pSize);
-/* Turns clear texels of a glyph cell (pSize square at pX, pY of an ARGB4444 page) transparent white. */
-void C2_HOOK_FASTCALL WhitenClearTexels(br_pixelmap* pPage, int pX, int pY, int pSize);
-#endif
-
 br_material* C2_HOOK_FASTCALL GetPolyFontMaterial(int pFont_index, char pChar);
 
 extern void C2_HOOK_FASTCALL PolyFontText(const char *pText, int pX, int pY, int pFont, tJustification pJust, int pRender);

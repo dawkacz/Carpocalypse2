@@ -6,6 +6,7 @@
 
 #include "carpocalypse2_macros.h"
 
+#include "c2_fn.h"
 #include "c2_string.h"
 #include "font.h"
 #include <stdlib.h>
@@ -683,7 +684,7 @@ void C2_HOOK_FASTCALL CreatePolyFontWithTimerFix(int pFont, const char* pName, f
 
 /* Quad for one glyph, pWidth x pHeight screen units with its top-left at the origin. The glyph's texture
  * cell is fontSize square; a smaller quad maps only the cell's left pWidth columns and top pHeight rows. */
-br_model* C2_HOOK_FASTCALL CreateFontCharacterModel(int pIndex, int pAscii, int pWidth, int pHeight, const char* pName) {
+br_model* C2_HOOK_FASTCALL C2_FN(CreateFontCharacterModel)(int pIndex, int pAscii, int pWidth, int pHeight, const char* pName) {
     br_model* model;
 
     model = gPoly_fonts[pIndex].model;
@@ -1048,45 +1049,11 @@ static br_pixelmap* PolyPixGetGlyphMap(tPolyPixSet* ps, int ascii) {
 }
 #endif
 
-#ifndef CARPOCALYPSE2_MATCHING
-/* Height for a glyph's quad: its pSize cell, less the last row when that row of pMap (16-bit) is empty. */
-int C2_HOOK_FASTCALL GlyphQuadHeight(const br_pixelmap* pMap, int pSize) {
-    const tU16* row = (const tU16*)((const char*)pMap->pixels + (pSize - 1) * pMap->row_bytes);
-    int x;
-
-    for (x = 0; x < pSize; x++) {
-        if (row[x] != 0) {
-            return pSize;
-        }
-    }
-    return pSize - 1;
-}
-
-/* Makes the fully transparent texels of a glyph's cell (pSize square at pX, pY of an ARGB4444 page)
- * transparent white. The glyphs are white with soft alpha edges and get their colour from the quad's
- * vertices; a smoothing sampler would mix black clear texels into those edges as a dark outline. */
-void C2_HOOK_FASTCALL WhitenClearTexels(br_pixelmap* pPage, int pX, int pY, int pSize) {
-    int x, y;
-
-    if (pPage->type != BR_PMT_RGBA_4444) {
-        return;
-    }
-    for (y = pY; y < pY + pSize; y++) {
-        tU16* row = (tU16*)((char*)pPage->pixels + y * pPage->row_bytes);
-        for (x = pX; x < pX + pSize; x++) {
-            if ((row[x] >> 12) == 0) {
-                row[x] = 0x0fff;
-            }
-        }
-    }
-}
-#endif
-
 #ifdef C2_USE_ASM
 #include "asm/game/font/004643f0_CreatePolyFont.c"
 #else
 // FUNCTION: CARMA2_C 0x004643f0
-void C2_HOOK_FASTCALL CreatePolyFont(const char* pName, int pSize, int pIndex) {
+void C2_HOOK_FASTCALL C2_FN(CreatePolyFont)(const char* pName, int pSize, int pIndex) {
     int tex_x;
     int tex_y;
     tPath_name the_path;
@@ -1181,23 +1148,13 @@ void C2_HOOK_FASTCALL CreatePolyFont(const char* pName, int pSize, int pIndex) {
                         map,
                         0, 0,
                         pSize, pSize);
-#ifndef CARPOCALYPSE2_MATCHING
-                WhitenClearTexels(gTexture_maps[gSize_font_texture_pages], tex_x, tex_y, pSize);
-#endif
                 BrMapUpdate(gTexture_maps[gSize_font_texture_pages], BR_MAPU_ALL);
                 gPoly_fonts[pIndex].glyphs[ascii].index = gSize_font_texture_pages;
                 gPoly_fonts[pIndex].glyphs[ascii].used = 1;
                 BrVector2Set(&gPoly_fonts[pIndex].glyphs[ascii].texCoord, (float) tex_x / 64.0f, (float)tex_y  / 64.0f);
                 gPoly_fonts[pIndex].glyphs[ascii].glyph_width = FindCharacterWidth(map);
                 gPoly_fonts[pIndex].glyphs[ascii].material = NULL;
-#ifndef CARPOCALYPSE2_MATCHING
-                /* Only as wide as the glyph's ink, and without an empty last row: smoothing and MSAA sample a
-                 * little past the quad's edges, and past a full cell lies the next glyph, which showed as
-                 * stray lines beside and below the text. */
-                gPoly_fonts[pIndex].glyphs[ascii].model = CreateFontCharacterModel(pIndex, ascii, gPoly_fonts[pIndex].glyphs[ascii].glyph_width, GlyphQuadHeight(map, pSize), pName);
-#else
                 gPoly_fonts[pIndex].glyphs[ascii].model = CreateFontCharacterModel(pIndex, ascii, pSize, pSize, pName);
-#endif
                 tex_x += pSize;
                 if (tex_x >= 64) {
                     tex_y += pSize;
@@ -1265,7 +1222,7 @@ br_model* C2_HOOK_FASTCALL CreateCharacterModel(int width, int height, int textu
 #endif
 
 // FUNCTION: CARMA2_HW 0x00464cf0
-br_material* C2_HOOK_FASTCALL CreatePolyMaterial(int pTexture_id) {
+br_material* C2_HOOK_FASTCALL C2_FN(CreatePolyMaterial)(int pTexture_id) {
     br_material *material;
 
     material = BrMaterialAllocate("Character Material");
@@ -1273,10 +1230,6 @@ br_material* C2_HOOK_FASTCALL CreatePolyMaterial(int pTexture_id) {
         BrFailure("Could not create font material");
     }
     material->flags = BR_MATF_FORCE_FRONT | BR_MATF_ALWAYS_VISIBLE | BR_MATF_SMOOTH | BR_MATF_PRELIT;
-#ifndef CARPOCALYPSE2_MATCHING
-    /* The original draws at 640x480, one texel per pixel; scaled up, unfiltered letters turn blocky. */
-    material->flags |= BR_MATF_MAP_INTERPOLATION;
-#endif
     material->colour_map = gTexture_maps[pTexture_id];
     BrMaterialAdd(material);
     return material;
