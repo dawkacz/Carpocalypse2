@@ -48,8 +48,6 @@ port game/car.c SwitchCarModels 1
 port game/controls.c - 1
 port game/crush.c PredicateSpamPanel 1
 port game/crush1.c DisposeMasterCrushData 1
-port game/displays.c - 1
-port game/displays.c DoDamageScreen 1
 port game/drmem.c DRStdlibAllocate 1
 port game/drmem.c DRStdlibFree 1
 port game/drmem.c TouchMemoryPages 1
@@ -65,7 +63,6 @@ port game/font.h - 2
 port game/graphics1.c DisposeSavedShadeTables 1
 port game/graphics1.c FUN_0044b980 1
 port game/graphics1.c InitShadow 1
-port game/graphics1.c StopRenderingHeadups 1
 port game/graphics3.c InitMap 5
 port game/init.c AllocateCamera 1
 port game/loading.c LoadDrone 1
@@ -845,7 +842,6 @@ helper game/displays.c IsHeadupTextClever
 helper game/displays.c KillOldestQueuedHeadup
 helper game/displays.c LoadHeadupMessageFile
 helper game/displays.c LookForChar
-helper game/displays.c RedrawHeadupTexts
 helper game/drone.c AddDroneToPHIL
 helper game/drone.c AllocateAndInitDrones
 helper game/drone.c CrappyLittleDrivingStateInfoDprintf

@@ -2000,15 +2000,6 @@ void C2_HOOK_FASTCALL DoDamageScreen(tU32 pThe_time) {
                 y_pitch);
         }
     }
-#ifndef CARPOCALYPSE2_MATCHING
-    /* The soft rasterizer caches prepared textures, so flag the damage bar
-     * map dirty after repainting it every frame (same as the APO bars);
-     * otherwise the quad keeps showing its stale initial contents.
-     * Matching builds are unaffected. */
-    BrMapUpdate(gDamage_hud, BR_MAPU_ALL);
-    gStatbarHUD5_material->colour_map = gDamage_hud;
-    BrMaterialUpdate(gStatbarHUD5_material, BR_MATU_COLOURMAP);
-#endif
 }
 
 int C2_HOOK_FASTCALL IsHeadupTextClever(char* pText) {
@@ -2504,104 +2495,6 @@ void C2_HOOK_FASTCALL DoHeadups(tU32 pThe_time) {
         }
     }
 }
-#endif
-
-#ifndef CARPOCALYPSE2_MATCHING
-/* Port builds draw coloured/plain HUD text straight into pixels (see the
- * software DRPixelmapText), which has no depth buffer, so the opaque HUD
- * quads rendered by StopRenderingHeadups cover it wherever they overlap
- * (notably the timer digits under the timer panels). The original routed
- * this text through glyph actors that depth-test nearer than the quads.
- * Redraw the stateless pixel-text slots once more after the HUD pass so
- * they end up on top, matching the original look. Matching builds are
- * unaffected. Image/fancy/box slots are skipped here: image glyphs were
- * already rendered inside the pass, and fancy/box carry per-frame state. */
-void C2_HOOK_FASTCALL RedrawHeadupTexts(tU32 pThe_time) {
-    int i;
-    int x_offset;
-    int y_offset;
-    tHeadup* the_headup;
-
-    for (i = 0; i < CARPOCALYPSE2_ASIZE(gHeadups); i++) {
-        the_headup = &gHeadups[i];
-        if ((the_headup->type == eHeadup_text || the_headup->type == eHeadup_coloured_text)
-                && (gProgram_state.which_view == eView_forward || !the_headup->cockpit_anchored)
-                && the_headup->data.text_info.text[0] != '\0') {
-            if (the_headup->type == eHeadup_fancy || the_headup->end_time == 0 || pThe_time < the_headup->end_time) {
-                if (the_headup->flash_period == 0
-                        || Flash(the_headup->flash_period, &the_headup->last_flash, &the_headup->flash_state)) {
-                    if (the_headup->type == eHeadup_text) {
-                        if (the_headup->cockpit_anchored) {
-                            y_offset = gScreen_wobble_y;
-                        } else {
-                            y_offset = 0;
-                        }
-                        if (the_headup->cockpit_anchored) {
-                            x_offset = gScreen_wobble_x;
-                        } else {
-                            x_offset = 0;
-                        }
-                        BrPixelmapText(
-                            gRender_screen,
-                            x_offset + the_headup->x,
-                            y_offset + the_headup->y,
-                            the_headup->data.text_info.colour,
-                            the_headup->data.text_info.font,
-                            the_headup->data.text_info.text);
-                    } else {
-                        if (gHeadup_detail_level == 2 || gHeadup_detail_level == 5
-                                || (i != gCredits_won_headup
-                                    && i != gPed_kill_count_headup
-                                    && i != gCar_kill_count_headup
-                                    && i != gLaps_headup)) {
-                            if (the_headup->clever) {
-                                if (the_headup->cockpit_anchored) {
-                                    y_offset = gScreen_wobble_y;
-                                } else {
-                                    y_offset = 0;
-                                }
-                                if (the_headup->cockpit_anchored) {
-                                    x_offset = gScreen_wobble_x;
-                                } else {
-                                    x_offset = 0;
-                                }
-                                DRPixelmapCleverText(
-                                        gRender_screen,
-                                        x_offset + the_headup->x,
-                                        y_offset + the_headup->y,
-                                        the_headup->data.coloured_text_info.coloured_font,
-                                        the_headup->data.coloured_text_info.text,
-                                        the_headup->right_edge);
-                            } else {
-                                if (the_headup->cockpit_anchored) {
-                                    y_offset = gScreen_wobble_y;
-                                } else {
-                                    y_offset = 0;
-                                }
-                                if (the_headup->cockpit_anchored) {
-                                    x_offset = gScreen_wobble_x;
-                                } else {
-                                    x_offset = 0;
-                                }
-                                DRPixelmapText(
-                                        gRender_screen,
-                                        x_offset + the_headup->x,
-                                        y_offset + the_headup->y,
-                                        the_headup->data.coloured_text_info.coloured_font,
-                                        the_headup->data.coloured_text_info.text,
-                                        the_headup->right_edge);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/* gFrame_rate is CalculateFrameRate's 31-frame average in tenths of a frame per second;
- * the shown value is refreshed twice a second so it stays readable. */
-
 #endif
 
 #ifdef C2_USE_ASM
