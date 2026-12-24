@@ -43,6 +43,7 @@ add_subdirectory(original/include)
 add_subdirectory(original/game)
 add_subdirectory(original/s3)
 if(NOT CARPOCALYPSE2_MATCHING)
+    add_subdirectory(port/files)
     add_subdirectory(port/fonts)
     add_subdirectory(port/movie)
 endif()
@@ -151,8 +152,9 @@ elseif(CARPOCALYPSE2_PLATFORM_SDL3)
     if(UNIX)
         # Case-insensitive file name resolution (see port/sdl3/sdl3_casefix.c).
         # macOS gets the resolver too: its case-sensitive volumes need it even
-        # though Apple's linker cannot interpose fopen()/open().
-        target_sources(c2_platform PRIVATE port/sdl3/sdl3_casefix.c)
+        # though Apple's linker cannot interpose fopen()/open(). There
+        # port/files/any_case.c looks for the files that the game opens.
+        target_sources(c2_platform PRIVATE port/sdl3/sdl3_casefix.c port/sdl3/sdl3_casefix.h)
     endif()
 else()
     message(FATAL_ERROR "Unsupported platform")

@@ -6,9 +6,6 @@
 #include "globvars.h"
 #include "world.h"
 
-#ifndef _WIN32
-extern const char* carpocalypse2_fix_path_case(const char* pPath);
-#endif
 #include "loadtif_zlib.h"
 #include "platform.h"
 #include "carpocalypse2_macros.h"

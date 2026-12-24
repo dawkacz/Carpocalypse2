@@ -44,6 +44,13 @@ fields:
 - **Why:** with MSAA (see above), pixels on the quad's right and bottom edges sample slightly past it. Past a full cell lies the next letter in the page, which showed as thin stray lines beside and below HUD text.
 - **Pinned by:** `quad_fits_the_letter` in `tests/port/fonts_tests.c`.
 
+### Files in any mix of upper and lower case
+
+- **Where:** around `IsValidFile` (0x00486c00) and `GetLastModificationTime` (0x00486be0) (`src/original/game/world.c`) and `PFfopen` (0x004b4780, `src/original/game/packfile.c`), in `src/port/files/any_case.c`. On Linux and Android the linker also puts the port's `fopen()` and `open()` in place of the C library's (`src/port/sdl3/sdl3_casefix.c`).
+- **What differs:** a file that is not there under the name that the game asks for is looked for in any mix of upper and lower case, folders included. The exact name comes first. Android leaves the search out unless `CARPOCALYPSE2_CASEFIX=1` is set, because reading folders is slow there. Windows needs none of this.
+- **Why:** the original leaves it to Windows, where the letter case of a name does not matter.
+- **Pinned by:** `any_letter_case`, `no_such_file` and `the_right_name_comes_first` in `tests/port/files_tests.c`.
+
 ### SDL3 GPU ambient occlusion
 
 - **Where:** not game code. The port's SDL3 GPU renderer: the AO camera-depth pass in `SDL3GPUREND_FlushShadowed` (`src/port/render/sdl3gpurend/video.c`, sharing the sun shadows' recording of solid draws), the AO targets in `CreateOffscreenTargets` / `CreateShadowResources`, `C2AoRect` and the `C2_AO_*` constants in `src/port/render/commonrend/shadowmath.h`, `ambientOcclusion()` and `shadow_mode` 3 in `brender.frag.glsl`, switched in `open_sdl3gpu_screen` (`src/port/sdl3/sdl3_hwrend.c`). The original has no ambient occlusion.

@@ -165,9 +165,7 @@ fix game/loading2.c LoadGeneralParameters 1
 fix game/mainmenu.c DoOptionsMenu 1
 fix game/opponent.c WeightedFindNearestNodeAndSection 1
 fix game/options.c StripControls 2
-fix game/packfile.c - 1
 fix game/packfile.c OpenPackFile 1
-fix game/packfile.c PFfopen 1
 fix game/packfile.c PFfread 1
 fix game/pedestrn.c ReadMove 1
 fix game/pedestrn.c SetRandomOmega 1
@@ -216,8 +214,6 @@ platform game/interface.c PrintAPO 2
 platform game/joystick.c - 1
 platform game/joystick.c PlayExclusiveFFBEffect 1
 platform game/loading1.c - 1
-platform game/loadtif.c - 1
-platform game/loadtif_zlib.c - 1
 platform game/movie.c FUN_0056a940 1
 platform game/movie.c FUN_0056abe0 1
 platform game/movie.c FUN_0056b240 1
@@ -243,8 +239,6 @@ platform game/piping.c ARDoSingleVariedSession 1
 platform game/spark.c ReplaySparks 2
 platform game/structur.c - 1
 platform game/timers.h - 1
-platform game/world.c GetLastModificationTime 1
-platform game/world.c IsValidFile 1
 platform game/world3.c - 1
 platform include/c2_hooks.c - 1
 platform include/c2_hooks.c carpocalypse2_error 1
@@ -1158,7 +1152,6 @@ helper game/oppoproc.c Vector2Cross
 helper game/options.c BackupKeyMappings
 helper game/options.c DisposeKeyNames
 helper game/options.c LoadKeyNames
-helper game/packfile.c CI_FopenCaseInsensitive
 helper game/pedestrn.c AcceleratePed
 helper game/pedestrn.c AnimationDrivenPedestrian
 helper game/pedestrn.c AreaOfTriangle
