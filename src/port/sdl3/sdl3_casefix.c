@@ -15,6 +15,8 @@
  * case-insensitive match.
  */
 
+#include "sdl3_casefix.h"
+
 #include "host.h"
 
 #include <stdio.h>
@@ -83,12 +85,7 @@ const char* carpocalypse2_fix_path_case(const char* pPath) {
     return fixed;
 }
 
-#ifdef CARPOCALYPSE2_CASEFIX_WRAP
-extern FILE* __real_fopen(const char* pPath, const char* pMode);
-
-/* Whether a file that was not found is looked for in any mix of upper and lower case. Where the device does not want
- * that (gHost.match_path_case), CARPOCALYPSE2_CASEFIX=1 turns it on for files opened by name. */
-static int case_fix_walk_enabled(void) {
+int carpocalypse2_case_fix_enabled(void) {
     const char* e;
 
     if (gHost.match_path_case) {
@@ -98,11 +95,14 @@ static int case_fix_walk_enabled(void) {
     return e != NULL && e[0] != '\0' && atoi(e) != 0;
 }
 
+#ifdef CARPOCALYPSE2_CASEFIX_WRAP
+extern FILE* __real_fopen(const char* pPath, const char* pMode);
+
 FILE* __wrap_fopen(const char* pPath, const char* pMode) {
     FILE* f;
 
     f = __real_fopen(pPath, pMode);
-    if (f == NULL && case_fix_walk_enabled()) {
+    if (f == NULL && carpocalypse2_case_fix_enabled()) {
         const char* fixed = carpocalypse2_fix_path_case(pPath);
         f = __real_fopen(fixed, pMode);
         if (getenv("CARPOCALYPSE2_FOPEN_DEBUG") != NULL) {
@@ -124,7 +124,7 @@ static int case_fix_open(const char* pPath, int pFlags, mode_t pMode) {
     int fd;
 
     fd = (int)__real_open(pPath, pFlags, pMode);
-    if (fd < 0 && case_fix_walk_enabled()) {
+    if (fd < 0 && carpocalypse2_case_fix_enabled()) {
         const char* fixed = carpocalypse2_fix_path_case(pPath);
         fd = (int)__real_open(fixed, pFlags, pMode);
         if (getenv("CARPOCALYPSE2_FOPEN_DEBUG") != NULL) {

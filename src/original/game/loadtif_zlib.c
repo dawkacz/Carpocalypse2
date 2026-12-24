@@ -5,9 +5,6 @@
 #include "c2_string.h"
 #include <stdio.h>
 
-#ifndef _WIN32
-extern const char* carpocalypse2_fix_path_case(const char* pPath);
-#endif
 
 // GLOBAL: CARMA2_HW 0x006631c0
 br_filesystem gZlib_filesystem = {

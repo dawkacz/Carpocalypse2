@@ -135,7 +135,7 @@ In the exact build `C2_FN(name)` is just `name`. In the enhanced build it rename
 caller reaches the mod, including callers in the same file. Linker tricks (`--wrap`, weak symbols) miss
 those callers or do not work on all of Windows, macOS and Android. If the mod is missing, the link fails.
 What the port has to replace uses the same marker with `C2_BY_PORT`, which is on in classic as well: the movie
-recorder in `port/movie/` and the letters' quads in `port/fonts/` today, fixes in `port/fixes/` later.
+recorder in `port/movie/`, the letters' quads in `port/fonts/` and file names in any letter case in `port/files/` today, fixes in `port/fixes/` later.
 
 A function has one wrapper. When several mods need the same one (lights and eye adaptation both follow
 `MungeExplosions`), the wrapper lives in `src/mods/attach.c` and calls each mod in a fixed order.
@@ -145,7 +145,7 @@ offers at the seams `GpuRendererOpens` and `GpuFrameShown`. All zero is the orig
 
 ## Directory layout
 
-This is the goal. `original/`, `port/sdl3/`, `port/render/`, `port/fonts/`, `port/movie/`, `mods/devtools/`,
+This is the goal. `original/`, `port/sdl3/`, `port/render/`, `port/files/`, `port/fonts/`, `port/movie/`, `mods/devtools/`,
 `mods/lights/`, `mods/eye_adaptation/`, `mods/widescreen/`, `mods/draw_distance/`, `mods/sun_shadows/`,
 `mods/smooth_fonts/`, `android/`, `tests/port/`, `tests/mods/` and `tests/android/` exist. The other suites are still
 directly in `tests/` because they mix the layers. The other directories come with the steps that fill them.
@@ -163,6 +163,7 @@ src/
   port/                same game, on today's machines
     sdl3/                from carma2/platform/sdl3
     render/              from brender/drivers/commonrend, sdl3gpurend, glrend
+    files/               file names in any mix of upper and lower case
     fonts/               text on large and multisampled screens
     movie/               the .MOV writer and the recorder that replaces QuickTime
     fixes/               crash and leak fixes for original bugs
@@ -245,7 +246,7 @@ Each step is its own pull request and must pass its check before the next starts
 | 3 | Extract the assembly with a script (done: `scripts/extract_asm.py`). | same scores, identical port object files |
 | 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug, starting in a race), the movie writer (done) and the mods in the table above (done: lights, eye adaptation, widescreen, draw distance, sun shadows, smooth fonts), with their tests, one pull request each. | same scores, classic has no mod symbols |
 | 5 | Move Android code to `android/`, with its tests (done). A setting in the app that turns every mod off. | APK builds, sideload checklist passes |
-| 6 | Check that nothing new gets in (done: `tests/original_only_tests.py`). Move out what is ours and still in the original's files, one pull request per group in the table below (done: the smash log, the HUD texts, the font pack reader, the placeholders for missing pictures of the map). | same scores; the list gets shorter |
+| 6 | Check that nothing new gets in (done: `tests/original_only_tests.py`). Move out what is ours and still in the original's files, one pull request per group in the table below (done: the smash log, the HUD texts, the font pack reader, the placeholders for missing pictures of the map, file names in any letter case). | same scores; the list gets shorter |
 | 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |
 | 8 | Turn on `exact-c` and the fidelity test. | see below |
 
@@ -254,7 +255,7 @@ port code, 90 bug fixes and 79 that depend on the platform:
 
 | Group | Examples | Where it goes |
 |---|---|---|
-| Features of ours | file names in any letter case (`packfile.c`), a material that no data has (`InitShadow` in `graphics1.c`) | `src/port/`, through `C2_BY_PORT` or `C2_IN_PORT` |
+| Features of ours | a material that no data has (`InitShadow` in `graphics1.c`) | `src/port/`, through `C2_BY_PORT` or `C2_IN_PORT` |
 | What the hardware renderers need of BRender | begin and end of a scene (`render.c`), the default state of a model (`modrend.c`), their tokens (`br_types.h`) | `src/port/render/`, as far as a seam reaches |
 | Windows calls and their stand-ins | memory (`drmem.c`), registry (`loading1.c`), QuickTime (`movie.c`) | behind `platform.h` |
 | Checks of struct sizes that no build compiles | `C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET` in 24 functions | a test that the 32-bit build runs: Visual C++ 5 cannot work out most of these offsets while it compiles |

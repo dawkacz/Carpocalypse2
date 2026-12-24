@@ -31,6 +31,7 @@
 #include "utility.h"
 
 #include "platform.h"
+#include "c2_fn.h"
 
 #include <brender/brender.h>
 #include "carpocalypse2_macros.h"
@@ -616,31 +617,17 @@ tWall_texturing_level C2_HOOK_FASTCALL GetWallTexturingLevel(void) {
 }
 
 // FUNCTION: CARMA2_HW 0x00486c00
-int C2_HOOK_FASTCALL IsValidFile(const char* path) {
+int C2_HOOK_FASTCALL C2_FN(IsValidFile)(const char* path) {
     struct stat s;
 
-#ifndef _WIN32
-    /* Linux is case-sensitive; the retail game's data is not. */
-    {
-        extern const char* carpocalypse2_fix_path_case(const char* pPath);
-        path = carpocalypse2_fix_path_case(path);
-    }
-#endif
     return stat(path, &s) == 0;
 }
 
 // FUNCTION: CARMA2_HW 0x00486be0
-int C2_HOOK_FASTCALL GetLastModificationTime(const char* path) {
+int C2_HOOK_FASTCALL C2_FN(GetLastModificationTime)(const char* path) {
     struct stat s;
     int res;
 
-#ifndef _WIN32
-    /* Linux is case-sensitive; the retail game's data is not. */
-    {
-        extern const char* carpocalypse2_fix_path_case(const char* pPath);
-        path = carpocalypse2_fix_path_case(path);
-    }
-#endif
     res = stat(path, &s);
     if (res == -1) {
         return 0;

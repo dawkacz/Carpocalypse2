@@ -131,6 +131,7 @@ c2_add_test_suite(layout)
 c2_add_test_suite(loading ASM asm_loading_leaves.c)
 
 # Suites of the port's own code, in tests/port.
+c2_add_test_suite(port/files)
 c2_add_test_suite(port/fonts)
 c2_add_test_suite(port/movie)
 target_link_libraries(c2_movie_tests PRIVATE c2_movie)
