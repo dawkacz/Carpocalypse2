@@ -256,38 +256,27 @@ quality_found:
 #else
 // FUNCTION: CARMA2_C 0x0056a940
 void C2_HOOK_STDCALL FUN_0056a940(Movie pMovie) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     DisposeMovie(pMovie);
-#else
-#endif
 }
 #endif
 
 /* QuickTime trap wrapper; the matching annotation lives in external/dummyqt/src/dummy.c. */
 OSErr C2_HOOK_CDECL FUN_0056abe0(short pResource_file) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     return CloseMovieFile(pResource_file);
-#else
-    return 1; /* QuickTime recording is unsupported. */
-#endif
 }
 
 /* QuickTime trap wrapper; the matching annotation lives in external/dummyqt/src/dummy.c. */
 TimeValue C2_HOOK_STDCALL FUN_0056b240(Media pMedia) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     return GetMediaDuration(pMedia);
-#else
-    return 0;
-#endif
 }
 
 #ifdef C2_USE_ASM
@@ -295,27 +284,19 @@ TimeValue C2_HOOK_STDCALL FUN_0056b240(Media pMedia) {
 #else
 // FUNCTION: CARMA2_C 0x0056b260
 unsigned int C2_HOOK_CDECL FUN_0056b260(void) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     return ((unsigned int (C2_HOOK_CDECL *)(unsigned int))gQuickTime_trap_dispatcher)(0x2006b);
-#else
-    return 0;
-#endif
 }
 #endif
 
 /* QuickTime trap wrapper; the matching annotation lives in external/dummyqt/src/dummy.c. */
 OSErr C2_HOOK_CDECL FUN_0056b360(Media pMedia) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     return EndMediaEdits(pMedia);
-#else
-    return 1; /* QuickTime recording is unsupported. */
-#endif
 }
 
 #ifdef C2_USE_ASM
@@ -323,14 +304,10 @@ OSErr C2_HOOK_CDECL FUN_0056b360(Media pMedia) {
 #else
 // FUNCTION: CARMA2_C 0x0056b380
 unsigned int C2_HOOK_CDECL FUN_0056b380(void) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     return ((unsigned int (C2_HOOK_CDECL *)(unsigned int))gQuickTime_trap_dispatcher)(0x20074);
-#else
-    return 0;
-#endif
 }
 #endif
 
@@ -339,27 +316,19 @@ unsigned int C2_HOOK_CDECL FUN_0056b380(void) {
 #else
 // FUNCTION: CARMA2_C 0x0056b460
 unsigned int C2_HOOK_CDECL FUN_0056b460(void) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     return ((unsigned int (C2_HOOK_CDECL *)(unsigned int))gQuickTime_trap_dispatcher)(0x2007d);
-#else
-    return 0;
-#endif
 }
 #endif
 
 /* QuickTime trap wrapper; the matching annotation lives in external/dummyqt/src/dummy.c. */
 OSErr C2_HOOK_CDECL FUN_0056baa0(short pResource_file) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     return CloseMovieFile(pResource_file);
-#else
-    return 1; /* QuickTime recording is unsupported. */
-#endif
 }
 
 #ifdef C2_USE_ASM
@@ -367,27 +336,19 @@ OSErr C2_HOOK_CDECL FUN_0056baa0(short pResource_file) {
 #else
 // FUNCTION: CARMA2_C 0x0056bac0
 unsigned int C2_HOOK_CDECL FUN_0056bac0(void) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     return ((unsigned int (C2_HOOK_CDECL *)(unsigned int))gQuickTime_trap_dispatcher)(0x200d7);
-#else
-    return 0;
-#endif
 }
 #endif
 
 /* QuickTime trap wrapper; the matching annotation lives in external/dummyqt/src/dummy.c. */
 OSErr C2_HOOK_CDECL FUN_0056c600(Track pTrack, TimeValue pTrack_start, TimeValue pMedia_time, TimeValue pMedia_duration, Fixed pMedia_rate) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     return InsertMediaIntoTrack(pTrack, pTrack_start, pMedia_time, pMedia_duration, pMedia_rate);
-#else
-    return 1; /* QuickTime recording is unsupported. */
-#endif
 }
 
 #ifdef C2_USE_ASM
@@ -395,28 +356,20 @@ OSErr C2_HOOK_CDECL FUN_0056c600(Track pTrack, TimeValue pTrack_start, TimeValue
 #else
 // FUNCTION: CARMA2_C 0x0056c620
 unsigned int C2_HOOK_CDECL FUN_0056c620(void) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     return ((unsigned int (C2_HOOK_CDECL *)(unsigned int))gQuickTime_trap_dispatcher)(0x20187);
-#else
-    return 0;
-#endif
 }
 #endif
 
 /* QuickTime trap wrapper; the matching annotation lives in external/dummyqt/src/dummy.c. */
 Movie C2_HOOK_CDECL FUN_0056c800(Movie pMovie, long pFlatten_flags, const FSSpec* pFile, OSType pCreator, ScriptCode pScript, long pCreate_flags) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     return ((Movie (C2_HOOK_CDECL *)(unsigned int, Movie, long, const FSSpec*, OSType, ScriptCode, long))gQuickTime_trap_dispatcher)(
         0x2019c, pMovie, pFlatten_flags, pFile, pCreator, pScript, pCreate_flags);
-#else
-    return NULL;
-#endif
 }
 
 #ifdef C2_USE_ASM
@@ -424,50 +377,35 @@ Movie C2_HOOK_CDECL FUN_0056c800(Movie pMovie, long pFlatten_flags, const FSSpec
 #else
 // FUNCTION: CARMA2_C 0x0056d800
 unsigned int C2_HOOK_CDECL FUN_0056d800(void) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     return ((unsigned int (C2_HOOK_CDECL *)(unsigned int))gQuickTime_trap_dispatcher)(0x30005);
-#else
-    return 0;
-#endif
 }
 #endif
 
 /* QuickTime trap wrapper; the matching annotation lives in external/dummyqt/src/dummy.c. */
 OSErr C2_HOOK_CDECL FUN_0056dac0(ImageSequence pSequence) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     return ((OSErr (C2_HOOK_CDECL *)(unsigned int, ImageSequence))gQuickTime_trap_dispatcher)(0x3001b, pSequence);
-#else
-    return 1; /* QuickTime recording is unsupported. */
-#endif
 }
 
 /* QuickTime trap wrapper; the matching annotation lives in external/dummyqt/src/dummy.c. */
 void C2_HOOK_CDECL FUN_00570ac0(Handle pHandle) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     ((void (C2_HOOK_CDECL *)(unsigned int, Handle))gQuickTime_trap_dispatcher)(0x150032, pHandle);
-#else
-#endif
 }
 
 /* QuickTime trap wrapper; the matching annotation lives in external/dummyqt/src/dummy.c. */
 unsigned int C2_HOOK_CDECL FUN_00575340(void) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     return ((unsigned int (C2_HOOK_CDECL *)(unsigned int))gQuickTime_trap_dispatcher)(0x280017);
-#else
-    return 0;
-#endif
 }
 
 #ifdef C2_USE_ASM
@@ -475,14 +413,10 @@ unsigned int C2_HOOK_CDECL FUN_00575340(void) {
 #else
 // FUNCTION: CARMA2_C 0x00575360
 unsigned int C2_HOOK_CDECL FUN_00575360(void) {
-#ifdef _WIN32
     if (gQuickTime_trap_callback != NULL) {
         gQuickTime_trap_callback();
     }
     return ((unsigned int (C2_HOOK_CDECL *)(unsigned int))gQuickTime_trap_dispatcher)(0x280018);
-#else
-    return 0;
-#endif
 }
 #endif
 

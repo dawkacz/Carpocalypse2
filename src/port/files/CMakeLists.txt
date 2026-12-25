@@ -1,8 +1,10 @@
 # Finds what the game asks for by name: files in another mix of upper and lower case (any_case.c), and pictures that a
-# material file names with their extension (map_names.c). Part of every build except the exact one.
+# material file names with their extension (map_names.c). Says where the game's data is (source_location.c). Part of every
+# build except the exact one.
 add_library(c2_files STATIC
     any_case.c
     map_names.c
+    source_location.c
 )
 target_include_directories(c2_files PRIVATE "${CMAKE_SOURCE_DIR}/src/port")
 target_link_libraries(c2_files PUBLIC c2_common)

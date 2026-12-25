@@ -34,9 +34,6 @@ port game/car.c SwitchCarModels 1
 port game/controls.c - 1
 port game/crush.c PredicateSpamPanel 1
 port game/crush1.c DisposeMasterCrushData 1
-port game/drmem.c DRStdlibAllocate 1
-port game/drmem.c DRStdlibFree 1
-port game/drmem.c TouchMemoryPages 1
 port game/errors.c OpenDiagnostics 1
 port game/errors.c dr_dprintf 1
 port game/flap.c - 2
@@ -49,9 +46,7 @@ port game/init.c AllocateCamera 1
 port game/loading.c LoadDrone 1
 port game/loading1.c - 1
 port game/loading1.c GetALineWithNoPossibleService 2
-port game/loading1.c GetRegisterSourceLocation 1
 port game/loading2.c FinishLoadingGeneral 1
-port game/mainloop.c FUN_00492840 1
 port game/mainmenu.c - 2
 port game/network.c - 1
 port game/network.c NetSendMessageStacks 1
@@ -180,13 +175,6 @@ fix win32/win32_dinput.c RegisterJoystickFFBForces 3
 fix win32/win32net.c MakeMessageToSend 1
 fix win32/winmain.c WinMain 2
 platform brender/core/host/cpuid.c - 1
-platform brender/core/host/himage.c - 1
-platform brender/core/host/himage.c HostImageLoad 1
-platform brender/core/host/himage.c HostImageLookupName 1
-platform brender/core/host/hostcfg.c - 1
-platform brender/core/host/hostcfg.c HostIniQuery 1
-platform brender/core/host/hostcfg.c HostIniSectionExists 1
-platform brender/core/host/hostcfg.c HostRegistryQuery 1
 platform brender/dll/dllmain.c - 3
 platform brender/drivers/d3d/backend.c DetectD3DDevices 1
 platform game/controls.c - 2
@@ -200,23 +188,6 @@ platform game/interface.c PrintAPO 2
 platform game/joystick.c - 1
 platform game/joystick.c PlayExclusiveFFBEffect 1
 platform game/loading1.c - 1
-platform game/movie.c FUN_0056a940 1
-platform game/movie.c FUN_0056abe0 1
-platform game/movie.c FUN_0056b240 1
-platform game/movie.c FUN_0056b260 1
-platform game/movie.c FUN_0056b360 1
-platform game/movie.c FUN_0056b380 1
-platform game/movie.c FUN_0056b460 1
-platform game/movie.c FUN_0056baa0 1
-platform game/movie.c FUN_0056bac0 1
-platform game/movie.c FUN_0056c600 1
-platform game/movie.c FUN_0056c620 1
-platform game/movie.c FUN_0056c800 1
-platform game/movie.c FUN_0056d800 1
-platform game/movie.c FUN_0056dac0 1
-platform game/movie.c FUN_00570ac0 1
-platform game/movie.c FUN_00575340 1
-platform game/movie.c FUN_00575360 1
 platform game/physics.c - 1
 platform game/physics.c FUN_00421fd0 2
 platform game/physics.c FUN_004222c0 1
@@ -236,8 +207,9 @@ platform include/c2_stdlib.h - 1
 platform include/c2_string.h - 2
 platform include/c2_sys/c2_stat.h - 1
 platform include/c2_sys_stat.h - 1
+platform include/c2_windows.h - 1
 platform include/carpocalypse2_types.h - 1
-platform s3/src/audio.c - 3
+platform s3/src/audio.c - 1
 platform s3/src/sample.c S3PlaySample 1
 platform win32/win32.c - 1
 platform win32/win32_dinput.c Win32DInputJoystickEnum 2
@@ -1377,36 +1349,7 @@ helper s3/src/3d.c S3NormaliseVector3
 helper s3/src/3d.c S3ScaleRateByFixed
 helper s3/src/3d.c S3VelocityComponent
 helper s3/src/audio.c FUN_0056a900
-helper s3/src/audio.c FUN_0056a920
-helper s3/src/audio.c FUN_0056ac00
 helper s3/src/audio.c FUN_0056b340
-helper s3/src/audio.c FUN_0056b440
-helper s3/src/audio.c FUN_0056c640
-helper s3/src/audio.c FUN_0056c660
-helper s3/src/audio.c FUN_0056c6e0
-helper s3/src/audio.c FUN_0056c700
-helper s3/src/audio.c FUN_0056c740
-helper s3/src/audio.c FUN_0056c820
-helper s3/src/audio.c FUN_0056d7e0
-helper s3/src/audio.c FUN_0056d8a0
-helper s3/src/audio.c FUN_0056d8c0
-helper s3/src/audio.c FUN_0056d8e0
-helper s3/src/audio.c FUN_0056dae0
-helper s3/src/audio.c FUN_0056e760
-helper s3/src/audio.c FUN_0056e780
-helper s3/src/audio.c FUN_0056fde0
-helper s3/src/audio.c FUN_0056fe00
-helper s3/src/audio.c FUN_005705c0
-helper s3/src/audio.c FUN_005705e0
-helper s3/src/audio.c FUN_00570600
-helper s3/src/audio.c FUN_00570620
-helper s3/src/audio.c FUN_005707e0
-helper s3/src/audio.c FUN_00570800
-helper s3/src/audio.c FUN_00570a40
-helper s3/src/audio.c FUN_00570a60
-helper s3/src/audio.c FUN_00570ae0
-helper s3/src/audio.c FUN_00575730
-helper s3/src/audio.c LoadQuickTimeModule
 helper s3/src/audio.c S3Rand15
 helper win32/win32.c DeActivateApp
 helper win32/win32.c PDDisplayFlush

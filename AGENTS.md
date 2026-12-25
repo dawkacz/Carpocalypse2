@@ -5,7 +5,7 @@
 | Directory | Holds |
 |---|---|
 | `src/original/` | the reimplemented 1998 game: `game/`, `s3/`, `brender/`, `win32/`, `include/`, `asm/` |
-| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers, and in `scene/` what BRender has to tell them), `files/` (files and pictures by name), `fonts/` (text on large and multisampled screens), `movie/` (replay movies without QuickTime) |
+| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers, and in `scene/` what BRender has to tell them), `files/` (files and pictures by name), `fonts/` (text on large and multisampled screens), `movie/` (replay movies without QuickTime), `winapi/` (the Windows calls of the original code, for other systems) |
 | `src/mods/` | what we changed on purpose, one directory each with a `MOD.md` |
 | `src/android/` | what makes it an Android app: touch controls, first-run data, the window. The port asks for these through `src/port/sdl3/host.h` and `touch.h` |
 | `src/overrides.h` | the list of original functions that a mod or the port wraps, replaces or adds to |
@@ -32,7 +32,8 @@ What differs between a computer and a phone goes into `tHost` or a `Host_*` func
 answer in both `src/port/sdl3/host_desktop.c` and `src/android/host.c`. Do not write `#if` for Android in `src/port/`.
 
 `src/original/` never includes from `src/port/`, `src/mods/` or `src/android/`: it reaches the platform only through
-`src/original/include/platform.h`. Some port code is still inside `src/original/`
+`src/original/include/platform.h`. Where the 1998 code calls Windows itself, it includes `c2_windows.h`: do not put `#ifdef _WIN32`
+around such calls, but add what is missing to that header and to `src/port/winapi/winapi.c`. Some port code is still inside `src/original/`
 ([`docs/source-layout-plan.md`](docs/source-layout-plan.md) has the steps that move it out); do not add more.
 `tests/original_only_list.txt` lists what is left, and the `original_only_tests` test fails when something new appears or
 a line is out of date. For a function that the original compiler inlined, or a fix that has to be inside an original
@@ -98,6 +99,7 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `port/files_tests.c`: the game's files in any mix of upper and lower case, and the pictures that material files name with their extension (`src/port/files`).
    - `port/fonts_tests.c`: the quads that letters are drawn on, for a font that `CreatePolyFont` loads (`src/port/fonts`).
    - `port/movie_tests.c`: Action Replay movie export, i.e. the SDL3 QuickTime `.MOV` writer (Animation/raw codec, container, sample tables) the recorder on top of it (`src/port/movie`), and the game's state machine around both (`video.c`, `movie.c`).
+   - `port/winapi_tests.c`: what the original code asks Windows for: memory, the registry, ini files and DLLs, the same on every system, and where the game's data is (`src/original/include/c2_windows.h`, `src/port/winapi`, `src/port/files/source_location.c`).
    - `port/scene_tests.c`: what BRender tells the hardware renderers about a scene and its models, and the numbers of our BRender tokens (`src/port/render/scene`, `src/port/render/commonrend/port_tokens.h`).
    - `s3_tests.c`: S3 audio engine and sound dispatch (`s3/src/*.c`, `sound.c`).
    - `math_util_tests.c`: fast trig, matrix rotations, BRender math, and string/path/random helpers (`trig.c`, `utility.c`, BRender core math).

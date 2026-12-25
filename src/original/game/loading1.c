@@ -66,9 +66,8 @@ int gFunk_groove_flags[30];
 #include <stdarg.h>
 #include "c2_string.h"
 
-#ifdef CARPOCALYPSE2_MATCHING
-#include <windows.h>
-#endif
+#include "c2_fn.h"
+#include "c2_windows.h"
 
 #ifdef CARPOCALYPSE2_MATCHING
 #endif
@@ -1154,8 +1153,7 @@ void C2_HOOK_FASTCALL DisposeRace(void) {
 // DisposeTrack
 
 // FUNCTION: CARMA2_HW 0x004910d0
-int GetRegisterSourceLocation(char* pSource_location) {
-#ifdef CARPOCALYPSE2_MATCHING
+int C2_FN(GetRegisterSourceLocation)(char* pSource_location) {
     HKEY hKey;
     LONG status;
     char message[256];
@@ -1173,10 +1171,6 @@ int GetRegisterSourceLocation(char* pSource_location) {
         }
     }
     return 0;
-#else
-    strcpy(pSource_location, "DATA");
-    return 1;
-#endif
 }
 
 // FUNCTION: CARMA2_HW 0x0048e9e0

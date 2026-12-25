@@ -38,13 +38,11 @@
 #include "utility.h"
 #include "world.h"
 
-#ifdef CARPOCALYPSE2_MATCHING
-#include <windows.h>
+#include "c2_windows.h"
 
 /* Defined in drmem.c; also referenced from inline asm in MainGameLoop. */
 extern br_size_t gPage_size;
 extern SYSTEM_INFO gSystem_info;
-#endif
 
 #include "carpocalypse2_macros.h"
 #include "mainloop.h"
@@ -502,7 +500,6 @@ void C2_HOOK_FASTCALL CalculateFrameRate(void) {
 
 // FUNCTION: CARMA2_HW 0x00492840
 void C2_HOOK_FASTCALL FUN_00492840(void* pMemory, br_size_t pSize) {
-#ifdef CARPOCALYPSE2_MATCHING
     extern br_size_t gPage_size;
     extern SYSTEM_INFO gSystem_info;
     br_size_t offset;
@@ -515,10 +512,6 @@ void C2_HOOK_FASTCALL FUN_00492840(void* pMemory, br_size_t pSize) {
         *((volatile br_uint_8*)pMemory + (offset - 16 * gPage_size)) = *((volatile br_uint_8*)pMemory + (offset - 16 * gPage_size));
         *((volatile br_uint_8*)pMemory + offset) = *((volatile br_uint_8*)pMemory + offset);
     }
-#else
-    (void)pMemory;
-    (void)pSize;
-#endif
 }
 
 #ifdef C2_USE_ASM

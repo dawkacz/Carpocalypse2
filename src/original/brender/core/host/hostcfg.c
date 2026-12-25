@@ -2,9 +2,7 @@
 
 #include "core/fw/diag.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
+#include "c2_windows.h"
 
 // FUNCTION: CARMA2_HW 0x0053fba0
 const char* C2_HOOK_CDECL HostDefaultDevice(void) {
@@ -15,37 +13,28 @@ const char* C2_HOOK_CDECL HostDefaultDevice(void) {
 
 // FUNCTION: CARMA2_HW 0x0053fbb0
 br_boolean C2_HOOK_CDECL HostIniSectionExists(char* ini_file, char* section_name) {
-#ifdef _WIN32
 	DWORD Size;
     char buffer[5];
 
     Size = GetPrivateProfileSectionA(section_name, buffer, sizeof(buffer), ini_file);
 
     return Size != 0;
-#else
-    return 0;
-#endif
 }
 
 
 // FUNCTION: CARMA2_HW 0x0053fbe0
 br_error C2_HOOK_CDECL HostIniQuery(char* ini_file, char* section_name, char* entry, char* Buffer, int max, br_uint_16* size) {
 
-#ifdef _WIN32
     // GLOBAL: CARMA2_HW 0x006b0a58
     static char default_entry[] = "";
 
     *size = (br_uint_16)GetPrivateProfileStringA(section_name, entry, default_entry, Buffer, max, ini_file);
     return 0;
-#else
-    return 0x1002;
-#endif
 }
 
 
 // FUNCTION: CARMA2_HW 0x0053fc10
 br_error C2_HOOK_CDECL HostRegistryQuery(void* hKey, char* Path, char* entry, char* Buffer, br_uint_16 max, br_uint_16* size) {
-#ifdef _WIN32
     HKEY key, key2;
     DWORD cbData = 0;
     DWORD type;
@@ -69,7 +58,4 @@ br_error C2_HOOK_CDECL HostRegistryQuery(void* hKey, char* Path, char* entry, ch
     }
     *size = (br_uint_16)cbData;
     return 0;
-#else
-    return 0x1002;
-#endif
 }

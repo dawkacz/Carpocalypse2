@@ -51,6 +51,7 @@ Code of the port has its suites in `tests/port`, built with every build that can
 | `port/fonts` | the quads that the letters of the game's fonts are drawn on (`glyph_quads.c`), for a small font (`test_font.h`) that the game's own `CreatePolyFont` loads |
 | `port/movie` | Action Replay movie export: QuickTime Animation codec, `.MOV` container written through SDL3's `SDL_IOStream` (`sdlmovie.c`), the recorder (`recorder.c`), and the game's state machine and frame pacing around it (`video.c`, `movie.c`) |
 | `port/scene` | what BRender tells the hardware renderers about a scene: its start, its one flush at the end, the depth buffer, the material of each model (`scene.c`), and the numbers of our BRender tokens (`port_tokens.h`) |
+| `port/winapi` | what the original code asks Windows for (`c2_windows.h`): memory, BRender's settings in the registry and in ini files, DLLs. On Windows against Windows itself, elsewhere against our stand-ins (`winapi.c`), with the same results. Also giving back no memory (`memory.c`) and the folder of the game's data (`source_location.c`) |
 
 The Android app's code (`src/android`) has its suites in `tests/android`. They run on computers:
 

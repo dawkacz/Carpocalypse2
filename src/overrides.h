@@ -146,6 +146,14 @@ int C2_HOOK_FASTCALL C2_BY_PORT(GetLastModificationTime)(const char* path);
 #define C2_FN_PFfopen C2_BY_PORT(PFfopen)
 FILE* C2_HOOK_FASTCALL C2_BY_PORT(PFfopen)(const char* pPath, const char* mode);
 
+/* loading1.c, 0x004910d0: the folder with the game's data is not in the registry (port/files/source_location.c). */
+#define C2_FN_GetRegisterSourceLocation C2_BY_PORT(GetRegisterSourceLocation)
+int C2_BY_PORT(GetRegisterSourceLocation)(char* pSource_location);
+
+/* drmem.c, 0x0044c990: giving back no memory does not end the game (port/winapi/memory.c). */
+#define C2_FN_DRStdlibFree C2_BY_PORT(DRStdlibFree)
+void C2_HOOK_CDECL C2_BY_PORT(DRStdlibFree)(void* mem);
+
 /* BRender's v1dbfile.c, in FopRead_PIXELMAP_REF (0x005239f0): a material file that calls its picture ROAD1.PIX finds the one
  * that is loaded as ROAD1 (port/files/map_names.c). */
 #define C2_SEAM_MaterialMapName C2_IN_PORT(FindMapWithoutExtension(&pm, name))
