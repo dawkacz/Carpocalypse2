@@ -6,9 +6,7 @@
 #include "sample.h"
 #include "platform.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
+#include "c2_windows.h"
 #include <Movies.h>
 
 #include "carpocalypse2_macros.h"
@@ -2221,8 +2219,6 @@ int C2_HOOK_FASTCALL S3UpdateCDAVolume(tS3_channel* pChannel, int pVolume) {
     return 0;
 }
 
-#ifdef _WIN32
-
 /* The QuickTime trap globals are defined in external/dummyqt/src/dummy.c so the
  * STUB trap wrappers there share the loader state.  Keep the historic local
  * spellings as aliases. */
@@ -2662,126 +2658,6 @@ short C2_HOOK_CDECL FUN_0056b440(void* pMedia, void* pCompressed_frame, int pOff
 }
 #endif
 #pragma auto_inline(on)
-
-#else
-/* QuickTime.qts is a Windows DLL. Movie recording is unavailable on these
- * platforms (InitializeQTML already reports failure); fail safely if called.
- * Game cutscenes use the separate Smacker decoder. */
-void C2_HOOK_CDECL FUN_00575730(void) {
-}
-
-void* C2_HOOK_CDECL LoadQuickTimeModule(void) {
-    return NULL;
-}
-
-void* C2_HOOK_CDECL FUN_0056fde0(int pArg1, int pArg2) {
-    return NULL;
-}
-
-void C2_HOOK_CDECL FUN_0056fe00(void) {
-}
-
-Track C2_HOOK_CDECL FUN_0056c640(Movie pMovie, Fixed pWidth, Fixed pHeight, short pVolume) {
-    return NULL;
-}
-
-unsigned int C2_HOOK_CDECL FUN_0056c660(void) {
-    return 0;
-}
-
-unsigned int C2_HOOK_CDECL FUN_0056c700(void) {
-    return 0;
-}
-
-unsigned int C2_HOOK_CDECL FUN_0056c740(void) {
-    return 0;
-}
-
-unsigned int C2_HOOK_CDECL FUN_0056c820(void) {
-    return 0;
-}
-
-unsigned int C2_HOOK_CDECL FUN_0056a900(void) {
-    return 0;
-}
-
-unsigned int C2_HOOK_CDECL FUN_0056ac00(void) {
-    return 0;
-}
-
-int C2_HOOK_CDECL FUN_0056a920(void) {
-    return 1; /* QuickTime unavailable. */
-}
-
-Media C2_HOOK_CDECL FUN_0056c6e0(Track pTrack, int pMedia_type, int pTime_scale, int pArg4, int pArg5) {
-    return NULL;
-}
-
-int C2_HOOK_CDECL FUN_0056b340(Media pMedia) {
-    return 1; /* QuickTime unavailable. */
-}
-
-Handle C2_HOOK_CDECL FUN_00570600(int pSize) {
-    return NULL;
-}
-
-int C2_HOOK_CDECL FUN_005705c0(void) {
-    return 1; /* QuickTime unavailable. */
-}
-
-void C2_HOOK_CDECL FUN_005705e0(void) {
-}
-
-void C2_HOOK_CDECL FUN_00570620(void) {
-}
-
-int C2_HOOK_CDECL FUN_0056d7e0(Handle pPixmap, struct Rect* pRect, int pArg3, int pQuality, int pCodec_type, int pArg6, int* pMax_size) {
-    return 1; /* QuickTime unavailable. */
-}
-
-void C2_HOOK_CDECL FUN_00570a40(Handle pHandle) {
-}
-
-void C2_HOOK_CDECL FUN_00570a60(void) {
-}
-
-void C2_HOOK_CDECL FUN_00570ae0(void) {
-}
-
-void C2_HOOK_CDECL FUN_005707e0(Handle pHandle) {
-}
-
-void C2_HOOK_CDECL FUN_00570800(void) {
-}
-
-int C2_HOOK_CDECL FUN_0056d8a0(int* pImage_sequence, Handle pPixmap, int pArg3, struct Rect* pSource_rect, struct Rect* pDest_rect, int pArg6, int pCodec_type, int pArg8, int pSpatial_quality, int pTemporal_quality, int pArg11, int pArg12, int pArg13, Handle pImage_description) {
-    return 1; /* QuickTime unavailable. */
-}
-
-short C2_HOOK_CDECL FUN_0056d8c0(int pSequence, void* pFrame_pixmap, void* pFrame_rect, int pFlags, void* pCompressed_frame, int* pFrame_size, void* pCodec_info, void* pUnused8) {
-    return 1; /* QuickTime unavailable. */
-}
-
-unsigned int C2_HOOK_CDECL FUN_0056d8e0(void) {
-    return 0;
-}
-
-unsigned int C2_HOOK_CDECL FUN_0056dae0(void) {
-    return 0;
-}
-
-unsigned int C2_HOOK_CDECL FUN_0056e760(void) {
-    return 0;
-}
-
-unsigned int C2_HOOK_CDECL FUN_0056e780(void) {
-    return 0;
-}
-
-short C2_HOOK_CDECL FUN_0056b440(void* pMedia, void* pCompressed_frame, int pOffset, int pSize, int pDuration, void* pImage_description, int pSample_count, int pSample_flags, int pSample_time) {
-    return 1; /* QuickTime unavailable. */
-}
-#endif
 
 // FUNCTION: CARMA2_HW 0x0056432c
 double C2_HOOK_STDCALL S3FRandomBetween2(double pMin, double pMax) {

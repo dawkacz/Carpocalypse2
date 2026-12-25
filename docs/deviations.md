@@ -58,6 +58,27 @@ fields:
 - **Why:** the note that came with the change says that data packs name pictures that way. No file of the synthesised test data does, and it has not been checked with the retail game's.
 - **Pinned by:** `map_names_with_an_extension` in `tests/port/files_tests.c`.
 
+### Where the game's data is
+
+- **Where:** `GetRegisterSourceLocation` (0x004910d0, `src/original/game/loading1.c`), in `src/port/files/source_location.c`.
+- **What differs:** the data is always in the folder `DATA`. The original reads the drive and folder of the CD from the registry, where its installer put them.
+- **Why:** the port has no installer and needs no CD. It also leaves the registry alone on Windows, where the original game can be installed on the same computer.
+- **Pinned by:** `source_location` in `tests/port/winapi_tests.c`.
+
+### Giving back memory that is not there
+
+- **Where:** around `DRStdlibFree` (0x0044c990, `src/original/game/drmem.c`), in `src/port/winapi/memory.c`.
+- **What differs:** nothing happens. The original ends the game with "NULL POINTER BEING FREED".
+- **Why:** it was a help for the original's programmers. The original game does not get there, and neither does ours in a race with the synthesised test data. Where our C is not exact yet it could, and then a player should not lose the race over it.
+- **Pinned by:** `free_of_nothing` in `tests/port/winapi_tests.c`.
+
+### Windows calls on other systems
+
+- **Where:** what the original code calls of Windows itself, outside of `win32/`: memory in `drmem.c`, the registry and ini files in `loading1.c` and BRender's `hostcfg.c`, DLLs in BRender's `himage.c` and in `audio.c`. `src/original/include/c2_windows.h` declares it, and `src/port/winapi/winapi.c` has it for systems that are not Windows.
+- **What differs:** memory comes from the C library. There is no registry, no ini file and no DLL, so BRender uses its built-in settings and drivers, and QuickTime is not found.
+- **Why:** those systems have none of it. The original code stays as it is and goes on as it does on a Windows computer without these things.
+- **Pinned by:** the other tests in `tests/port/winapi_tests.c`. On Windows they run against Windows itself.
+
 ### What BRender tells the hardware renderers
 
 - **Where:** around `BrDbSceneRenderBegin` (0x00521c10, `src/original/brender/core/v1db/render.c`) and `renderFaces` (0x00525fc0, `modrend.c` there), in `src/port/render/scene/scene.c`.

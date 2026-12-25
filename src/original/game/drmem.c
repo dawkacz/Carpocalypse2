@@ -18,9 +18,8 @@
 #include "carpocalypse2_macros.h"
 #include "carpocalypse2_types.h"
 
-#ifdef CARPOCALYPSE2_MATCHING
-#include <windows.h>
-#endif
+#include "c2_fn.h"
+#include "c2_windows.h"
 // GLOBAL: CARMA2_HW 0x005933e8
 extern const char* gMem_names[256];
 // GLOBAL: CARMA2_HW 0x00681fa0
@@ -301,13 +300,11 @@ const char* gMem_names[256] = {
     NULL,
 };
 
-#ifdef CARPOCALYPSE2_MATCHING
 // GLOBAL: CARMA2_HW 0x00681fa8
 br_size_t gPage_size;
 
 // GLOBAL: CARMA2_HW 0x0079ea80
 SYSTEM_INFO gSystem_info;
-#endif
 #ifdef CARPOCALYPSE2_MATCHING
 #endif
 #ifdef CARPOCALYPSE2_MATCHING
@@ -359,7 +356,6 @@ void C2_HOOK_FASTCALL PrintMemoryDump(int pFlags, char* pTitle) {
 
 // FUNCTION: CARMA2_HW 0x0044c860
 void C2_HOOK_FASTCALL TouchMemoryPages(void* pMemory, br_size_t pSize) {
-#ifdef CARPOCALYPSE2_MATCHING
     br_size_t offset;
 
     if (gPage_size == 0) {
@@ -370,10 +366,6 @@ void C2_HOOK_FASTCALL TouchMemoryPages(void* pMemory, br_size_t pSize) {
         *((volatile br_uint_8*)pMemory + (offset - 16 * gPage_size)) = *((volatile br_uint_8*)pMemory + (offset - 16 * gPage_size));
         *((volatile br_uint_8*)pMemory + offset) = *((volatile br_uint_8*)pMemory + offset);
     }
-#else
-    (void)pMemory;
-    (void)pSize;
-#endif
 }
 
 #ifdef C2_USE_ASM
@@ -384,7 +376,6 @@ void* C2_HOOK_CDECL DRStdlibAllocate(br_size_t size, br_uint_8 type) {
     void* p;
     char s[256];
 
-#ifdef CARPOCALYPSE2_MATCHING
     if (size != 0) {
         p = HeapAlloc(GetProcessHeap(), 0, size);
         if (p != NULL) {
@@ -407,31 +398,16 @@ void* C2_HOOK_CDECL DRStdlibAllocate(br_size_t size, br_uint_8 type) {
         }
     }
     return NULL;
-#else
-    if (size != 0) {
-        p = malloc(size);
-        if (p == NULL && !gNon_fatal_allocation_errors) {
-            sprintf(s, "%s/%lu", gMem_names[type], (unsigned long)size);
-            FatalError(kFatalError_OOM_S, s);
-        }
-        return p;
-    }
-    return NULL;
-#endif
 }
 #endif
 
 // FUNCTION: CARMA2_HW 0x0044c990
-void C2_HOOK_CDECL DRStdlibFree(void* mem) {
+void C2_HOOK_CDECL C2_FN(DRStdlibFree)(void* mem) {
 
-    #ifdef CARPOCALYPSE2_MATCHING
     if (mem == NULL) {
         FatalError(kFatalError_OOM_S, "NULL POINTER BEING FREED");
     }
     HeapFree(GetProcessHeap(), 0, mem);
-#else
-    free(mem);
-#endif
 }
 
 // FUNCTION: CARMA2_HW 0x0044c9c0
