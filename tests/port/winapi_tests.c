@@ -62,6 +62,13 @@ static void test_page_size(void) {
 }
 #endif
 
+/* AddressSanitizer asks for its options here, when the suite is built with it: malloc() returns NULL for more memory than
+ * there is, as it does without it. By itself it ends the program. ASAN_OPTIONS adds to this. */
+const char* __asan_default_options(void);
+const char* __asan_default_options(void) {
+    return "allocator_may_return_null=1";
+}
+
 /* More memory than there is: the game can ask not to end over it, and gets NULL. */
 static void test_out_of_memory(void) {
     SetNonFatalAllocationErrors();
