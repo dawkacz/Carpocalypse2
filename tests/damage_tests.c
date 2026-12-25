@@ -1170,6 +1170,55 @@ static void test_portable_test_data_flaps_open_before_detach_and_split(void) {
     P_RestoreCrushGlobals(&saved);
 }
 
+/* Invariant: a crash loosens a panel by its force, times how much the panel bends, and by nothing else. The C read the force
+ * at the place it has with pointers of 32 bits, which on today's machines is half of a pointer: a door fell off at the
+ * first touch, or never. */
+static void test_crash_loosens_a_panel_by_its_force(void) {
+    extern intptr_t C2_HOOK_FASTCALL CrushCarActorCbfn(br_actor* pActor, br_matrix34* pMat, void* pContext);
+    static tCar_spec car;
+    static tCar_crush_spec crush_spec;
+    static tCar_crush_buffer_entry entry;
+    static tCar_crush_detach_data detach;
+    static tCar_crush crush;
+    static tModel_detail_vertex_data vertex_data[3];
+    static tUser_detail_level_model detail;
+    static tUser_crush_data user;
+    struct {
+        tCar_spec* car;
+        tCar_crush* crush;
+        float force;
+    } context;
+    br_scalar kept_distance = gMax_crush_dist_sq;
+    br_actor* actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+    br_matrix34 identity;
+
+    BrMatrix34Identity(&identity);
+    gMax_crush_dist_sq = 1.f;
+    user.models[0] = BrModelAllocate("panel", 3, 1);
+    user.models[0]->user = &detail;
+    detail.field_0x4 = vertex_data;
+    user.crush_data = &entry;
+    actor->user = &user;
+    entry.detach_data = &detach; /* softness_factor 0: the panel gets no dent, it only gets loose */
+    detach.force = 10.f;
+    car.car_crush_spec = &crush_spec;
+    crush.count = 1; /* right on a corner of the panel, which counts in full */
+    crush.field_0x44.v[2] = 1.f;
+    context.car = &car;
+    context.crush = &crush;
+    context.force = .25f;
+    CrushCarActorCbfn(actor, &identity, &context);
+    ExpectNear("one crash", detach.field_0x0, .25, 1e-6);
+    context.force = .5f;
+    CrushCarActorCbfn(actor, &identity, &context);
+    ExpectNear("and another", detach.field_0x0, .75, 1e-6);
+    gMax_crush_dist_sq = kept_distance;
+    user.models[0]->user = NULL;
+    BrModelFree(user.models[0]);
+    actor->user = NULL;
+    BrActorFree(actor);
+}
+
 static const tC2_test gPortable_tests[] = {
     C2_TEST(portable_net_bit_list_layouts),
     C2_TEST(portable_enum_callbacks_return_intptr),
@@ -1192,6 +1241,7 @@ static const tC2_test gPortable_tests[] = {
     C2_TEST(portable_test_data_crush_settings_are_sane),
     C2_TEST(portable_test_data_dent_is_realistic),
     C2_TEST(portable_test_data_flaps_open_before_detach_and_split),
+    C2_TEST(crash_loosens_a_panel_by_its_force),
 };
 
 #if defined(_M_IX86)

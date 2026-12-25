@@ -7969,7 +7969,7 @@ intptr_t C2_HOOK_FASTCALL CrushCarActorCbfn(br_actor* pActor, br_matrix34* pMat,
     }
 
     if (entry->detach_data != NULL) {
-        entry->detach_data->field_0x0 += ((float*)context)[2] * max_bend;
+        entry->detach_data->field_0x0 += context->force * max_bend;
         if (entry->detach_data->field_0x0 > entry->detach_data->force) {
             SetBitForDetachment(pActor, car, 0.f, 0);
         }
