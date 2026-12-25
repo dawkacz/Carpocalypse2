@@ -152,24 +152,9 @@ void SDL3ServiceMessages(void) {
         } else if (event.type == SDL_EVENT_WINDOW_HIDDEN || event.type == SDL_EVENT_WINDOW_SHOWN) {
             gWindowShown = event.type == SDL_EVENT_WINDOW_SHOWN;
         } else if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
-            Joysticks_Add(event.gdevice.which, SDL_GetGamepadNameForID(event.gdevice.which));
+            Joysticks_Add(event.gdevice.which);
         } else if (event.type == SDL_EVENT_GAMEPAD_REMOVED) {
             Joysticks_Remove(event.gdevice.which);
-        } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
-            int index = Joysticks_Find(event.gdevice.which);
-            if (index >= 0 && event.gbutton.button < 4 * sizeof(g_Joystick_infos[index].buttons)) {
-                g_Joystick_infos[index].buttons |= 0x1 << event.gbutton.button;
-            }
-        } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
-            int index = Joysticks_Find(event.gbutton.which);
-            if (index >= 0 && event.gbutton.button < 4 * sizeof(g_Joystick_infos[index].buttons)) {
-                g_Joystick_infos[index].buttons &= ~(0x1 << event.gbutton.button);
-            }
-        } else if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
-            int index = Joysticks_Find(event.gaxis.which);
-            if (index >= 0) {
-                g_Joystick_infos[index].axis_motions[event.gaxis.axis] = event.gaxis.value;
-            }
         } else if (event.type == SDL_EVENT_FINGER_DOWN
                 || event.type == SDL_EVENT_FINGER_UP
                 || event.type == SDL_EVENT_FINGER_MOTION

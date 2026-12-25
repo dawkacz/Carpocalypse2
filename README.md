@@ -100,6 +100,15 @@ Gameplay-oriented Android checks (no retail data): `c2_controls_tests` and
 confirmation stays manual — see the automated table in
 [`packaging/android/README.md`](packaging/android/README.md).
 
+### Gamepads
+
+A gamepad can be plugged in before or while the game runs. The left stick
+steers, up is gas and down is brake. As in 1998, the buttons do nothing until
+you assign them: in **Options > Controls**, click an action and press the
+button. The game remembers the assignments, and the settings of each gamepad
+by its name in `JOYSTICK.TXT`. Steering wheels and other joysticks that SDL
+does not list as gamepads are not read, and there is no force feedback.
+
 ### Action Replay movies
 
 The record button in Action Replay saves the replay as a QuickTime movie,

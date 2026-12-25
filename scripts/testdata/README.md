@@ -191,7 +191,8 @@ strings, tables or images are copied from, converted from or derived from the or
 | Lakeside village (`assets/tracks/lakeside/`) | Own design, modelled and rendered in Blender by `blender/lakeside/` |
 | Names | Made up for the village and its vehicles, else generic (`Test Race One`, `Test Driver One`, `TESTCAR.TXT`, `COUPE.TXT`, `FLATBED.TXT`…) |
 | Menu text and layouts (`menus.py`) | Labels named after what each item does; positions chosen for this data |
-| Key names (`KEYNAMES.TXT`) | The SDL3 port's own key-code table (`sdl3_input.c`) |
+| Key names (`KEYNAMES.TXT`) | The SDL3 port's own tables of keys (`sdl3_input.c`) and gamepad buttons (`joysticks.c`) |
+| Names in the Controls menu (`menus.py`) | Named after what each action does in `controls.c` |
 
 Keep it that way. Don't paste values or names from retail files into a generator, even if the engine
 would accept them. No legal review has been done on any of this.

@@ -388,40 +388,58 @@ def gen_frontend(t):
 
 
 def gen_key_names(t):
-    """DATA/KEYNAMES.TXT: LoadKeyNames (options.c) reads 153 lines; the
-    Controls menu shows line ``code + 2`` as the name of engine key code
-    ``code``. Names follow the platform's gScan_code table (sdl3_input.c);
-    codes it leaves unmapped read "NONE"."""
-    named = dict(KEY_CODE_NAMES)
-    for n in range(10):
-        named[23 + n] = str(n)
-        named[93 + n] = "KP %d" % n
-    for n in range(26):
-        named[33 + n] = chr(ord("A") + n)
-    for n in range(12):
-        named[103 + n] = "F%d" % (n + 1)
+    """DATA/KEYNAMES.TXT: LoadKeyNames (options.c) reads 153 lines. The
+    Controls menu shows line ``key + 2`` as the name of a key of the KEYMAP
+    files, which starts at -2 for an action without one. A key is a place in
+    the game's gKey_array: gScan_code[key + 12] on the keyboard
+    (sdl3_input.c), and 107 and up on a gamepad (joysticks.c). Keys that
+    neither has read "NONE"."""
     lines = ["NONE"] * 153
-    for code, name in named.items():
-        lines[code + 2] = name
+    for key, name in key_names().items():
+        lines[key + 2] = name
     t.text("KEYNAMES.TXT", lines)
 
 
-# Engine key codes (gScan_code indices in sdl3_input.c) that are not digits,
-# letters, keypad digits or function keys, with the name the menus show.
-# At most 9 characters, so a name fits the Controls menu's key column in the
-# 14-px menu font.
-KEY_CODE_NAMES = {
-    16: "CAPS LOCK", 17: "R SHIFT", 18: "R ALT", 19: "R CTRL",
-    20: "L SHIFT", 21: "L ALT", 22: "L CTRL",
-    59: "GRAVE", 60: "MINUS", 61: "EQUALS", 62: "BACKSPACE", 63: "RETURN",
-    64: "KP ENTER", 65: "TAB", 66: "SLASH", 67: "BACKSLASH", 68: "SEMICOLON",
-    69: "QUOTE", 70: "PERIOD", 71: "COMMA", 72: "L BRACKET",
-    73: "R BRACKET", 75: "ESCAPE", 76: "INSERT", 77: "DELETE", 78: "HOME",
-    79: "END", 80: "PAGE UP", 81: "PAGE DOWN", 82: "LEFT", 83: "RIGHT",
-    84: "UP", 85: "DOWN", 86: "NUM LOCK", 87: "KP DIVIDE", 88: "KP TIMES",
-    89: "KP MINUS", 90: "KP PLUS", 91: "KP PERIOD", 115: "SYSREQ",
-    116: "SCRL LOCK", 118: "SPACE",
+def key_names():
+    """The name of every key that the game reads, by its number."""
+    named = dict(KEY_NAMES)
+    for n in range(10):
+        named[11 + n] = str(n)
+        named[81 + n] = "KP %d" % n
+    for n in range(26):
+        named[21 + n] = chr(ord("A") + n)
+    for n in range(12):
+        named[91 + n] = "F%d" % (n + 1)
+    for n, name in enumerate(PAD_BUTTON_NAMES):
+        named[107 + n] = "PAD " + name
+    return named
+
+
+# Keys that are not digits, letters, keypad digits or function keys, with the
+# name the menus show. The game takes 0 to 3 for either of the two Shift, Alt
+# and Ctrl keys. At most 9 characters, so a name fits the Controls menu's key
+# column in the 14-px menu font.
+KEY_NAMES = {
+    0: "SHIFT", 1: "ALT", 2: "CTRL", 3: "CTRL",
+    4: "CAPS LOCK", 5: "R SHIFT", 6: "R ALT", 7: "R CTRL", 8: "L SHIFT",
+    9: "L ALT", 10: "L CTRL", 47: "GRAVE", 48: "MINUS", 49: "EQUALS",
+    50: "BACKSPACE", 51: "RETURN", 52: "KP ENTER", 53: "TAB", 54: "SLASH",
+    55: "BACKSLASH", 56: "SEMICOLON", 57: "QUOTE", 58: "PERIOD", 59: "COMMA",
+    60: "L BRACKET", 61: "R BRACKET", 63: "ESCAPE", 64: "INSERT", 65: "DELETE",
+    66: "HOME", 67: "END", 68: "PAGE UP", 69: "PAGE DOWN", 70: "LEFT",
+    71: "RIGHT", 72: "UP", 73: "DOWN", 74: "NUM LOCK", 75: "KP DIVIDE",
+    76: "KP TIMES", 77: "KP MINUS", 78: "KP PLUS", 79: "KP PERIOD",
+    103: "SYSREQ", 104: "SCRL LOCK", 106: "SPACE",
 }
+
+# The buttons of a gamepad, in the order of kButtons in
+# src/port/sdl3/joysticks.c. The letters are those of an Xbox gamepad. At most
+# 5 characters after "PAD ".
+PAD_BUTTON_NAMES = [
+    "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "BACK", "START", "LS", "RS",
+    "UP", "DOWN", "LEFT", "RIGHT", "GUIDE", "MISC", "P1", "P2", "P3", "P4",
+    "TOUCH",
+]
 
 
 def gen_credits(t):

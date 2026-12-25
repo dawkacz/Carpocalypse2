@@ -81,10 +81,17 @@ fields:
 
 ### Joysticks without DirectInput
 
-- **Where:** the table of joysticks (`gDirectInputJoystickDevices`, `gDirectInputJoystickInfos`), `GetCurrentJoystickName` (0x004599d0) and the rule of `SelectNextDInputJoystick` (0x00459a70), all of `src/original/win32/win32_dinput.c`, in `src/port/sdl3/joysticks.c`.
-- **What differs:** SDL3's gamepads fill the table. It changes while the game runs: those after an unplugged gamepad move up. When the current one is gone, the key for the next joystick starts again at the first, and its name is empty; the original does nothing, and reads a name that is no longer valid.
-- **Why:** SDL3 reads gamepads on every system, and they come and go. The original lists the joysticks once.
-- **Pinned by:** `table`, `table_limits`, `next` and `name_on_screen` in `tests/port/directx_tests.c`.
+- **Where:** the table of joysticks (`gDirectInputJoystickDevices`, `gDirectInputJoystickInfos`), `GetCurrentJoystickName` (0x004599d0) and the rule of `SelectNextDInputJoystick` (0x00459a70), and what reads the current joystick (`PDReadJoysticks`, `PDGetJoy1X`, `PDGetJoy1Y`, `PDSetKeysFromJoystick`, `PDEnableJoysticks`), all of `src/original/win32/win32_dinput.c`, in `src/port/sdl3/joysticks.c`.
+- **What differs:**
+  - SDL3's gamepads fill the table; other joysticks and wheels are left out. It changes while the game runs: those after an unplugged gamepad move up. When the current one goes, the next one takes over. The original lists the joysticks once.
+  - Joysticks are on when `JOYSTICK.TXT` says nothing about the gamepad.
+  - The stick steers only once the player has moved it or pressed a button. Until then the keyboard steers as it does without a joystick.
+  - A stick at rest is at 0x8000 of 0 to 0xffff, exactly the middle for the game.
+  - Turning joysticks on keeps the current one. The original goes back to the first, so its key for the next joystick would never get past the second.
+  - Both triggers count as buttons, down from half way.
+  - In names, a comma, a slash, an underscore and what is not ASCII become spaces: `JOYSTICK.TXT` could not be read back with them.
+- **Why:** SDL3 reads gamepads on every system, and they come and go. A gamepad that is only plugged in should not change how the keyboard feels.
+- **Pinned by:** all of `tests/port/joysticks_tests.c`.
 
 ### No force feedback
 
