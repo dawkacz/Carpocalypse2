@@ -468,6 +468,17 @@ exercised without opening a replay:
 python3 scripts/testdata/tools/playtest_damage.py --game build/carpocalypse2
 ```
 
+`tools/compare_runs.py` drives all five manoeuvres in two builds of the game and compares the telemetry frame by frame.
+It is for changes that must not change how the game plays, such as the mods: the classic and the enhanced build have to
+be the same to the last digit, and CI checks that. The game runs with a fixed clock and fixed random numbers for this
+(`C2_FRAME_TIME`, `src/mods/devtools/MOD.md`), without sound and without a display. With one build it compares all mods
+off (`C2_CLASSIC=1`) with all mods on. It takes about a minute:
+
+```sh
+cmake --preset classic -DCARPOCALYPSE2_DEVTOOLS=ON && cmake --build build-classic --target carpocalypse2
+python3 scripts/testdata/tools/compare_runs.py build-classic/carpocalypse2 build-enhanced/carpocalypse2
+```
+
 Player wall/car hits are `PercentageChance`-gated in `DamageCarInDirection`, so the tool repeats
 `crash`/`ram` several times and keeps the run with the most damage. Wall hits never latch
 `last_impact_location` (original behaviour: only car-car does); the report infers the side from which

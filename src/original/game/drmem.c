@@ -433,7 +433,7 @@ void C2_HOOK_FASTCALL InstallDRMemCalls(void) {
 #include "asm/game/drmem/0044ca40_CreateStainlessClasses.c"
 #else
 // FUNCTION: CARMA2_C 0x0044ca40
-void C2_HOOK_FASTCALL CreateStainlessClasses(void) {
+void C2_HOOK_FASTCALL C2_FN(CreateStainlessClasses)(void) {
     int i;
 
     for (i = 129; i < 129 + (int)CARPOCALYPSE2_ASIZE(gStainless_classes); i++) {

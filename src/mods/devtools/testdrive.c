@@ -9,6 +9,7 @@
 #include "controls.h"
 #include "globvars.h"
 #include "graphics.h"
+#include "physics.h"
 #include "utility.h"
 
 #include <math.h>
@@ -193,6 +194,37 @@ static int TD_DamageRose(const tCar_spec* pCar) {
     return 0;
 }
 
+/* FNV-1a over pSize bytes, going on from pHash. */
+static tU32 TD_Hash(tU32 pHash, const void* pData, size_t pSize) {
+    const tU8* byte = pData;
+
+    while (pSize-- > 0) {
+        pHash = (pHash ^ *byte++) * 16777619u;
+    }
+    return pHash;
+}
+
+tU32 C2_HOOK_FASTCALL TestDrive_WorldChecksum(void) {
+    extern int gPed_count;
+    extern tPedestrian* gPedestrian_array;
+    tPhysics_object* object;
+    tU32 hash = 2166136261u;
+    int i;
+
+    for (object = PHILGetFirstObject(); object != NULL; object = PHILGetNextObject(object)) {
+        if (object->actor != NULL) {
+            hash = TD_Hash(hash, &object->actor->t.t.mat, sizeof(object->actor->t.t.mat));
+        }
+        hash = TD_Hash(hash, &object->v, sizeof(object->v));
+        hash = TD_Hash(hash, &object->omega, sizeof(object->omega));
+    }
+    for (i = 0; i < gPed_count; i++) {
+        hash = TD_Hash(hash, &gPedestrian_array[i].pos, sizeof(gPedestrian_array[i].pos));
+        hash = TD_Hash(hash, &gPedestrian_array[i].hit_points, sizeof(gPedestrian_array[i].hit_points));
+    }
+    return hash;
+}
+
 static void TD_ForceInternalCamera(void) {
     const char* s;
 
@@ -243,7 +275,7 @@ static void TD_Init(void) {
                              "dmg_sum,last_impact,oldd0,oldd1,oldd2,oldd3,"
                              "susp_h_f,susp_h_r,ride_height,"
                              "cam_bump_x,cam_bump_y,cam_bump_z,cam_cock_x,cam_cock_y,cam_cock_z,"
-                             "cam_world_x,cam_world_y,cam_world_z,camera_mode\n");
+                             "cam_world_x,cam_world_y,cam_world_z,camera_mode,world\n");
         }
     }
     gTD.phase = kTD_phase_waiting;
@@ -444,7 +476,7 @@ void C2_HOOK_FASTCALL TestDrive_Poll(tCar_spec* pCar, tCar_controls* pKeys, tJoy
         for (i = 0; i < 12; i++) {
             fprintf(gTD.log, ",%d", pCar->damage_units[i].damage_level);
         }
-        fprintf(gTD.log, ",%d,%d,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%d\n",
+        fprintf(gTD.log, ",%d,%d,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%d,%u\n",
             TD_DamageSum(pCar),
             (int)pCar->last_impact_location,
             pCar->oldd[0], pCar->oldd[1], pCar->oldd[2], pCar->oldd[3],
@@ -452,7 +484,8 @@ void C2_HOOK_FASTCALL TestDrive_Poll(tCar_spec* pCar, tCar_controls* pKeys, tJoy
             pCar->camera_bumper_position.v[0], pCar->camera_bumper_position.v[1], pCar->camera_bumper_position.v[2],
             pCar->camera_cockpit_position.v[0], pCar->camera_cockpit_position.v[1], pCar->camera_cockpit_position.v[2],
             cam_x, cam_y, cam_z,
-            (int)gAction_replay_camera_mode);
+            (int)gAction_replay_camera_mode,
+            TestDrive_WorldChecksum());
         if (gTD.phase == kTD_phase_done) {
             fprintf(gTD.log, "# done\n");
             fclose(gTD.log);

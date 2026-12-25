@@ -38,6 +38,7 @@ fix brender/core/v1db/otable.c BrZsPrimitiveBucketSelect 1
 fix brender/core/v1db/render.c actorRender 1
 fix brender/core/v1db/v1dbfile.c BrMaterialSaveMany 1
 fix brender/include/brender/br_types.h - 1
+fix game/car.c CalcForce 1
 fix game/drone.c InitDroneCollisionObject 1
 fix game/errors.c FatalError 2
 fix game/finteray.c - 1
@@ -47,7 +48,7 @@ fix game/finteray.c ModelPickBox 1
 fix game/font.c InitPolyFonts 2
 fix game/font.c PolyFontText 1
 fix game/font.c TransparentPolyFontText 1
-fix game/graphics.c ProcessShadow 1
+fix game/graphics.c ProcessShadow 2
 fix game/interface.c CreditsScreenInfunc 4
 fix game/interface.c FRONTEND_CreateMenuButton 1
 fix game/interface.c FuckWithWidths 1

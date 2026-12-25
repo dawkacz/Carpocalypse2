@@ -7228,6 +7228,10 @@ void C2_HOOK_FASTCALL CalcForce(tCar_spec* pCar, br_scalar pDt) {
     static br_scalar stop_timer;
     static br_scalar slide_dist;
 
+#ifdef CARPOCALYPSE2_FIX_BUGS
+    /* Only a car with a wheel on the ground sets this below, but acc_force is made from it for every car. */
+    BrVector3SetFloat(&v136, 0.f, 0.f, 0.f);
+#endif
     B.v[0] = 0.f;
     B.v[1] = 0.f;
     B.v[2] = 0.f;

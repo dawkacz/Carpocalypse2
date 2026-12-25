@@ -1,6 +1,7 @@
 /* Tests of the software renderer: BRender's own (softrend) with the triangles of src/port/sdl3/sdl3_plib.c. It draws into
  * a screen in memory (sdl3_rend.c), so these run without a window, and look at the pixels. */
 #include "c2_hooks.h"
+#include "carpocalypse2_macros.h"
 #include "carpocalypse2_types.h"
 #include "cutscene.h"
 #include "globvars.h"
@@ -256,6 +257,121 @@ static void test_film_on_the_screen(void) {
     SDL_RemovePath(folder);
 }
 
+/* What was in the first two faces of the shadow when it was drawn. */
+static struct {
+    int nfaces;
+    int smoothing[2];
+    int flags[2];
+} gShadow_seen;
+
+static void C2_HOOK_CDECL LookAtTheShadow(br_actor* pActor, br_model* pModel, br_material* pMaterial, void* pRender_data, br_uint_8 pStyle, int pOn_screen) {
+    int i;
+
+    (void)pActor;
+    (void)pMaterial;
+    (void)pRender_data;
+    (void)pStyle;
+    (void)pOn_screen;
+    gShadow_seen.nfaces = pModel->nfaces;
+    for (i = 0; i < 2 && i < pModel->nfaces; i++) {
+        gShadow_seen.smoothing[i] = pModel->faces[i].smoothing;
+        gShadow_seen.flags[i] = pModel->faces[i].flags;
+    }
+}
+
+/* Leaves the stack full of something that is not zero, for the next function to find. */
+static int DirtyStack(void) {
+    volatile unsigned char stack[32768];
+    size_t i;
+
+    for (i = 0; i < sizeof(stack); i++) {
+        stack[i] = 0xa5;
+    }
+    return stack[sizeof(stack) / 2];
+}
+
+/* Invariant: the faces of the shadow under a car say what BRender has to know. The original leaves their smoothing groups
+ * and flags as the stack has them, so their light depended on what the game did before. */
+static void test_faces_of_a_shadow(void) {
+    extern void C2_HOOK_FASTCALL ProcessShadow(tCar_spec * pCar, br_actor * pWorld, tTrack_spec * pTrack_spec, br_actor * pCamera, br_matrix34 * pCamera_to_world_transform, br_scalar pDistance_factor);
+    extern br_actor* gShadow_actor;
+    extern br_model* gShadow_model;
+    extern br_material* gShadow_material;
+    extern tClip_details gShadow_clip_planes[8];
+    extern br_vector3 gShadow_light_ray;
+    extern tFace_ref gFace_list__car[300];
+    extern int gFace_num__car;
+    extern int gFancy_shadow;
+    static tCar_spec car;
+    static tPhysics_object physics;
+    static tUser_crush_data crush;
+    static br_vector2 texture_place;
+    br_actor* old_universe = gUniverse_actor;
+    br_actor* old_camera = gCamera;
+    br_model* body = BrModelAllocate("body", 3, 1);
+    size_t i;
+    int kept_fancy = gFancy_shadow;
+    int f;
+
+    gFancy_shadow = 0; /* all faces have gShadow_material */
+    gUniverse_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    gCamera = BrActorAdd(gUniverse_actor, BrActorAllocate(BR_ACTOR_CAMERA, NULL));
+    gRender_screen = gScreen_in_memory;
+    gDepth_buffer = gDepth;
+    for (i = 0; i < CARPOCALYPSE2_ASIZE(gShadow_clip_planes); i++) {
+        gShadow_clip_planes[i].clip = BrActorAdd(gUniverse_actor, BrActorAllocate(BR_ACTOR_CLIP_PLANE, NULL));
+    }
+    BrVector3Set(&gShadow_light_ray, 0.f, -1.f, 0.f);
+    gShadow_material = gPaint;
+    gShadow_model = BrModelAllocate("", 0, 0);
+    gShadow_model->flags = BR_MODF_KEEP_ORIGINAL | BR_MODF_UPDATEABLE | BR_MODF_CUSTOM;
+    gShadow_model->custom = LookAtTheShadow;
+    gShadow_actor = BrActorAdd(gUniverse_actor, BrActorAllocate(BR_ACTOR_MODEL, NULL));
+    gShadow_actor->model = gShadow_model;
+
+    /* a car over two faces of the road */
+    BrVector3Set(&body->bounds.min, -.2f, 0.f, -.4f);
+    BrVector3Set(&body->bounds.max, .2f, .2f, .4f);
+    crush.models[0] = body;
+    car.car_model_actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+    car.car_model_actor->user = &crush;
+    car.car_master_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    BrMatrix34Identity(&car.car_master_actor->t.t.mat);
+    car.collision_info = &physics;
+    car.number_of_wheels_on_ground = 4;
+    physics.box_face_ref = gFace_num__car;
+    physics.box_face_start = 0;
+    physics.box_face_end = 2;
+    for (f = 0; f < 2; f++) {
+        memset(&gFace_list__car[f], 0, sizeof(gFace_list__car[f]));
+        BrVector3Set(&gFace_list__car[f].v[0], -1.f, -.1f, -1.f);
+        BrVector3Set(&gFace_list__car[f].v[1], f != 0 ? 1.f : -1.f, -.1f, 1.f);
+        BrVector3Set(&gFace_list__car[f].v[2], 1.f, -.1f, f != 0 ? -1.f : 1.f);
+        BrVector3Set(&gFace_list__car[f].normal, 0.f, 1.f, 0.f);
+        gFace_list__car[f].map[0] = gFace_list__car[f].map[1] = gFace_list__car[f].map[2] = &texture_place;
+    }
+
+    ExpectInt("dirty", DirtyStack(), 0xa5);
+    ProcessShadow(&car, gUniverse_actor, NULL, gCamera, &gCamera->t.t.mat, 0.f);
+    if (ExpectInt("faces", gShadow_seen.nfaces, 2)) {
+        for (f = 0; f < 2; f++) {
+            ExpectInt("smoothing", gShadow_seen.smoothing[f], 0);
+            ExpectInt("flags", gShadow_seen.flags[f], 0);
+        }
+    }
+
+    BrActorFree(gUniverse_actor);
+    BrActorFree(car.car_model_actor);
+    BrActorFree(car.car_master_actor);
+    BrModelFree(body);
+    gUniverse_actor = old_universe;
+    gCamera = old_camera;
+    gFancy_shadow = kept_fancy;
+    gShadow_actor = NULL;
+    gShadow_material = NULL;
+    memset(gShadow_clip_planes, 0, sizeof(gShadow_clip_planes));
+}
+
 /* Invariant: the game can end after it has drawn something. The renderer's blocks of triangles counted as BRender objects,
  * which they are not, and ending the game from its menu crashed. Has to be the last test. */
 static void test_the_end(void) {
@@ -271,6 +387,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(faces_from_the_back),
     C2_TEST(palette_of_the_texture),
     C2_TEST(film_on_the_screen),
+    C2_TEST(faces_of_a_shadow),
     C2_TEST(the_end),
 };
 

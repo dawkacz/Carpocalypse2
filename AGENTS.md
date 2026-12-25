@@ -22,7 +22,9 @@ To change what an original function does, do not edit it. Mark its definition `C
 call `<name>__original`. Prefer calling the original over copying it. `src/mods/devtools/testdrive.c`
 is an example. When the change has to act in the middle of the function, put `C2_SEAM(<name>);` there and
 name the mod's function in `src/overrides.h`, as for the collision overlay. The classic build
-(`cmake --preset classic`) leaves the mods out, so it has to keep working.
+(`cmake --preset classic`) leaves the mods out, so it has to keep working. A mod may change how the game looks, not how
+it plays: `scripts/testdata/tools/compare_runs.py` drives both builds and compares them frame by frame, also in CI. So a
+mod does not call the game's random functions, and does not store data in the original's structs.
 
 When the original cannot work on today's machines, the replacement goes to `src/port/`, with `C2_BY_PORT` or
 `C2_IN_PORT` in `src/overrides.h` (`C2_BY_SDL3` when it is in `src/port/sdl3/`, which a build for the original platform
@@ -106,14 +108,14 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `port/movie_tests.c`: Action Replay movie export, i.e. the SDL3 QuickTime `.MOV` writer (Animation/raw codec, container, sample tables) the recorder on top of it (`src/port/movie`), and the game's state machine around both (`video.c`, `movie.c`).
    - `port/winapi_tests.c`: what the original code asks Windows for: memory, the registry, ini files and DLLs, the same on every system, and where the game's data is (`src/original/include/c2_windows.h`, `src/port/winapi`, `src/port/files/source_location.c`).
    - `port/scene_tests.c`: what BRender tells the hardware renderers about a scene and its models, the rule for the palette of a texture, and the numbers of our BRender tokens (`src/port/render/scene`, `src/port/render/commonrend/port_tokens.h`).
-   - `port/software_tests.c`: the software renderer, drawing into memory: which faces and texels it draws, a film as the game shows it (`cutscene.c`), and the end of the game after it has drawn (BRender's `softrend`, `src/port/sdl3/sdl3_plib.c`, `sdl3_rend.c`).
+   - `port/software_tests.c`: the software renderer, drawing into memory: which faces and texels it draws, a film as the game shows it (`cutscene.c`), the faces of a car's shadow, and the end of the game after it has drawn (BRender's `softrend`, `src/port/sdl3/sdl3_plib.c`, `sdl3_rend.c`).
    - `s3_tests.c`: S3 audio engine and sound dispatch (`s3/src/*.c`, `sound.c`).
    - `math_util_tests.c`: fast trig, matrix rotations, BRender math, and string/path/random helpers (`trig.c`, `utility.c`, BRender core math).
    - `brender_v1db_tests.c`: BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`).
    - `layout_tests.c`: cross-module struct layout and callback-signature (ABI) checks; a check that belongs to one subsystem goes in that subsystem's suite.
    - `android/touch_tests.c`: the on-screen controls: layout, hit-test, the keys they press, a finger as the mouse (`src/android/touch.c`, `touch_layout.h`).
    - `android/startup_tests.c`: how the app starts, with Android's own files running on a pretend phone: storage folders, first-run data, the window (`src/android/host.c`, `first_run_data.c`, `apk_manifest.h`, `launch_window.h`).
-   - `mods/devtools_tests.c`: the test-drive autopilot, the F12 collision overlay, the smash log (`C2_OBJLOG`), starting in a race with `C2_RACE`, without films and menu, and in a car with `C2_CAR`, and how they attach to the game (`src/mods/devtools`).
+   - `mods/devtools_tests.c`: the test-drive autopilot, the F12 collision overlay, the smash log (`C2_OBJLOG`), starting in a race with `C2_RACE`, without films and menu, and in a car with `C2_CAR`, runs that repeat with `C2_FRAME_TIME`, and how they attach to the game (`src/mods/devtools`).
    - `mods/draw_distance_tests.c`: what `C2_DRAW_DISTANCE` stands for, its switches, and what the GPU renderer is told (`src/mods/draw_distance`).
    - `mods/eye_adaptation_tests.c`: the roof test over the camera, its switches, and what the GPU renderer is told (`src/mods/eye_adaptation`, `src/mods/attach.c`).
    - `mods/lights_tests.c`: the fire and car lights, how they attach to the game, and the switches that turn mods off (`src/mods/lights`, `src/mods/mods.c`).
@@ -123,6 +125,7 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `overrides_tests.py`: `src/overrides.h` against the original functions it lists and the mods that define them.
    - `original_only_tests.py`: our code stays out of `src/original`; `original_only_list.txt` has what is still there.
    - `extract_asm_tests.py`: the original assembly in `src/original/asm` and the script that moves it there (`scripts/extract_asm.py`).
+   - `scripts/testdata/test_compare_runs.py`: what the comparison of two builds of the game says (`scripts/testdata/tools/compare_runs.py`).
    - `appimage_icon_tests.py`: the Linux AppImage's icon against the size limit of the packaging tool (`packaging/make-appimage.sh`).
    - `loading_tests.c`: pack files and VFS streams, text-line readers, file encoding, save records, and gzip skipping (`packfile.c`, `loading.c`, `loading1.c`, `loadsave.c`, `loadtif_zlib.c`, `drfile.c`, `options.c`).
    Write tests with the shared `test_harness.h` (`C2_TEST`, `Expect*`, `C2_RUN_TESTS`). A new subsystem gets its own suite: one `c2_add_test_suite(<name>)` line in `tests/CMakeLists.txt`.

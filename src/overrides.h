@@ -19,7 +19,8 @@
  *
  * The arguments are variables that the function with the point can see.
  *
- * What the port replaces uses C2_BY_PORT and C2_IN_PORT instead, or C2_BY_SDL3 when only its SDL3 platform does. */
+ * The developer tools use C2_BY_DEVTOOLS and C2_IN_DEVTOOLS. What the port replaces uses C2_BY_PORT and C2_IN_PORT, or
+ * C2_BY_SDL3 when only its SDL3 platform does. */
 
 #include "carpocalypse2_types.h"
 
@@ -38,6 +39,16 @@
 #define C2_IN_MODS(call) ((void)0)
 #endif
 
+/* The same for the developer tools (mods/devtools). They come with the mods, but the classic build can have them on their
+ * own (CARPOCALYPSE2_DEVTOOLS), so that a drive in it can be compared with one in the enhanced build. */
+#ifdef C2_DEVTOOLS
+#define C2_BY_DEVTOOLS(name) name##__original
+#define C2_IN_DEVTOOLS(call) call
+#else
+#define C2_BY_DEVTOOLS(name) name
+#define C2_IN_DEVTOOLS(call) ((void)0)
+#endif
+
 /* The same for what the port replaces because the original cannot work on today's machines: also part of the classic
  * build. */
 #define C2_BY_PORT(name) name##__original
@@ -53,21 +64,45 @@
 
 /* controls.c, 0x00443e80: the test-drive autopilot replaces the controls that were just read
  * (mods/devtools/testdrive.c). */
-#define C2_FN_PollCarControls C2_BY_MODS(PollCarControls)
-void C2_HOOK_FASTCALL C2_BY_MODS(PollCarControls)(tU32 pTime_difference);
+#define C2_FN_PollCarControls C2_BY_DEVTOOLS(PollCarControls)
+void C2_HOOK_FASTCALL C2_BY_DEVTOOLS(PollCarControls)(tU32 pTime_difference);
+
+/* port/sdl3/sdl3.c, the game's clock and the end of a picture; pedestrn.c, in PedScanForObjects (0x004cef80), the seed of
+ * a pedestrian's random numbers; drmem.c, 0x0044ca40, just after those of the game are seeded: with C2_FRAME_TIME a run
+ * repeats exactly (mods/devtools/fixed_clock.c). */
+#define C2_SEAM_ClockRead C2_IN_DEVTOOLS(FixedClock_Read(&now))
+void C2_HOOK_FASTCALL FixedClock_Read(tU32* pTime);
+#define C2_SEAM_PictureShown C2_IN_DEVTOOLS(FixedClock_PictureShown())
+void C2_HOOK_FASTCALL FixedClock_PictureShown(void);
+#define C2_SEAM_PedestrianSeed C2_IN_DEVTOOLS(FixedClock_PedestrianSeed(&seed, pPed))
+void C2_HOOK_FASTCALL FixedClock_PedestrianSeed(tU32* pSeed, const tPedestrian* pPed);
+#define C2_SEAM_SmashSeed C2_IN_DEVTOOLS(FixedClock_SeedFromClock(&seed))
+#define C2_SEAM_GibletSeed C2_IN_DEVTOOLS(FixedClock_SeedFromClock((tU32*)&seed))
+void C2_HOOK_FASTCALL FixedClock_SeedFromClock(tU32* pSeed);
+#define C2_FN_CreateStainlessClasses C2_BY_DEVTOOLS(CreateStainlessClasses)
+void C2_HOOK_FASTCALL C2_BY_DEVTOOLS(CreateStainlessClasses)(void);
+
+/* BRender's prepmesh.c, 0x00520840, 0x005208e0 and 0x005209f0: the order of a model's faces and vertices, also for runs that
+ * repeat (mods/devtools/steady_order.c). */
+#define C2_FN_FacesCompare C2_BY_DEVTOOLS(FacesCompare)
+int C2_HOOK_CDECL C2_BY_DEVTOOLS(FacesCompare)(const void* p1, const void* p2);
+#define C2_FN_TVCompare_MXYZUVN C2_BY_DEVTOOLS(TVCompare_MXYZUVN)
+int C2_HOOK_CDECL C2_BY_DEVTOOLS(TVCompare_MXYZUVN)(const void* p1, const void* p2);
+#define C2_FN_TVCompare_MVN C2_BY_DEVTOOLS(TVCompare_MVN)
+int C2_HOOK_CDECL C2_BY_DEVTOOLS(TVCompare_MVN)(const void* p1, const void* p2);
 
 /* cutscene.c, 0x0043f330, and mainmenu.c, 0x00494540: the films and the main menu, which C2_RACE skips when the game
  * starts. loading.c, 0x0048d0e0: which file a race loads (mods/devtools/race_start.c). */
-#define C2_FN_DoOpeningAnimation C2_BY_MODS(DoOpeningAnimation)
-void C2_HOOK_FASTCALL C2_BY_MODS(DoOpeningAnimation)(void);
-#define C2_FN_DoMainScreen C2_BY_MODS(DoMainScreen)
-void C2_HOOK_FASTCALL C2_BY_MODS(DoMainScreen)(void);
-#define C2_FN_FillInRaceInfo C2_BY_MODS(FillInRaceInfo)
-void C2_HOOK_FASTCALL C2_BY_MODS(FillInRaceInfo)(tRace_info* pThe_race);
+#define C2_FN_DoOpeningAnimation C2_BY_DEVTOOLS(DoOpeningAnimation)
+void C2_HOOK_FASTCALL C2_BY_DEVTOOLS(DoOpeningAnimation)(void);
+#define C2_FN_DoMainScreen C2_BY_DEVTOOLS(DoMainScreen)
+void C2_HOOK_FASTCALL C2_BY_DEVTOOLS(DoMainScreen)(void);
+#define C2_FN_FillInRaceInfo C2_BY_DEVTOOLS(FillInRaceInfo)
+void C2_HOOK_FASTCALL C2_BY_DEVTOOLS(FillInRaceInfo)(tRace_info* pThe_race);
 
 /* physics.c, 0x004ba6b0: the collision overlay starts a new list of contacts (mods/devtools/collision_debug.c). */
-#define C2_FN_DoCollisions C2_BY_MODS(DoCollisions)
-void C2_HOOK_FASTCALL C2_BY_MODS(DoCollisions)(tPhysics_object** pObject_list, tWorld_callbacks* pWorld_callbacks);
+#define C2_FN_DoCollisions C2_BY_DEVTOOLS(DoCollisions)
+void C2_HOOK_FASTCALL C2_BY_DEVTOOLS(DoCollisions)(tPhysics_object** pObject_list, tWorld_callbacks* pWorld_callbacks);
 
 /* graphics.c, 0x004e5680: each view of the race. The view ahead fills a wide window, and it and the mirror reach
  * further (mods/attach.c). */
@@ -107,19 +142,19 @@ void C2_HOOK_FASTCALL Widescreen_ScreenOpened(float (C2_HOOK_FASTCALL* pSet_wide
 
 /* graphics.c, in DoARenderPass (0x004e5680): the collision overlay. Its lines are the last thing in the scene, its text
  * goes on top of the finished scene. */
-#define C2_SEAM_RenderPassScene C2_IN_MODS(CollisionDebug_Draw())
+#define C2_SEAM_RenderPassScene C2_IN_DEVTOOLS(CollisionDebug_Draw())
 void C2_HOOK_FASTCALL CollisionDebug_Draw(void);
-#define C2_SEAM_RenderPassText C2_IN_MODS(CollisionDebug_DrawText())
+#define C2_SEAM_RenderPassText C2_IN_DEVTOOLS(CollisionDebug_DrawText())
 void C2_HOOK_FASTCALL CollisionDebug_DrawText(void);
 
 /* The log of what gets smashed (mods/devtools/object_log.c): crush.c, in FUN_004ee290 (0x004ee290), a hit on a part of a
  * model; smashing.c, in FlushSmashQueue (0x004ecfb0), a part that went to another level, and in
  * CreateSmashedGlassFragments (0x004ec370), what glass is made from. */
-#define C2_SEAM_SmashInput C2_IN_MODS(ObjectLog_SmashInput(pSmashable, pActor, pArg8, lower_level))
+#define C2_SEAM_SmashInput C2_IN_DEVTOOLS(ObjectLog_SmashInput(pSmashable, pActor, pArg8, lower_level))
 void C2_HOOK_FASTCALL ObjectLog_SmashInput(const tCar_crush_smashable_part* pSmashable, const br_actor* pActor, float pImpulse, int pLevel);
-#define C2_SEAM_SmashApplied C2_IN_MODS(ObjectLog_SmashApplied(queued_smash, smashable, actor, level))
+#define C2_SEAM_SmashApplied C2_IN_DEVTOOLS(ObjectLog_SmashApplied(queued_smash, smashable, actor, level))
 void C2_HOOK_FASTCALL ObjectLog_SmashApplied(const tQueued_smash* pSmash, const tCar_crush_smashable_part* pSmashable, const br_actor* pActor, int pOld_level);
-#define C2_SEAM_GlassFragments C2_IN_MODS(ObjectLog_GlassFragments(pSource_actor, pFace_count, pVertex_count, pSource_vertices))
+#define C2_SEAM_GlassFragments C2_IN_DEVTOOLS(ObjectLog_GlassFragments(pSource_actor, pFace_count, pVertex_count, pSource_vertices))
 void C2_HOOK_FASTCALL ObjectLog_GlassFragments(const br_actor* pActor, int pFace_count, int pVertex_count, const tU16* pIndices);
 
 /* explosions.c, 0x004eaaf0: once per race frame, the fire and car lights and the roof test of the eye adaptation

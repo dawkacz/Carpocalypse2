@@ -16,8 +16,9 @@ Changes that have moved out of the original source are described by a `MOD.md` n
 fields:
 
 - [Developer tools](../src/mods/devtools/MOD.md): the test-drive autopilot, around `PollCarControls` (0x00443e80),
-  the F12 collision overlay, in `DoARenderPass` (0x004e5680) and around `DoCollisions` (0x004ba6b0), and starting in a
-  race, around `DoOpeningAnimation` (0x0043f330), `DoMainScreen` (0x00494540) and `FillInRaceInfo` (0x0048d0e0).
+  the F12 collision overlay, in `DoARenderPass` (0x004e5680) and around `DoCollisions` (0x004ba6b0), starting in a
+  race, around `DoOpeningAnimation` (0x0043f330), `DoMainScreen` (0x00494540) and `FillInRaceInfo` (0x0048d0e0), and
+  runs that repeat, around `CreateStainlessClasses` (0x0044ca40) and BRender's order of faces (0x00520840).
 - [Fire and car lights](../src/mods/lights/MOD.md): around `MungeExplosions` (0x004eaaf0) and in `Explode`
   (0x004ead00).
 - [Eye adaptation](../src/mods/eye_adaptation/MOD.md): around `MungeExplosions` (0x004eaaf0).
@@ -178,9 +179,11 @@ fields:
 
 All of these are behind `CARPOCALYPSE2_FIX_BUGS`, which is on in every build but the exact one. `tests/original_only_list.txt`
 names each spot (kind `fix`). Nearly all are one line that keeps the game from reading or writing outside of its memory,
-where the original got away with it because of what lay next to it. Players see no difference. These are more than one line:
+where the original got away with it because of what lay next to it. Players see no difference. These are more than one line, or have a test of their own:
 
 | Where | What the original does | What ours does | Pinned by |
 |---|---|---|---|
 | `gTinted_poly_material_tokens` and the two lists after it (0x0065e840, `tintedpoly.c`) | the lists have no end, so BRender reads each on into the next, and then into other data. The opacity in the last one counts | the three are one struct, in the same order, with an end | `tints_share_the_last_opacity` in `tests/hud_tests.c` |
+| `ProcessShadow` (0x004e7650, `graphics.c`) | leaves the smoothing groups and flags of the shadow's faces as the stack has them, and BRender reads them | sets them to 0 | `faces_of_a_shadow` in `tests/port/software_tests.c` |
+| `CalcForce` (0x00418850, `car.c`) | for a car in the air it makes `acc_force` from a vector that it has not set | the vector starts with 0 | `no_road_force_in_the_air` in `tests/car_tests.c` |
 | `AllocateShapePolyhedron` and the other functions that take memory for crash shapes (`physics.c`) | the size and the place of the planes are for pointers of 32 bits; with an odd number of points the planes start in the middle of 8 bytes | sizes for this machine, planes at a multiple of 8 | `polyhedron_blocks_have_room`, `hull_of_eight_points_has_room` in `tests/physics_tests.c` |

@@ -196,7 +196,8 @@ the same for the few names of the joystick code in `win32/` that the game uses i
 | `enhanced` | classic + mods | default desktop release |
 | `android` | enhanced + android | APK |
 
-`exact`, `classic` and `enhanced` are CMake presets; the option behind the last two is `CARPOCALYPSE2_MODS`. For now
+`exact`, `classic` and `enhanced` are CMake presets; the option behind the last two is `CARPOCALYPSE2_MODS`.
+`CARPOCALYPSE2_DEVTOOLS` adds the tools in `mods/devtools/` to classic, without the other mods. For now
 classic leaves out only what has moved to `mods/`. `enhanced` and `android` also get one master switch that turns
 every mod off at runtime: `C2_CLASSIC=1` on desktop (done, `src/mods/mods.h`), a setting in the app on Android (step 5).
 Like the classic build, it only covers what has moved to `mods/` so far. A mod's own variable still wins, so
@@ -224,6 +225,7 @@ These are the changes to original functions found so far.
 | Collision debug: drawing (done) | `DoARenderPass` 0x004e5680 | seam |
 | Starting in a race: skip the films and the first menu (done) | `DoProgram` 0x00503c50 | wrap `DoOpeningAnimation`, `DoMainScreen` |
 | Starting in a race: which file (done) | `FillInRaceInfo` 0x0048d0e0 | wrap |
+| Runs that repeat: clock, seeds, order of faces (done) | `CreateStainlessClasses` 0x0044ca40, `FacesCompare` 0x00520840 and others | wraps and seams |
 
 **Bug fixes** (`CARPOCALYPSE2_FIX_BUGS`) split by effect. Crash and leak fixes go to `port/fixes/`, so
 classic has them. A fix the player could notice is a mod.
@@ -346,7 +348,10 @@ the test that pins it. `docs/deviations.md` is then generated from those files.
    cannot match.
 2. **Compare classic with enhanced.** Run the test-drive manoeuvres (launch, circle, crash, ram, bumps) in
    both and compare telemetry frame by frame. They must be identical unless a mod says it changes gameplay.
-   This needs a fixed time step and random seed, which do not exist yet: the game reads the real clock.
+   Done: `scripts/testdata/tools/compare_runs.py`, also in CI on Linux. The game read the real clock and seeded its
+   random numbers with it and with addresses, so `C2_FRAME_TIME` gives it a fixed frame time and seed
+   ([`src/mods/devtools/MOD.md`](../src/mods/devtools/MOD.md), "Runs that repeat"). Classic has the test drive with
+   `-DCARPOCALYPSE2_DEVTOOLS=ON`.
 3. **Two rules for mods.** Do not call the game's random functions, because one extra call changes
    everything after it. Do not store data in original structs. One known exception: `Explode` tags a spare
    byte so that replays keep the light type.

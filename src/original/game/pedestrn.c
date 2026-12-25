@@ -1,6 +1,7 @@
 #include "pedestrn.h"
 
 #include "animation.h"
+#include "c2_fn.h"
 #include "car.h"
 
 #include "crush.h"
@@ -9093,12 +9094,15 @@ void C2_HOOK_FASTCALL PedScanForObjects(tPedestrian* pPed, tU32 pTime) {
     float distance;
     float projection;
     int move;
+    tU32 seed;
 
     if (pPed->field_0x0c == NULL) {
         return;
     }
     pPed->field_0x0c->field_0x18 &= ~4;
-    srand((tU32)(uintptr_t)pPed);
+    seed = (tU32)(uintptr_t)pPed;
+    C2_SEAM(PedestrianSeed);
+    srand(seed);
     search_distance = SRandomBetween(0.8f, 1.2f) * gPed_scan_distance_scale;
     best_distance = gPedProximity_max_float;
     best_object = NULL;
@@ -9176,7 +9180,7 @@ void C2_HOOK_FASTCALL PedScanForObjects(tPedestrian* pPed, tU32 pTime) {
                             if (object->flags_0x238 == 16) {
                                 DroneNoOp();
                             }
-                            srand(pTime ^ (tU32)(uintptr_t)pPed);
+                            srand(pTime ^ seed);
                             goto found_target;
                         }
                     }
@@ -9186,7 +9190,7 @@ void C2_HOOK_FASTCALL PedScanForObjects(tPedestrian* pPed, tU32 pTime) {
         object = PHILGetNextObject(object);
     }
 
-    srand(pTime ^ (tU32)(uintptr_t)pPed);
+    srand(pTime ^ seed);
     if (!gPeds_suicidal || best_distance == gPedProximity_max_float) {
         goto calm_down;
     }
@@ -9662,6 +9666,7 @@ void C2_HOOK_FASTCALL DoGiblets(tPedestrian* pPed, tPhysics_object* pObject, tPh
     seed ^= (int)(uintptr_t)pOptional_speed_object;
     seed ^= (int)(uintptr_t)pPed;
     seed ^= (int)pInitial_velocity->v[0];
+    C2_SEAM(GibletSeed);
 
     velocity_object = pOptional_speed_object != NULL ? pOptional_speed_object : pObject;
     BrVector3Scale(&direction, &velocity_object->v, gPed_spurt_seed_scale);

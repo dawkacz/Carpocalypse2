@@ -48,7 +48,7 @@ if(NOT CARPOCALYPSE2_MATCHING)
     add_subdirectory(port/movie)
     add_subdirectory(port/winapi)
 endif()
-if(CARPOCALYPSE2_MODS)
+if(CARPOCALYPSE2_MODS OR CARPOCALYPSE2_DEVTOOLS)
     add_subdirectory(mods)
 endif()
 

@@ -27,7 +27,8 @@
  *       C2_TESTDRIVE it logs whatever the human driver does. Damage unit levels
  *       (engine..rr_wheel), suspension oldd/susp_height, last impact side, and
  *       car-mounted camera offsets are always included so crash/bumps/camera
- *       playtests are measurable.
+ *       playtests are measurable. The last column, world, is a checksum of
+ *       everything that moves: two runs that differ anywhere differ here.
  *   C2_CAMERA=internal        forces the Action Replay internal (car-mounted)
  *       camera once the race is live, so bumper/cockpit offsets are exercised
  *       without needing the replay UI (replay screens are not in test data).
@@ -55,6 +56,10 @@ float C2_HOOK_FASTCALL TestDrive_HeadingHoldCurvature(float pHeading_error_rad, 
  * curvature = (stick^2 / 2^32) * maxcurve. pCurvature_fraction is clamped to
  * [0, 1]. Pure: exposed for tests. */
 tS32 C2_HOOK_FASTCALL TestDrive_SteerStick(float pCurvature_fraction);
+
+/* A checksum of where everything in the race is and how it moves: cars, loose
+ * objects and pedestrians, not only near the player. */
+tU32 C2_HOOK_FASTCALL TestDrive_WorldChecksum(void);
 
 /* Wraps an angle difference into (-pi, pi]. */
 float C2_HOOK_FASTCALL TestDrive_WrapAngle(float pAngle);

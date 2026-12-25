@@ -11,6 +11,7 @@
 #include "touch.h"
 
 #include "grafdata.h"
+#include "c2_fn.h"
 #include "drmem.h"
 #include "errors.h"
 #include "globvars.h"
@@ -413,6 +414,7 @@ void PDScreenBufferSwap(int pRendering_area_only) {
     extern void carpocalypse2_PresentFrame(void);
     (void)pRendering_area_only;
 
+    C2_SEAM(PictureShown);
     if (carpocalypse2_UseHardwareRenderer()) {
         /* Hardware drivers composite the 3D scene (+ the CPU overlay) and call
          * back into the platform swap once the frame has been presented. */
@@ -444,11 +446,15 @@ void PDInitTimer(void) {
     gPerformanceCounterInitialized = true;
 }
 
+/* The game's clock, in milliseconds. */
 tU32 PDGetTotalTime(void) {
+    tU32 now = 0;
+
     if (gPerformanceCounterInitialized) {
-        /* SDL3 perf counter is in nanoseconds; the game expects milliseconds */
-        return (tU32) (SDL_GetPerformanceCounter() / gPerformanceCounterFrequency_ms);
-    } return 0;
+        now = (tU32)(SDL_GetPerformanceCounter() / gPerformanceCounterFrequency_ms);
+    }
+    C2_SEAM(ClockRead);
+    return now;
 }
 
 int PDGetMicroseconds(void) {

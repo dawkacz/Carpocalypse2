@@ -1127,6 +1127,7 @@ void C2_HOOK_FASTCALL FlushSmashQueue(int pFlush_powerups) {
                     target_level = smashable->count_smashable_levels - 1;
                 }
                 seed = (tU32)(uintptr_t)smashable ^ time;
+                C2_SEAM(SmashSeed);
                 BrActorToActorMatrix34(&actor_to_world, actor, gUniverse_actor);
                 ActuallySmashCarPart(queued_smash->car, smashable, target_level);
                 count_shrapnel_calls = gCount_shrapnel_shower_calls;

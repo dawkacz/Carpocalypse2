@@ -44,6 +44,10 @@ if(Python3_Interpreter_FOUND)
     # telemetry summaries and the crash-grid rewrite. The live crash/ram/bumps runs need the game.
     add_test(NAME vehicle_playtest_damage_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_playtest_damage.py")
+    # What the comparison of two builds of the game says (scripts/testdata/tools/compare_runs.py), with a script in place
+    # of the game. CI runs the comparison itself.
+    add_test(NAME compare_runs_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_compare_runs.py")
     # Android APK gameplay asset contract (LOADSCRN, manifest DATA/-only paths, host extract
     # simulation). No device/emulator/retail data; packaging/android/host-assets-smoke.sh covers
     # the slower full prepare-android-assets path.
@@ -174,9 +178,13 @@ if(CARPOCALYPSE2_PLATFORM_SDL3)
     endif()
 endif()
 
-# The mods' own suites, in tests/mods. The classic build has neither the mods nor these.
+# The mods' own suites, in tests/mods. The classic build has neither the mods nor these, unless it has the developer tools.
+if(CARPOCALYPSE2_DEVTOOLS)
+    c2_add_test_suite(mods/devtools)
+    target_include_directories(c2_devtools_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/mods")
+endif()
 if(CARPOCALYPSE2_MODS)
-    foreach(mod devtools draw_distance eye_adaptation lights smooth_fonts sun_shadows widescreen)
+    foreach(mod draw_distance eye_adaptation lights smooth_fonts sun_shadows widescreen)
         c2_add_test_suite(mods/${mod})
         target_include_directories(c2_${mod}_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/mods")
     endforeach()

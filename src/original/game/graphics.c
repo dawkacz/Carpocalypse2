@@ -1107,6 +1107,11 @@ void C2_HOOK_FASTCALL ProcessShadow(tCar_spec* pCar, br_actor* pWorld, tTrack_sp
                     faces[f_num].vertices[0] = 3 * f_num + 0;
                     faces[f_num].vertices[1] = 3 * f_num + 1;
                     faces[f_num].vertices[2] = 3 * f_num + 2;
+#ifdef CARPOCALYPSE2_FIX_BUGS
+                    /* BRender reads these when the model is added. */
+                    faces[f_num].smoothing = 0;
+                    faces[f_num].flags = 0;
+#endif
                     f_num += 1;
                     if (highest_underneath > 0.0) {
                         CheckSingleFace(list_ptr, &ray_pos, &ray, &normal, &distance, &pos);

@@ -444,6 +444,45 @@ static void test_camera_push_out_of_coplanar_faces(void) {
     ExpectNear("no faces: not moved", cam.v[1], 0.25, 1e-6);
 }
 
+/* Leaves the stack full of something that is not zero, for the next function to find. */
+static int DirtyStack(void) {
+    volatile unsigned char stack[32768];
+    size_t i;
+
+    for (i = 0; i < sizeof(stack); i++) {
+        stack[i] = 0xff;
+    }
+    return stack[sizeof(stack) / 2];
+}
+
+/* Invariant: a car in the air has no force from its engine on the road. The original makes acc_force from a vector that it
+ * only sets for a car with a wheel on the ground, so it was whatever the stack had there. */
+static void test_no_road_force_in_the_air(void) {
+    extern void C2_HOOK_FASTCALL CalcForce(tCar_spec * pCar, br_scalar pDt);
+    static tCar_spec car;
+    static tPhysics_object physics;
+    int i;
+
+    car.driver = eDriver_net_human;
+    car.car_master_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    BrMatrix34Identity(&car.car_master_actor->t.t.mat);
+    car.car_master_actor->t.t.translate.t.v[1] = 100.f;
+    car.collision_info = &physics;
+    physics.M = 1.f;
+    physics.I.v[0] = physics.I.v[1] = physics.I.v[2] = 1.f;
+    for (i = 0; i < 4; i++) {
+        car.wpos[i].v[0] = i & 1 ? .5f : -.5f;
+        car.wpos[i].v[2] = i & 2 ? -1.f : 1.f;
+    }
+    car.susp_height[0] = car.susp_height[1] = .3f;
+    car.maxcurve = 1.f;
+    ExpectInt("dirty", DirtyStack(), 0xff);
+    CalcForce(&car, .04f);
+    ExpectInt("no wheel on the ground", car.number_of_wheels_on_ground, 0);
+    ExpectTrue("no force", car.acc_force == 0.f);
+    BrActorFree(car.car_master_actor);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(damage_unit_clamping),
     C2_TEST(car_bounds_and_suspension),
@@ -455,6 +494,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(traction_control_drive_cut),
     C2_TEST(calc_engine_force_rev_match_launch),
     C2_TEST(camera_push_out_of_coplanar_faces),
+    C2_TEST(no_road_force_in_the_air),
 };
 
 int main(int argc, char** argv) {

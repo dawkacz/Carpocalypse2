@@ -242,6 +242,18 @@ jobs:
           cmake --build build-classic
           ctest --test-dir build-classic --output-on-failure
 
+      # Mods may change how the game looks, not how it plays. Both builds do
+      # the same five test drives on the synthetic track, with a fixed clock
+      # and fixed random numbers, and everything that moves has to move the
+      # same in every frame. The classic build gets the developer tools for
+      # it, which have the test drive.
+      - name: Compare how the classic and the enhanced build play (Linux)
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          cmake build-classic -DCARPOCALYPSE2_DEVTOOLS=ON
+          cmake --build build-classic --target carpocalypse2
+          python3 scripts/testdata/tools/compare_runs.py build-classic/carpocalypse2 build/carpocalypse2
+
       # The ctest suites again under AddressSanitizer and UndefinedBehavior-
       # Sanitizer, so a stack/heap overflow in the ported physics (e.g.
       # DoCollisions' contact buffers, which test_head_on once overran) or
