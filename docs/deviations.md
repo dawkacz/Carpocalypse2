@@ -29,20 +29,19 @@ fields:
 - [Smooth fonts](../src/mods/smooth_fonts/MOD.md): around `CreatePolyMaterial` (0x00464cf0) and `CreatePolyFont`
   (0x004643f0).
 
+These change no original function, only the pictures of our renderers for graphics cards:
+
+- [Texture filtering](../src/mods/texture_filtering/MOD.md): mipmaps, anisotropic filtering, multisampling.
+- [Ambient occlusion](../src/mods/ambient_occlusion/MOD.md)
+- [Grading](../src/mods/grading/MOD.md): less ambient light, more sun, more contrast.
+
 ## Entries
-
-### SDL3 GPU texture mipmaps, anisotropic filtering and MSAA
-
-- **Where:** not game code. The port's SDL3 GPU renderer: `uploadRGBA` / `uploadLevels` in `src/port/render/sdl3gpurend/sbuffer.c`, the mip builder in `src/port/render/commonrend/mipgen.h`, `CreateSamplers` / `ChooseSampleCount` / `SetPassColourTarget` in `src/port/render/sdl3gpurend/video.c`, switched in `open_sdl3gpu_screen` (`src/port/sdl3/sdl3_hwrend.c`). The original's hardware path is the 3Dfx/Direct3D driver of `CARMA2_HW.EXE`, which samples one texture level with no anti-aliasing.
-- **What differs:** by default static textures get a full mip chain built on the CPU (colour-key texels stay discardable and never darken their neighbours), the linear sampler uses 8x anisotropic filtering, and the 3D/2D target uses 4x MSAA (stepped down to what the GPU supports). Distant textures stop shimmering and polygon edges are smoothed. `C2_MIPMAPS=0`, `C2_ANISOTROPY=0` and `C2_MSAA=0` each restore the original look; all three together give the original single-level, bilinear, aliased output.
-- **Why:** a presentation upgrade for modern displays and resolutions. It changes no game state or logic, only how textures and edges are sampled.
-- **Pinned by:** `sdl3gpu_mipgen_colour_key` in `brender_v1db_tests.c` (colour key never bleeds, mostly-key blocks stay discardable), and the `C2ParseAnisotropy` / `C2ParseMSAA` / `C2_MIPMAPS` default checks in `controls_tests.c`.
 
 ### Polygon-font quads cut to the letter
 
 - **Where:** around `CreateFontCharacterModel` (part of `CreatePolyFont`, 0x004643f0, `src/original/game/font.c`), in `src/port/fonts/glyph_quads.c`.
 - **What differs:** the original draws every letter as a quad the size of its whole texture cell. The port's quad is only as wide as the letter's own pixels, leaves out an empty last row, and maps just that part of the cell, so the visible texels are the same.
-- **Why:** with MSAA (see above), pixels on the quad's right and bottom edges sample slightly past it. Past a full cell lies the next letter in the page, which showed as thin stray lines beside and below HUD text.
+- **Why:** on a window larger than 640 x 480 and with multisampling ([texture filtering](../src/mods/texture_filtering/MOD.md)), pixels on the quad's right and bottom edges sample slightly past it. Past a full cell lies the next letter in the page, which showed as thin stray lines beside and below HUD text.
 - **Pinned by:** `quad_fits_the_letter` in `tests/port/fonts_tests.c`.
 
 ### Files in any mix of upper and lower case
@@ -142,20 +141,6 @@ fields:
 - **What differs:** the port's OpenGL and SDL3 GPU renderers also hear when a scene starts and which material the actor has whose stored model is drawn. The software renderer is told nothing new. All of our renderers take the colours of a texture from a palette for the hardware that it brings along, as the 3Dfx driver did, before those of the screen (`Scene_TexturePalette`): the films need it.
 - **Why:** both come from BRender 1.4, whose core told a renderer these things. The one of 1998 does not.
 - **Pinned by:** `a_scene_starts`, `other_renderers`, `one_flush_ends_a_scene`, `default_state_of_a_model` and `palette_of_a_texture` in `tests/port/scene_tests.c`.
-
-### SDL3 GPU ambient occlusion
-
-- **Where:** not game code. The port's SDL3 GPU renderer: the AO camera-depth pass in `SDL3GPUREND_FlushShadowed` (`src/port/render/sdl3gpurend/video.c`, sharing the sun shadows' recording of solid draws), the AO targets in `CreateOffscreenTargets` / `CreateShadowResources`, `C2AoRect` and the `C2_AO_*` constants in `src/port/render/commonrend/shadowmath.h`, `ambientOcclusion()` and `shadow_mode` 3 in `brender.frag.glsl`, switched in `open_sdl3gpu_screen` (`src/port/sdl3/sdl3_hwrend.c`). The original has no ambient occlusion.
-- **What differs:** by default (`C2_SSAO=0` turns it off) the main 3D view's solid draws also write their linear camera depth into a half-size texture (single-sampled, so it works with MSAA), and when replayed each fragment tests 16 points in the hemisphere over its triangle's true facing (from screen derivatives; smoothed vertex normals flipped toward the camera made road triangles bury themselves in camera-following wedges) (radius 0.25 view units) against it, darkening up to 50% where they are buried: creases, wall bases, kerbs and the ground under cars, the unlit track included. A sample only counts as buried when the surface in front of it is less than four radii in front, fading out as that surface lies one to four radii from the fragment in 3D (its view position is rebuilt from the depth texture). Screen-space lineups otherwise darkened open road: a bridge's far edge at nearly the road's depth, or the player's car, whose pixels the samples of ground well beside it landed on, in bands and wedges that followed the camera. A sample also has to lie deeper than its own surface can reach within one texel of that texture (`C2AoMargin`), which grows with distance and at low angles: without it, distant hillsides and lawns were striped. Blended and later draws (glass, water, effects, HUD) get none. Unblurred: the samples spin per pixel on interleaved gradient noise.
-- **Why:** a presentation upgrade requested for the port, alongside the sun shadows. It changes no game state or logic, only how the frame is shaded.
-- **Pinned by:** `sdl3gpu_ao_rect` (viewport to AO texture mapping) and `sdl3gpu_ao_margin` (a slope does not occlude itself) in `brender_v1db_tests.c` and the `C2_SSAO` default checks in `controls_tests.c`.
-
-### SDL3 GPU main-view grading (less ambient, more sun, more contrast)
-
-- **Where:** not game code. `scene_grade` (set in `modelrender.c` on the main 3D view's depth-tested draws), `PORT_AMBIENT_SCALE` / `PORT_SUN_SCALE` / `PORT_LIT_MAX` in `brender.vert.glsl`, `PORT_CONTRAST` in `brender.frag.glsl` (`src/port/render/commonrend/`).
-- **What differs:** the game's white sun plus each material's ambient saturate most lit faces to flat full brightness. On the main view, everything but the directional (sun) light is scaled to 0.85 and the sun to 1.35, and a sunlit face may lift its texture up to 1.2x, so faces turned from the sun read darker and sunlit ones brighter. The final colour then gets a contrast curve around mid grey (each side raised to the power 1.15, so dark walls keep their detail instead of crushing to black). Mirrors, 2D screens and the HUD are drawn as before.
-- **Why:** requested for the port: the original looks flat under modern displays; the frame stays as bright overall (measured on City race 1: average 83 before, 89 after).
-- **Pinned by:** seen in game (shader constants; no unit test reaches the shaders).
 
 ### Action Replay movies without QuickTime
 

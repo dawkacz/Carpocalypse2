@@ -141,15 +141,19 @@ and what BRender has to tell the hardware renderers in `port/render/scene/` toda
 A function has one wrapper. When several mods need the same one (lights and eye adaptation both follow
 `MungeExplosions`), the wrapper lives in `src/mods/attach.c` and calls each mod in a fixed order.
 
-A mod asks the SDL3 GPU renderer for something through `tGpu_options` (`src/port/sdl3/gpu_options.h`), which the port
-offers at the seams `GpuRendererOpens` and `GpuFrameShown`. All zero is the original look.
+A mod asks the SDL3 GPU renderer for something through `tGpu_options` (`src/port/render/sdl3gpurend/gpu_options.h`),
+which the port offers at the seams `GpuRendererOpens` and `GpuFrameShown`. All zero is the original look.
+
+What the mods do inside that renderer works the same way. The renderer has seams where a scene begins and ends, where a
+draw is made, and so on. They lead to `src/mods/gpu_effects.c`, which calls the mods' own parts (`gpu_*.c`) in a fixed
+order. Those files are compiled into the renderer's library, because they use its private headers. The renderer's two
+main shaders have the same split: between `##ifdef MODS` and `##endif` they take in `gpu_effects.vert.glsl` and
+`gpu_effects.frag.glsl`, which put the mods' `*.glsl` files together. The classic build has shaders without them.
 
 ## Directory layout
 
-This is the goal. `original/`, `port/sdl3/`, `port/render/`, `port/files/`, `port/fonts/`, `port/movie/`, `port/winapi/`, `mods/devtools/`,
-`mods/lights/`, `mods/eye_adaptation/`, `mods/widescreen/`, `mods/draw_distance/`, `mods/sun_shadows/`,
-`mods/smooth_fonts/`, `android/`, `tests/port/`, `tests/mods/` and `tests/android/` exist. The other suites are still
-directly in `tests/` because they mix the layers. The other directories come with the steps that fill them.
+All of this exists, but for `tests/original/` and `port/fixes/`. The suites of the game's code are directly in `tests/`,
+because some mix the layers. The fixes are single lines inside original functions, so they stay there (step 6).
 
 ```
 src/
@@ -175,6 +179,7 @@ src/
     lights/  eye_adaptation/  texture_filtering/  grading/  smooth_fonts/
     devtools/            testdrive, collision_debug, race_start
     attach.c             wrappers shared by several mods
+    gpu_effects.c        the mods' part of the SDL3 GPU renderer, with gpu_effects.*.glsl for its shaders
   android/             touch controls, first-run data, the window
   overrides.h          the one table that joins the layers
 tests/
@@ -197,11 +202,10 @@ the same for the few names of the joystick code in `win32/` that the game uses i
 | `android` | enhanced + android | APK |
 
 `exact`, `classic` and `enhanced` are CMake presets; the option behind the last two is `CARPOCALYPSE2_MODS`.
-`CARPOCALYPSE2_DEVTOOLS` adds the tools in `mods/devtools/` to classic, without the other mods. For now
-classic leaves out only what has moved to `mods/`. `enhanced` and `android` also get one master switch that turns
-every mod off at runtime: `C2_CLASSIC=1` on desktop (done, `src/mods/mods.h`), a setting in the app on Android (step 5).
-Like the classic build, it only covers what has moved to `mods/` so far. A mod's own variable still wins, so
-`C2_CLASSIC=1 C2_FIRE_LIGHT=1` runs just that one mod.
+`CARPOCALYPSE2_DEVTOOLS` adds the tools in `mods/devtools/` to classic, without the other mods. `enhanced` also has one
+master switch that turns every mod off at runtime: `C2_CLASSIC=1` (`src/mods/mods.h`). It draws the same pictures as the
+classic build, pixel by pixel. A mod's own variable still wins, so `C2_CLASSIC=1 C2_FIRE_LIGHT=1` runs just that one mod.
+Android has no such switch: a phone has no environment variables, and a setting in the app was not wanted.
 
 ## Where today's changes go
 
@@ -221,6 +225,7 @@ These are the changes to original functions found so far.
 | Smooth fonts: clear texels (done) | `CreatePolyFont` 0x004643f0 | wrap |
 | Letters' quads, in the port: MSAA needs them in classic too (done) | `CreatePolyFont` 0x004643f0 | wrap `CreateFontCharacterModel` |
 | Test drive (done) | `PollCarControls` 0x00443e80 | wrap |
+| Texture filtering, ambient occlusion, grading (done) | none: only our renderers | seams in `port/render/` and `port/sdl3/` |
 | Collision debug: start of a physics step (done) | `DoCollisions` 0x004ba6b0 | wrap |
 | Collision debug: drawing (done) | `DoARenderPass` 0x004e5680 | seam |
 | Starting in a race: skip the films and the first menu (done) | `DoProgram` 0x00503c50 | wrap `DoOpeningAnimation`, `DoMainScreen` |
@@ -237,8 +242,8 @@ header.
 **Android** had 16 `#if` blocks across `main.c`, `sdl3_hwrend.c`, `sdl3.c`, `sdl3_touch.c` and
 `sdl3_casefix.c`. They became a small table and three functions in `port/sdl3/host.h` (done). A computer's answers are
 in `port/sdl3/host_desktop.c`, Android's in `android/host.c`, and CMake builds one of the two. Our code in `port/` has
-no `#if` for Android left. The display settings that were in `sdl3_android_display.h`, such as MSAA and anisotropy, are
-in `port/sdl3/display_settings.h`. The touch controls are part of every SDL3 build, because `C2_TOUCH_CONTROLS=1` turns
+no `#if` for Android left. The display settings that were in `sdl3_android_display.h` are in
+`port/sdl3/display_settings.h`, and those for multisampling and anisotropy in `mods/texture_filtering/`. The touch controls are part of every SDL3 build, because `C2_TOUCH_CONTROLS=1` turns
 them on on a computer too. The packaging scripts stay in `packaging/`, next to those of the other platforms.
 
 ## Steps
@@ -252,9 +257,9 @@ Each step is its own pull request and must pass its check before the next starts
 | 2 | Move directories (done). Inside C files, only `#include` paths and paths in comments change. Update CMake, `reccmp-project.yml`, scripts, skills. | same scores, tests pass |
 | 3 | Extract the assembly with a script (done: `scripts/extract_asm.py`). | same scores, identical port object files |
 | 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug, starting in a race), the movie writer (done) and the mods in the table above (done: lights, eye adaptation, widescreen, draw distance, sun shadows, smooth fonts), with their tests, one pull request each. | same scores, classic has no mod symbols |
-| 5 | Move Android code to `android/`, with its tests (done). A setting in the app that turns every mod off. | APK builds, sideload checklist passes |
+| 5 (done) | Move Android code to `android/`, with its tests. | APK builds, sideload checklist passes |
 | 6 (done) | Check that nothing new gets in (`tests/original_only_tests.py`). Move out what was ours and still in the original's files. | same scores; the list gets shorter |
-| 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |
+| 7 (done) | Split mods out of the GPU renderer and shaders: shadows of the sun and of fires, ambient occlusion, eye adaptation, grading, texture filtering. | the pictures are the same as before pixel by pixel; those of classic and of `C2_CLASSIC=1` too |
 | 8 | Turn on `exact-c` and the fidelity test. | see below |
 
 **What step 6 left.** `tests/original_only_list.txt` has every spot, by function. In December 2026 the list started with 150 spots
@@ -321,8 +326,8 @@ Tools that read the assembly (`asm_extract.py`, `naked_status.py`, and through t
 bodies in place, through `joined_source()` in `scripts/extract_asm.py`. Step 4 rewrites the boundary rules in
 `AGENTS.md`, which name today's directories.
 
-Step 7 comes late because it is separating our code from our code. It does not affect how pure
-`original/` is.
+Step 7 came late because it separated our code from our code. It does not affect how pure `original/` is. Until then the
+classic build still had multisampling, anisotropy, mipmaps, ambient occlusion and grading; now it looks like the original.
 
 ## Keeping it separated
 

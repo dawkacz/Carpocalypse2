@@ -18,7 +18,6 @@
 #include "sdl3_hwrend.h"
 
 #include "display_settings.h"
-#include "gpu_options.h"
 #include "host.h"
 #include "sdl3.h"
 
@@ -38,15 +37,16 @@
 
 /* sdl3gpurend entry point / callbacks (src/port/render/sdl3gpurend). */
 #include "brsdl3gpurend.h"
+#include "gpu_options.h"
 
 #include "core/fw/devlist.h"
 #include "core/fw/devsetup.h"
 
 extern SDL_Window* g_SDL_Window;
 
-/* Read by glrend: wireframe debug view and texture anisotropy (0 = off). */
+/* Read by glrend: wireframe debug view, and how sharp textures stay at a low angle (2..16; 0: plain bilinear filtering). */
 int g_wireframe_mode = 0;
-int gAnisotropy_level = 8;
+int gAnisotropy_level;
 /* Back buffer scale; 0 lets the platform derive it from the window size. */
 int gGLRenderScale = 0;
 
@@ -306,6 +306,7 @@ static br_error open_gl_screen(br_pixelmap** screen) {
         }
     }
 
+    C2_SEAM(GlRendererOpens);
     BrDevAddStatic(NULL, BrDrv1GLBegin, NULL);
     r = BrDevBeginVar(screen, "glrend",
         BRT_WIDTH_I32, 640,
@@ -322,7 +323,7 @@ static br_error open_gl_screen(br_pixelmap** screen) {
 
 /* ------------------------------------------------------------ sdl3gpurend --- */
 
-/* What the mods ask of the renderer: nothing in the classic build. */
+/* What the mods ask of the renderer, which reads it from here: nothing in the classic build. */
 static tGpu_options g_gpu_options;
 
 static void C2_HOOK_CDECL renderer_gpu_swap_buffers(br_pixelmap* pm) {
@@ -330,7 +331,6 @@ static void C2_HOOK_CDECL renderer_gpu_swap_buffers(br_pixelmap* pm) {
     /* sdl3gpurend already blitted into the swapchain and submitted; the
      * callback only runs the shared presentation bookkeeping. */
     C2_SEAM(GpuFrameShown);
-    SDL3GPUREND_SetEyeCover(g_gpu_options.eye_cover);
     renderer_swap_done();
     renderer_frame_limit();
 }
@@ -360,41 +360,15 @@ static br_error open_sdl3gpu_screen(br_pixelmap** screen) {
     br_error r;
 
     BrDevAddStatic(NULL, BrDrv1SDL3GPURENDBegin, NULL);
-    {
-        /* C2_ANISOTROPY=2..16 sharpens textures seen at grazing angles (default 8x); 0 = original bilinear. */
-        int aniso = C2ParseAnisotropy(SDL_getenv("C2_ANISOTROPY"), C2_ANISOTROPY_DEFAULT);
-        SDL3GPUREND_SetAnisotropy(aniso);
-        SDL_Log("sdl3gpurend: texture anisotropy %dx (C2_ANISOTROPY)", aniso);
-    }
-    {
-        /* C2_MSAA=2/4/8 smooths jagged polygon edges (default 4x); 0 = original aliased edges. */
-        int msaa = C2ParseMSAA(SDL_getenv("C2_MSAA"), C2_MSAA_DEFAULT);
-        SDL3GPUREND_SetMSAA(msaa);
-        SDL_Log("sdl3gpurend: requested MSAA %dx (C2_MSAA)", msaa);
-    }
-    {
-        /* Screen-space ambient occlusion (creases, corners, under cars), on by default; C2_SSAO=0 is the
-         * original look. */
-        int ssao = C2ParseOnOff(SDL_getenv("C2_SSAO"), 1);
-        SDL3GPUREND_SetSSAO(ssao);
-        SDL_Log("sdl3gpurend: ambient occlusion %s (C2_SSAO)", ssao ? "on" : "off");
-    }
     /* Mods that need this renderer read their settings. */
     C2_SEAM(GpuRendererOpens);
-    SDL3GPUREND_SetShadows(g_gpu_options.sun_shadow_map);
-    SDL3GPUREND_SetShadowRange(g_gpu_options.sun_shadow_range);
-    SDL_Log("sdl3gpurend: sun shadows %s", g_gpu_options.sun_shadow_map > 0 ? "on" : "off");
-    /* The sharp shadow box stays sized from the original distance. */
-    SDL3GPUREND_SetDrawDistance(g_gpu_options.draw_distance);
-    SDL_Log("sdl3gpurend: draw distance x%.2f", g_gpu_options.draw_distance > 1.f ? g_gpu_options.draw_distance : 1.f);
-    SDL3GPUREND_SetEyeAdaptation(g_gpu_options.eye_adaptation);
-    SDL_Log("sdl3gpurend: eye adaptation %s", g_gpu_options.eye_adaptation ? "on" : "off");
-    {
-        /* Colour-key-aware mip chains, on by default; C2_MIPMAPS=0 keeps the original single level. */
-        int mips = C2ParseOnOff(SDL_getenv("C2_MIPMAPS"), 1);
-        SDL3GPUREND_SetMipmaps(mips);
-        SDL_Log("sdl3gpurend: texture mipmaps %s (C2_MIPMAPS)", mips ? "on" : "off");
-    }
+    SDL_Log("sdl3gpurend: mipmaps %s, anisotropy %dx, multisampling %dx", g_gpu_options.mipmaps ? "on" : "off",
+        g_gpu_options.anisotropy, g_gpu_options.samples);
+    SDL_Log("sdl3gpurend: sun shadows %s, ambient occlusion %s, eye adaptation %s, grading %s, draw distance x%.2f",
+        g_gpu_options.sun_shadow_map > 0 ? "on" : "off", g_gpu_options.ambient_occlusion ? "on" : "off",
+        g_gpu_options.eye_adaptation ? "on" : "off", g_gpu_options.grading ? "on" : "off",
+        g_gpu_options.draw_distance > 1.f ? g_gpu_options.draw_distance : 1.f);
+    SDL3GPUREND_SetOptions(&g_gpu_options);
     r = BrDevBeginVar(screen, "sdl3gpurend",
         BRT_WIDTH_I32, 640,
         BRT_HEIGHT_I32, 480,

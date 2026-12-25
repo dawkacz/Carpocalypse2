@@ -113,7 +113,6 @@ elseif(CARPOCALYPSE2_PLATFORM_SDL3)
         port/sdl3/sdl3.c
         port/sdl3/sdl3.h
         port/sdl3/display_settings.h
-        port/sdl3/gpu_options.h
         port/sdl3/force_feedback.c
         port/sdl3/host.h
         port/sdl3/joysticks.c

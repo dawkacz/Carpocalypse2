@@ -6,6 +6,9 @@
 #include "state.h"
 #include "video.h"
 #include "sbuffer.h"
+#if !defined(BREND_DRIVER_GL)
+#include "c2_fn.h"
+#endif
 #include <string.h>
 #if defined(__vita__) && defined(BREND_DRIVER_GL)
 #include "../../sdl3/vita_perf.h"
@@ -241,33 +244,26 @@ void StoredSDL3GPURENDRenderGroup(br_geometry_stored* self, br_renderer* rendere
          * SDL3GPUREND_QueueTransparent and are drawn back to front after the
          * scene's opaque geometry. Depth-off draws (HUD, dim quads, pratcam) keep
          * their immediate order. */
-        /* Fire lighting (C2_FIRE_LIGHT): the game's fire point lights also light unlit main-view surfaces.
-         * Not blended ones: fire sprites would light their own faint texels into a visible quad. */
-        /* The sky curtain (depth.c DepthEffectSky) is moved onto the camera every frame: in view space it
-         * is the draw whose origin is the camera. It is a backdrop at the far plane, not a surface in the
-         * world, so it neither receives nor casts sun shadows, takes no AO and no fire light. */
-        br_boolean on_camera = model.model_view.m[3][0] * model.model_view.m[3][0] + model.model_view.m[3][1] * model.model_view.m[3][1]
-            + model.model_view.m[3][2] * model.model_view.m[3][2] < 1e-4f;
-        model.fire_glow = hVideo->mainScene && !depth_off && !blending_on && !on_camera;
-        /* Eye adaptation (C2_EYE_ADAPT): every 3D draw of the main view, sky included; not the HUD. */
-        model.exposure_boost = hVideo->mainScene && !depth_off ? hVideo->eyeBoost : 0.f;
-        model.scene_grade = hVideo->mainScene && !depth_off ? 1.f : 0.f;
-        /* Sun shadows (C2_SHADOWS): every depth-tested surface of the main view receives them. */
-        if (hVideo->shadowScene && hVideo->shadowSun && !depth_off && !on_camera) {
-            model.shadow_matrix = hVideo->shadowMatrix;
-            model.shadow_matrix_far = hVideo->shadowMatrixFar;
-            model.shadow_mode = SHADOW_MODE_RECEIVE;
-        }
+        C2_SEAM(GpuModelData);
 
+        sdl3_draw draw = {
+            .pipeline = pipeline,
+            .vbo = self->vbo,
+            .vboOffset = self->vboOffset,
+            .ibo = self->ibo,
+            .iboOffset = self->iboOffset,
+            .texture = texture,
+            .sampler = sampler,
+            .indexCount = groupinfo->count,
+            .firstIndex = (uint32_t)(groupinfo->offset / sizeof(br_uint_16)),
+        };
         const state_stack* st = renderer->state.current;
         if (st->surface.force_front)
             SDL3GPUREND_FlushTransparent(hVideo); /* forced-front draws stay on top of the alpha queue */
         br_boolean queued = BR_FALSE;
         if (hVideo->postOverlayMode) {
             /* Drawn after the 2D overlay composite instead (SDL3GPUREND_SetDrawAbove2D). */
-            queued = SDL3GPUREND_QueuePostOverlay(hVideo, pipeline, self->vbo, self->vboOffset,
-                self->ibo, self->iboOffset, texture, sampler, groupinfo->count,
-                (uint32_t)(groupinfo->offset / sizeof(br_uint_16)), &model);
+            queued = SDL3GPUREND_QueuePostOverlay(hVideo, &draw, &model);
         } else if (blending_on && !depth_off
             && (st->hidden.type == BRT_BUCKET_AND_BUFFER || st->hidden.type == BRT_BUCKET_SORT)
             && groupinfo->group->nvertices != 0) {
@@ -279,80 +275,13 @@ void StoredSDL3GPURENDRenderGroup(br_geometry_stored* self, br_renderer* rendere
                     + gp->vertices[v].p.v[1] * model.model_view.m[1][2]
                     + gp->vertices[v].p.v[2] * model.model_view.m[2][2] + model.model_view.m[3][2];
             }
-            queued = SDL3GPUREND_QueueTransparent(hVideo, pipeline, self->vbo, self->vboOffset,
-                self->ibo, self->iboOffset, texture, sampler, groupinfo->count,
-                (uint32_t)(groupinfo->offset / sizeof(br_uint_16)), &model, z / gp->nvertices);
+            queued = SDL3GPUREND_QueueTransparent(hVideo, &draw, &model, z / gp->nvertices);
         }
-        if (!queued && hVideo->shadowScene && !hVideo->shadowRendered) {
-            /* Fire shadows cull casters per face by a view-space sphere around this group. */
-            float bound[4] = { 0.f, 0.f, 0.f, -1.f };
-            const struct v11group* gp = groupinfo->group;
-            if (hVideo->fireLight && gp->nvertices != 0) {
-                float lo[3], hi[3], c[3], r2 = 0.f, scale = 0.f;
-                br_uint_16 v;
-                int k;
-                for (k = 0; k < 3; k++)
-                    lo[k] = hi[k] = gp->vertices[0].p.v[k];
-                for (v = 1; v < gp->nvertices; v++)
-                    for (k = 0; k < 3; k++) {
-                        float x = gp->vertices[v].p.v[k];
-                        lo[k] = x < lo[k] ? x : lo[k];
-                        hi[k] = x > hi[k] ? x : hi[k];
-                    }
-                for (k = 0; k < 3; k++) {
-                    float row = model.model_view.m[k][0] * model.model_view.m[k][0] + model.model_view.m[k][1] * model.model_view.m[k][1]
-                        + model.model_view.m[k][2] * model.model_view.m[k][2];
-                    c[k] = (lo[k] + hi[k]) * 0.5f;
-                    r2 += (hi[k] - c[k]) * (hi[k] - c[k]);
-                    scale = row > scale ? row : scale; /* largest axis scale squared */
-                }
-                for (k = 0; k < 3; k++) /* BRender row vectors: view = model * model_view */
-                    bound[k] = c[0] * model.model_view.m[0][k] + c[1] * model.model_view.m[1][k]
-                        + c[2] * model.model_view.m[2][k] + model.model_view.m[3][k];
-                bound[3] = sqrtf(r2 * scale);
-            }
-            /* Solid draws wait for the shadow map (drawn from them at the scene's end). Anything else
-             * drawn now must stay after the solid draws already waiting, so those go out first. */
-            /* Every draw is recorded in game order, the solid ones as shadow casters. Building the map
-             * at the first blended or depth-off draw instead left everything drawn after it out of the
-             * map, so shadows came and went with the column order as the camera turned. */
-            queued = SDL3GPUREND_QueueShadowed(hVideo, pipeline, self->vbo, self->vboOffset,
-                self->ibo, self->iboOffset, texture, sampler, groupinfo->count,
-                (uint32_t)(groupinfo->offset / sizeof(br_uint_16)), &model, !blending_on && !depth_off && !on_camera, bound);
-        }
-
         if (!queued) {
-            if (pipeline != hVideo->lastPipeline) {
-                SDL3_BindGPUGraphicsPipeline(hVideo->currentPass, pipeline);
-                hVideo->lastPipeline = pipeline;
-            }
-
-            if (self->vbo != hVideo->lastVbo || self->vboOffset != hVideo->lastVboOffset ||
-                self->ibo != hVideo->lastIbo || self->iboOffset != hVideo->lastIboOffset) {
-                SDL_GPUBufferBinding vb = { self->vbo, (Uint32)self->vboOffset };
-                SDL3_BindGPUVertexBuffers(hVideo->currentPass, 0, &vb, 1);
-                SDL_GPUBufferBinding ib = { self->ibo, (Uint32)self->iboOffset };
-                SDL3_BindGPUIndexBuffer(hVideo->currentPass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-                hVideo->lastVbo = self->vbo;
-                hVideo->lastVboOffset = self->vboOffset;
-                hVideo->lastIbo = self->ibo;
-                hVideo->lastIboOffset = self->iboOffset;
-            }
-
-            if (texture != NULL) {
-                if (texture != hVideo->lastTexture || sampler != hVideo->lastSampler) {
-                    SDL_GPUTextureSamplerBinding tsb = { texture, sampler };
-                    SDL3_BindGPUFragmentSamplers(hVideo->currentPass, SDL3GPUREND_FRAGMENT_SAMPLER_SLOT, &tsb, 1);
-                    hVideo->lastTexture = texture;
-                    hVideo->lastSampler = sampler;
-                }
-            }
-
-            SDL3GPUREND_PushModel(hVideo, &model, sizeof(model));
-
-            SDL3_DrawGPUIndexedPrimitives(hVideo->currentPass, groupinfo->count, 1,
-                groupinfo->offset / sizeof(br_uint_16), 0, 0);
+            C2_SEAM(GpuDraw);
         }
+        if (!queued)
+            SDL3GPUREND_Draw(hVideo, pipeline, &draw, &model);
 
         /* Dim quad detection: a blended black quad, depth off, untextured
          * (game DimRectangle -> DeviouslyDimRectangle). The GPU quad dims the

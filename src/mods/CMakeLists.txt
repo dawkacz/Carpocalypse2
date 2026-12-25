@@ -17,11 +17,15 @@ add_library(c2_mods STATIC
 )
 if(CARPOCALYPSE2_MODS)
     target_sources(c2_mods PRIVATE
+        ambient_occlusion/ambient_occlusion.c
+        ambient_occlusion/ambient_occlusion.h
         attach.c
         draw_distance/draw_distance.c
         draw_distance/draw_distance.h
         eye_adaptation/eye_adaptation.c
         eye_adaptation/eye_adaptation.h
+        grading/grading.c
+        grading/grading.h
         lights/lights.c
         lights/lights.h
         mods.c
@@ -29,12 +33,32 @@ if(CARPOCALYPSE2_MODS)
         smooth_fonts/smooth_fonts.c
         sun_shadows/sun_shadows.c
         sun_shadows/sun_shadows.h
+        texture_filtering/texture_filtering.c
+        texture_filtering/texture_filtering.h
         widescreen/widescreen.c
         widescreen/widescreen.h
     )
     target_compile_definitions(c2_common PUBLIC C2_MODS)
+
+    # What the mods do inside the SDL3 GPU renderer. It is part of that library, because it uses its private headers and the
+    # game's have no place there. Their shaders are in the renderer's CMakeLists.txt.
+    if(TARGET sdl3gpurend)
+        foreach(source
+            ambient_occlusion/gpu_ambient_occlusion
+            eye_adaptation/gpu_eye_adaptation
+            gpu_effects
+            lights/gpu_fire_shadows
+            sun_shadows/gpu_sun_shadows
+        )
+            target_sources(sdl3gpurend PRIVATE
+                "${CMAKE_CURRENT_SOURCE_DIR}/${source}.c"
+                "${CMAKE_CURRENT_SOURCE_DIR}/${source}.h"
+            )
+        endforeach()
+        target_include_directories(sdl3gpurend PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    endif()
 endif()
-# "sdl3/gpu_options.h" is in src/port
+# "render/sdl3gpurend/gpu_options.h" is in src/port
 target_include_directories(c2_mods PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/src/port")
 target_link_libraries(c2_mods PUBLIC c2_common)
 

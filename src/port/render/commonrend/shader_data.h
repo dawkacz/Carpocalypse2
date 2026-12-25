@@ -5,9 +5,10 @@
  * std140 payloads for the shared GLSL uniform blocks (render/commonrend).
  *
  * These structs must be byte-identical between the glrend and sdl3gpurend
- * backends — the shaders are shared, so the CPU payload has to match their
- * std140 layout on every backend. Keep the field order in lockstep with the
- * corresponding uniform block in the GLSL.
+ * backends (up to the mods' part of shader_data_model) — the shaders are
+ * shared, so the CPU payload has to match their std140 layout on every
+ * backend. Keep the field order in lockstep with the corresponding uniform
+ * block in the GLSL.
  */
 
 #ifdef __cplusplus
@@ -22,6 +23,9 @@ extern "C" {
  * bytes and the scene prefix is 128, so 40 lights fit (3968 bytes) and the
  * renderer's full BR_MAX_LIGHTS (48) does not. */
 #define SHADER_MAX_LIGHTS 40
+
+/* The size of shader_data_model.mods. */
+#define SHADER_MOD_BYTES 192
 
 #pragma pack(push, 16)
 
@@ -95,38 +99,13 @@ typedef struct shader_data_model {
     alignas(4) float fog_max;
     alignas(4) float alpha;
     alignas(4) uint32_t prelit;
-    /* Sun shadows (SDL3 GPU, C2_SHADOWS): view space -> shadow-map clip (commonrend/shadowmath.h). */
-    alignas(16) br_matrix4 shadow_matrix;
-    /* SHADOW_MODE_*: 0 off, 1 darken where the sun is blocked, 2 draw depth from the sun,
-     * 3 write linear camera depth for ambient occlusion. */
-    alignas(4) uint32_t shadow_mode;
-    /* Ambient occlusion (SDL3 GPU, C2_SSAO): where the scene viewport sits in the AO depth texture
-     * (u0, v0, du, dv; C2AoRect), the sample radius in view units, and the darkening at full
-     * occlusion (0 = no AO on this draw). */
-    alignas(16) br_vector4 ao_rect;
-    alignas(4) float ao_radius;
-    alignas(4) float ao_strength;
-    /* Fire lighting (C2_FIRE_LIGHT): nonzero lets the scene's point lights (the game's fire light pool)
-     * light this unlit surface too; set on the main 3D view's depth-tested draws. */
-    alignas(4) uint32_t fire_glow;
-    /* Eye adaptation (C2_EYE_ADAPT): the colour is scaled by 1 + exposure_boost; 0 leaves it as drawn. */
-    alignas(4) float exposure_boost;
-    /* Port grading of the main 3D view (SDL3 GPU): nonzero trades some flat ambient light for sunlight and
-     * adds a little contrast (brender.vert / brender.frag PORT_*); 0 leaves the draw as the game made it. */
-    alignas(4) float scene_grade;
-    /* Fire shadows (SDL3 GPU, C2_SHADOWS): 1 + the index of the scene light that has a shadow map in the
-     * bottom half of the shadow texture (commonrend/shadowmath.h C2FireFaceMatrix); 0 = none. */
-    alignas(4) uint32_t fire_shadow;
-    /* Far sun-shadow cascade: view space -> its shadow-map clip (right half of the map). */
-    alignas(16) br_matrix4 shadow_matrix_far;
+#if !defined(BREND_DRIVER_GL)
+    /* Room for what the mods' shaders need to know about the draw (src/mods/gpu_model_data.h). The shaders without them
+     * do not read it. */
+    alignas(16) unsigned char mods[SHADER_MOD_BYTES];
+#endif
 
 } shader_data_model;
-
-#define SHADOW_MODE_OFF 0u
-#define SHADOW_MODE_RECEIVE 1u
-#define SHADOW_MODE_CASTER 2u
-#define SHADOW_MODE_AO_DEPTH 3u
-#define SHADOW_MODE_FIRE_CASTER 4u /* draw depth from a fire light: perspective, with shadow_matrix */
 
 #pragma pack(pop)
 

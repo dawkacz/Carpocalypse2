@@ -166,6 +166,11 @@ void C2_HOOK_FASTCALL C2_BY_MODS(MungeExplosions)(void);
 #define C2_SEAM_ExplosionSprite C2_IN_MODS(Lights_MarkExplosion(slot, pExplosion_animation))
 void C2_HOOK_FASTCALL Lights_MarkExplosion(tExplosion* pSlot, const tExplosion_animation* pAnimation);
 
+/* port/sdl3/sdl3_hwrend.c: before the OpenGL renderer opens, how sharp it keeps textures at a low angle
+ * (mods/texture_filtering/texture_filtering.c). */
+#define C2_SEAM_GlRendererOpens C2_IN_MODS(TextureFiltering_GlRendererOpens(&gAnisotropy_level))
+void C2_HOOK_FASTCALL TextureFiltering_GlRendererOpens(int* pLevel);
+
 /* port/sdl3/sdl3_hwrend.c: before the SDL3 GPU renderer opens, mods say what they ask of it (mods/attach.c), and after
  * each frame it shows, how much roof is over the camera (mods/eye_adaptation/eye_adaptation.c). */
 struct tGpu_options;
@@ -173,6 +178,42 @@ struct tGpu_options;
 void C2_HOOK_FASTCALL Mods_GpuRendererOpens(struct tGpu_options* pOptions);
 #define C2_SEAM_GpuFrameShown C2_IN_MODS(EyeAdaptation_FrameShown(&g_gpu_options))
 void C2_HOOK_FASTCALL EyeAdaptation_FrameShown(struct tGpu_options* pOptions);
+
+/* The mods' part of the SDL3 GPU renderer (mods/gpu_effects.c): shadows, ambient occlusion, eye adaptation, grading. In
+ * port/render/sdl3gpurend/video.c: once the shaders are there and before the device goes, the same for what is as large as the
+ * picture, the start of a pass on the frame, the moment when solid draws that were kept have to be drawn, and the end of a
+ * frame. In port/render/commonrend/renderer.c: a scene starts and ends, and a model is out of view. In
+ * port/render/commonrend/modelrender.c: what the shaders have to know about a draw, and whether it is kept for later. */
+struct _VIDEO;
+struct br_renderer;
+struct br_device_pixelmap;
+struct shader_data_model;
+struct sdl3_draw;
+struct sdl3_groupinfo;
+#define C2_SEAM_GpuEffectsOpen C2_IN_MODS(GpuEffects_Open(hVideo, &opened))
+void C2_HOOK_FASTCALL GpuEffects_Open(struct _VIDEO* hVideo, int* pOpened);
+#define C2_SEAM_GpuEffectsClose C2_IN_MODS(GpuEffects_Close(hVideo))
+void C2_HOOK_FASTCALL GpuEffects_Close(struct _VIDEO* hVideo);
+#define C2_SEAM_GpuTargetsOpened C2_IN_MODS(GpuEffects_OpenTargets(hVideo))
+void C2_HOOK_FASTCALL GpuEffects_OpenTargets(struct _VIDEO* hVideo);
+#define C2_SEAM_GpuTargetsClose C2_IN_MODS(GpuEffects_CloseTargets(hVideo))
+void C2_HOOK_FASTCALL GpuEffects_CloseTargets(struct _VIDEO* hVideo);
+#define C2_SEAM_GpuPassBegins C2_IN_MODS(GpuEffects_PassBegins(hVideo))
+void C2_HOOK_FASTCALL GpuEffects_PassBegins(struct _VIDEO* hVideo);
+#define C2_SEAM_GpuSolidDraws C2_IN_MODS(GpuEffects_DrawKept(hVideo))
+void C2_HOOK_FASTCALL GpuEffects_DrawKept(struct _VIDEO* hVideo);
+#define C2_SEAM_GpuFrameEnds C2_IN_MODS(GpuEffects_FrameEnds())
+void C2_HOOK_FASTCALL GpuEffects_FrameEnds(void);
+#define C2_SEAM_GpuSceneBegins C2_IN_MODS(GpuEffects_SceneBegins(hVideo, self, colour_target))
+void C2_HOOK_FASTCALL GpuEffects_SceneBegins(struct _VIDEO* hVideo, struct br_renderer* pRenderer, struct br_device_pixelmap* pTarget);
+#define C2_SEAM_GpuSceneEnds C2_IN_MODS(GpuEffects_SceneEnds())
+void C2_HOOK_FASTCALL GpuEffects_SceneEnds(void);
+#define C2_SEAM_GpuOutOfView C2_IN_MODS(GpuEffects_OutOfView(self, bounds, r))
+void C2_HOOK_FASTCALL GpuEffects_OutOfView(struct br_renderer* pRenderer, const br_bounds3_f* pBounds, br_token* pAnswer);
+#define C2_SEAM_GpuModelData C2_IN_MODS(GpuEffects_ModelData(&model, blending_on, depth_off))
+void C2_HOOK_FASTCALL GpuEffects_ModelData(struct shader_data_model* pModel, int pBlended, int pDepth_off);
+#define C2_SEAM_GpuDraw C2_IN_MODS(GpuEffects_KeepDraw(&draw, &model, groupinfo, blending_on, depth_off, &queued))
+void C2_HOOK_FASTCALL GpuEffects_KeepDraw(const struct sdl3_draw* pDraw, const struct shader_data_model* pModel, const struct sdl3_groupinfo* pGroup, int pBlended, int pDepth_off, int* pKept);
 
 /* BRender (core/v1db): what the port's renderers for graphics cards have to know, because they come from a later BRender
  * (port/render/scene/scene.c). render.c, 0x00521c10: a scene starts. modrend.c, 0x00525fc0: the material of the model

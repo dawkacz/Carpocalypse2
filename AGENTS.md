@@ -17,6 +17,10 @@ A function whose C does not match the original yet has a second body, the origin
 in the usual two-body form and run `scripts/extract_asm.py` on the file. When the C matches,
 delete the assembly file and its `#ifdef C2_USE_ASM`, and mark the C `// FUNCTION: CARMA2_HW`.
 
+What a mod does inside the SDL3 GPU renderer is in its own directory too (`gpu_*.c` and `*.glsl`), compiled into that library and called by
+`src/mods/gpu_effects.c`. The renderer in `src/port/render/` draws the original's look, and does not know the mods: it has seams for them,
+and `##ifdef MODS` in two shaders.
+
 To change what an original function does, do not edit it. Mark its definition `C2_FN(<name>)`
 (`src/original/include/c2_fn.h`), add it to `src/overrides.h`, and define `<name>` in a mod, which can
 call `<name>__original`. Prefer calling the original over copying it. `src/mods/devtools/testdrive.c`
@@ -116,12 +120,17 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `android/touch_tests.c`: the on-screen controls: layout, hit-test, the keys they press, a finger as the mouse (`src/android/touch.c`, `touch_layout.h`).
    - `android/startup_tests.c`: how the app starts, with Android's own files running on a pretend phone: storage folders, first-run data, the window (`src/android/host.c`, `first_run_data.c`, `apk_manifest.h`, `launch_window.h`).
    - `mods/devtools_tests.c`: the test-drive autopilot, the F12 collision overlay, the smash log (`C2_OBJLOG`), starting in a race with `C2_RACE`, without films and menu, and in a car with `C2_CAR`, runs that repeat with `C2_FRAME_TIME`, and how they attach to the game (`src/mods/devtools`).
+   - `mods/ambient_occlusion_tests.c`: its switches, what the GPU renderer is told, and the numbers of its shader (`src/mods/ambient_occlusion`).
    - `mods/draw_distance_tests.c`: what `C2_DRAW_DISTANCE` stands for, its switches, and what the GPU renderer is told (`src/mods/draw_distance`).
-   - `mods/eye_adaptation_tests.c`: the roof test over the camera, its switches, and what the GPU renderer is told (`src/mods/eye_adaptation`, `src/mods/attach.c`).
-   - `mods/lights_tests.c`: the fire and car lights, how they attach to the game, and the switches that turn mods off (`src/mods/lights`, `src/mods/mods.c`).
+   - `mods/eye_adaptation_tests.c`: the roof test over the camera, how fast the eye gets used to it, its switches, and what the GPU renderer is told (`src/mods/eye_adaptation`, `src/mods/attach.c`).
+   - `mods/gpu_effects_tests.c`: the mods' part of the SDL3 GPU renderer, without a graphics card: which draws an effect applies to, the passes of a scene, and the original's look when nothing is asked for (`src/mods/gpu_effects.c`, `src/mods/*/gpu_*.c`).
+   - `mods/grading_tests.c`: its switches, and what the GPU renderer is told (`src/mods/grading`).
+   - `mods/lights_tests.c`: the fire and car lights, how they attach to the game, where the shadow maps of a fire look, and the switches that turn mods off (`src/mods/lights`, `src/mods/mods.c`).
    - `mods/smooth_fonts_tests.c`: the switches, the filtering of letters, and the clear texels of font pages (`src/mods/smooth_fonts`).
-   - `mods/sun_shadows_tests.c`: what `C2_SHADOWS` stands for, its switches, the flat car shadows that give way, and the track around the camera (`src/mods/sun_shadows`).
+   - `mods/sun_shadows_tests.c`: what `C2_SHADOWS` stands for, its switches, the flat car shadows that give way, the track around the camera, and where the shadow map looks (`src/mods/sun_shadows`).
+   - `mods/texture_filtering_tests.c`: what the switches for mipmaps, anisotropy and multisampling stand for, and what the two renderers for graphics cards are told (`src/mods/texture_filtering`).
    - `mods/widescreen_tests.c`: which race views get wider and reach further, how the sky and the screen-wide tints follow, and the widescreen switches (`src/mods/widescreen`, `src/mods/attach.c`).
+   - `shaders_tests.py`: how the renderers' shaders are put together, with the mods' parts and without, and the C side of their data (`cmake/FilterShader.cmake`, `src/mods/gpu_model_data.h`).
    - `overrides_tests.py`: `src/overrides.h` against the original functions it lists and the mods that define them.
    - `original_only_tests.py`: our code stays out of `src/original`; `original_only_list.txt` has what is still there.
    - `extract_asm_tests.py`: the original assembly in `src/original/asm` and the script that moves it there (`scripts/extract_asm.py`).

@@ -14,11 +14,13 @@
 #include "drv.h"
 #include "drv_ip.h"
 #include "brsdl3gpurend.h"
+#include "gpu_options.h"
 #include "gstored.h"
 #include "sdl3_shaders.h"
 #include "sdl3gpurend_shader_formats.h"
 #include "video.h"
-#include "shadowmath.h"
+
+#include "c2_fn.h"
 
 #define SDL3GPUREND_DEFAULT_RING_VBO_CAPACITY (512 * 1024)
 #define SDL3GPUREND_DEFAULT_RING_IBO_CAPACITY (256 * 1024)
@@ -27,20 +29,16 @@
 #define SDL3GPUREND_OVERLAY_QUAD_VERTS   4
 #define SDL3GPUREND_OVERLAY_QUAD_INDICES 6
 
-/* Set by the platform before the device opens (C2_EYE_ADAPT). */
-static int g_sdl3gpurend_eye_adapt = 0;
+static const tGpu_options g_original_look;
+static const tGpu_options* g_options = &g_original_look;
 
-void SDL3GPUREND_SetEyeAdaptation(int enabled) {
-    g_sdl3gpurend_eye_adapt = enabled;
+void SDL3GPUREND_SetOptions(const tGpu_options* options) {
+    g_options = options;
 }
 
-/* How much of the sky above the camera is roofed over, 0..1 (set each frame by the platform). */
-static float g_sdl3gpurend_eye_cover = 0.f;
-
-void SDL3GPUREND_SetEyeCover(float cover) {
-    g_sdl3gpurend_eye_cover = cover;
+const tGpu_options* SDL3GPUREND_Options(void) {
+    return g_options;
 }
-
 
 static HVIDEO g_sdl3gpurend_video = NULL;
 static void (*g_sdl3gpurend_external_cb)(void* cmd, void* ud) = NULL;
@@ -54,8 +52,6 @@ static void WaitFence(SDL_GPUDevice* device, SDL_GPUFence* fence) {
 }
 
 int SDL3GPUREND_UploadBufferToBuffer(HVIDEO hVideo, SDL_GPUBuffer* buffer, const void* hostData, size_t size);
-
-static int g_sdl3gpurend_ssao; /* C2_SSAO, defined with its setter below */
 
 static int CreateOffscreenTargets(HVIDEO hVideo) {
     SDL_GPUTextureCreateInfo ti = {0};
@@ -93,33 +89,12 @@ static int CreateOffscreenTargets(HVIDEO hVideo) {
         return 0;
     }
 
-    /* AO camera depth at half size, single-sampled whatever C2_MSAA is (multisampled textures cannot
-     * be sampled). Not fatal: without it the scene simply has no AO. */
-    if (g_sdl3gpurend_ssao) {
-        ti.width = hVideo->windowWidth / 2 > 0 ? hVideo->windowWidth / 2 : 1;
-        ti.height = hVideo->windowHeight / 2 > 0 ? hVideo->windowHeight / 2 : 1;
-        ti.sample_count = SDL_GPU_SAMPLECOUNT_1;
-        ti.format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
-        ti.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
-        hVideo->aoTexture = SDL3_CreateGPUTexture(hVideo->device, &ti);
-        ti.format = SDL_GPU_TEXTUREFORMAT_D16_UNORM;
-        ti.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
-        hVideo->aoDepth = SDL3_CreateGPUTexture(hVideo->device, &ti);
-        if (!hVideo->aoTexture || !hVideo->aoDepth) {
-            BrLogPrintf("SDL3GPU: ambient occlusion unavailable (%s)\n", SDL_GetError());
-            if (hVideo->aoTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->aoTexture); hVideo->aoTexture = NULL; }
-            if (hVideo->aoDepth) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->aoDepth); hVideo->aoDepth = NULL; }
-        } else {
-            hVideo->aoWidth = (int)ti.width;
-            hVideo->aoHeight = (int)ti.height;
-        }
-    }
+    C2_SEAM(GpuTargetsOpened);
     return 1;
 }
 
 static void ReleaseOffscreenTargets(HVIDEO hVideo) {
-    if (hVideo->aoTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->aoTexture); hVideo->aoTexture = NULL; }
-    if (hVideo->aoDepth) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->aoDepth); hVideo->aoDepth = NULL; }
+    C2_SEAM(GpuTargetsClose);
     if (hVideo->msaaColorTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->msaaColorTexture); hVideo->msaaColorTexture = NULL; }
     if (hVideo->depthTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->depthTexture); hVideo->depthTexture = NULL; }
     if (hVideo->transferTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->transferTexture); hVideo->transferTexture = NULL; }
@@ -138,49 +113,8 @@ static void SetPassColourTarget(HVIDEO hVideo, SDL_GPUColorTargetInfo* color) {
     }
 }
 
-/* Set by the platform before the device opens (C2_MSAA): 2, 4 or 8 samples, 0 = off. */
-static int g_sdl3gpurend_msaa = 0;
-
-/* Set by the platform before the device opens (C2_SHADOWS / C2_SHADOW_RANGE): shadow-map size, 0 = off,
- * and the shadow box half-width in view units, 0 = derived from the far plane. */
-static int g_sdl3gpurend_shadows = 0;
-static float g_sdl3gpurend_shadow_range = 0.f;
-
-void SDL3GPUREND_SetShadows(int size) {
-    g_sdl3gpurend_shadows = size;
-}
-
-void SDL3GPUREND_SetShadowRange(float range) {
-    g_sdl3gpurend_shadow_range = range;
-}
-
-static float g_sdl3gpurend_draw_distance = 1.f;
-
-void SDL3GPUREND_SetDrawDistance(float factor) {
-    g_sdl3gpurend_draw_distance = factor >= 1.f ? factor : 1.f;
-}
-
-float SDL3GPUREND_ShadowRange(float far_z) {
-    if (!(far_z > 0.f))
-        return 0.f;
-    /* From the game's own far plane: a longer C2_DRAW_DISTANCE must not blur the near shadows. */
-    return g_sdl3gpurend_shadow_range > 0.f ? g_sdl3gpurend_shadow_range
-                                            : far_z / g_sdl3gpurend_draw_distance * C2_SHADOW_RANGE_OF_FAR;
-}
-
-/* Set by the platform before the device opens (C2_SSAO): ambient occlusion on/off. */
-static int g_sdl3gpurend_ssao = 0;
-
-void SDL3GPUREND_SetSSAO(int enabled) {
-    g_sdl3gpurend_ssao = enabled != 0;
-}
-
-void SDL3GPUREND_SetMSAA(int samples) {
-    g_sdl3gpurend_msaa = samples;
-}
-
 /* Picks the colour/depth sample count once per device, before any pipeline is
- * built (pipelines bake it in): the requested C2_MSAA count, stepped down to
+ * built (pipelines bake it in): the requested count, stepped down to
  * the largest one both target formats support, or 1. */
 static void ChooseSampleCount(HVIDEO hVideo) {
     static const struct { int n; SDL_GPUSampleCount c; } counts[] = {
@@ -188,7 +122,7 @@ static void ChooseSampleCount(HVIDEO hVideo) {
     };
     hVideo->sampleCount = SDL_GPU_SAMPLECOUNT_1;
     for (size_t i = 0; i < sizeof(counts) / sizeof(counts[0]); i++) {
-        if (counts[i].n > g_sdl3gpurend_msaa)
+        if (counts[i].n > g_options->samples)
             continue;
         if (SDL3_GPUTextureSupportsSampleCount(hVideo->device, hVideo->swapchainTextureFormat, counts[i].c)
             && SDL3_GPUTextureSupportsSampleCount(hVideo->device, hVideo->depthFormat, counts[i].c)) {
@@ -197,15 +131,8 @@ static void ChooseSampleCount(HVIDEO hVideo) {
             return;
         }
     }
-    if (g_sdl3gpurend_msaa > 1)
-        BrLogPrintf("SDL3GPU: MSAA %dx not supported, off\n", g_sdl3gpurend_msaa);
-}
-
-/* Set by the platform before the device opens (C2_ANISOTROPY); 0 = off. */
-static int g_sdl3gpurend_anisotropy = 0;
-
-void SDL3GPUREND_SetAnisotropy(int level) {
-    g_sdl3gpurend_anisotropy = level;
+    if (g_options->samples > 1)
+        BrLogPrintf("SDL3GPU: MSAA %dx not supported, off\n", g_options->samples);
 }
 
 static int CreateSamplers(HVIDEO hVideo) {
@@ -217,15 +144,14 @@ static int CreateSamplers(HVIDEO hVideo) {
     si.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
     si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     si.compare_op = SDL_GPU_COMPAREOP_INVALID;
-    /* Let C2_MIPMAPS textures reach their small levels; a 1-level texture still
+    /* Let mip-mapped textures reach their small levels; a 1-level texture still
      * samples level 0, so this changes nothing when mipmaps are off. */
     si.max_lod = 1000.0f;
-    /* Textures have no mip chain (colour-keyed black texels would bleed into the
-     * averaged levels), so anisotropy is what cuts the shimmer of minified road
-     * and wall textures at grazing angles: extra taps along the long axis of
-     * the pixel footprint. Only the linear sampler; nearest stays original. */
-    si.max_anisotropy = (float)g_sdl3gpurend_anisotropy;
-    si.enable_anisotropy = g_sdl3gpurend_anisotropy > 1;
+    /* Anisotropy cuts the shimmer of road and wall textures at grazing angles:
+     * extra taps along the long axis of the pixel footprint. Only the linear
+     * sampler; nearest stays original. */
+    si.max_anisotropy = (float)g_options->anisotropy;
+    si.enable_anisotropy = g_options->anisotropy > 1;
 
     hVideo->samplerLinear = SDL3_CreateGPUSampler(hVideo->device, &si);
     si.max_anisotropy = 0.0f;
@@ -246,168 +172,6 @@ static int CreateSamplers(HVIDEO hVideo) {
 
     hVideo->overlaySampler = hVideo->samplerLinear;
     return 1;
-}
-
-/* The shadow slot (fragment sampler 1) of the brender shader: a compare sampler, a 1x1 depth texture
- * for when no map is sampled and, with C2_SHADOWS, the map itself and its depth-only pipeline (the
- * brender shaders in shadow_mode 2, no colour target, slope-scaled bias against shadow acne).
- * Returns 0 on failure. */
-static int CreateShadowResources(HVIDEO hVideo, const SDL_GPUVertexBufferDescription* bindingDesc,
-    const SDL_GPUVertexAttribute* attrDescs, uint32_t attrCount) {
-    SDL_GPUSamplerCreateInfo si = {0};
-    SDL_GPUTextureCreateInfo ti = {0};
-
-    si.min_filter = SDL_GPU_FILTER_LINEAR; /* linear compare: hardware 2x2 PCF */
-    si.mag_filter = SDL_GPU_FILTER_LINEAR;
-    si.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
-    si.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-    si.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-    si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-    si.enable_compare = true;
-    si.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
-    hVideo->shadowSampler = SDL3_CreateGPUSampler(hVideo->device, &si);
-
-    /* D16 is the one depth format every SDL3 GPU backend can both render and sample. */
-    ti.type = SDL_GPU_TEXTURETYPE_2D;
-    ti.format = SDL_GPU_TEXTUREFORMAT_D16_UNORM;
-    ti.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
-    ti.width = 1;
-    ti.height = 1;
-    ti.layer_count_or_depth = 1;
-    ti.num_levels = 1;
-    ti.sample_count = SDL_GPU_SAMPLECOUNT_1;
-    hVideo->shadowDummy = SDL3_CreateGPUTexture(hVideo->device, &ti);
-    if (!hVideo->shadowSampler || !hVideo->shadowDummy)
-        return 0;
-
-    /* AO: a plain nearest sampler and 1x1 dummy for the AO slot, which the brender fragment shader
-     * always declares; the camera-depth pipeline only when C2_SSAO is on. */
-    {
-        SDL_GPUSamplerCreateInfo ai = {0};
-        SDL_GPUTextureCreateInfo di = ti;
-        ai.min_filter = SDL_GPU_FILTER_NEAREST;
-        ai.mag_filter = SDL_GPU_FILTER_NEAREST;
-        ai.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
-        ai.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-        ai.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-        ai.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-        hVideo->aoSampler = SDL3_CreateGPUSampler(hVideo->device, &ai);
-        di.format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
-        di.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
-        hVideo->aoDummy = SDL3_CreateGPUTexture(hVideo->device, &di);
-        if (!hVideo->aoSampler || !hVideo->aoDummy)
-            return 0;
-    }
-    if (g_sdl3gpurend_ssao) {
-        SDL_GPUColorTargetDescription target = {0};
-        SDL_GPUGraphicsPipelineCreateInfo ci = {0};
-        target.format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
-        ci.vertex_shader = hVideo->brenderVertShader;
-        ci.fragment_shader = hVideo->brenderFragShader;
-        ci.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-        ci.vertex_input_state.num_vertex_buffers = 1;
-        ci.vertex_input_state.vertex_buffer_descriptions = bindingDesc;
-        ci.vertex_input_state.num_vertex_attributes = attrCount;
-        ci.vertex_input_state.vertex_attributes = attrDescs;
-        ci.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
-        ci.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
-        ci.rasterizer_state.front_face = SDL_GPU_FRONTFACE_CLOCKWISE;
-        ci.rasterizer_state.enable_depth_clip = true;
-        ci.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
-        ci.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
-        ci.depth_stencil_state.enable_depth_test = true;
-        ci.depth_stencil_state.enable_depth_write = true;
-        ci.target_info.num_color_targets = 1;
-        ci.target_info.color_target_descriptions = &target;
-        ci.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D16_UNORM;
-        ci.target_info.has_depth_stencil_target = true;
-        hVideo->aoPipe = SDL3_CreateGPUGraphicsPipeline(hVideo->device, &ci);
-        if (!hVideo->aoPipe)
-            BrLogPrintf("SDL3GPU: ambient occlusion unavailable (%s)\n", SDL_GetError());
-        else
-            BrLogPrintf("SDL3GPU: ambient occlusion on\n");
-    }
-
-    hVideo->shadowSize = g_sdl3gpurend_shadows;
-    if (hVideo->shadowSize <= 0)
-        return 1;
-    /* Two sun cascades side by side in the top half (near left, far right); the fire light's six
-     * faces, half-size, 4 x 2 in the bottom half. */
-    ti.width = (Uint32)hVideo->shadowSize * 2;
-    ti.height = (Uint32)hVideo->shadowSize * 2;
-    hVideo->shadowTexture = SDL3_CreateGPUTexture(hVideo->device, &ti);
-
-    {
-        SDL_GPUGraphicsPipelineCreateInfo ci = {0};
-        ci.vertex_shader = hVideo->brenderVertShader;
-        ci.fragment_shader = hVideo->brenderFragShader;
-        ci.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-        ci.vertex_input_state.num_vertex_buffers = 1;
-        ci.vertex_input_state.vertex_buffer_descriptions = bindingDesc;
-        ci.vertex_input_state.num_vertex_attributes = attrCount;
-        ci.vertex_input_state.vertex_attributes = attrDescs;
-        ci.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
-        ci.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE; /* the track has one-sided walls facing away */
-        ci.rasterizer_state.front_face = SDL_GPU_FRONTFACE_CLOCKWISE;
-        ci.rasterizer_state.enable_depth_clip = true;
-        ci.rasterizer_state.enable_depth_bias = true;
-        /* Small and clamped: a large slope bias on faces steep to the light pushed a box's depth far behind
-         * it, so its shadow started away from its base and looked shifted (peter-panning). */
-        ci.rasterizer_state.depth_bias_constant_factor = 2.0f;
-        ci.rasterizer_state.depth_bias_slope_factor = 1.0f;
-        ci.rasterizer_state.depth_bias_clamp = 0.0005f;
-        ci.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
-        ci.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
-        ci.depth_stencil_state.enable_depth_test = true;
-        ci.depth_stencil_state.enable_depth_write = true;
-        ci.target_info.num_color_targets = 0;
-        ci.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D16_UNORM;
-        ci.target_info.has_depth_stencil_target = true;
-        hVideo->shadowPipe = SDL3_CreateGPUGraphicsPipeline(hVideo->device, &ci);
-    }
-    if (!hVideo->shadowTexture || !hVideo->shadowPipe) {
-        /* Not fatal: the game still runs, with only its own shadows. */
-        BrLogPrintf("SDL3GPU: sun shadows unavailable (%s)\n", SDL_GetError());
-        if (hVideo->shadowPipe) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->shadowPipe); hVideo->shadowPipe = NULL; }
-        if (hVideo->shadowTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->shadowTexture); hVideo->shadowTexture = NULL; }
-        hVideo->shadowSize = 0;
-    } else {
-        BrLogPrintf("SDL3GPU: sun shadows on, 2 cascades of %dx%d\n", hVideo->shadowSize, hVideo->shadowSize);
-    }
-    return 1;
-}
-
-static void ReleaseShadowResources(HVIDEO hVideo) {
-    if (hVideo->aoPipe) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->aoPipe); hVideo->aoPipe = NULL; }
-    if (hVideo->aoDummy) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->aoDummy); hVideo->aoDummy = NULL; }
-    if (hVideo->aoSampler) { SDL3_ReleaseGPUSampler(hVideo->device, hVideo->aoSampler); hVideo->aoSampler = NULL; }
-    if (hVideo->shadowPipe) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->shadowPipe); hVideo->shadowPipe = NULL; }
-    if (hVideo->shadowTexture) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->shadowTexture); hVideo->shadowTexture = NULL; }
-    if (hVideo->shadowDummy) { SDL3_ReleaseGPUTexture(hVideo->device, hVideo->shadowDummy); hVideo->shadowDummy = NULL; }
-    if (hVideo->shadowSampler) { SDL3_ReleaseGPUSampler(hVideo->device, hVideo->shadowSampler); hVideo->shadowSampler = NULL; }
-}
-
-/* Binds the AO depth slot of the current pass (the dummy when texture is NULL). */
-static void BindAoSlot(HVIDEO hVideo, SDL_GPUTexture* texture) {
-    SDL_GPUTextureSamplerBinding b;
-    if (!hVideo->currentPass || !hVideo->aoSampler)
-        return;
-    b.texture = texture ? texture : hVideo->aoDummy;
-    b.sampler = hVideo->aoSampler;
-    SDL3_BindGPUFragmentSamplers(hVideo->currentPass, SDL3GPUREND_FRAGMENT_SAMPLER_SLOT + 2, &b, 1);
-}
-
-/* Binds the shadow slot of the current pass, and the AO slot to its dummy: the brender fragment
- * shader declares both, so every pass that can run it needs something bound there even when they
- * are off. */
-static void BindShadowSlot(HVIDEO hVideo, SDL_GPUTexture* texture) {
-    SDL_GPUTextureSamplerBinding b;
-    if (!hVideo->currentPass || !hVideo->shadowSampler)
-        return;
-    b.texture = texture ? texture : hVideo->shadowDummy;
-    b.sampler = hVideo->shadowSampler;
-    SDL3_BindGPUFragmentSamplers(hVideo->currentPass, SDL3GPUREND_FRAGMENT_SAMPLER_SLOT + 1, &b, 1);
-    BindAoSlot(hVideo, NULL);
 }
 
 static int CreateDefaultTexture(HVIDEO hVideo) {
@@ -517,14 +281,6 @@ static int EnsureStagingCapacity(HVIDEO hVideo, size_t need) {
         return 0;
     }
     return 1;
-}
-
-static int EnsureStagingMapped(HVIDEO hVideo, uint32_t f) {
-    if (hVideo->stagingMapped[f]) return 1;
-    if (!hVideo->stagingTransfer[f])
-        return EnsureStagingCapacity(hVideo, SDL3GPUREND_DEFAULT_STAGING_CAPACITY);
-    hVideo->stagingMapped[f] = SDL3_MapGPUTransferBuffer(hVideo->device, hVideo->stagingTransfer[f], false);
-    return hVideo->stagingMapped[f] != NULL;
 }
 
 /* One copy pass per frame. Submitting each copy made the CPU wait, and cycling the buffer leaked memory. */
@@ -687,7 +443,7 @@ static void ReleaseRings(HVIDEO hVideo) {
 }
 
 /* SDL3GPUREND_CreateShader with an explicit fragment sampler count: the brender fragment shader has
- * two (main_texture, shadow_map), every other one has main_texture only. */
+ * more with the mods (SDL3GPUREND_BRENDER_SAMPLERS), every other one has main_texture only. */
 static SDL_GPUShader* CreateShaderWithSamplers(HVIDEO hVideo, const SDL3GPUREND_ShaderSource* source,
     SDL_GPUShaderStage stage, Uint32 fragUniformBuffers, Uint32 fragSamplers);
 
@@ -783,7 +539,7 @@ SDL_GPUGraphicsPipeline* SDL3GPUREND_CreateGraphicsPipeline(HVIDEO hVideo,
     ci.rasterizer_state.depth_bias_clamp = 0.0f;
     ci.rasterizer_state.depth_bias_slope_factor = 0.0f;
 
-    ci.multisample_state.sample_count = hVideo->sampleCount; /* must match the pass targets (C2_MSAA) */
+    ci.multisample_state.sample_count = hVideo->sampleCount; /* must match the pass targets */
     ci.multisample_state.sample_mask = 0;
     ci.multisample_state.enable_mask = false;
     ci.multisample_state.enable_alpha_to_coverage = false;
@@ -834,6 +590,33 @@ static const char* SDL3GPUREND_ShaderFormatName(SDL_GPUShaderFormat format) {
     if (format & SDL_GPU_SHADERFORMAT_MSL) return "Metal (MSL)";
     if (format & SDL_GPU_SHADERFORMAT_DXIL) return "D3D12 (DXIL)";
     return "unknown";
+}
+
+const SDL_GPUVertexInputState* SDL3GPUREND_BrenderVertexInput(void) {
+    static const SDL_GPUVertexBufferDescription buffer = {
+        .slot = 0,
+        .pitch = sizeof(sdl3_vertex_f),
+        .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX,
+    };
+    static const SDL_GPUVertexAttribute attributes[4] = {
+        { .location = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, .offset = offsetof(sdl3_vertex_f, p) },
+        { .location = 1, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, .offset = offsetof(sdl3_vertex_f, map) },
+        { .location = 2, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, .offset = offsetof(sdl3_vertex_f, n) },
+        { .location = 3, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, .offset = offsetof(sdl3_vertex_f, c) },
+    };
+    static const SDL_GPUVertexInputState input = {
+        .vertex_buffer_descriptions = &buffer,
+        .num_vertex_buffers = 1,
+        .vertex_attributes = attributes,
+        .num_vertex_attributes = 4,
+    };
+    return &input;
+}
+
+/* What the mods have opened goes with the device. */
+static void CloseEffects(HVIDEO hVideo) {
+    C2_SEAM(GpuEffectsClose);
+    hVideo->keepDepth = 0;
 }
 
 HVIDEO SDL3GPUREND_VideoOpen(HVIDEO hVideo, void* parent,
@@ -937,7 +720,8 @@ HVIDEO SDL3GPUREND_VideoOpen(HVIDEO hVideo, void* parent,
         goto cleanup;
 
     hVideo->brenderVertShader = SDL3GPUREND_CreateShader(hVideo, &brender[SDL3GPUREND_STAGE_VERTEX], SDL_GPU_SHADERSTAGE_VERTEX, 2);
-    hVideo->brenderFragShader = CreateShaderWithSamplers(hVideo, &brender[SDL3GPUREND_STAGE_FRAGMENT], SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 3);
+    hVideo->brenderFragShader = CreateShaderWithSamplers(hVideo, &brender[SDL3GPUREND_STAGE_FRAGMENT], SDL_GPU_SHADERSTAGE_FRAGMENT, 2,
+        SDL3GPUREND_BRENDER_SAMPLERS);
     hVideo->overlayVertShader = SDL3GPUREND_CreateShader(hVideo, &overlay[SDL3GPUREND_STAGE_VERTEX], SDL_GPU_SHADERSTAGE_VERTEX, 2);
     hVideo->overlayFragShader = SDL3GPUREND_CreateShader(hVideo, &overlay[SDL3GPUREND_STAGE_FRAGMENT], SDL_GPU_SHADERSTAGE_FRAGMENT, 2);
     if (!hVideo->brenderVertShader || !hVideo->brenderFragShader ||
@@ -945,30 +729,7 @@ HVIDEO SDL3GPUREND_VideoOpen(HVIDEO hVideo, void* parent,
         goto cleanup_shaders;
 
     {
-        SDL_GPUVertexBufferDescription bindingDesc = {0};
-        bindingDesc.slot = 0;
-        bindingDesc.pitch = sizeof(sdl3_vertex_f);
-        bindingDesc.input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
-        bindingDesc.instance_step_rate = 0;
-
-        SDL_GPUVertexAttribute attrDescs[4] = {0};
-        attrDescs[0].location = 0;
-        attrDescs[0].buffer_slot = 0;
-        attrDescs[0].format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;
-        attrDescs[0].offset = offsetof(sdl3_vertex_f, p);
-        attrDescs[1].location = 1;
-        attrDescs[1].buffer_slot = 0;
-        attrDescs[1].format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
-        attrDescs[1].offset = offsetof(sdl3_vertex_f, map);
-        attrDescs[2].location = 2;
-        attrDescs[2].buffer_slot = 0;
-        attrDescs[2].format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;
-        attrDescs[2].offset = offsetof(sdl3_vertex_f, n);
-        attrDescs[3].location = 3;
-        attrDescs[3].buffer_slot = 0;
-        attrDescs[3].format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
-        attrDescs[3].offset = offsetof(sdl3_vertex_f, c);
-
+        const SDL_GPUVertexInputState* input = SDL3GPUREND_BrenderVertexInput();
         SDL_GPUCullMode cull_mode[3] = {
             SDL_GPU_CULLMODE_NONE, SDL_GPU_CULLMODE_BACK, SDL_GPU_CULLMODE_BACK
         };
@@ -979,32 +740,32 @@ HVIDEO SDL3GPUREND_VideoOpen(HVIDEO hVideo, void* parent,
         for (ci = 0; ci < 3; ci++) {
             hVideo->brenderPipe[ci] = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
                 hVideo->brenderVertShader, hVideo->brenderFragShader,
-                &bindingDesc, attrDescs, 4,
+                input->vertex_buffer_descriptions, input->vertex_attributes, input->num_vertex_attributes,
                 hVideo->windowWidth, hVideo->windowHeight, false, true, true,
                 SDL_GPU_COMPAREOP_LESS, cull_mode[ci], front_face[ci]);
             hVideo->brenderPipeNoDepth[ci] = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
                 hVideo->brenderVertShader, hVideo->brenderFragShader,
-                &bindingDesc, attrDescs, 4,
+                input->vertex_buffer_descriptions, input->vertex_attributes, input->num_vertex_attributes,
                 hVideo->windowWidth, hVideo->windowHeight, false, false, false,
                 SDL_GPU_COMPAREOP_LESS, cull_mode[ci], front_face[ci]);
             hVideo->brenderPipeLE[ci] = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
                 hVideo->brenderVertShader, hVideo->brenderFragShader,
-                &bindingDesc, attrDescs, 4,
+                input->vertex_buffer_descriptions, input->vertex_attributes, input->num_vertex_attributes,
                 hVideo->windowWidth, hVideo->windowHeight, false, true, true,
                 SDL_GPU_COMPAREOP_LESS_OR_EQUAL, cull_mode[ci], front_face[ci]);
             hVideo->brenderBlendPipe[ci] = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
                 hVideo->brenderVertShader, hVideo->brenderFragShader,
-                &bindingDesc, attrDescs, 4,
+                input->vertex_buffer_descriptions, input->vertex_attributes, input->num_vertex_attributes,
                 hVideo->windowWidth, hVideo->windowHeight, true, true, false,
                 SDL_GPU_COMPAREOP_LESS, cull_mode[ci], front_face[ci]);
             hVideo->brenderBlendPipeNoDepth[ci] = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
                 hVideo->brenderVertShader, hVideo->brenderFragShader,
-                &bindingDesc, attrDescs, 4,
+                input->vertex_buffer_descriptions, input->vertex_attributes, input->num_vertex_attributes,
                 hVideo->windowWidth, hVideo->windowHeight, true, false, false,
                 SDL_GPU_COMPAREOP_LESS, cull_mode[ci], front_face[ci]);
             hVideo->brenderBlendPipeLE[ci] = SDL3GPUREND_CreateGraphicsPipeline(hVideo,
                 hVideo->brenderVertShader, hVideo->brenderFragShader,
-                &bindingDesc, attrDescs, 4,
+                input->vertex_buffer_descriptions, input->vertex_attributes, input->num_vertex_attributes,
                 hVideo->windowWidth, hVideo->windowHeight, true, true, false,
                 SDL_GPU_COMPAREOP_LESS_OR_EQUAL, cull_mode[ci], front_face[ci]);
             if (!hVideo->brenderPipe[ci] || !hVideo->brenderPipeNoDepth[ci] || !hVideo->brenderPipeLE[ci]
@@ -1012,8 +773,12 @@ HVIDEO SDL3GPUREND_VideoOpen(HVIDEO hVideo, void* parent,
                 || !hVideo->brenderBlendPipeLE[ci])
                 goto cleanup_shaders;
         }
-        if (!CreateShadowResources(hVideo, &bindingDesc, attrDescs, 4))
-            goto cleanup_shaders;
+        {
+            int opened = 1;
+            C2_SEAM(GpuEffectsOpen);
+            if (!opened)
+                goto cleanup_shaders;
+        }
     }
 
     /* Default shaders/pipeline alias the brender ones unless the caller
@@ -1094,7 +859,7 @@ HVIDEO SDL3GPUREND_VideoOpen(HVIDEO hVideo, void* parent,
     return hVideo;
 
 cleanup_shaders:
-    ReleaseShadowResources(hVideo);
+    CloseEffects(hVideo);
     if (hVideo->textPipeline) { SDL3_ReleaseGPUGraphicsPipeline(hVideo->device, hVideo->textPipeline); hVideo->textPipeline = NULL; }
     if (hVideo->textFragShader) { SDL3_ReleaseGPUShader(hVideo->device, hVideo->textFragShader); hVideo->textFragShader = NULL; }
     if (hVideo->textVertShader) { SDL3_ReleaseGPUShader(hVideo->device, hVideo->textVertShader); hVideo->textVertShader = NULL; }
@@ -1141,11 +906,7 @@ void SDL3GPUREND_VideoClose(HVIDEO hVideo) {
     hVideo->postOverlay = NULL;
     hVideo->postOverlayCount = 0;
     hVideo->postOverlayCap = 0;
-    free(hVideo->opaque);
-    hVideo->opaque = NULL;
-    hVideo->opaqueCount = 0;
-    hVideo->opaqueCap = 0;
-    ReleaseShadowResources(hVideo);
+    CloseEffects(hVideo);
     ReleaseRings(hVideo);
 
     if (hVideo->defaultFragShader && hVideo->defaultFragShader != hVideo->brenderFragShader)
@@ -1216,246 +977,37 @@ void SDL3GPUREND_VideoResize(HVIDEO hVideo) {
     }
 }
 
-/* One deferred blended draw (SDL3GPUREND_QueueTransparent). */
-typedef struct sdl3_transparent_draw {
-    SDL_GPUGraphicsPipeline* pipeline;
-    SDL_GPUBuffer* vbo;
-    size_t vboOffset;
-    SDL_GPUBuffer* ibo;
-    size_t iboOffset;
-    SDL_GPUTexture* texture;
-    SDL_GPUSampler* sampler;
-    uint32_t indexCount;
-    uint32_t firstIndex;
-    float view_z;
-    int seq; /* queue order: keeps equal depths in game order */
-    int caster; /* shadowed scenes: solid, so it goes into the sun and AO depth passes */
-    float bound[4]; /* view-space bounding sphere (x, y, z, radius) for fire shadow culling; radius < 0 = unknown */
-    shader_data_model model;
-} sdl3_transparent_draw;
+void SDL3GPUREND_ResetBindCache(HVIDEO hVideo) {
+    hVideo->lastPipeline = NULL;
+    hVideo->lastVbo = NULL;
+    hVideo->lastIbo = NULL;
+    hVideo->lastVboOffset = 0;
+    hVideo->lastIboOffset = 0;
+    hVideo->lastTexture = NULL;
+    hVideo->lastSampler = NULL;
+}
 
-bool SDL3GPUREND_QueueTransparent(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
-    SDL_GPUBuffer* vbo, size_t vboOffset, SDL_GPUBuffer* ibo, size_t iboOffset,
-    SDL_GPUTexture* texture, SDL_GPUSampler* sampler, uint32_t indexCount, uint32_t firstIndex,
-    const shader_data_model* model, float view_z) {
-    sdl3_transparent_draw* d;
-    if (hVideo->transparentCount == hVideo->transparentCap) {
-        int cap = hVideo->transparentCap ? hVideo->transparentCap * 2 : 64;
-        sdl3_transparent_draw* grown = realloc(hVideo->transparent, (size_t)cap * sizeof(*grown));
-        if (grown == NULL)
-            return false;
-        hVideo->transparent = grown;
-        hVideo->transparentCap = cap;
+void SDL3GPUREND_Draw(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline, const sdl3_draw* draw, const shader_data_model* model) {
+    SDL_GPUTexture* texture = draw->texture;
+    SDL_GPUSampler* sampler = draw->sampler;
+
+    if (pipeline != hVideo->lastPipeline) {
+        SDL3_BindGPUGraphicsPipeline(hVideo->currentPass, pipeline);
+        hVideo->lastPipeline = pipeline;
     }
-    d = &hVideo->transparent[hVideo->transparentCount];
-    d->pipeline = pipeline;
-    d->vbo = vbo;
-    d->vboOffset = vboOffset;
-    d->ibo = ibo;
-    d->iboOffset = iboOffset;
-    d->texture = texture;
-    d->sampler = sampler;
-    d->indexCount = indexCount;
-    d->firstIndex = firstIndex;
-    d->view_z = view_z;
-    d->bound[3] = -1.f;
-    d->seq = hVideo->transparentCount;
-    d->model = *model;
-    hVideo->transparentCount++;
-    return true;
-}
-
-/* Farthest (most negative view z) first; ties keep queue order. */
-static int CompareTransparent(const void* a, const void* b) {
-    const sdl3_transparent_draw* x = a;
-    const sdl3_transparent_draw* y = b;
-    if (x->view_z != y->view_z)
-        return x->view_z < y->view_z ? -1 : 1;
-    return x->seq - y->seq;
-}
-
-void SDL3GPUREND_FlushTransparent(HVIDEO hVideo) {
-    int i;
-    int n;
-    /* Solid draws of a shadowed scene go first, as they would have without the deferral. */
-    SDL3GPUREND_FlushShadowed(hVideo);
-    n = hVideo->transparentCount;
-    if (n == 0)
-        return;
-    /* Empty first, so nothing below can draw the queue twice. */
-    hVideo->transparentCount = 0;
-    if (!hVideo->currentPass || !hVideo->commandBuffer)
-        return;
-    qsort(hVideo->transparent, (size_t)n, sizeof(hVideo->transparent[0]), CompareTransparent);
-    for (i = 0; i < n; i++) {
-        const sdl3_transparent_draw* d = &hVideo->transparent[i];
-        if (d->pipeline != hVideo->lastPipeline) {
-            SDL3_BindGPUGraphicsPipeline(hVideo->currentPass, d->pipeline);
-            hVideo->lastPipeline = d->pipeline;
-        }
-        if (d->vbo != hVideo->lastVbo || d->vboOffset != hVideo->lastVboOffset ||
-            d->ibo != hVideo->lastIbo || d->iboOffset != hVideo->lastIboOffset) {
-            SDL_GPUBufferBinding vb = { d->vbo, (Uint32)d->vboOffset };
-            SDL_GPUBufferBinding ib = { d->ibo, (Uint32)d->iboOffset };
-            SDL3_BindGPUVertexBuffers(hVideo->currentPass, 0, &vb, 1);
-            SDL3_BindGPUIndexBuffer(hVideo->currentPass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-            hVideo->lastVbo = d->vbo;
-            hVideo->lastVboOffset = d->vboOffset;
-            hVideo->lastIbo = d->ibo;
-            hVideo->lastIboOffset = d->iboOffset;
-        }
-        if (d->texture != NULL && (d->texture != hVideo->lastTexture || d->sampler != hVideo->lastSampler)) {
-            SDL_GPUTextureSamplerBinding tsb = { d->texture, d->sampler };
-            SDL3_BindGPUFragmentSamplers(hVideo->currentPass, SDL3GPUREND_FRAGMENT_SAMPLER_SLOT, &tsb, 1);
-            hVideo->lastTexture = d->texture;
-            hVideo->lastSampler = d->sampler;
-        }
-        SDL3GPUREND_PushModel(hVideo, &d->model, sizeof(d->model));
-        SDL3_DrawGPUIndexedPrimitives(hVideo->currentPass, d->indexCount, 1, d->firstIndex, 0, 0);
-    }
-}
-
-/* Appends one draw to a deferred-draw array, growing it as needed. */
-static sdl3_transparent_draw* AppendDeferredDraw(sdl3_transparent_draw** pArray, int* pCount, int* pCap) {
-    if (*pCount == *pCap) {
-        int cap = *pCap ? *pCap * 2 : 64;
-        sdl3_transparent_draw* grown = realloc(*pArray, (size_t)cap * sizeof(*grown));
-        if (grown == NULL)
-            return NULL;
-        *pArray = grown;
-        *pCap = cap;
-    }
-    return &(*pArray)[(*pCount)++];
-}
-
-bool SDL3GPUREND_QueuePostOverlay(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
-    SDL_GPUBuffer* vbo, size_t vboOffset, SDL_GPUBuffer* ibo, size_t iboOffset,
-    SDL_GPUTexture* texture, SDL_GPUSampler* sampler, uint32_t indexCount, uint32_t firstIndex,
-    const shader_data_model* model) {
-    sdl3_transparent_draw* d = AppendDeferredDraw(&hVideo->postOverlay, &hVideo->postOverlayCount, &hVideo->postOverlayCap);
-    if (d == NULL)
-        return false;
-    d->pipeline = pipeline;
-    d->vbo = vbo;
-    d->vboOffset = vboOffset;
-    d->ibo = ibo;
-    d->iboOffset = iboOffset;
-    d->texture = texture;
-    d->sampler = sampler;
-    d->indexCount = indexCount;
-    d->firstIndex = firstIndex;
-    d->view_z = 0.f;
-    d->seq = hVideo->postOverlayCount - 1;
-    d->model = *model;
-    /* shortcut: one scene uniform block / viewport for the whole queue (the last recorder wins); fine for
-     * the replay cursor, which is the only user. Store them per draw if more scenes start using it. */
-    hVideo->postOverlayScene = hVideo->sceneData;
-    hVideo->postOverlayViewport = hVideo->sceneViewport;
-    hVideo->postOverlayScissor = hVideo->sceneScissor;
-    return true;
-}
-
-void SDL3GPUREND_ShadowSceneBegin(HVIDEO hVideo, int main_view) {
-    const shader_data_scene* sc = &hVideo->sceneData;
-    uint32_t i, n;
-
-    hVideo->shadowScene = 0;
-    hVideo->shadowRendered = 0;
-    hVideo->shadowSun = 0;
-    hVideo->fireLight = 0;
-    hVideo->shadowUpValid = 0; /* set by the caller after this, from the renderer's matrices */
-    hVideo->opaqueCount = 0;
-    hVideo->mainScene = main_view;
-    if (!main_view)
-        return;
-    hVideo->eyeMainDrawn = 1;
-    /* AO alone also needs the solid draws recorded (for its camera-depth pass). */
-    hVideo->shadowScene = hVideo->aoTexture != NULL && hVideo->aoPipe != NULL;
-    if (!hVideo->shadowTexture)
-        return;
-    n = sc->num_lights < SHADER_MAX_LIGHTS ? sc->num_lights : SHADER_MAX_LIGHTS;
-    {
-        /* The fire that lights the most around the camera: largest reach past its distance. Point
-         * lights only (car headlights are spots), and big ones (not brake lights). */
-        float best = 0.f;
-        for (i = 0; i < n; i++) {
-            const shader_data_light* l = &sc->lights[i];
-            float score;
-            if (l->colour.v[3] != 0.f || l->position.v[3] == 0.f || l->spot_angles.v[0] != 0.f ||
-                l->spot_angles.v[1] != 0.f || l->iclq.v[3] < C2_FIRE_SHADOW_MIN_RADIUS)
-                continue;
-            score = l->iclq.v[3] - sqrtf(l->position.v[0] * l->position.v[0] +
-                l->position.v[1] * l->position.v[1] + l->position.v[2] * l->position.v[2]);
-            if (score > best) {
-                best = score;
-                hVideo->fireLight = (int)i + 1;
-                memcpy(hVideo->fireLightPos, l->position.v, sizeof(hVideo->fireLightPos));
-                hVideo->fireLightRadius = l->iclq.v[3];
-            }
-        }
-        if (hVideo->fireLight)
-            hVideo->shadowScene = 1;
-    }
-    for (i = 0; i < n; i++) {
-        const shader_data_light* l = &sc->lights[i];
-        /* Directional: no ambient flag (colour.w) and no position (position.w), as brender.vert tests. */
-        if (l->colour.v[3] != 0.f || l->position.v[3] != 0.f)
-            continue;
-        if (l->direction.v[0] == 0.f && l->direction.v[1] == 0.f && l->direction.v[2] == 0.f)
-            continue;
-        memcpy(hVideo->shadowDir, l->direction.v, sizeof(hVideo->shadowDir));
-        /* The box itself is built at the flush: the game leaves the scene's yon at 0, and the far plane
-         * is only known from the draws' projection. */
-        hVideo->shadowScene = 1;
-        hVideo->shadowSun = 1;
-        return;
-    }
-}
-
-bool SDL3GPUREND_QueueShadowed(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
-    SDL_GPUBuffer* vbo, size_t vboOffset, SDL_GPUBuffer* ibo, size_t iboOffset,
-    SDL_GPUTexture* texture, SDL_GPUSampler* sampler, uint32_t indexCount, uint32_t firstIndex,
-    const shader_data_model* model, int caster, const float* bound) {
-    sdl3_transparent_draw* d = AppendDeferredDraw(&hVideo->opaque, &hVideo->opaqueCount, &hVideo->opaqueCap);
-    if (d == NULL)
-        return false;
-    d->pipeline = pipeline;
-    d->vbo = vbo;
-    d->vboOffset = vboOffset;
-    d->ibo = ibo;
-    d->iboOffset = iboOffset;
-    d->texture = texture;
-    d->sampler = sampler;
-    d->indexCount = indexCount;
-    d->firstIndex = firstIndex;
-    d->view_z = 0.f;
-    d->seq = hVideo->opaqueCount - 1;
-    d->caster = caster;
-    if (bound)
-        memcpy(d->bound, bound, sizeof(d->bound));
-    else
-        d->bound[3] = -1.f;
-    d->model = *model;
-    return true;
-}
-
-/* Binds a deferred draw's buffers and texture in the current pass (with the bind cache), pushes model
- * and draws it. Draws without a texture still need slot 0 bound after a pass restart. */
-static void DrawDeferred(HVIDEO hVideo, const sdl3_transparent_draw* d, const shader_data_model* model) {
-    SDL_GPUTexture* texture = d->texture;
-    SDL_GPUSampler* sampler = d->sampler;
-    if (d->vbo != hVideo->lastVbo || d->vboOffset != hVideo->lastVboOffset ||
-        d->ibo != hVideo->lastIbo || d->iboOffset != hVideo->lastIboOffset) {
-        SDL_GPUBufferBinding vb = { d->vbo, (Uint32)d->vboOffset };
-        SDL_GPUBufferBinding ib = { d->ibo, (Uint32)d->iboOffset };
+    if (draw->vbo != hVideo->lastVbo || draw->vboOffset != hVideo->lastVboOffset ||
+        draw->ibo != hVideo->lastIbo || draw->iboOffset != hVideo->lastIboOffset) {
+        SDL_GPUBufferBinding vb = { draw->vbo, (Uint32)draw->vboOffset };
+        SDL_GPUBufferBinding ib = { draw->ibo, (Uint32)draw->iboOffset };
         SDL3_BindGPUVertexBuffers(hVideo->currentPass, 0, &vb, 1);
         SDL3_BindGPUIndexBuffer(hVideo->currentPass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-        hVideo->lastVbo = d->vbo;
-        hVideo->lastVboOffset = d->vboOffset;
-        hVideo->lastIbo = d->ibo;
-        hVideo->lastIboOffset = d->iboOffset;
+        hVideo->lastVbo = draw->vbo;
+        hVideo->lastVboOffset = draw->vboOffset;
+        hVideo->lastIbo = draw->ibo;
+        hVideo->lastIboOffset = draw->iboOffset;
     }
     if (texture == NULL && hVideo->lastTexture == NULL) {
+        /* The shader declares it, so something has to be bound. */
         texture = hVideo->defaultTexture;
         sampler = hVideo->samplerLinear;
     }
@@ -1466,254 +1018,72 @@ static void DrawDeferred(HVIDEO hVideo, const sdl3_transparent_draw* d, const sh
         hVideo->lastSampler = sampler;
     }
     SDL3GPUREND_PushModel(hVideo, model, sizeof(*model));
-    SDL3_DrawGPUIndexedPrimitives(hVideo->currentPass, d->indexCount, 1, d->firstIndex, 0, 0);
+    SDL3_DrawGPUIndexedPrimitives(hVideo->currentPass, draw->indexCount, 1, draw->firstIndex, 0, 0);
 }
 
-/* Forgets the bind cache: SDL3 GPU resets all render state at every pass start. */
-static void ResetBindCache(HVIDEO hVideo) {
-    hVideo->lastPipeline = NULL;
-    hVideo->lastVbo = NULL;
-    hVideo->lastIbo = NULL;
-    hVideo->lastVboOffset = 0;
-    hVideo->lastIboOffset = 0;
-    hVideo->lastTexture = NULL;
-    hVideo->lastSampler = NULL;
+/* Appends a draw to a queue, growing it as needed. Returns false when there is no memory. */
+static bool DeferDraw(sdl3_deferred_draw** pQueue, int* pCount, int* pCap, const sdl3_draw* draw,
+    const shader_data_model* model, float view_z) {
+    sdl3_deferred_draw* d;
+
+    if (*pCount == *pCap) {
+        int cap = *pCap ? *pCap * 2 : 64;
+        sdl3_deferred_draw* grown = realloc(*pQueue, (size_t)cap * sizeof(*grown));
+        if (grown == NULL)
+            return false;
+        *pQueue = grown;
+        *pCap = cap;
+    }
+    d = &(*pQueue)[*pCount];
+    d->draw = *draw;
+    d->model = *model;
+    d->view_z = view_z;
+    d->seq = *pCount;
+    ++*pCount;
+    return true;
 }
 
-/* Replays the recorded solid draws into the current pass, in game order. */
-static void ReplayOpaque(HVIDEO hVideo, int n) {
+bool SDL3GPUREND_QueueTransparent(HVIDEO hVideo, const sdl3_draw* draw, const shader_data_model* model, float view_z) {
+    return DeferDraw(&hVideo->transparent, &hVideo->transparentCount, &hVideo->transparentCap, draw, model, view_z);
+}
+
+/* Farthest (most negative view z) first; ties keep queue order. */
+static int CompareTransparent(const void* a, const void* b) {
+    const sdl3_deferred_draw* x = a;
+    const sdl3_deferred_draw* y = b;
+    if (x->view_z != y->view_z)
+        return x->view_z < y->view_z ? -1 : 1;
+    return x->seq - y->seq;
+}
+
+void SDL3GPUREND_FlushTransparent(HVIDEO hVideo) {
     int i;
+    int n;
+    /* Solid draws that a mod has kept waiting go first, as they would have without it. */
+    C2_SEAM(GpuSolidDraws);
+    n = hVideo->transparentCount;
+    if (n == 0)
+        return;
+    /* Empty first, so nothing below can draw the queue twice. */
+    hVideo->transparentCount = 0;
+    if (!hVideo->currentPass || !hVideo->commandBuffer)
+        return;
+    qsort(hVideo->transparent, (size_t)n, sizeof(hVideo->transparent[0]), CompareTransparent);
     for (i = 0; i < n; i++) {
-        const sdl3_transparent_draw* d = &hVideo->opaque[i];
-        if (d->pipeline != hVideo->lastPipeline) {
-            SDL3_BindGPUGraphicsPipeline(hVideo->currentPass, d->pipeline);
-            hVideo->lastPipeline = d->pipeline;
-        }
-        DrawDeferred(hVideo, d, &d->model);
+        const sdl3_deferred_draw* d = &hVideo->transparent[i];
+        SDL3GPUREND_Draw(hVideo, d->draw.pipeline, &d->draw, &d->model);
     }
 }
 
-/* Draws the recorded solid draws (and the queued opaque cut-out blended ones, alpha >= 0.99) once more
- * with the given pipeline and shadow_mode, in a pass the caller has begun. caster_matrix, when set,
- * replaces each draw's shadow_matrix (the far shadow cascade, a fire face). fire_face >= 0 skips draws
- * whose bounds cannot show in that face of the fire light (C2FireCasterInFace). */
-static void DrawDepthPass(HVIDEO hVideo, int n, SDL_GPUGraphicsPipeline* pipe, uint32_t mode, const br_matrix4* caster_matrix, int fire_face) {
-    int i;
-    ResetBindCache(hVideo);
-    SDL3_BindGPUGraphicsPipeline(hVideo->currentPass, pipe);
-    BindShadowSlot(hVideo, NULL); /* both slots to dummies: neither target may be sampled here */
-    for (i = 0; i < n + hVideo->transparentCount; i++) {
-        const sdl3_transparent_draw* d = i < n ? &hVideo->opaque[i] : &hVideo->transparent[i - n];
-        shader_data_model model;
-        if (i < n ? !d->caster : d->model.alpha < 0.99f)
-            continue;
-        if (fire_face >= 0 && !C2FireCasterInFace(fire_face, hVideo->fireLightPos, hVideo->fireLightRadius, d->bound, d->bound[3]))
-            continue;
-        model = d->model;
-        model.shadow_mode = mode;
-        if (caster_matrix)
-            model.shadow_matrix = *caster_matrix; /* the far cascade's pass */
-        DrawDeferred(hVideo, d, &model);
-    }
-}
-
-void SDL3GPUREND_FlushShadowed(HVIDEO hVideo) {
-    int i;
-    int n = hVideo->opaqueCount;
-    int sun_ok = 0;
-    int ao_ok = 0;
-    int fire_ok = 0;
-    float m[16];
-    float m_far[16];
-    float ao_rect[4];
-
-    if (!hVideo->shadowScene || hVideo->shadowRendered)
-        return;
-    /* First, so the pass restarts below cannot re-enter through FlushTransparent. */
-    hVideo->shadowRendered = 1;
-    hVideo->opaqueCount = 0;
-    if (n > 0 && hVideo->currentPass && hVideo->commandBuffer) {
-        /* Far plane from the perspective projection (BRender row vectors: z' = A z + B, w' = -z). */
-        float A = hVideo->opaque[0].model.projection.m[2][2];
-        float B = hVideo->opaque[0].model.projection.m[3][2];
-        float far_z = A != -1.f ? B / (A + 1.f) : 0.f;
-        if (hVideo->shadowSun) {
-            static float logged_range = -1.f;
-            float sun[3];
-            float range = SDL3GPUREND_ShadowRange(far_z);
-            const float* up = hVideo->shadowUp;
-            if (!hVideo->shadowUpValid) {
-                /* World up by vote: every track column is drawn with the same model-view (the world's),
-                 * while each car or prop has its own, so the Y row shared by the most draws is world
-                 * up. (The largest draw alone could be a tilted car, swinging the sun as it moved.) */
-                int cand[8], votes[8], nc = 0, best = 0, k;
-                for (i = 0; i < n; i++) {
-                    const float* row = hVideo->opaque[i].model.model_view.m[1];
-                    for (k = 0; k < nc; k++)
-                        if (memcmp(hVideo->opaque[cand[k]].model.model_view.m[1], row, 3 * sizeof(float)) == 0)
-                            break;
-                    if (k < nc)
-                        votes[k]++;
-                    else if (nc < 8) {
-                        cand[nc] = i;
-                        votes[nc++] = 1;
-                    }
-                }
-                for (k = 1; k < nc; k++)
-                    if (votes[k] > votes[best])
-                        best = k;
-                up = hVideo->opaque[nc > 0 ? cand[best] : 0].model.model_view.m[1];
-            }
-            if (range != logged_range && range > 0.f) {
-                logged_range = range;
-                BrLogPrintf("SDL3GPU: sun shadow box %.2f view units (far plane %.2f)\n", range, far_z);
-            }
-            sun_ok = range > 0.f && C2ShadowSunDirection(hVideo->shadowDir, up, sun) &&
-                     C2ShadowMatrix(sun, range, m) &&
-                     C2ShadowMatrixAhead(sun, far_z * C2_SHADOW_FAR_RANGE_OF_FAR, C2_SHADOW_AHEAD, m_far);
-        }
-        fire_ok = hVideo->fireLight != 0;
-        ao_ok = hVideo->aoTexture != NULL && hVideo->aoPipe != NULL &&
-                C2AoRect(hVideo->sceneViewport.x, hVideo->sceneViewport.y, hVideo->sceneViewport.w, hVideo->sceneViewport.h,
-                    hVideo->aoWidth, hVideo->aoHeight, ao_rect);
-    }
-
-    if (sun_ok) {
-        memcpy(&hVideo->shadowMatrix, m, sizeof(m));
-        memcpy(&hVideo->shadowMatrixFar, m_far, sizeof(m_far));
-        hVideo->shadowFarValid = 1;
-        for (i = 0; i < n; i++) {
-            memcpy(&hVideo->opaque[i].model.shadow_matrix, m, sizeof(m));
-            memcpy(&hVideo->opaque[i].model.shadow_matrix_far, m_far, sizeof(m_far));
-        }
-        for (i = 0; i < hVideo->transparentCount; i++) {
-            memcpy(&hVideo->transparent[i].model.shadow_matrix, m, sizeof(m));
-            memcpy(&hVideo->transparent[i].model.shadow_matrix_far, m_far, sizeof(m_far));
-        }
-    } else {
-        /* No sun this scene: queued and later draws must not sample a stale map. */
-        hVideo->shadowSun = 0;
-        for (i = 0; i < hVideo->transparentCount; i++)
-            hVideo->transparent[i].model.shadow_mode = SHADOW_MODE_OFF;
-        for (i = 0; i < n; i++)
-            hVideo->opaque[i].model.shadow_mode = SHADOW_MODE_OFF;
-    }
-    /* AO only on the replayed solid draws: the depth texture holds exactly them, and blended or later
-     * draws (glass, water, sparks, HUD) would be shaded by what lies behind them. */
-    if (ao_ok) {
-        for (i = 0; i < n; i++) {
-            sdl3_transparent_draw* d = &hVideo->opaque[i];
-            if (!d->caster)
-                continue; /* not in the AO depth texture */
-            memcpy(d->model.ao_rect.v, ao_rect, sizeof(ao_rect));
-            d->model.ao_radius = C2_AO_RADIUS;
-            d->model.ao_strength = C2_AO_STRENGTH;
-        }
-    }
-    for (i = 0; i < n + hVideo->transparentCount; i++) {
-        sdl3_transparent_draw* d = i < n ? &hVideo->opaque[i] : &hVideo->transparent[i - n];
-        d->model.fire_shadow = fire_ok ? (uint32_t)hVideo->fireLight : 0u;
-    }
-    if (!sun_ok && !ao_ok && !fire_ok) {
-        if (n > 0 && hVideo->currentPass) {
-            ResetBindCache(hVideo);
-            ReplayOpaque(hVideo, n);
-        }
-        return;
-    }
-
-    SDL3_EndGPURenderPass(hVideo->currentPass);
-    hVideo->currentPass = NULL;
-
-    /* 1. Depth from the sun: cut-out blended draws (fences, trees) cast too; see-through ones do not. */
-    if (sun_ok || fire_ok) {
-        SDL_GPUDepthStencilTargetInfo depth = {0};
-        depth.texture = hVideo->shadowTexture;
-        depth.clear_depth = 1.0f;
-        depth.load_op = SDL_GPU_LOADOP_CLEAR;
-        depth.store_op = SDL_GPU_STOREOP_STORE;
-        depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
-        depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-        hVideo->currentPass = SDL3_BeginGPURenderPass(hVideo->commandBuffer, NULL, 0, &depth);
-        if (hVideo->currentPass) {
-            /* Each cascade into its half; the caster pass projects with shadow_matrix. */
-            SDL_GPUViewport vp = {0.f, 0.f, (float)hVideo->shadowSize, (float)hVideo->shadowSize, 0.f, 1.f};
-            int k;
-            if (sun_ok) {
-                SDL3_SetGPUViewport(hVideo->currentPass, &vp);
-                DrawDepthPass(hVideo, n, hVideo->shadowPipe, SHADOW_MODE_CASTER, NULL, -1);
-                vp.x = (float)hVideo->shadowSize;
-                SDL3_SetGPUViewport(hVideo->currentPass, &vp);
-                DrawDepthPass(hVideo, n, hVideo->shadowPipe, SHADOW_MODE_CASTER, &hVideo->shadowMatrixFar, -1);
-            }
-            /* The fire's six faces, each half the cascade size, 4 x 2 below the cascades. */
-            for (k = 0; fire_ok && k < 6; k++) {
-                br_matrix4 face;
-                float cell = (float)(hVideo->shadowSize / 2);
-                if (!C2FireFaceMatrix(k, hVideo->fireLightPos, C2_FIRE_SHADOW_NEAR, hVideo->fireLightRadius, face.m[0]))
-                    break;
-                vp.x = (float)(k % 4) * cell;
-                vp.y = (float)hVideo->shadowSize + (float)(k / 4) * cell;
-                vp.w = vp.h = cell;
-                SDL3_SetGPUViewport(hVideo->currentPass, &vp);
-                DrawDepthPass(hVideo, n, hVideo->shadowPipe, SHADOW_MODE_FIRE_CASTER, &face, k);
-            }
-            SDL3_EndGPURenderPass(hVideo->currentPass);
-            hVideo->currentPass = NULL;
-        }
-    }
-
-    /* 2. Linear camera depth for AO, at half size, cleared to "nothing in front" (far beyond any yon). */
-    if (ao_ok) {
-        SDL_GPUColorTargetInfo color = {0};
-        SDL_GPUDepthStencilTargetInfo depth = {0};
-        SDL_GPUViewport vp = hVideo->sceneViewport;
-        SDL_Rect sc = hVideo->sceneScissor;
-        color.texture = hVideo->aoTexture;
-        color.clear_color.r = 1.0e6f;
-        color.load_op = SDL_GPU_LOADOP_CLEAR;
-        color.store_op = SDL_GPU_STOREOP_STORE;
-        depth.texture = hVideo->aoDepth;
-        depth.clear_depth = 1.0f;
-        depth.load_op = SDL_GPU_LOADOP_CLEAR;
-        depth.store_op = SDL_GPU_STOREOP_DONT_CARE;
-        depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
-        depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-        hVideo->currentPass = SDL3_BeginGPURenderPass(hVideo->commandBuffer, &color, 1, &depth);
-        if (hVideo->currentPass) {
-            vp.x *= 0.5f; vp.y *= 0.5f; vp.w *= 0.5f; vp.h *= 0.5f;
-            sc.x /= 2; sc.y /= 2; sc.w = (sc.w + 1) / 2; sc.h = (sc.h + 1) / 2;
-            SDL3_SetGPUViewport(hVideo->currentPass, &vp);
-            SDL3_SetGPUScissor(hVideo->currentPass, &sc);
-            DrawDepthPass(hVideo, n, hVideo->aoPipe, SHADOW_MODE_AO_DEPTH, NULL, -1);
-            SDL3_EndGPURenderPass(hVideo->currentPass);
-            hVideo->currentPass = NULL;
-        }
-    }
-
-    /* 3. Back to the frame, keeping its colour and depth, and replay the solid draws in game order. */
-    {
-        SDL_GPUColorTargetInfo color = {0};
-        SDL_GPUDepthStencilTargetInfo depth = {0};
-        SetPassColourTarget(hVideo, &color);
-        color.load_op = SDL_GPU_LOADOP_LOAD;
-        depth.texture = hVideo->depthTexture;
-        depth.load_op = SDL_GPU_LOADOP_LOAD;
-        depth.store_op = SDL_GPU_STOREOP_STORE;
-        depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
-        depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-        hVideo->currentPass = SDL3_BeginGPURenderPass(hVideo->commandBuffer, &color, 1, &depth);
-    }
-    if (!hVideo->currentPass) {
-        BR_FATAL("SDL3GPU: Failed to resume the render pass after the shadow map.");
-        return;
-    }
-    ResetBindCache(hVideo);
-    SDL3_SetGPUViewport(hVideo->currentPass, &hVideo->sceneViewport);
-    SDL3_SetGPUScissor(hVideo->currentPass, &hVideo->sceneScissor);
-    BindShadowSlot(hVideo, sun_ok || fire_ok ? hVideo->shadowTexture : NULL);
-    BindAoSlot(hVideo, ao_ok ? hVideo->aoTexture : NULL);
-    ReplayOpaque(hVideo, n);
+bool SDL3GPUREND_QueuePostOverlay(HVIDEO hVideo, const sdl3_draw* draw, const shader_data_model* model) {
+    if (!DeferDraw(&hVideo->postOverlay, &hVideo->postOverlayCount, &hVideo->postOverlayCap, draw, model, 0.f))
+        return false;
+    /* shortcut: one scene uniform block / viewport for the whole queue (the last recorder wins); fine for
+     * the replay cursor, which is the only user. Store them per draw if more scenes start using it. */
+    hVideo->postOverlayScene = hVideo->sceneData;
+    hVideo->postOverlayViewport = hVideo->sceneViewport;
+    hVideo->postOverlayScissor = hVideo->sceneScissor;
+    return true;
 }
 
 void SDL3GPUREND_FlushPostOverlay(HVIDEO hVideo) {
@@ -1730,30 +1100,8 @@ void SDL3GPUREND_FlushPostOverlay(HVIDEO hVideo) {
     SDL3_SetGPUViewport(hVideo->currentPass, &hVideo->postOverlayViewport);
     SDL3_SetGPUScissor(hVideo->currentPass, &hVideo->postOverlayScissor);
     for (i = 0; i < n; i++) {
-        const sdl3_transparent_draw* d = &hVideo->postOverlay[i];
-        if (d->pipeline != hVideo->lastPipeline) {
-            SDL3_BindGPUGraphicsPipeline(hVideo->currentPass, d->pipeline);
-            hVideo->lastPipeline = d->pipeline;
-        }
-        if (d->vbo != hVideo->lastVbo || d->vboOffset != hVideo->lastVboOffset ||
-            d->ibo != hVideo->lastIbo || d->iboOffset != hVideo->lastIboOffset) {
-            SDL_GPUBufferBinding vb = { d->vbo, (Uint32)d->vboOffset };
-            SDL_GPUBufferBinding ib = { d->ibo, (Uint32)d->iboOffset };
-            SDL3_BindGPUVertexBuffers(hVideo->currentPass, 0, &vb, 1);
-            SDL3_BindGPUIndexBuffer(hVideo->currentPass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-            hVideo->lastVbo = d->vbo;
-            hVideo->lastVboOffset = d->vboOffset;
-            hVideo->lastIbo = d->ibo;
-            hVideo->lastIboOffset = d->iboOffset;
-        }
-        if (d->texture != NULL && (d->texture != hVideo->lastTexture || d->sampler != hVideo->lastSampler)) {
-            SDL_GPUTextureSamplerBinding tsb = { d->texture, d->sampler };
-            SDL3_BindGPUFragmentSamplers(hVideo->currentPass, SDL3GPUREND_FRAGMENT_SAMPLER_SLOT, &tsb, 1);
-            hVideo->lastTexture = d->texture;
-            hVideo->lastSampler = d->sampler;
-        }
-        SDL3GPUREND_PushModel(hVideo, &d->model, sizeof(d->model));
-        SDL3_DrawGPUIndexedPrimitives(hVideo->currentPass, d->indexCount, 1, d->firstIndex, 0, 0);
+        const sdl3_deferred_draw* d = &hVideo->postOverlay[i];
+        SDL3GPUREND_Draw(hVideo, d->draw.pipeline, &d->draw, &d->model);
     }
 }
 
@@ -1801,8 +1149,6 @@ void SDL3GPUREND_EnsureRecording(HVIDEO hVideo) {
     if (hVideo->ringUploadFence[f]) { WaitFence(hVideo->device, hVideo->ringUploadFence[f]); hVideo->ringUploadFence[f] = NULL; }
     if (hVideo->uploadFence[f]) { WaitFence(hVideo->device, hVideo->uploadFence[f]); hVideo->uploadFence[f] = NULL; }
 
-    hVideo->eyeMainDrawn = 0;
-
     /* Re-map the transfer buffers for this frame slot. */
     if (hVideo->dynVboTransfer[f] && !hVideo->dynVboMapped[f])
         hVideo->dynVboMapped[f] = SDL3_MapGPUTransferBuffer(hVideo->device, hVideo->dynVboTransfer[f], false);
@@ -1844,41 +1190,41 @@ void SDL3GPUREND_EnsureRecording(HVIDEO hVideo) {
     hVideo->currentPass = NULL;
 }
 
+/* Starts a render pass on the frame's targets. SDL_GPU_LOADOP_LOAD goes on with the colour or depth so far, and
+ * SDL_GPU_LOADOP_CLEAR starts with black or the far end. Returns 0 when it fails. */
+static int StartPass(HVIDEO hVideo, SDL_GPULoadOp colour_load, SDL_GPULoadOp depth_load) {
+    SDL_GPUColorTargetInfo color = {0};
+    SDL_GPUDepthStencilTargetInfo depth = {0};
+
+    SetPassColourTarget(hVideo, &color);
+    color.clear_color = (SDL_FColor){0.0f, 0.0f, 0.0f, 1.0f};
+    color.load_op = colour_load;
+
+    depth.texture = hVideo->depthTexture;
+    depth.clear_depth = 1.0f;
+    depth.load_op = depth_load;
+    depth.store_op = hVideo->keepDepth ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
+    depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+
+    SDL3GPUREND_ResetBindCache(hVideo);
+    hVideo->currentPass = SDL3_BeginGPURenderPass(hVideo->commandBuffer, &color, 1, &depth);
+    if (!hVideo->currentPass)
+        return 0;
+    C2_SEAM(GpuPassBegins);
+    return 1;
+}
+
 void SDL3GPUREND_BeginRenderPass(HVIDEO hVideo) {
     if (hVideo->renderPassActive) return;
     SDL3GPUREND_EnsureRecording(hVideo);
     if (!hVideo->commandBuffer) return;
 
-    SDL_GPUColorTargetInfo color = {0};
-    SetPassColourTarget(hVideo, &color);
-    color.clear_color = (SDL_FColor){0.0f, 0.0f, 0.0f, 1.0f};
-    color.load_op = SDL_GPU_LOADOP_CLEAR;
-
-    SDL_GPUDepthStencilTargetInfo depth = {0};
-    depth.texture = hVideo->depthTexture;
-    depth.clear_depth = 1.0f;
-    depth.load_op = SDL_GPU_LOADOP_CLEAR;
-    /* A shadowed scene restarts the pass mid-scene (SDL3GPUREND_FlushShadowed): keep its depth. */
-    depth.store_op = (hVideo->shadowTexture || hVideo->aoTexture) ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
-    depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
-    depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-
-    hVideo->currentPass = SDL3_BeginGPURenderPass(hVideo->commandBuffer, &color, 1, &depth);
-    if (!hVideo->currentPass) {
+    if (!StartPass(hVideo, SDL_GPU_LOADOP_CLEAR, SDL_GPU_LOADOP_CLEAR)) {
         BR_FATAL("SDL3GPU: Failed to begin render pass.");
         return;
     }
     hVideo->renderPassActive = 1;
-
-    /* SDL3 GPU resets all render state at every pass start. */
-    hVideo->lastPipeline = NULL;
-    hVideo->lastVbo = NULL;
-    hVideo->lastIbo = NULL;
-    hVideo->lastVboOffset = 0;
-    hVideo->lastIboOffset = 0;
-    hVideo->lastTexture = NULL;
-    hVideo->lastSampler = NULL;
-    BindShadowSlot(hVideo, hVideo->shadowTexture);
 }
 
 void SDL3GPUREND_EndRenderPass(HVIDEO hVideo) {
@@ -1896,35 +1242,27 @@ void SDL3GPUREND_ClearDepthAttachment(HVIDEO hVideo) {
 
     SDL3GPUREND_EndRenderPass(hVideo);
 
-    SDL_GPUColorTargetInfo color = {0};
-    SetPassColourTarget(hVideo, &color);
-    color.load_op = SDL_GPU_LOADOP_LOAD; /* preserve the frame so far */
-
-    SDL_GPUDepthStencilTargetInfo depth = {0};
-    depth.texture = hVideo->depthTexture;
-    depth.clear_depth = 1.0f;
-    depth.load_op = SDL_GPU_LOADOP_CLEAR;
-    /* A shadowed scene restarts the pass mid-scene (SDL3GPUREND_FlushShadowed): keep its depth. */
-    depth.store_op = (hVideo->shadowTexture || hVideo->aoTexture) ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
-    depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
-    depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-
-    hVideo->currentPass = SDL3_BeginGPURenderPass(hVideo->commandBuffer, &color, 1, &depth);
-    if (!hVideo->currentPass) {
+    /* preserve the frame so far */
+    if (!StartPass(hVideo, SDL_GPU_LOADOP_LOAD, SDL_GPU_LOADOP_CLEAR)) {
         BR_FATAL("SDL3GPU: Failed to begin render pass after depth clear.");
         return;
     }
     hVideo->renderPassActive = 1;
+}
 
-    /* SDL3 GPU resets all render state at every pass start. */
-    hVideo->lastPipeline = NULL;
-    hVideo->lastVbo = NULL;
-    hVideo->lastIbo = NULL;
-    hVideo->lastVboOffset = 0;
-    hVideo->lastIboOffset = 0;
-    hVideo->lastTexture = NULL;
-    hVideo->lastSampler = NULL;
-    BindShadowSlot(hVideo, hVideo->shadowTexture);
+void SDL3GPUREND_PausePass(HVIDEO hVideo) {
+    SDL3_EndGPURenderPass(hVideo->currentPass);
+    hVideo->currentPass = NULL;
+}
+
+int SDL3GPUREND_ResumePass(HVIDEO hVideo) {
+    if (!StartPass(hVideo, SDL_GPU_LOADOP_LOAD, SDL_GPU_LOADOP_LOAD)) {
+        BR_FATAL("SDL3GPU: Failed to resume the render pass.");
+        return 0;
+    }
+    SDL3_SetGPUViewport(hVideo->currentPass, &hVideo->sceneViewport);
+    SDL3_SetGPUScissor(hVideo->currentPass, &hVideo->sceneScissor);
+    return 1;
 }
 
 int SDL3GPUREND_Present(HVIDEO hVideo) {
@@ -1974,19 +1312,7 @@ int SDL3GPUREND_Present(HVIDEO hVideo) {
         }
     }
 
-    /* Eye adaptation: step toward the boost the roof over the camera asks for (more roof, wider open). */
-    if (g_sdl3gpurend_eye_adapt && hVideo->eyeMainDrawn) {
-        Uint64 now = SDL3_GetTicks();
-        float seconds = hVideo->eyeTicks != 0 ? (float)(now - hVideo->eyeTicks) / 1000.f : 0.f;
-
-        if (seconds > 0.25f)
-            seconds = 0.25f; /* a long pause (menu, load) must not jump the eye */
-        hVideo->eyeBoost = C2EyeAdaptStep(hVideo->eyeBoost, C2EyeTargetBoost(g_sdl3gpurend_eye_cover), seconds);
-        hVideo->eyeTicks = now;
-    } else if (!hVideo->eyeMainDrawn) {
-        hVideo->eyeBoost = 0.f; /* menus and other screens: the eye starts fresh in the next race */
-        hVideo->eyeTicks = 0;
-    }
+    C2_SEAM(GpuFrameEnds);
 
     /* 2. Blit the offscreen frame into the swapchain and submit the main
      * command buffer. The offscreen target is sized by the get_window_size
@@ -2373,17 +1699,6 @@ int SDL3GPUREND_UploadBufferToImageLevel(HVIDEO hVideo, SDL_GPUTexture* texture,
 
     if (!hostData || hostDataSize == 0) return -1;
     return QueueStagingCopy(hVideo, hostData, hostDataSize, texture, NULL, width, height, 0, 0, mipLevel);
-}
-
-/* Set by the platform before the device opens (C2_MIPMAPS); 0 = off. */
-static int g_sdl3gpurend_mipmaps = 0;
-
-void SDL3GPUREND_SetMipmaps(int on) {
-    g_sdl3gpurend_mipmaps = on;
-}
-
-int SDL3GPUREND_MipmapsEnabled(void) {
-    return g_sdl3gpurend_mipmaps;
 }
 
 void SDL3GPUREND_DeferFreeImage(HVIDEO hVideo, SDL_GPUTexture* texture, SDL_GPUSampler* sampler) {

@@ -62,6 +62,9 @@ if(Python3_Interpreter_FOUND)
     # src/overrides.h, the table of original functions that we wrap or replace, against both sides of it.
     add_test(NAME overrides_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/overrides_tests.py")
+    # How the renderers' shaders are put together, with the mods' parts and without, and the C side of their data.
+    add_test(NAME shaders_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/shaders_tests.py" "${CMAKE_COMMAND}")
     # What is in src/original but not from the original game, against tests/original_only_list.txt.
     add_test(NAME original_only_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/original_only_tests.py")
@@ -184,7 +187,7 @@ if(CARPOCALYPSE2_DEVTOOLS)
     target_include_directories(c2_devtools_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/mods")
 endif()
 if(CARPOCALYPSE2_MODS)
-    foreach(mod draw_distance eye_adaptation lights smooth_fonts sun_shadows widescreen)
+    foreach(mod ambient_occlusion draw_distance eye_adaptation grading lights smooth_fonts sun_shadows texture_filtering widescreen)
         c2_add_test_suite(mods/${mod})
         target_include_directories(c2_${mod}_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/mods")
     endforeach()
@@ -192,4 +195,12 @@ if(CARPOCALYPSE2_MODS)
     target_link_libraries(c2_smooth_fonts_tests PRIVATE BRender::DDI)
     target_link_libraries(c2_sun_shadows_tests PRIVATE BRender::DDI)
     target_link_libraries(c2_widescreen_tests PRIVATE BRender::DDI)
+    # The mods' part of the SDL3 GPU renderer, which sees that library's private headers.
+    if(TARGET sdl3gpurend)
+        c2_add_test_suite(mods/gpu_effects)
+        target_compile_definitions(c2_gpu_effects_tests PRIVATE $<TARGET_PROPERTY:sdl3gpurend,COMPILE_DEFINITIONS>)
+        target_include_directories(c2_gpu_effects_tests PRIVATE $<TARGET_PROPERTY:sdl3gpurend,INCLUDE_DIRECTORIES>)
+        target_link_libraries(c2_gpu_effects_tests PRIVATE sdl3gpurend BRender::DDI SDL3::SDL3)
+        set_target_properties(c2_gpu_effects_tests PROPERTIES C_STANDARD 11)
+    endif()
 endif()

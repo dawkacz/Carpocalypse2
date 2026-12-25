@@ -6,9 +6,10 @@
 #include "c2_fn.h"
 #include "explosions.h"
 #include "globvars.h"
-#include "sdl3/gpu_options.h"
+#include "render/sdl3gpurend/gpu_options.h"
 #include "spark.h"
 #include "eye_adaptation/eye_adaptation.h"
+#include "eye_adaptation/eye_math.h"
 #include "lights/lights.h"
 
 #include "test_harness.h"
@@ -152,10 +153,34 @@ static void test_roof_over_the_camera(void) {
     gEye_cover = 0.f;
 }
 
+/* Eye adaptation: open sky keeps boost 0, a full roof gives the cap, in between is proportional; the eye
+ * opens up slowly and closes faster, and never overshoots its target. */
+static void test_eye_opens_and_closes(void) {
+    float b;
+    int i;
+
+    ExpectNear("open sky untouched", C2EyeTargetBoost(0.f), 0.0, 1e-6);
+    ExpectNear("half roofed", C2EyeTargetBoost(0.5f), 0.5 * C2_EYE_MAX_BOOST, 1e-6);
+    ExpectNear("tunnel capped", C2EyeTargetBoost(1.f), C2_EYE_MAX_BOOST, 1e-6);
+    ExpectNear("over 1 capped", C2EyeTargetBoost(3.f), C2_EYE_MAX_BOOST, 1e-6);
+    ExpectNear("negative is open", C2EyeTargetBoost(-1.f), 0.0, 1e-6);
+    ExpectNear("no time, no change", C2EyeAdaptStep(0.2f, 0.6f, 0.f), 0.2, 1e-6);
+    /* After one dark time constant the eye is ~63% open; closing is faster than opening. */
+    ExpectNear("opens over its time constant", C2EyeAdaptStep(0.f, 0.6f, C2_EYE_DARK_SECONDS), 0.6 * (1.0 - 0.36788), 1e-4);
+    ExpectTrue("closes faster than it opens", 0.6f - C2EyeAdaptStep(0.6f, 0.f, 0.1f) > C2EyeAdaptStep(0.f, 0.6f, 0.1f));
+    b = 0.f;
+    for (i = 0; i < 600; i++) { /* 10 s: over 8 time constants */
+        b = C2EyeAdaptStep(b, 0.5f, 1.f / 60.f);
+        ExpectTrue("never overshoots", b <= 0.5f + 1e-6f);
+    }
+    ExpectNear("settles on the target", b, 0.5, 1e-3);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(eye_cover_fraction),
     C2_TEST(switches),
     C2_TEST(roof_over_the_camera),
+    C2_TEST(eye_opens_and_closes),
 };
 
 int main(int argc, char** argv) {

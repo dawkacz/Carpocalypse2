@@ -3,7 +3,7 @@
 
 #include "mods.h"
 
-#include "sdl3/gpu_options.h"
+#include "render/sdl3gpurend/gpu_options.h"
 
 #include "brucetrk.h"
 #include "c2_fn.h"
@@ -79,7 +79,7 @@ void C2_HOOK_FASTCALL SunShadows_WidenColumns(tU8* pMin_x, tU8* pMax_x, tU8* pMi
         return;
     }
     /* An overhead sign or a building behind the camera is out of view, but its shadow need not be. The far part of the
-     * shadows reaches as far as the camera sees (render/commonrend/shadowmath.h). The renderer drops the objects whose
+     * shadows reaches as far as the camera sees (shadow_math.h). The renderer drops the objects whose
      * shadow cannot land there. */
     XZToColumnXZ(&column_x, &column_z, pCamera_to_world->m[3][0], pCamera_to_world->m[3][2], pTrack_spec);
     WidenColumnRange(pMin_x, pMax_x, column_x, (int)(pReach / pTrack_spec->column_size_x) + 1, pTrack_spec->ncolumns_x);

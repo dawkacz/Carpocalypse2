@@ -1,7 +1,7 @@
 # Filters ##ifdef blocks out of a shared GLSL source for the SDL3GPU backend.
 #
 # Usage:
-#   cmake -DINPUT=in.glsl -DOUTPUT=out.glsl -DKEEP=SDL3GPU -P FilterShader.cmake
+#   cmake -DINPUT=in.glsl -DOUTPUT=out.glsl -DKEEP=SDL3GPU [-DMODS=<folder>] -P FilterShader.cmake
 #
 # The shared shaders in src/port/render/commonrend/ mark per-backend sections with
 # ##ifdef SDL3GPU / ##ifdef GL_ES / ##ifdef GL_CORE / ##else / ##endif markers
@@ -11,57 +11,70 @@
 # shader with a literal-first #version line.
 #
 # KEEP is the block to retain ("SDL3GPU"). Blocks for other backends are
-# dropped. Lines with no ##ifdef block (state "none") always pass through, so
-# shaders without markers are filtered unchanged.
+# dropped. Lines with no ##ifdef block always pass through, so shaders without
+# markers are filtered unchanged. Blocks do not nest.
+#
+# ##ifdef MODS is where the mods add to a shader. It is kept when MODS names
+# the folder that their parts are in (src/mods), and dropped without it, as in
+# the classic build and the GL driver. ##include "<file>" puts in a file of
+# that folder, which can include others.
 #
 # The line loop uses a string marker + while() rather than CMake lists, because
 # list conversion mangles trailing backslashes (GLSL macro continuations) and
 # semicolons.
 
 if(NOT DEFINED INPUT OR NOT DEFINED OUTPUT OR NOT DEFINED KEEP)
-    message(FATAL_ERROR "Usage: cmake -DINPUT=in.glsl -DOUTPUT=out.glsl -DKEEP=SDL3 -P FilterShader.cmake")
+    message(FATAL_ERROR "Usage: cmake -DINPUT=in.glsl -DOUTPUT=out.glsl -DKEEP=SDL3GPU [-DMODS=<folder>] -P FilterShader.cmake")
 endif()
 
-file(READ "${INPUT}" raw)
-string(REPLACE "\r\n" "\n" raw "${raw}")
-string(REPLACE "\r" "\n" raw "${raw}")
-string(REPLACE "\n" "__VKNL__" work "${raw}")
+# Appends the filtered lines of a file to `out`.
+function(filter_shader path)
+    file(READ "${path}" raw)
+    string(REPLACE "\r\n" "\n" raw "${raw}")
+    string(REPLACE "\r" "\n" raw "${raw}")
+    string(REPLACE "\n" "__VKNL__" work "${raw}")
+    # whether the lines of the current block, or outside of any, stay
+    set(emit TRUE)
 
-set(state "none")
-set(out "")
-
-while(work)
-    string(FIND "${work}" "__VKNL__" idx)
-    if(idx EQUAL -1)
-        set(line "${work}")
-        set(work "")
-    else()
-        string(SUBSTRING "${work}" 0 ${idx} line)
-        math(EXPR next "${idx} + 8")
-        string(SUBSTRING "${work}" ${next} -1 work)
-    endif()
-
-    if(line STREQUAL "##ifdef SDL3GPU")
-        set(state "SDL3GPU")
-    elseif(line STREQUAL "##ifdef GL_ES")
-        set(state "GL")
-    elseif(line STREQUAL "##ifdef GL_CORE")
-        set(state "GL")
-    elseif(line STREQUAL "##else")
-        if(state STREQUAL "SDL3GPU")
-            set(state "SDL3GPU_ELSE")
+    while(NOT work STREQUAL "")
+        string(FIND "${work}" "__VKNL__" idx)
+        if(idx EQUAL -1)
+            set(line "${work}")
+            set(work "")
         else()
-            set(state "GL")
+            string(SUBSTRING "${work}" 0 ${idx} line)
+            math(EXPR next "${idx} + 8")
+            string(SUBSTRING "${work}" ${next} -1 work)
         endif()
-    elseif(line STREQUAL "##endif")
-        set(state "none")
-    else()
-        if(state STREQUAL "none")
-            string(APPEND out "${line}\n")
-        elseif(KEEP STREQUAL state)
-            string(APPEND out "${line}\n")
-        endif()
-    endif()
-endwhile()
 
+        if(line STREQUAL "##ifdef MODS")
+            set(emit FALSE)
+            if(NOT "${MODS}" STREQUAL "")
+                set(emit TRUE)
+            endif()
+        elseif(line MATCHES "^##ifdef (.*)$")
+            set(emit FALSE)
+            if(CMAKE_MATCH_1 STREQUAL KEEP)
+                set(emit TRUE)
+            endif()
+        elseif(line STREQUAL "##else")
+            if(emit)
+                set(emit FALSE)
+            else()
+                set(emit TRUE)
+            endif()
+        elseif(line STREQUAL "##endif")
+            set(emit TRUE)
+        elseif(NOT emit)
+        elseif(line MATCHES "^##include \"(.*)\"$")
+            filter_shader("${MODS}/${CMAKE_MATCH_1}")
+        else()
+            string(APPEND out "${line}\n")
+        endif()
+    endwhile()
+    set(out "${out}" PARENT_SCOPE)
+endfunction()
+
+set(out "")
+filter_shader("${INPUT}")
 file(WRITE "${OUTPUT}" "${out}")

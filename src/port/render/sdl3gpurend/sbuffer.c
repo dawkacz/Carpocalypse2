@@ -20,6 +20,7 @@
 #include "drv.h"
 #include "pixconv.h"
 #include "scene.h"
+#include "gpu_options.h"
 #include "mipgen.h"
 
 /* Backend-specific init for the fields written by BufferStoredSDL3GPURENDUpdate
@@ -130,7 +131,7 @@ static br_error uploadLevels(struct br_buffer_stored* self, HVIDEO hVideo, const
  * offscreen render-target copy re-uploads every frame and stays one level. */
 static br_error uploadRGBA(struct br_buffer_stored* self, HVIDEO hVideo, const void* rgba, int w, int h,
     br_boolean want_mips) {
-    int levels = want_mips && SDL3GPUREND_MipmapsEnabled() ? C2MipLevelCount(w, h) : 1;
+    int levels = want_mips && SDL3GPUREND_Options()->mipmaps ? C2MipLevelCount(w, h) : 1;
 
     if (self->image && self->sampler && self->width == w && self->height == h && self->mip_levels == levels)
         return uploadLevels(self, hVideo, rgba, w, h);

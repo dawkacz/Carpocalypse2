@@ -4,7 +4,7 @@
 #include "carpocalypse2_macros.h"
 #include "carpocalypse2_types.h"
 #include "c2_fn.h"
-#include "sdl3/gpu_options.h"
+#include "render/sdl3gpurend/gpu_options.h"
 #include "draw_distance/draw_distance.h"
 
 #include "test_harness.h"

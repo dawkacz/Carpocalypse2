@@ -24,9 +24,8 @@ view.
 
 ## Shadows
 
-- **Where:** the renderer. The mod tells it the factor through `tGpu_options` (`src/port/sdl3/gpu_options.h`), at the
-  seam `GpuRendererOpens`: `SDL3GPUREND_SetDrawDistance` and `SDL3GPUREND_ShadowRange` in
-  `src/port/render/sdl3gpurend/video.c`.
+- **Where:** the sun shadows' part of the renderer, `NearRange` in `src/mods/sun_shadows/gpu_sun_shadows.c`. The mod says
+  the factor in `tGpu_options` (`src/port/render/sdl3gpurend/gpu_options.h`), at the seam `GpuRendererOpens`.
 - **What differs:** the near sun-shadow box is sized from the original far plane, so its shadows stay as sharp. The far
   cascade stretches to the new far plane.
 

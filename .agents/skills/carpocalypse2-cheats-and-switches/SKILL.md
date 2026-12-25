@@ -83,15 +83,16 @@ Fixing only the table lets Options-mode number keys run, and leaves the player s
 | `C2_WIDESCREEN` | Race view fills wider-than-4:3 windows (Hor+); default on, `0` = original 4:3 pillarbox. HUD/menus stay 4:3 |
 | `C2_RESOLUTION` | Starting window size `WxH` (default `640x480`); the window is resizable and Alt+Enter toggles fullscreen |
 | `C2_FULLSCREEN=1` | Start in borderless desktop fullscreen |
-| `C2_ANISOTROPY` | SDL3 GPU anisotropic texture filtering, `2`–`16`; default `8`. Sharper road/walls at grazing angles. `0` = original bilinear |
+| `C2_ANISOTROPY` | Anisotropic texture filtering (SDL3 GPU and OpenGL), `2`–`16`; default `8`. Sharper road/walls at grazing angles. `0` = original bilinear |
 | `C2_MIPMAPS` | SDL3 GPU texture mipmaps, built so the black colour key never bleeds: distant road, signs and walls stop shimmering. Default on; `0` = original single level |
 | `C2_MSAA` | SDL3 GPU multisample anti-aliasing, `2`/`4`/`8`; default `4`. Smooth polygon edges, stepped down to what the GPU supports. `0` = original aliased edges |
 | `C2_SHADOWS` | SDL3 GPU sun shadows cast by everything onto everything in the race view: default on (2048 map); a size `512`–`8192` changes the map, `0` = original look (only the game's own car shadows) |
 | `C2_SHADOW_RANGE` | Half-width of the `C2_SHADOWS` box around the camera, in view units; default a quarter of the far plane. Bigger covers more track, blurrier |
-| `C2_CLASSIC=1` | Turns off every change of ours that has moved to `src/mods` and is on by default: so far the fire and car lights, eye adaptation, widescreen, draw distance, sun shadows and smooth fonts. A mod's own variable still wins |
+| `C2_CLASSIC=1` | Turns off every mod in `src/mods` that is on by default, for the look of the original: widescreen, draw distance, sun shadows, ambient occlusion, fire and car lights, eye adaptation, texture filtering (`C2_MIPMAPS`, `C2_ANISOTROPY`, `C2_MSAA`), grading and smooth fonts. A mod's own variable still wins |
 | `C2_FIRE_LIGHT` | Explosions and burning cars light their surroundings (warm point lights; SDL3 GPU lights every surface with them per pixel): default on, `0` = original look |
 | `C2_CAR_LIGHTS` | Faint headlights and red brake lights (while braking) on the lamp polygons of the 3 cars nearest the camera; cars with painted-on lamps get brake lights only: default on, `0` = original look |
 | `C2_SSAO` | SDL3 GPU screen-space ambient occlusion in the race view (creases, wall bases, contact shadows under cars): default on, `0` = original look |
+| `C2_GRADING` | Less ambient light, more sun and more contrast in the race view (SDL3 GPU): default on, `0` = original look |
 | `C2_EYE_ADAPT` | Eye adaptation: under a roof (tunnels, covered areas, found by rays cast up from the camera) the view brightens over about a second and glares briefly on the way out; open sky stays as drawn, shade or not (SDL3 GPU): default on, `0` = original look |
 | `C2_DRAW_DISTANCE` | Forward view and mirror reach this many times the game's draw distance (fog unchanged, SDL3 GPU): default `2`, `1` = original, max `4` |
 | `C2_SMOOTH_FONTS` | Filtered letters in menus and on the race screen: default on, `0` = original blocky look |

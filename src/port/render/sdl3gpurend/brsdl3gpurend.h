@@ -53,43 +53,10 @@ void SDL3GPUREND_GetDeviceInfo(SDL3GPUREND_DeviceInfo* info);
  * around the draws only (the game's replay mouse cursor), then back to 0. */
 void SDL3GPUREND_SetDrawAbove2D(int pOn);
 
-/* Anisotropy level (2..16) for the linear-filtered texture sampler, 0 = off (plain bilinear, the
- * original look). Read when the device creates its samplers, so call it before BrDevBeginVar. */
-void SDL3GPUREND_SetAnisotropy(int level);
-
-/* Multisample anti-aliasing for the 3D/2D render target: 2, 4 or 8 samples, 0 = off (the original
- * aliased edges). Stepped down to what the GPU supports. Read when the device opens, so call it
- * before BrDevBeginVar. */
-void SDL3GPUREND_SetMSAA(int samples);
-
-/* Sun shadows: shadow-map size in texels (512..8192, a power of two), 0 = off (the original look, only
- * the game's own flat car shadows). Read when the device opens, so call it before BrDevBeginVar. */
-void SDL3GPUREND_SetShadows(int size);
-
-/* Half-width of the shadow box around the camera, in view-space units; 0 = derived from the scene's
- * far plane. Larger covers more of the track at a lower resolution. */
-void SDL3GPUREND_SetShadowRange(float range);
-
-/* Screen-space ambient occlusion for the main 3D view: non-zero darkens creases, corners and the ground
- * under cars, the unlit track included; 0 = off (the original look). Read when the device opens, so
- * call it before BrDevBeginVar. */
-void SDL3GPUREND_SetSSAO(int enabled);
-
-/* Eye adaptation (C2_EYE_ADAPT): nonzero brightens the main 3D view over a second or so under a roof
- * (tunnels, covered areas; commonrend/shadowmath.h C2EyeTargetBoost). Set before the device opens. */
-void SDL3GPUREND_SetEyeAdaptation(int enabled);
-
-/* How much of the sky above the camera is roofed over this frame, 0 (open) .. 1 (tunnel). */
-void SDL3GPUREND_SetEyeCover(float cover);
-
-/* The game's forward view reaches this many times its own draw distance (C2_DRAW_DISTANCE). The near sun-
- * shadow box is sized from the original distance (far plane / this), so shadows stay as sharp. */
-void SDL3GPUREND_SetDrawDistance(float factor);
-
-/* Non-zero: static textures get a full mip chain built on the CPU with a colour-key-aware filter, so
- * distant surfaces stop shimmering (and C2_ANISOTROPY has levels to work with). 0 = one level, the
- * original look. Read at texture upload, so call it before textures load (before BrDevBeginVar). */
-void SDL3GPUREND_SetMipmaps(int on);
+/* What is asked of the renderer beyond the original look (gpu_options.h). It keeps the pointer. Call this before the device
+ * opens (BrDevBeginVar): most of it is read then. Without a call it is all off. */
+struct tGpu_options;
+void SDL3GPUREND_SetOptions(const struct tGpu_options* options);
 
 /*
  * Screen sprites: images the platform draws over the whole window rather than inside the game's
