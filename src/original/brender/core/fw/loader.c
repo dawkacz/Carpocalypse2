@@ -126,9 +126,8 @@ br_image* C2_HOOK_STDCALL ImageLoad(const char* name) {
 
 	img->type = BR_IMG_FRAMEWORK;
 
-#ifndef CARPOCALYPSE2_MATCHING
-    C2_HOOK_BUG_ON(sizeof(br_image_section) != 0x18);
-#endif
+    /* The last member of the original, which is 0x18 bytes. */
+    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(br_image_section, data_size, 0x14);
 	img->sections = BrResAllocate(img, sizeof(br_image_section) * coff_header.n_sections, BR_MEMORY_IMAGE_SECTIONS);
 
 	if (nt_header.section_alignment & (nt_header.section_alignment - 1)) {

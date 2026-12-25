@@ -56,12 +56,6 @@ extern void carpocalypse2_not_implemented(const char *function, const char *file
 #define C2_HOOK_THISCALL __thiscall
 #define C2_HOOK_FAKE_THISCALL __fastcall
 
-// FIXME: rewrite to C2_HOOK_STATIC_ASSERT
-#define C2_HOOK_BUG_ON(condition) ((void)sizeof(char[1 - 2*!!(condition)]))
-#define C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(T, M, O) C2_HOOK_BUG_ON(((uintptr_t)&(((T*)0)->M)) != O)
-#define C2_HOOK_STATIC_ASSERT_STRUCT_MEMBER_SIZE(T, M, S) C2_HOOK_BUG_ON(sizeof(((T*)0)->M) != (S))
-
-#define C2_HOOK_ASSERT(condition)
 #else
 
 #define C2_HOOK_CDECL
@@ -70,10 +64,34 @@ extern void carpocalypse2_not_implemented(const char *function, const char *file
 #define C2_HOOK_THISCALL
 #define C2_HOOK_FAKE_THISCALL
 
+#endif
+
 #define C2_HOOK_ASSERT(condition)
+
+/* Checks of the original's sizes and offsets, which stop the compiler when they are wrong:
+ *   C2_HOOK_BUG_ON                             the condition must not be true.
+ *   C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET        member M of T is at offset O.
+ *   C2_HOOK_STATIC_ASSERT_NESTED_OFFSET        the same for a member of a member (a.b), which is no constant for
+ *                                              Visual C++ 5.
+ *   C2_HOOK_STATIC_ASSERT_STRUCT_MEMBER_SIZE   member M of T has the size S.
+ * The exact build compiles neither the nested offsets nor the C that has original assembly next to it. A 32-bit x86
+ * build with gcc or clang has the same layout and compiles all of them (in CI: "CI Linux i386 tests"). Where pointers
+ * have 64 bits they say nothing. */
+#if defined(CARPOCALYPSE2_MATCHING)
+#define C2_HOOK_BUG_ON(condition) ((void)sizeof(char[1 - 2*!!(condition)]))
+#define C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(T, M, O) C2_HOOK_BUG_ON(((uintptr_t)&(((T*)0)->M)) != O)
+#define C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(T, M, O)
+#define C2_HOOK_STATIC_ASSERT_STRUCT_MEMBER_SIZE(T, M, S) C2_HOOK_BUG_ON(sizeof(((T*)0)->M) != (S))
+#elif defined(__i386__)
+#define C2_HOOK_BUG_ON(condition) ((void)sizeof(char[1 - 2*!!(condition)]))
+#define C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(T, M, O) C2_HOOK_BUG_ON(__builtin_offsetof(T, M) != (O))
+#define C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(T, M, O) C2_HOOK_BUG_ON(__builtin_offsetof(T, M) != (O))
+#define C2_HOOK_STATIC_ASSERT_STRUCT_MEMBER_SIZE(T, M, S) C2_HOOK_BUG_ON(sizeof(((T*)0)->M) != (S))
+#else
 #define C2_HOOK_BUG_ON(condition)
 #define C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(T, M, O)
-#define C2_HOOK_STATIC_ASSERT_STRUCT_MEMBER_SIZE(T, M, O)
+#define C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(T, M, O)
+#define C2_HOOK_STATIC_ASSERT_STRUCT_MEMBER_SIZE(T, M, S)
 #endif
 
 typedef unsigned char undefined;

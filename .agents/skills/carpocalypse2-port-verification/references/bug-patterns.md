@@ -22,9 +22,9 @@ The original game kept some separate arrays in one memory block, for example the
 
 A `C2_NAKED` function body, or inline asm that reads ECX/EDX for arguments, is only correct in the matching build. Keep the asm in `src/original/asm` or under `#if CARPOCALYPSE2_MATCHING` (as `DRMatrix34TApplyP` in utility.c is now), and give the native build the C body.
 
-## 5. Offset asserts that are silently no-ops
+## 5. Offset asserts that a 64-bit build does not see
 
-`C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET` checks nothing outside the matching build. A field name typed wrong, or two fields swapped (as `this_players_time_stamp` / `last_heard_from_him` in `tNet_game_player_info` were), compiles fine. Check each offset read from the asm with `scripts/offsets.py`. A field the asm reads as a byte must be `tS8`/`tU8` in C, not a wider type.
+`C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET` checks nothing in a 64-bit build. There a field name typed wrong, or two fields swapped (as `this_players_time_stamp` / `last_heard_from_him` in `tNet_game_player_info` were), compiles fine. The CI job "Linux i386 tests" compiles all of these checks, so write one for each offset that matters. Check each offset read from the asm with `scripts/offsets.py`. A field the asm reads as a byte must be `tS8`/`tU8` in C, not a wider type.
 
 ## 6. A stand-in or approximation that leaves state stale
 

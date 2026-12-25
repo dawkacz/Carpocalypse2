@@ -264,10 +264,8 @@ br_tv_template* C2_HOOK_STDCALL FindStateTemplate(br_soft_renderer* self, soft_s
             return self->device->templates.partCullTemplate;
         }
 
-#ifndef CARPOCALYPSE2_MATCHING
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, cull.type, 0x8);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, cull.space, 0xc);
-#endif
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, cull.type, 0x8);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, cull.space, 0xc);
 
         entries = partCullTemplateEntries;
         n_entries = BR_ASIZE(partCullTemplateEntries);
@@ -280,19 +278,17 @@ br_tv_template* C2_HOOK_STDCALL FindStateTemplate(br_soft_renderer* self, soft_s
             return self->device->templates.partSurfaceTemplate;
         }
 
-#ifndef CARPOCALYPSE2_MATCHING
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, surface.colour, 0x14);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, surface.opacity, 0x18);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, surface.ka, 0x1c);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, surface.kd, 0x20);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, surface.ks, 0x24);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, surface.power, 0x28);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, surface.lighting, 0x2c);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, surface.force_front, 0x30);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, surface.colour_source, 0x34);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, surface.mapping_source, 0x38);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, surface.map_transform, 0x3c);
-#endif
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, surface.colour, 0x14);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, surface.opacity, 0x18);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, surface.ka, 0x1c);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, surface.kd, 0x20);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, surface.ks, 0x24);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, surface.power, 0x28);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, surface.lighting, 0x2c);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, surface.force_front, 0x30);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, surface.colour_source, 0x34);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, surface.mapping_source, 0x38);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, surface.map_transform, 0x3c);
 
         entries = partSurfaceTemplateEntries;
         n_entries = BR_ASIZE(partSurfaceTemplateEntries);
@@ -305,14 +301,12 @@ br_tv_template* C2_HOOK_STDCALL FindStateTemplate(br_soft_renderer* self, soft_s
             return self->device->templates.partMatrixTemplate;
         }
 
-#ifndef CARPOCALYPSE2_MATCHING
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, matrix.model_to_view, 0x49c);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, matrix.view_to_screen, 0x4cc);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, matrix.view_to_environment, 0x50c);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, matrix.model_to_view_hint, 0x53c);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, matrix.view_to_screen_hint, 0x540);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, matrix.view_to_environment_hint, 0x544);
-#endif
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, matrix.model_to_view, 0x49c);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, matrix.view_to_screen, 0x4cc);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, matrix.view_to_environment, 0x50c);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, matrix.model_to_view_hint, 0x53c);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, matrix.view_to_screen_hint, 0x540);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, matrix.view_to_environment_hint, 0x544);
 
         entries = partMatrixTemplateEntries;
         n_entries = BR_ASIZE(partMatrixTemplateEntries);
@@ -325,15 +319,11 @@ br_tv_template* C2_HOOK_STDCALL FindStateTemplate(br_soft_renderer* self, soft_s
             return self->device->templates.partEnableTemplate;
         }
 
-#ifndef CARPOCALYPSE2_MATCHING
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, enable.flags, 0x568);
-#endif
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, enable.flags, 0x568);
 
         entries = partEnableTemplateEntries;
         n_entries = BR_ASIZE(partEnableTemplateEntries);
-#ifndef CARPOCALYPSE2_MATCHING
         C2_HOOK_BUG_ON(BR_ASIZE(partEnableTemplateEntries) != 6);
-#endif
         tpp = &self->device->templates.partEnableTemplate;
         break;
 
@@ -342,21 +332,17 @@ br_tv_template* C2_HOOK_STDCALL FindStateTemplate(br_soft_renderer* self, soft_s
             return self->device->templates.partHiddenSurfaceTemplate;
         }
 
-#ifndef CARPOCALYPSE2_MATCHING
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, hidden.type, 0x570);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, hidden.order_table, 0x574);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, hidden.heap, 0x578);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, hidden.insert_fn, 0x57c);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, hidden.insert_arg1, 0x580);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, hidden.insert_arg2, 0x584);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, hidden.insert_arg3, 0x588);
-#endif
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, hidden.type, 0x570);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, hidden.order_table, 0x574);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, hidden.heap, 0x578);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, hidden.insert_fn, 0x57c);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, hidden.insert_arg1, 0x580);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, hidden.insert_arg2, 0x584);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, hidden.insert_arg3, 0x588);
 
         entries = partHiddenSurfaceTemplateEntries;
         n_entries = BR_ASIZE(partHiddenSurfaceTemplateEntries);
-#ifndef CARPOCALYPSE2_MATCHING
         C2_HOOK_BUG_ON(BR_ASIZE(partHiddenSurfaceTemplateEntries) != 7);
-#endif
         tpp = &self->device->templates.partHiddenSurfaceTemplate;
         break;
 
@@ -365,10 +351,8 @@ br_tv_template* C2_HOOK_STDCALL FindStateTemplate(br_soft_renderer* self, soft_s
             return self->device->templates.partBoundsTemplate;
         }
 
-#ifndef CARPOCALYPSE2_MATCHING
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, bounds.min, 0x558);
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(soft_state_all, bounds.max, 0x560);
-#endif
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, bounds.min, 0x558);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(soft_state_all, bounds.max, 0x560);
 
         entries = partBoundsTemplateEntries;
         n_entries = BR_ASIZE(partBoundsTemplateEntries);

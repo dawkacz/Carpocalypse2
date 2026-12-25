@@ -3642,12 +3642,10 @@ void C2_HOOK_FASTCALL LoadDrone(int pIndex) {
     tTWTVFS twt;
     FILE* f;
 
-#ifndef CARPOCALYPSE2_MATCHING
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tDrone_spec, collision_info.shape, 0x118);
+    C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tDrone_spec, collision_info.shape, 0x118);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tDrone_spec, field_0x46, 0x46);
 
     C2_HOOK_BUG_ON(sizeof(tDrone_spec) != 0x5d8);
-#endif
 
     drone = &gDrone_specs[pIndex];
     strcpy(path, gApplication_path);

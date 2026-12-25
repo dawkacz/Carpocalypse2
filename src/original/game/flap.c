@@ -880,13 +880,11 @@ void C2_HOOK_FASTCALL SendDetachBit(tCar_spec* pCar, br_actor* pActor) {
     tUser_crush_data* user;
     tNet_game_player_info* player;
 
-#ifndef CARPOCALYPSE2_MATCHING
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tNet_message, guaranteed.contents.detach_bit.ID, 0x1c);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tNet_message, guaranteed.contents.detach_bit.field_0x4, 0x20);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tNet_message, guaranteed.contents.detach_bit.field_0x8, 0x24);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tNet_message, guaranteed.contents.detach_bit.bounds_min, 0x28);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tNet_message, guaranteed.contents.detach_bit.bounds_max, 0x2e);
-#endif
+    C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tNet_message, guaranteed.contents.detach_bit.ID, 0x1c);
+    C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tNet_message, guaranteed.contents.detach_bit.field_0x4, 0x20);
+    C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tNet_message, guaranteed.contents.detach_bit.field_0x8, 0x24);
+    C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tNet_message, guaranteed.contents.detach_bit.bounds_min, 0x28);
+    C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tNet_message, guaranteed.contents.detach_bit.bounds_max, 0x2e);
 
     user = pActor->user;
     player = NetPlayerFromCar(pCar);

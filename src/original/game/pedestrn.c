@@ -3630,8 +3630,8 @@ void C2_HOOK_FASTCALL ScalePedForm(tPed_form* pForm, int pIndex, br_scalar* pSca
             for (n = 0; n < pForm->max_boned_physicing_at_once; n++) {
                 tPhysics_object* obj = pForm->boned_physicing[n].collision_infos[i];
 
-#ifndef CARPOCALYPSE2_MATCHING
                 C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(br_model, bounds, 0x34);
+#ifndef CARPOCALYPSE2_MATCHING
                 if (obj == NULL) {
                     continue; /* massless bones have no physics object (form loader) */
                 }
@@ -4479,17 +4479,6 @@ void C2_HOOK_FASTCALL InitProcessData(tPedestrian* pPed, tU32 pTime) {
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_cache_006944c0, field_0x1c, 0x1c);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_cache_006944c0, field_0x21, 0x21);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_cache_006944c0, field_0x23, 0x23);
-#if 0
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_cache_006944c0, field_0x24, 0x24);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_cache_006944c0, field_0x25, 0x25);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_cache_006944c0, field_0x26, 0x26);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_cache_006944c0, field_0x27, 0x27);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_cache_006944c0, field_0x28, 0x28);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_cache_006944c0, field_0x29, 0x29);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_cache_006944c0, field_0x2a, 0x2a);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_cache_006944c0, field_0x2b, 0x2b);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_cache_006944c0, field_0x2c, 0x2c);
-#endif
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_cache_006944c0, field_0x2e, 0x2e);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_cache_006944c0, field_0x6c, 0x6c);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_cache_006944c0, field_0x80, 0x80);
@@ -6203,12 +6192,10 @@ void C2_HOOK_FASTCALL CBLoadPersonality(tPed_personality* pPersonality, FILE* pF
     int i;
     int j;
 
-#ifndef CARPOCALYPSE2_MATCHING
     C2_HOOK_BUG_ON(sizeof(tPed_personality_sounds) != 0x84);
     C2_HOOK_BUG_ON(CARPOCALYPSE2_ASIZE(((tPed_personality_sounds*)NULL)->sounds) != 11);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_personality, sounds, 0x64)
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_personality, jump_height, 0x50)
-#endif
+    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_personality, sounds, 0x64);
+    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPed_personality, jump_height, 0x50);
 
     /* Name of sound definition file */
     GetAString(pF, s);
