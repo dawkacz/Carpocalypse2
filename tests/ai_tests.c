@@ -1534,6 +1534,166 @@ static void test_follow_path_with_empty_route(void) {
     }
 }
 
+/* An opponent on a route of `w`, set by PlaceDriver, for one frame of ProcessFollowPath. */
+static tCar_spec g_driver_car;
+static br_actor g_driver_actor;
+static tPhysics_object g_driver_physics;
+
+/* Puts w's opponent at (pX, pZ), moving at (pVx, pVz) units a second, on the first section of its route. It has
+ * neither struggled nor lost its way so far. The car turns 0.2 at most and weighs 1. */
+static void PlaceDriver(tAIWorld* w, float pX, float pZ, float pVx, float pVz) {
+    tFollow_path_data* data = &w->opp.follow_path_data;
+
+    memset(&g_driver_car, 0, sizeof(g_driver_car));
+    memset(&g_driver_actor, 0, sizeof(g_driver_actor));
+    memset(&g_driver_physics, 0, sizeof(g_driver_physics));
+    memset(data, 0, sizeof(*data));
+    BrMatrix34Identity(&g_driver_actor.t.t.mat);
+    BrVector3Set(&g_driver_actor.t.t.translate.t, pX, 0.f, pZ);
+    BrVector3Set(&g_driver_physics.v, pVx, 0.f, pVz);
+    g_driver_physics.M = 1.f;
+    g_driver_car.car_master_actor = &g_driver_actor;
+    g_driver_car.collision_info = &g_driver_physics;
+    g_driver_car.maxcurve = 0.2f;
+    w->opp.car_spec = &g_driver_car;
+    gTime_stamp_for_this_munging = 100000;
+    gFrame_period_for_this_munging = 20;
+    gOpponent_speed_factor = 1.f;
+    data->section_no = 20000;
+    data->first_section_no = 20000;
+    data->last_struggle_section = -1;
+    data->last_finished_struggle_time = gTime_stamp_for_this_munging;
+    data->borrowed_time_start = gTime_stamp_for_this_munging;
+    data->made_it = 1;
+}
+
+/* Three sections of 10 units in a line along +z from the origin, 1 unit wide to each side. */
+static tAIWorld* NewStraightRoute(void) {
+    tAIWorld* w = NewHandWorld();
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        SetNode(w, i, 0.f, 10.f * i);
+    }
+    for (i = 0; i < 3; i++) {
+        SetSection(w, i, i, i + 1, 1.f, 100);
+        SetRoute(w, i, i, 1);
+    }
+    return w;
+}
+
+/* On a straight, ProcessFollowPath (asm 0x004af960, L004b0180) measures how far a car is off the middle in half
+ * widths of the road, and steers back a little. When it is more than one of them off, or a unit beyond either end of
+ * the straight, it has lost its path: it slows down to 6 m/s and turns for the road. This C once divided by the length
+ * of the straight in place of the width, and an opponent that missed a node drove straight on for ever. */
+static void test_follow_path_finds_back_to_the_straight(void) {
+    float speed_factor = gOpponent_speed_factor;
+    tU32 time = gTime_stamp_for_this_munging;
+    tAIWorld* w = NewStraightRoute();
+    tFollow_path_data* data = &w->opp.follow_path_data;
+
+    PlaceDriver(w, 0.5f, 15.f, 0.f, 2.f);
+    ExpectInt("on the road: goes on", ProcessFollowPath(&w->opp, ePOC_run, 0, 0, 0), eFPR_OK);
+    ExpectNear("on the road: free to speed", data->desired_speed, 80.f, 1e-3);
+    ExpectNear("on the road: steers back a little", g_driver_car.curvature, -0.05 * 0.2 * 12.5 / 13.8, 1e-5);
+    PlaceDriver(w, 0.5f, 15.f, 0.f, 2.f);
+    g_driver_physics.v.v[1] = 1.5f;
+    ProcessFollowPath(&w->opp, ePOC_run, 0, 0, 0);
+    ExpectNear("the speed to hold counts the climb", data->prev_acc_error, 80.0 - 2.5 * 6.9, 1e-3);
+
+    PlaceDriver(w, 2.5f, 15.f, 0.f, 1.f);
+    ProcessFollowPath(&w->opp, ePOC_run, 0, 0, 0);
+    ExpectNear("beside the road: slows down", data->desired_speed, 6.f, 1e-3);
+    ExpectNear("beside the road: turns, 0.0005 a millisecond", g_driver_car.curvature, -0.01, 1e-6);
+    PlaceDriver(w, -2.5f, 15.f, 0.f, 1.f);
+    ProcessFollowPath(&w->opp, ePOC_run, 0, 0, 0);
+    ExpectNear("on the other side: slows down", data->desired_speed, 6.f, 1e-3);
+    ExpectNear("on the other side: turns the other way", g_driver_car.curvature, 0.01, 1e-6);
+
+    PlaceDriver(w, 0.f, 33.f, 0.f, 2.f);
+    ProcessFollowPath(&w->opp, ePOC_run, 0, 0, 0);
+    ExpectNear("beyond the end: slows down", data->desired_speed, 6.f, 1e-3);
+    PlaceDriver(w, 0.f, -3.f, 0.f, 2.f);
+    ProcessFollowPath(&w->opp, ePOC_run, 0, 0, 0);
+    ExpectNear("before the start: slows down", data->desired_speed, 6.f, 1e-3);
+    gOpponent_speed_factor = speed_factor;
+    gTime_stamp_for_this_munging = time;
+}
+
+/* In a corner a car that drifts off the arc slows down towards 6 m/s, by the sine of the angle between its way and the
+ * arc (asm L004b02b8). This C took that times the square of the speed: the car braked to a stop in every corner. */
+static void test_follow_path_keeps_its_speed_in_a_corner(void) {
+    float speed_factor = gOpponent_speed_factor;
+    tU32 time = gTime_stamp_for_this_munging;
+    tAIWorld* w = NewHandWorld();
+    tFollow_path_data* data = &w->opp.follow_path_data;
+    float along;
+
+    SetNode(w, 0, 0.f, 0.f);
+    SetNode(w, 1, 0.f, 30.f);
+    SetNode(w, 2, 30.f, 30.f);
+    SetSection(w, 0, 0, 1, 1.f, 100);
+    SetSection(w, 1, 1, 2, 1.f, 100);
+    SetRoute(w, 0, 0, 1);
+    SetRoute(w, 1, 1, 1);
+
+    PlaceDriver(w, 0.f, 25.f, 0.f, 2.f);
+    data->cornering = 1;
+    data->field_0x40.v[0] = 25.f; /* z and x of the arc's centre, 10 to the car's side */
+    data->field_0x40.v[1] = 10.f;
+    data->field_0x48 = 10.f;
+    data->field_0x4c = 10.f;
+    data->corner_width = 1.f;
+    data->corner_section = 20001;
+    ProcessFollowPath(&w->opp, ePOC_run, 0, 0, 0);
+    along = data->desired_speed;
+    ExpectTrue("along the arc: faster than 6 m/s", along > 7.f);
+    ExpectInt("still in the corner", (int)data->cornering, 1);
+
+    BrVector3Set(&g_driver_physics.v, -0.2f, 0.f, 2.f);
+    ProcessFollowPath(&w->opp, ePOC_run, 0, 0, 0);
+    ExpectNear("off the arc by 1 in 10: a tenth slower", data->desired_speed, along + (6.0 - along) * 0.0995037, 1e-3);
+    gOpponent_speed_factor = speed_factor;
+    gTime_stamp_for_this_munging = time;
+}
+
+/* NearestSectionInStraight finds the section beside the car by the distance along the straight (asm L004b11d3). */
+static void test_nearest_section_in_straight(void) {
+    tAIWorld* w = NewStraightRoute();
+    br_vector2 start = { { 0.f, 0.f } };
+    br_vector2 finish = { { 30.f, 0.f } };
+    br_vector2 pos;
+
+    BrVector2Set(&pos, 5.f, 0.5f);
+    ExpectInt("in the first section", NearestSectionInStraight(&pos, &start, &finish, 20000, -1, &w->opp), 20000);
+    BrVector2Set(&pos, 15.f, 0.5f);
+    ExpectInt("in the second section", NearestSectionInStraight(&pos, &start, &finish, 20000, -1, &w->opp), 20001);
+    BrVector2Set(&pos, 25.f, 0.5f);
+    ExpectInt("in the third section", NearestSectionInStraight(&pos, &start, &finish, 20000, -1, &w->opp), 20002);
+}
+
+/* An opponent that races keeps at it while its path goes on (asm 0x004aa900, L004aa9ad). This C took every frame on the
+ * way for the end of the race and started again: such cars stood still for good after their first bump. */
+static void test_complete_race_goes_on(void) {
+    float speed_factor = gOpponent_speed_factor;
+    tU32 time = gTime_stamp_for_this_munging;
+    int racing = gNum_of_opponents_completing_race;
+    tAIWorld* w = NewStraightRoute();
+
+    PlaceDriver(w, 0.f, 5.f, 0.f, 2.f);
+    w->opp.current_objective = eOOT_complete_race;
+    w->opp.complete_race_data.finished_calcing_race_route = 1;
+    w->opp.new_objective_required = 0;
+    gNum_of_opponents_completing_race = 1;
+    ProcessCompleteRace(&w->opp, ePOC_run);
+    ExpectInt("no new objective", (int)w->opp.new_objective_required, 0);
+    ExpectInt("still counted as racing", gNum_of_opponents_completing_race, 1);
+    ExpectTrue("accelerates", g_driver_car.acc_force > 0.f);
+    gNum_of_opponents_completing_race = racing;
+    gOpponent_speed_factor = speed_factor;
+    gTime_stamp_for_this_munging = time;
+}
+
 /* MakeAISimpleEditSectionHere: one drone-path section becomes a vertical
  * quad from the node to pPos: 4 vertices (y + 0.15 +/- 0.1) and 2 faces with
  * the given materials.  Ported from asm 0x004020e0. */
@@ -1957,6 +2117,10 @@ static const tC2_test g_tests[] = {
     C2_TEST(respawn_nudge_sequence),
     C2_TEST(respawn_massage_position),
     C2_TEST(follow_path_with_empty_route),
+    C2_TEST(follow_path_finds_back_to_the_straight),
+    C2_TEST(follow_path_keeps_its_speed_in_a_corner),
+    C2_TEST(nearest_section_in_straight),
+    C2_TEST(complete_race_goes_on),
     C2_TEST(ai_edit_section_quad),
     C2_TEST(build_drone_path_node_mesh),
     C2_TEST(drone_path_node_layout),

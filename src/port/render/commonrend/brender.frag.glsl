@@ -230,6 +230,12 @@ float ambientOcclusion()
         n = -n;
     vec3 t = normalize(abs(n.y) < 0.99 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
     vec3 b = cross(n, t);
+    /* The depth texture has one value per texel. Across a texel a surface seen at a low angle changes depth
+     * by more than the 2% margin that keeps it from occluding itself, and the more so the farther away it
+     * is: without this, distant hillsides and lawns got dark horizontal stripes. As C2AoMargin (shadowmath.h). */
+    float facing = max(abs(dot(n, normalize(p))), 0.02);
+    float texel = 2.0 * -p.z / (abs(projection[1][1]) * ao_rect.w * float(textureSize(ao_depth, 0).y));
+    float margin = max(0.02 * ao_radius, texel * sqrt(1.0 - facing * facing) / facing);
     float spin = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) * 6.2831853;
     float occ = 0.0;
     for (int i = 0; i < 16; ++i) {
@@ -250,7 +256,7 @@ float ambientOcclusion()
          * road's depth, or the player's car, whose pixels the samples of ground well beside it land on, in
          * wedges that followed the camera. */
         float in_front = -s.z - scene;
-        if (in_front > 0.02 * ao_radius && in_front < 4.0 * ao_radius) {
+        if (in_front > margin && in_front < 4.0 * ao_radius) {
             vec3 q = vec3(scene * (ndc.x + projection[2][0]) / projection[0][0],
                           scene * (ndc.y + projection[2][1]) / projection[1][1], -scene);
             occ += 1.0 - smoothstep(ao_radius, 4.0 * ao_radius, length(q - p));

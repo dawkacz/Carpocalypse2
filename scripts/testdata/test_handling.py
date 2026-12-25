@@ -17,7 +17,9 @@ and the tuner's telemetry metrics and update step behave on known inputs.
 import math
 import os
 import sys
+import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -164,7 +166,25 @@ class HandlingDataTests(unittest.TestCase):
             self.assertLessEqual(named, player, spec["name"])
             game = specs.game_spec(spec)
             x, z, _steer = game["wheels"][0]
-            self.assertIn("%s,%s,%s" % (x, game["radius"], z), values, spec["name"])
+            self.assertIn("%s,%s,%s" % (x, game.get("front_radius", game["radius"]), z), values, spec["name"])
+
+    def test_writing_some_stems_keeps_the_others(self):
+        """--vehicles X --write changes the values of X only."""
+        name = specs.VEHICLES[-1]["name"]
+        m = dict(lat_g=0.9, launch_g=0.5, brake_g=0.8, lock=0.1, rear_grip=2.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "handling.py")
+            with unittest.mock.patch.object(at, "HANDLING_PATH", path):
+                at.write_handling({name: (dict(accel=1.5, grip=(70.0, 71.0), traction=1.25, brake=0.4), m)})
+            written = {}
+            with open(path) as f:
+                exec(f.read(), written)
+        self.assertEqual(written["HANDLING"][name], dict(accel=1.5, grip=(70.0, 71.0), traction=1.25, brake=0.4))
+        self.assertEqual(written["MEASURED"][name]["launch_g"], 0.5)
+        for other, values in HANDLING.items():
+            if other != name:
+                self.assertEqual(written["HANDLING"][other], values)
+                self.assertEqual(written["MEASURED"][other], MEASURED[other])
 
     def test_skid_pad_circle_fits_the_pad(self):
         """Every stem's circle run steers a radius the flat pad holds (at
@@ -197,11 +217,11 @@ class HandlingDataTests(unittest.TestCase):
 
 
     def test_car_file_ride_layout(self):
-        """The collision box's bottom sits RIDE_CLEARANCE wheel radii up (the
-        ride height is that + 0.01, so the car rides on its springs); every
-        wheel mount and the centre of mass lie inside the box, the centre of
-        mass at CENTRE_OF_MASS_HEIGHT of its top; every wheel carries the
-        shared suspension and sliding-grip values."""
+        """The collision box's bottom sits RIDE_CLEARANCE radii of the smaller
+        wheels up (the ride height is that + 0.01, so the car rides on its
+        springs); every wheel mount and the centre of mass lie inside the
+        box, the centre of mass at CENTRE_OF_MASS_HEIGHT of its top; every
+        wheel carries the shared suspension and sliding-grip values."""
         for spec in specs.VEHICLES:
             game = specs.game_spec(spec)
             lines = car_text(spec)
@@ -211,7 +231,8 @@ class HandlingDataTests(unittest.TestCase):
             corners = tagged("corner")
             y0 = min(c[1] for c in corners)
             y1 = max(c[1] for c in corners)
-            self.assertAlmostEqual(y0, specs.RIDE_CLEARANCE * game["radius"], delta=1e-4, msg=spec["name"])
+            small = min(game["radius"], game.get("front_radius", game["radius"]))
+            self.assertAlmostEqual(y0, specs.RIDE_CLEARANCE * small, delta=1e-4, msg=spec["name"])
             self.assertAlmostEqual(y1, game["max"][1], places=6, msg=spec["name"])
             for x, y, z in tagged("position"):
                 self.assertTrue(y0 < y < y1, spec["name"])

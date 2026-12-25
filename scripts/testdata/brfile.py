@@ -105,6 +105,16 @@ def pixelmap_chunks(name, width, height, pixels, pm_type=BR_PMT_INDEX_8):
     return chunk(CHUNK_PIXELMAP, header) + chunk(CHUNK_PIXELMAP_PIXELS, block)
 
 
+def pixelmap_file_raw16(name, width, height, raw, pm_type=BR_PMT_RGB_565):
+    """A .PIX file with one 16-bit map from ready big-endian pixel bytes, for
+    large textures that would be slow to pack pixel by pixel."""
+    if len(raw) != 2 * width * height:
+        raise ValueError("%s: expected %d bytes, got %d" % (name, 2 * width * height, len(raw)))
+    header = struct.pack(">BHHHHHH", pm_type, 2 * width, width, height, 0, 0, 0) + asciz(name)
+    return (file_info(FILE_TYPE_PIXELMAP) + chunk(CHUNK_PIXELMAP, header)
+            + chunk(CHUNK_PIXELMAP_PIXELS, struct.pack(">II", width * height, 2) + raw) + end())
+
+
 def pixelmap_file(maps):
     """A complete .PIX file holding ``maps``: a list of
     ``(name, width, height, pixels[, pm_type])`` tuples.
@@ -315,6 +325,13 @@ class Mesh:
                  (cx, cy + height, cz), (cx, cy - height, cz)]
         self.convex(verts, [(k, (k + 1) % 4, apex) for apex in (4, 5) for k in range(4)], material)
 
+    def append(self, other):
+        """Add a copy of ``other``'s faces to this mesh."""
+        names = [other.materials[m - 1] for m in other.face_materials]
+        bits = [other.face_smoothing.get(k, 1) for k in range(len(other.faces))]
+        uvs = [other.vertex_uvs.get(k, (0.0, 0.0)) for k in range(len(other.vertices))] if other.vertex_uvs else None
+        self.triangles(other.vertices, other.faces, names, bits, uvs)
+
     def scaled(self, factor):
         """A copy of this mesh with every vertex multiplied by ``factor``
         about the model origin.
@@ -389,13 +406,14 @@ BR_ACTOR_NONE = 0
 BR_ACTOR_MODEL = 1
 
 
-def actor_chunks(name, model=None, material=None, translation=None, children=(), actor_type=None):
+def actor_chunks(name, model=None, material=None, translation=None, children=(), actor_type=None, rotation=None):
     """Chunks for one actor and its subtree, as BrActorLoad (v1dbfile.c)
     reads them: ACTOR (u8 type, u8 render_style 0 = default, identifier)
     pushes the actor; ACTOR_MODEL / ACTOR_MATERIAL name a model / material
     found by identifier; a TRANSFORM chunk followed by ACTOR_TRANSFORM sets
     its transform; each child is written in full and then attached to the
-    actor below it on the stack by ACTOR_ADD_CHILD."""
+    actor below it on the stack by ACTOR_ADD_CHILD. ``rotation`` is the nine
+    numbers of the matrix rows that turn the actor (default: not turned)."""
     if actor_type is None:
         actor_type = BR_ACTOR_MODEL if model else BR_ACTOR_NONE
     out = chunk(CHUNK_ACTOR, struct.pack(">BB", actor_type, 0) + asciz(name))
@@ -407,7 +425,7 @@ def actor_chunks(name, model=None, material=None, translation=None, children=(),
         # A full matrix (identity rotation): the engine reads t.t.mat of
         # placed props directly, and a translation-only transform leaves those
         # rows zero, which FindNonCarsCB takes for a scaled-down non-car.
-        out += chunk(CHUNK_TRANSFORM_MATRIX34, struct.pack(">12f", 1, 0, 0, 0, 1, 0, 0, 0, 1, *translation))
+        out += chunk(CHUNK_TRANSFORM_MATRIX34, struct.pack(">12f", *(rotation or (1, 0, 0, 0, 1, 0, 0, 0, 1)), *translation))
         out += chunk(CHUNK_ACTOR_TRANSFORM)
     for child in children:
         out += actor_chunks(**child) + chunk(CHUNK_ACTOR_ADD_CHILD)

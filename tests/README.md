@@ -62,7 +62,7 @@ Each mod in `src/mods` has its own suite in `tests/mods`, built only when the mo
 
 | Suite | Covers |
 | --- | --- |
-| `mods/devtools` | the test-drive autopilot (`testdrive.c`): steering helpers, and how it wraps `PollCarControls`; the F12 collision overlay (`collision_debug.c`): what it draws, and how it wraps `DoCollisions`; the smash log (`object_log.c`): what it writes, and that the game's own functions reach it; starting in a race with `C2_RACE` (`race_start.c`): the first menu it skips, and which file a race loads |
+| `mods/devtools` | the test-drive autopilot (`testdrive.c`): steering helpers, and how it wraps `PollCarControls`; the F12 collision overlay (`collision_debug.c`): what it draws, and how it wraps `DoCollisions`; the smash log (`object_log.c`): what it writes, and that the game's own functions reach it; starting in a race with `C2_RACE` and in a car with `C2_CAR` (`race_start.c`): the first menu it skips, which file a race loads, and which car the player gets |
 | `mods/draw_distance` | the draw distance (`draw_distance.c`): what `C2_DRAW_DISTANCE` stands for, its switches, and what the GPU renderer is told |
 | `mods/eye_adaptation` | eye adaptation (`eye_adaptation.c`): how much roof is over the camera, its switches, how it attaches to `MungeExplosions` and what the GPU renderer is told (`attach.c`) |
 | `mods/lights` | the fire and car lights (`lights.c`): which fires and cars get one and where, how they attach to `MungeExplosions` and `Explode`, and the switches, `C2_CLASSIC` included (`mods.c`) |
@@ -84,7 +84,9 @@ still there is in `original_only_list.txt`, which `python3 tests/original_only_t
 gameplay objects and checkpoint gate stay inside them; see `scripts/testdata/README.md`),
 `testdata_replay_controls_tests` (`scripts/testdata/test_replay_controls.py`: the synthetic Action Replay pictures
 against the names, places and click areas in `replay.c` and `grafdata.c`),
-`vehicle_asset_tests` (the Blender vehicle bodies), `vehicle_handling_tests` (the synthetic vehicles'
+`vehicle_asset_tests` (the classic vehicles' Blender bodies), `vehicle_skin_tests` (the realistic vehicles,
+`scripts/testdata/test_skinned.py`), `lakeside_track_tests` (the lakeside village,
+`scripts/testdata/test_lakeside.py`), `vehicle_handling_tests` (the synthetic vehicles'
 tuned grip and power, `scripts/testdata/test_handling.py`) and `android_apk_assets_tests` (LOADSCRN
 splash under every graf tree, APK manifest DATA/-only paths, host first-run extract simulation — no
 device or retail data; see `packaging/android/README.md`), and `matching_inline_tests` (no plain `inline`

@@ -1076,6 +1076,22 @@ static void test_sdl3gpu_ao_rect(void) {
     ExpectInt("empty texture", C2AoRect(0.f, 0.f, 10.f, 10.f, 0, 5, r), 0);
 }
 
+/* A sample level with its own surface must never count as buried, or far slopes get striped: the nearest
+ * depth texel can be off by up to half a texel's worth of the slope. */
+static void test_sdl3gpu_ao_margin(void) {
+    const float proj = 1.73f;
+    const float rows = 360.f;
+    const float half_texel = 60.f / (proj * rows); /* view units at depth 60 */
+
+    /* A hillside 60 units away, 20 degrees off the line of sight. */
+    ExpectTrue("clears its own slope", C2AoMargin(60.f, 0.342f, proj, rows) > half_texel * 2.747f);
+    ExpectNear("y flipped", C2AoMargin(60.f, 0.342f, -proj, rows), C2AoMargin(60.f, 0.342f, proj, rows), 1e-6f);
+    ExpectNear("facing away", C2AoMargin(60.f, -0.342f, proj, rows), C2AoMargin(60.f, 0.342f, proj, rows), 1e-6f);
+    /* Close up and face on, creases still show: the plain margin. */
+    ExpectNear("face on", C2AoMargin(60.f, 1.f, proj, rows), 0.02f * C2_AO_RADIUS, 1e-6f);
+    ExpectNear("near", C2AoMargin(0.5f, 0.9f, proj, rows), 0.02f * C2_AO_RADIUS, 1e-6f);
+}
+
 static void test_sdl3gpu_shadow_sun_direction(void) {
     const float up[3] = { 0.f, 2.f, 0.f };
     const float below[3] = { 3.f, -1.f, 0.f };
@@ -2288,6 +2304,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(sdl3gpu_eye_adaptation),
     C2_TEST(sdl3gpu_shadow_sun_direction),
     C2_TEST(sdl3gpu_ao_rect),
+    C2_TEST(sdl3gpu_ao_margin),
 #if defined(_M_IX86)
     C2_TEST(asm_actsupt_and_custsupt),
     C2_TEST(asm_models_otable_and_prepmesh),

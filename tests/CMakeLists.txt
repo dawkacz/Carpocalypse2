@@ -18,11 +18,19 @@ if(Python3_Interpreter_FOUND)
     # a gap-free wall, gameplay objects and the checkpoint gate inside it. Pure geometry, no game data.
     add_test(NAME testdata_boundary_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/testdata_boundary_tests.py")
+    # The lakeside village track (scripts/testdata/lakeside) and its committed assets (assets/tracks/lakeside):
+    # houses and trees clear of the roads, gates and opponent paths, engine limits, the files that are written.
+    add_test(NAME lakeside_track_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_lakeside.py")
     # The Blender-authored vehicle bodies in assets/vehicles/ (scripts/testdata/blender/build_vehicles.py):
     # crush vertex limit, collision box, clear of flaps/bumpers/panes, outward winding. Reads the committed
     # OBJ exports; Blender itself is not needed.
     add_test(NAME vehicle_asset_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_body_assets.py")
+    # The realistic vehicles in assets/vehicles/ (scripts/testdata/blender/cars): crush vertex limit, collision
+    # box, hinges, wheels against the car file, picture sizes. Reads the committed files without Blender.
+    add_test(NAME vehicle_skin_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_skinned.py")
     # The synthetic vehicles' tuned handling (scripts/testdata/vehicles/handling.py, written by
     # tools/autotune_handling.py): every stem tuned, power at the red-line top speed, grip split, turning
     # circles, car-file plumbing and the tuner's telemetry metrics. The tuning itself needs the game.

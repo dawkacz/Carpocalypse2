@@ -89,10 +89,10 @@ def car_text(spec, body_spec=None):
     (x0, _, z0), (x1, y1, z1) = game["min"], game["max"]
     # The ride height is the box bottom + 0.01 (ReadMechanics): lift it off
     # the ground so the car rides on its springs, not on its floor.
-    y0 = round(RIDE_CLEARANCE * game["radius"], 4)
+    front_radius = game.get("front_radius", game["radius"])
+    y0 = round(RIDE_CLEARANCE * min(front_radius, game["radius"]), 4)
     # Wheel mounts at the axle: InitPhysModCrushData drops wheels that lie
     # outside the polyhedron, and the axle sits above the lifted bottom.
-    wheel_y = game["radius"]
     # Wheel actors and their steer/spin grooves (vehicles/wheels.py).
     body_spec = body_spec or spec
     steering, driven_spin, non_driven_spin = wheel_refs(body_spec)
@@ -130,7 +130,7 @@ def car_text(spec, body_spec=None):
         v(",".join(map(str, driven_spin)), "driven wheel spin refs"),
         v(",".join(map(str, non_driven_spin)), "non-driven wheel spin refs"),
         v(2 * game["radius"], "driven wheel diameter"),
-        v(2 * game["radius"], "non-driven wheel diameter"),
+        v(2 * front_radius, "non-driven wheel diameter"),
         "START OF FUNK",
     ]
     lines += funk_lines(spec)
@@ -174,7 +174,7 @@ def car_text(spec, body_spec=None):
             v(0, "wheel %d: type" % i),
             v("wheel%d" % i, "identifier"),
             v("none", "actor"),
-            v("%s,%s,%s" % (x, wheel_y, z), "position"),
+            v("%s,%s,%s" % (x, front_radius if steer else game["radius"], z), "position"),
             v(steer, "steerable"),
             v(1 - steer, "driven"),
             v(SUSPENSION_GIVE, "suspension give"),
@@ -324,7 +324,8 @@ def gen_car(t):
         # The visible model must stay inside the collision box (1 cm of design
         # slack for the headlight faces) and never below y = 0, where the car
         # would spawn stuck.
-        slack = 0.01 * VEHICLE_SCALE + 1e-6  # + rounding in game_spec
+        # Mirrors and aerials of the realistic vehicles stick out further.
+        slack = (0.035 if "skin" in spec else 0.01) * VEHICLE_SCALE + 1e-6  # + rounding in game_spec
         for mesh in meshes.values():
             for p in mesh.vertices:
                 assert all(game["min"][k] - slack <= p[k] <= game["max"][k] + slack for k in range(3)) and p[1] >= 0, (n, p)
