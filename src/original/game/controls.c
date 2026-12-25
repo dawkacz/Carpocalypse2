@@ -3381,10 +3381,7 @@ void C2_HOOK_FASTCALL FUN_0045c240(void) {
     }
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/controls/00511240_ToggleJoystickHeadup.c"
-#else
-// FUNCTION: CARMA2_C 0x00511240
+// FUNCTION: CARMA2_HW 0x00511240
 void C2_HOOK_FASTCALL ToggleJoystickHeadup(void) {
 
     if (gINT_0068b8e8) {
@@ -3395,7 +3392,6 @@ void C2_HOOK_FASTCALL ToggleJoystickHeadup(void) {
         LoadJoystickPreferences();
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00511280
 void C2_HOOK_FASTCALL ToggleJoystickYAxis(void) {

@@ -1404,10 +1404,7 @@ void C2_HOOK_FASTCALL SwapScreen(void) {
     PDScreenBufferSwap(0);
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/flicplay/00462a90_LoadFlicData.c"
-#else
-// FUNCTION: CARMA2_C 0x00462a90
+// FUNCTION: CARMA2_HW 0x00462a90
 int C2_HOOK_FASTCALL LoadFlicData(char* pName, tU8** pData, tU32* pData_length) {
     FILE* f;
     tPath_name the_path;
@@ -1435,7 +1432,6 @@ int C2_HOOK_FASTCALL LoadFlicData(char* pName, tU8** pData, tU32* pData_length) 
     }
     return 1;
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00462b80
 void C2_HOOK_FASTCALL FreeFlic(int pIndex) {

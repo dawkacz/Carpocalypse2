@@ -1426,10 +1426,7 @@ static __inline void C2_HOOK_FASTCALL ReadPowerupSmashable(FILE* pF, tSmashable_
     CARPOCALYPSE2_BUG_ON(kSmashableMode_Remove != 0x3);
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/powerups/004efa00_ReadPowerupSmashables.c"
-#else
-// FUNCTION: CARMA2_C 0x004efa00
+// FUNCTION: CARMA2_HW 0x004efa00
 void C2_HOOK_FASTCALL ReadPowerupSmashables(FILE* pF) {
 
     ReadPowerupSmashable(pF, &gPowerup_pickup_smashable);
@@ -1439,7 +1436,6 @@ void C2_HOOK_FASTCALL ReadPowerupSmashables(FILE* pF) {
     gUnknown_smashable_006a3660.trigger_type = kSmashableTrigger_Model | kSmashableTrigger_Number;
     gUnknown_smashable_006a3660.mode = kSmashableMode_Remove;
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004da530
 void C2_HOOK_FASTCALL InitMineShit(void) {
@@ -1697,10 +1693,7 @@ void C2_HOOK_FASTCALL CheckRespawnQueue(tU32 pTime) {
     }
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/powerups/004db880_MungePowerupStuff.c"
-#else
-// FUNCTION: CARMA2_C 0x004db880
+// FUNCTION: CARMA2_HW 0x004db880
 void C2_HOOK_FASTCALL MungePowerupStuff(undefined4 pArg1) {
     tU32 time;
 
@@ -1708,7 +1701,6 @@ void C2_HOOK_FASTCALL MungePowerupStuff(undefined4 pArg1) {
     MungeRepulseRays(time);
     CheckRespawnQueue(time);
 }
-#endif
 
 tU32 C2_HOOK_FASTCALL GetNextGoodyTime(tU32 pTime) {
 
@@ -3805,10 +3797,7 @@ void C2_HOOK_FASTCALL DrawPowerups(tU32 pTime) {
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/powerups/004e0750_MayQueuePowerupRespawn.c"
-#else
-// FUNCTION: CARMA2_C 0x004e0750
+// FUNCTION: CARMA2_HW 0x004e0750
 void C2_HOOK_FASTCALL MayQueuePowerupRespawn(int pPowerup_index, br_actor* actor) {
     int i;
 
@@ -3823,7 +3812,6 @@ for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gRespawn_powerups); i++) {
         }
     }
 }
-#endif
 // FUNCTION: CARMA2_HW 0x004d8d10
 char* C2_HOOK_FASTCALL GetPowerupMessage(int pIndex) {
     return gPowerup_array[pIndex].message;

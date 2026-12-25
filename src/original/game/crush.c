@@ -2977,10 +2977,7 @@ intptr_t C2_HOOK_FASTCALL SoftnessOfNearestPointCB(br_actor* pActor, br_vector3*
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/crush/0042b760_DRActorEnumRecurseWithTranslation.c"
-#else
-// FUNCTION: CARMA2_C 0x0042b760
+// FUNCTION: CARMA2_HW 0x0042b760
 intptr_t C2_HOOK_FASTCALL DRActorEnumRecurseWithTranslation(br_actor* pActor, br_vector3* pDelta, tDRActorEnumRecurseWithTranslation_cbfn* cbfn, void* pContext) {
     br_vector3 delta;
     intptr_t result;
@@ -3005,7 +3002,6 @@ intptr_t C2_HOOK_FASTCALL DRActorEnumRecurseWithTranslation(br_actor* pActor, br
     }
     return 0;
 }
-#endif
 
 #pragma auto_inline(off)
 // FUNCTION: CARMA2_HW 0x005148c0
@@ -4494,10 +4490,7 @@ void C2_HOOK_FASTCALL FUN_0043b2a0(tCar_spec* pCar) {
 #pragma auto_inline(on)
 
 #pragma auto_inline(off)
-#ifdef C2_USE_ASM
-#include "asm/game/crush/0043b2e0_FUN_0043b2e0.c"
-#else
-// FUNCTION: CARMA2_C 0x0043b2e0
+// FUNCTION: CARMA2_HW 0x0043b2e0
 intptr_t C2_HOOK_CDECL FUN_0043b2e0(br_actor* pActor, tCrush_displacement_context* pContext) {
     tUser_crush_data* pUser_crush_data;
     br_vector3 original_position;
@@ -4543,7 +4536,6 @@ intptr_t C2_HOOK_CDECL FUN_0043b2e0(br_actor* pActor, tCrush_displacement_contex
     }
     return 0;
 }
-#endif
 #pragma auto_inline(on)
 
 // FUNCTION: CARMA2_HW 0x0043b470
@@ -10624,10 +10616,7 @@ void C2_HOOK_FASTCALL FUN_004f5a60(tCar_spec* pCar) {
 }
 #pragma auto_inline(on)
 
-#ifdef C2_USE_ASM
-#include "asm/game/crush/004f52f0_BashObject.c"
-#else
-// FUNCTION: CARMA2_C 0x004f52f0
+// FUNCTION: CARMA2_HW 0x004f52f0
 float C2_HOOK_FASTCALL BashObject(tPhysics_object* pObject, br_actor* pActor, float pArg3, br_vector3 *pArg4, br_vector3* pArg5, br_vector3* pArg6, int pArg7, int pArg8) {
     float result = -1.f;
     int flag = 0;
@@ -10653,7 +10642,6 @@ float C2_HOOK_FASTCALL BashObject(tPhysics_object* pObject, br_actor* pActor, fl
     }
     return result;
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004f53e0
 void C2_HOOK_FASTCALL PushObject(tPhysics_object* pObject, br_vector3* pPos, br_vector3* pV, br_vector3* pUp) {

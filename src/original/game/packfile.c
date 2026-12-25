@@ -53,10 +53,7 @@ extern char gString_0065cf1c[];
 #ifdef CARPOCALYPSE2_MATCHING
 extern char gMatchString_0065cf1c[];
 #endif
-#ifdef C2_USE_ASM
-#include "asm/game/packfile/004b4570_InitPackFiles.c"
-#else
-// FUNCTION: CARMA2_C 0x004b4570
+// FUNCTION: CARMA2_HW 0x004b4570
 void C2_HOOK_FASTCALL InitPackFiles(void) {
     int i;
 
@@ -71,7 +68,6 @@ void C2_HOOK_FASTCALL InitPackFiles(void) {
 
     gDisableTiffConversionStackPos = 0;
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/game/packfile/004b45b0_OpenPackFile.c"
@@ -476,10 +472,7 @@ void C2_HOOK_FASTCALL ClosePackFileAndSetTiffLoading(tTWTVFS twt) {
     }
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/packfile/004b4e60_PackFileRevertTiffLoading.c"
-#else
-// FUNCTION: CARMA2_C 0x004b4e60
+// FUNCTION: CARMA2_HW 0x004b4e60
 void C2_HOOK_FASTCALL PackFileRevertTiffLoading(void) {
     int count;
 
@@ -490,7 +483,6 @@ void C2_HOOK_FASTCALL PackFileRevertTiffLoading(void) {
         gDisableTiffConversion = gDisableTiffConversionStack[count - 1];
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004b4e90
 void C2_HOOK_FASTCALL PackFileRerevertTiffLoading(void) {

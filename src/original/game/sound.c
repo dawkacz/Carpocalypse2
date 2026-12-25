@@ -575,10 +575,7 @@ void C2_HOOK_FASTCALL MungeSoundGenerators(void) {
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/sound/00456e20_MungeEnvironmentalSound.c"
-#else
-// FUNCTION: CARMA2_C 0x00456e20
+// FUNCTION: CARMA2_HW 0x00456e20
 void C2_HOOK_FASTCALL MungeEnvironmentalSound(void) {
 
     if (gAmbient_sound) {
@@ -600,7 +597,6 @@ void C2_HOOK_FASTCALL MungeEnvironmentalSound(void) {
         }
     }
 }
-#endif
 // FUNCTION: CARMA2_HW 0x00500060
 void C2_HOOK_FASTCALL SplungeSomeData(void* pData, br_size_t size) {
     // empty

@@ -2477,10 +2477,7 @@ void C2_HOOK_FASTCALL ControlOurCar(tU32 pTime_difference) {
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/car/00414510_SetInitialPosition.c"
-#else
-// FUNCTION: CARMA2_C 0x00414510
+// FUNCTION: CARMA2_HW 0x00414510
 void C2_HOOK_FASTCALL SetInitialPosition(tRace_info* pThe_race, int pCar_index, tU32 pGrid_index) {
     int place_on_grid;
     int i;
@@ -2568,7 +2565,6 @@ void C2_HOOK_FASTCALL SetInitialPosition(tRace_info* pThe_race, int pCar_index, 
         DisableCar(car);
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00413f70
 void C2_HOOK_FASTCALL InitialiseCar2(tCar_spec* pCar, int pClear_disabled_flag) {
@@ -5528,10 +5524,7 @@ void C2_HOOK_FASTCALL FinishCars(tU32 pLast_frame_time, tU32 pTime) {
 
 extern void C2_HOOK_FASTCALL AddNonCarActorToPipingSession(int pCar_ID, br_actor* pActor);
 
-#ifdef C2_USE_ASM
-#include "asm/game/car/004207a0_PipeNonCarObject.c"
-#else
-// FUNCTION: CARMA2_C 0x004207a0
+// FUNCTION: CARMA2_HW 0x004207a0
 int C2_HOOK_FASTCALL PipeNonCarObject(tPhysics_object* pCollision_info, void* pUser_data) {
     br_actor* actor;
     tNon_car_spec* non_car;
@@ -5550,7 +5543,6 @@ int C2_HOOK_FASTCALL PipeNonCarObject(tPhysics_object* pCollision_info, void* pU
     ((tU8*)pCollision_info->owner)[0xfc] = pCollision_info->disable_move_rotate;
     return 0;
 }
-#endif
 
 void C2_HOOK_FASTCALL PipeNonCars(void) {
     int i;

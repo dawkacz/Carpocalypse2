@@ -211,10 +211,7 @@ float C2_HOOK_FASTCALL FastFloatSin(int pAngle_in_degrees) {
     return gFloat_sine_table[pAngle_in_degrees];
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/trig/00511440_FastFloatCos.c"
-#else
-// FUNCTION: CARMA2_C 0x00511440
+// FUNCTION: CARMA2_HW 0x00511440
 float C2_HOOK_FASTCALL FastFloatCos(int pAngle_in_degrees) {
 
     if (pAngle_in_degrees < 0) {
@@ -234,17 +231,12 @@ float C2_HOOK_FASTCALL FastFloatCos(int pAngle_in_degrees) {
     }
     return *(gFloat_sine_table + 90 - pAngle_in_degrees);
 }
-#endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/trig/005114b0_FastFloatTan.c"
-#else
-// FUNCTION: CARMA2_C 0x005114b0
+// FUNCTION: CARMA2_HW 0x005114b0
 float C2_HOOK_FASTCALL FastFloatTan(int pAngle_in_degrees) {
 
     return FastFloatSin(pAngle_in_degrees) / FastFloatCos(pAngle_in_degrees);
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x005115b0
 br_scalar C2_HOOK_FASTCALL FastScalarSin(int pAngle_in_degrees) {
@@ -252,15 +244,11 @@ br_scalar C2_HOOK_FASTCALL FastScalarSin(int pAngle_in_degrees) {
     return FastFloatSin((int)pAngle_in_degrees);
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/trig/00511620_FastScalarCos.c"
-#else
-// FUNCTION: CARMA2_C 0x00511620
+// FUNCTION: CARMA2_HW 0x00511620
 br_scalar C2_HOOK_FASTCALL FastScalarCos(int pAngle_in_degrees) {
 
     return FastFloatCos(pAngle_in_degrees);
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/game/trig/00511690_FastScalarTan.c"

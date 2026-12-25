@@ -179,10 +179,7 @@ void C2_HOOK_FASTCALL SetQuickTimeDefaults(void) {
     }
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/movie/004e1810_MovieRecordButtonPressed.c"
-#else
-// FUNCTION: CARMA2_C 0x004e1810
+// FUNCTION: CARMA2_HW 0x004e1810
 void C2_HOOK_FASTCALL MovieRecordButtonPressed(void) {
     const tQuickTime_name_code* pOption;
     int i;
@@ -249,7 +246,6 @@ quality_found:
     gQuickTime_quality_code = gQuickTime_quality_options[i].code;
     goto quality_continue;
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/game/movie/0056a940_FUN_0056a940.c"

@@ -1261,10 +1261,7 @@ void C2_HOOK_FASTCALL DoFlapping(void) {
     }
 }
 #endif
-#ifdef C2_USE_ASM
-#include "asm/game/flap/00434910_BitObjectIsSufficientlyOutsideCarObjectToDetach.c"
-#else
-// FUNCTION: CARMA2_C 0x00434910
+// FUNCTION: CARMA2_HW 0x00434910
 int C2_HOOK_FASTCALL BitObjectIsSufficientlyOutsideCarObjectToDetach(tPhysics_object* pObject) {
     int i;
 
@@ -1280,7 +1277,6 @@ int C2_HOOK_FASTCALL BitObjectIsSufficientlyOutsideCarObjectToDetach(tPhysics_ob
     }
     return 0;
 }
-#endif
 
 /* A hanging panel comes off for good: it leaves its parent chain and joint, becomes a free non-car
  * (driven by gDetached_bit_driver) queued into the physics world, the replay is told, its actor is marked
@@ -1642,10 +1638,7 @@ void C2_HOOK_FASTCALL SendFullyDetachBit(tCar_spec* pCar, tPhysics_object* pObje
     }
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/flap/00431310_FullyDetachSnappedBits.c"
-#else
-// FUNCTION: CARMA2_C 0x00431310
+// FUNCTION: CARMA2_HW 0x00431310
 int C2_HOOK_FASTCALL FullyDetachSnappedBits(tCollision_contact* pContacts, float* pImpulses, int pCount) {
     tPhysics_object* object1;
     tPhysics_object* parent;
@@ -1688,7 +1681,6 @@ int C2_HOOK_FASTCALL FullyDetachSnappedBits(tCollision_contact* pContacts, float
     }
     return 0;
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/game/flap/0042dfd0_TrySplitCarOnVerticalForce.c"

@@ -981,10 +981,7 @@ void C2_HOOK_FASTCALL MungeSkyVs(br_model* pModel, br_material* pMaterial) {
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/depth/00445340_InstantDepthChange.c"
-#else
-// FUNCTION: CARMA2_C 0x00445340
+// FUNCTION: CARMA2_HW 0x00445340
 void C2_HOOK_FASTCALL InstantDepthChange(tDepth_effect_type pType, br_pixelmap* pSky_texture, int pStart, int pEnd, int pRed, int pGreen, int pBlue, int pParam_8) {
 
     if (pType == eDepth_effect_none) {
@@ -1014,7 +1011,6 @@ void C2_HOOK_FASTCALL InstantDepthChange(tDepth_effect_type pType, br_pixelmap* 
         FrobFog();
     }
 }
-#endif
 
 // Tan
 

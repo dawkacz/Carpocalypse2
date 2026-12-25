@@ -1309,10 +1309,7 @@ void C2_HOOK_FAKE_THISCALL ScaleModelXYZ(br_model* pModel, int pArg2, float pX, 
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/pedestrn/004042f0_ScaleModel.c"
-#else
-// FUNCTION: CARMA2_C 0x004042f0
+// FUNCTION: CARMA2_HW 0x004042f0
 void C2_HOOK_FAKE_THISCALL ScaleModel(br_model* pModel, int pArg2, float pScale) {
     br_vertex *v;
     int i;
@@ -1330,7 +1327,6 @@ void C2_HOOK_FAKE_THISCALL ScaleModel(br_model* pModel, int pArg2, float pScale)
     }
     BrModelUpdate(pModel, BR_MODU_VERTEX_POSITIONS);
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00404350
 void C2_HOOK_FASTCALL DisposeMove(tPed_move* pMove) {
@@ -5881,10 +5877,7 @@ void C2_HOOK_FASTCALL ClearPedRetainRootMode(void) {
 void C2_HOOK_FASTCALL PedNoOp(void) {
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/pedestrn/004d2930_CBMovedByPhysics.c"
-#else
-// FUNCTION: CARMA2_C 0x004d2930
+// FUNCTION: CARMA2_HW 0x004d2930
 void C2_HOOK_FASTCALL CBMovedByPhysics(tPed_character_instance* pCharacter, tPhysics_object* pPhysics, undefined4 pArg3) {
     tPedestrian* ped;
     br_scalar speed;
@@ -5946,7 +5939,6 @@ void C2_HOOK_FASTCALL CBMovedByPhysics(tPed_character_instance* pCharacter, tPhy
         PipeSinglePedPhysics((ped->field_0x06 << 16) | (ped - gPedestrian_array), GetCharacterMatrixPtr(pCharacter));
     }
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/game/pedestrn/004cbf20_CBMoveCompleted.c"
@@ -6204,10 +6196,7 @@ void C2_HOOK_FASTCALL DoBloodSpurtUndo(int pCurrent_time, uintptr_t pOwner, int 
     } while (i != 0);
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/pedestrn/004cbbb0_BonerOpenRemaps.c"
-#else
-// FUNCTION: CARMA2_C 0x004cbbb0
+// FUNCTION: CARMA2_HW 0x004cbbb0
 FILE* C2_HOOK_FASTCALL BonerOpenRemaps(const char* pFile_name) {
     tPath_name path;
 
@@ -6216,7 +6205,6 @@ FILE* C2_HOOK_FASTCALL BonerOpenRemaps(const char* pFile_name) {
     PathCat(path, path, pFile_name);
     return DRfopen(path, "rb");
 }
-#endif
 
 #pragma inline_depth(0)
 // FUNCTION: CARMA2_HW 0x00404410

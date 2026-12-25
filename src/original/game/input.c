@@ -437,10 +437,7 @@ void C2_HOOK_FASTCALL PollKeys(void) {
     gLast_poll_keys = PDGetTotalTime();
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/input/00482160_CyclePollKeys.c"
-#else
-// FUNCTION: CARMA2_C 0x00482160
+// FUNCTION: CARMA2_HW 0x00482160
 void C2_HOOK_FASTCALL CyclePollKeys(void) {
     int i;
 
@@ -454,7 +451,6 @@ void C2_HOOK_FASTCALL CyclePollKeys(void) {
     }
     gKey_poll_counter = 0;
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004821a0
 void C2_HOOK_FASTCALL ResetPollKeys(void) {
@@ -471,10 +467,7 @@ void C2_HOOK_FASTCALL ResetPollKeys(void) {
     }
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/input/004821c0_CheckKeysForMouldiness.c"
-#else
-// FUNCTION: CARMA2_C 0x004821c0
+// FUNCTION: CARMA2_HW 0x004821c0
 void C2_HOOK_FASTCALL CheckKeysForMouldiness(void) {
 
     if (PDGetTotalTime() - gLast_poll_keys > 500) {
@@ -483,7 +476,6 @@ void C2_HOOK_FASTCALL CheckKeysForMouldiness(void) {
         PollKeys();
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004824c0
 int C2_HOOK_FASTCALL EitherMouseButtonDown(void) {
@@ -626,10 +618,7 @@ tU32* C2_HOOK_FASTCALL KevKeyService(void) {
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/input/00483040_KeyIsDown.c"
-#else
-// FUNCTION: CARMA2_C 0x00483040
+// FUNCTION: CARMA2_HW 0x00483040
 int C2_HOOK_FASTCALL KeyIsDown(int pKey_index) {
     int i;
 
@@ -647,7 +636,6 @@ int C2_HOOK_FASTCALL KeyIsDown(int pKey_index) {
         return gKey_array[gKey_mapping[pKey_index]];
     }
 }
-#endif
 
 // KeyIsDownNoMouldiness
 

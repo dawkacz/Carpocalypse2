@@ -383,25 +383,18 @@ void C2_HOOK_FASTCALL StartPipingSession2(tPipe_chunk_type pType, int pMunge_ree
     gMr_chunky = gLocal_buffer + 2 * sizeof(int);
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/piping/004025e0_ARStartPipingSession.c"
-#else
-// FUNCTION: CARMA2_C 0x004025e0
+// FUNCTION: CARMA2_HW 0x004025e0
 void C2_HOOK_FASTCALL ARStartPipingSession(tPipe_chunk_type pType) {
 
     StartPipingSession2(pType, 1);
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00402890
 void C2_HOOK_FASTCALL AREndPipingSession(void) {
     EndPipingSession2(1);
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/piping/004030f0_FindNextChunk.c"
-#else
-// FUNCTION: CARMA2_C 0x004030f0
+// FUNCTION: CARMA2_HW 0x004030f0
 tPipe_chunk_data* C2_HOOK_FASTCALL FindNextChunk(tPipe_chunk_type pType, uintptr_t pOwner) {
     tPipe_chunk* cur;
     tU32 i;
@@ -442,7 +435,6 @@ tPipe_chunk_data* C2_HOOK_FASTCALL FindNextChunk(tPipe_chunk_type pType, uintptr
         }
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00403750
 tU32 C2_HOOK_FASTCALL LengthOfSession(tPipe_chunk* pSession) {
@@ -586,10 +578,7 @@ int C2_HOOK_FASTCALL LengthOfChunkData(void* pChunk, int pType) {
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/piping/00402ab0_ARDoSingleSession.c"
-#else
-// FUNCTION: CARMA2_C 0x00402ab0
+// FUNCTION: CARMA2_HW 0x00402ab0
 void C2_HOOK_FASTCALL ARDoSingleSession(int pType, uintptr_t pOwner, void* pData, tU32 pSize) {
 
     if (gPipe_buffer_start == NULL || gPed_676914 || !gProgram_state.racing) {
@@ -599,7 +588,6 @@ void C2_HOOK_FASTCALL ARDoSingleSession(int pType, uintptr_t pOwner, void* pData
     ARAddDataToSession(pType, pOwner, pData, pSize);
     EndPipingSession2(1);
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/game/piping/00402bd0_ARDoSingleVariedSession.c"

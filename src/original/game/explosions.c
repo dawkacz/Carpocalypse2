@@ -64,10 +64,7 @@ extern char gFloat_0058aeb0[];
 #ifdef CARPOCALYPSE2_MATCHING
 extern char gMatchFloat_0058aeb0[];
 #endif
-#ifdef C2_USE_ASM
-#include "asm/game/explosions/004eaac0_ResetExplosions.c"
-#else
-// FUNCTION: CARMA2_C 0x004eaac0
+// FUNCTION: CARMA2_HW 0x004eaac0
 void C2_HOOK_FASTCALL ResetExplosions(void) {
     int i;
 
@@ -84,7 +81,6 @@ void C2_HOOK_FASTCALL ResetExplosions(void) {
         gSmash_explosions[i].active = 0;
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004f5ec0
 void C2_HOOK_FASTCALL ReadExplosionInfo(FILE* pF, int* pChance_explosion, int* pExplosion_sound_id, tExplosion_animation* pExplosion_groups) {

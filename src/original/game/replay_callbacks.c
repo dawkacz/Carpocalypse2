@@ -924,10 +924,7 @@ void C2_HOOK_FASTCALL ApplyDamage(tPipe_chunk** pChunk) {
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/replay_callbacks/004c9dd0_UndoDamage.c"
-#else
-// FUNCTION: CARMA2_C 0x004c9dd0
+// FUNCTION: CARMA2_HW 0x004c9dd0
 void C2_HOOK_FASTCALL UndoDamage(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
     tCar_spec* car;
     tU32 code = ((tPipe_chunk_damage*)*pChunk)->field_0x0;
@@ -946,7 +943,6 @@ void C2_HOOK_FASTCALL UndoDamage(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk)
         car->damage_units[i].damage_level -= ((tPipe_chunk_damage*)*pChunk)->field_0x4[i];
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004c97c0
 void C2_HOOK_FASTCALL ApplySpecial(tPipe_chunk** pChunk) {
@@ -990,10 +986,7 @@ void C2_HOOK_FASTCALL ApplySpark(tPipe_chunk** pChunk) {
     return CreateSingleSpark((int)chunk->field_0x0, (br_vector3*)&chunk->field_0x4[0], (br_vector3*)&chunk->field_0x4[0xc]);
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/replay_callbacks/004f87b0_ResetShrapnel.c"
-#else
-// FUNCTION: CARMA2_C 0x004f87b0
+// FUNCTION: CARMA2_HW 0x004f87b0
 void C2_HOOK_FASTCALL ResetShrapnel(void) {
     int i;
 
@@ -1007,7 +1000,6 @@ void C2_HOOK_FASTCALL ResetShrapnel(void) {
     }
     gShrapnel_flags = 0;
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004c9160
 void C2_HOOK_FASTCALL ApplyShrapnel(tPipe_chunk** pChunk) {

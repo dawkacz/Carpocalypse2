@@ -1891,10 +1891,7 @@ void C2_HOOK_FASTCALL CalcRenderBoundsCentre(void) {
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/drone/0044cfd0_PipeDroneMatrix.c"
-#else
-// FUNCTION: CARMA2_C 0x0044cfd0
+// FUNCTION: CARMA2_HW 0x0044cfd0
 void C2_HOOK_FASTCALL PipeDroneMatrix(tDrone_spec* pDrone) {
     tCompressed_matrix34 compressed_mat;
     br_scalar radius;
@@ -1921,7 +1918,6 @@ void C2_HOOK_FASTCALL PipeDroneMatrix(tDrone_spec* pDrone) {
     speed = pDrone->left_turn ? pDrone->field_0x48 : -pDrone->field_0x48;
     PipeSingleDroneCornerPos(pDrone, DRScalarToU16(speed, -500.f, 500.f), DRScalarToU16(pDrone->field_0x74, 0.f, 1.f), DRScalarToU16(radius, 0.f, 100.f), &compressed_mat);
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00452680
 int C2_HOOK_FASTCALL OKToViewDrones(void) {

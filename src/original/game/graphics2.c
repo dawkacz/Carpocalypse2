@@ -466,10 +466,7 @@ void C2_HOOK_FASTCALL KillSplashScreen(void) {
     }
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/graphics2/0047b990_SplashScreenWith.c"
-#else
-// FUNCTION: CARMA2_C 0x0047b990
+// FUNCTION: CARMA2_HW 0x0047b990
 void C2_HOOK_FASTCALL SplashScreenWith(const char* pPixmap_name) {
     br_pixelmap* map;
     tPixelFlags flags;
@@ -501,7 +498,6 @@ void C2_HOOK_FASTCALL SplashScreenWith(const char* pPixmap_name) {
         gCurrent_splash = NULL;
     }
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/game/graphics2/0047ba80_DRPixelmapRectangleMaskedCopy.c"

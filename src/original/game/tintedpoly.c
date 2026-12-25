@@ -527,10 +527,7 @@ void C2_HOOK_FASTCALL FreeTintedPolyActor(int pTintedIndex) {
     gTintedPolys[pTintedIndex].used = 0;
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/tintedpoly/004d7d10_FreeAllTintedPolyActor.c"
-#else
-// FUNCTION: CARMA2_C 0x004d7d10
+// FUNCTION: CARMA2_HW 0x004d7d10
 void C2_HOOK_FASTCALL FreeAllTintedPolyActor(void) {
     int i;
 
@@ -555,7 +552,6 @@ void C2_HOOK_FASTCALL FreeAllTintedPolyActor(void) {
         gTintedPolys[i].used = 0;
     }
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/game/tintedpoly/004d7d80_UpdateTintedPolyByMaterial.c"

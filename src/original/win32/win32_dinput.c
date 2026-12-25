@@ -585,10 +585,7 @@ void C2_HOOK_FASTCALL AttachJoystickButtonInfos(size_t pSize, tWin32_void_voidpt
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/win32/win32_dinput/00459970_CloseDInputJoysticks.c"
-#else
-// FUNCTION: CARMA2_C 0x00459970
+// FUNCTION: CARMA2_HW 0x00459970
 void C2_HOOK_FASTCALL CloseDInputJoysticks(void) {
     IDirectInputDevice2A** device;
 
@@ -609,7 +606,6 @@ void C2_HOOK_FASTCALL CloseDInputJoysticks(void) {
     gJoystickFFB = 0;
     gCountEnumeratedJoystickDinputDevices = 0;
 }
-#endif
 
 #pragma auto_inline(on)
 

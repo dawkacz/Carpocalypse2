@@ -63,10 +63,7 @@ void C2_HOOK_FASTCALL SmoothificateCarMaterial(br_material* pMaterial) {
 
 // MungeLightingEffects
 
-#ifdef C2_USE_ASM
-#include "asm/game/lighting/004f6a20_SmoothificatePowerupMaterial.c"
-#else
-// FUNCTION: CARMA2_C 0x004f6a20
+// FUNCTION: CARMA2_HW 0x004f6a20
 void C2_HOOK_FASTCALL SmoothificatePowerupMaterial(br_material* pMaterial) {
     int need_update = 0;
     pMaterial->user = (void*)(uintptr_t)0x5ba0;
@@ -101,12 +98,8 @@ void C2_HOOK_FASTCALL SmoothificatePowerupMaterial(br_material* pMaterial) {
         BrMaterialUpdate(pMaterial, BR_MATU_LIGHTING | BR_MATU_RENDERING);
     }
 }
-#endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/lighting/004f6900_SmoothificatePowerups.c"
-#else
-// FUNCTION: CARMA2_C 0x004f6900
+// FUNCTION: CARMA2_HW 0x004f6900
 void C2_HOOK_FASTCALL SmoothificatePowerups(br_actor* pActor) {
     br_model* model;
     int i;
@@ -128,12 +121,8 @@ void C2_HOOK_FASTCALL SmoothificatePowerups(br_actor* pActor) {
         }
     }
 }
-#endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/lighting/004f6a90_SmoothificateWorldMaterial.c"
-#else
-// FUNCTION: CARMA2_C 0x004f6a90
+// FUNCTION: CARMA2_HW 0x004f6a90
 void C2_HOOK_FASTCALL SmoothificateWorldMaterial(br_material* pMaterial) {
 
     if (gNbPixelBits != 16) {
@@ -151,12 +140,8 @@ void C2_HOOK_FASTCALL SmoothificateWorldMaterial(br_material* pMaterial) {
         BrMaterialUpdate(pMaterial, BR_MATU_LIGHTING | BR_MATU_RENDERING);
     }
 }
-#endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/lighting/004f6820_SmoothlySetWorldMaterialFlags.c"
-#else
-// FUNCTION: CARMA2_C 0x004f6820
+// FUNCTION: CARMA2_HW 0x004f6820
 void C2_HOOK_FASTCALL SmoothlySetWorldMaterialFlags(tBrender_storage* pStorage) {
     int i;
     for (i = 0; i < pStorage->materials_count; i++) {
@@ -165,12 +150,8 @@ void C2_HOOK_FASTCALL SmoothlySetWorldMaterialFlags(tBrender_storage* pStorage) 
         SmoothificateWorldMaterial(material);
     }
 }
-#endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/lighting/004f6640_LoadTrackMaterials.c"
-#else
-// FUNCTION: CARMA2_C 0x004f6640
+// FUNCTION: CARMA2_HW 0x004f6640
 void C2_HOOK_FASTCALL LoadTrackMaterials(tBrender_storage* pStorage, const char* pPath) {
 
     gMaterial_shading_for_callback = kRendererShadingType_Default;
@@ -179,7 +160,6 @@ void C2_HOOK_FASTCALL LoadTrackMaterials(tBrender_storage* pStorage, const char*
     gMaterial_shading_for_callback = kRendererShadingType_Undefined;
     SmoothlySetWorldMaterialFlags(pStorage);
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004f6580
 int C2_HOOK_FASTCALL AddSmoothModels(tBrender_storage* pStorage, const char* pPath) {

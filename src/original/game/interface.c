@@ -972,10 +972,7 @@ void C2_HOOK_FASTCALL FuckWithWidths(tFrontend_spec* pFrontend) {
     }
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/interface/0046abf0_GetThisFuckingPixelmapPleaseMrTwatter.c"
-#else
-// FUNCTION: CARMA2_C 0x0046abf0
+// FUNCTION: CARMA2_HW 0x0046abf0
 br_pixelmap* C2_HOOK_FASTCALL GetThisFuckingPixelmapPleaseMrTwatter(const char* pFolder, const char* pName) {
     br_pixelmap* pixelmaps[1000];
     br_pixelmap* result;
@@ -1013,7 +1010,6 @@ br_pixelmap* C2_HOOK_FASTCALL GetThisFuckingPixelmapPleaseMrTwatter(const char* 
         return result;
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00466b60
 int C2_HOOK_FASTCALL GameMenuInfunc(tFrontend_spec* pFrontend) {
@@ -1886,10 +1882,7 @@ void C2_HOOK_FASTCALL KillAPOactor(br_actor* pActor) {
     }
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/interface/0046fa60_LoadGameOutFunc.c"
-#else
-// FUNCTION: CARMA2_C 0x0046fa60
+// FUNCTION: CARMA2_HW 0x0046fa60
 int C2_HOOK_FASTCALL LoadGameOutFunc(tFrontend_spec* pFrontend) {
     int i;
 
@@ -1902,7 +1895,6 @@ int C2_HOOK_FASTCALL LoadGameOutFunc(tFrontend_spec* pFrontend) {
     DRS3StartSound(gEffects_outlet, eSoundId_Swingout);
     return 0;
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x0046fb30
 int C2_HOOK_FASTCALL LoadGameScrollUp(tFrontend_spec* pFrontend) {
@@ -4234,10 +4226,7 @@ int C2_HOOK_FASTCALL CreditsScreenOutfunc(tFrontend_spec* pFrontend) {
     return 1;
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/interface/0046f750_LoadGameInFunc.c"
-#else
-// FUNCTION: CARMA2_C 0x0046f750
+// FUNCTION: CARMA2_HW 0x0046f750
 int C2_HOOK_FASTCALL LoadGameInFunc(tFrontend_spec* pFrontend) {
     br_camera* camera;
     int i;
@@ -4276,7 +4265,6 @@ int C2_HOOK_FASTCALL LoadGameInFunc(tFrontend_spec* pFrontend) {
     DRS3StartSound(gEffects_outlet, eSoundId_Swingin);
     return 0;
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x0046fb80
 int C2_HOOK_FASTCALL LoadGameScrollDown(tFrontend_spec* pFrontend) {

@@ -1676,10 +1676,7 @@ int C2_HOOK_FASTCALL S3IsCDAEnabled(void) {
 /* Randomises a channel's volume/rate from its descriptor ranges (volume 128 and the sample rate when unset, pitch
  * only for sample descriptors that are loaded) and resets the pan. chan: channel to fill in (source_volume,
  * volume_multiplier, field_0x28 pan, rate). desc: its descriptor. */
-#ifdef C2_USE_ASM
-#include "asm/s3/src/audio/00564200_S3CalculateRandomizedFields.c"
-#else
-// FUNCTION: CARMA2_C 0x00564200
+// FUNCTION: CARMA2_HW 0x00564200
 void C2_HOOK_FASTCALL S3CalculateRandomizedFields(tS3_channel* chan, tS3_descriptor* desc) {
     int vol;
 
@@ -1693,7 +1690,6 @@ void C2_HOOK_FASTCALL S3CalculateRandomizedFields(tS3_channel* chan, tS3_descrip
         chan->rate = S3IRandomBetweenLog(desc->min_pitch, desc->max_pitch, desc->buffer_description->sample_rate);
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00565b4b
 int C2_HOOK_FASTCALL S3CalculatePriority(int pPriority, int pVolumeFactor) {

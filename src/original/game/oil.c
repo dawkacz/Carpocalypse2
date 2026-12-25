@@ -90,10 +90,7 @@ extern char gMatchFloat_0058a45c[];
 extern char gMatchFloat_0058a460[];
 extern char gMatchFloat_0058a468[];
 #endif
-#ifdef C2_USE_ASM
-#include "asm/game/oil/004a6c50_ResetOilSpills.c"
-#else
-// FUNCTION: CARMA2_C 0x004a6c50
+// FUNCTION: CARMA2_HW 0x004a6c50
 void C2_HOOK_FASTCALL ResetOilSpills(void) {
     int i;
 
@@ -104,17 +101,13 @@ void C2_HOOK_FASTCALL ResetOilSpills(void) {
         gOily_spills[i].stop_time = 0;
     }
 }
-#endif
 
 /* Queues (or recycles the oldest) oil/blood spill slot in gOily_spills.
  * pCar: car that owns the spill, or NULL for a world spill. pActor/pModel: car master actor and model the spill is
  * attached to. pSpill_time_offset: ms added to the current time. pMaterial: material applied to the spill actor.
  * pField_0x50: material copied onto a car wheel (tCar_spec.field_0x16fc[]) driving through the spill; a pointer on
  * every target, so it must not be passed as int (truncates on x64). */
-#ifdef C2_USE_ASM
-#include "asm/game/oil/004a6c80_QueueOilSpill2.c"
-#else
-// FUNCTION: CARMA2_C 0x004a6c80
+// FUNCTION: CARMA2_HW 0x004a6c80
 void C2_HOOK_FASTCALL QueueOilSpill2(
     tCar_spec* pCar,
     br_actor* pActor,
@@ -193,7 +186,6 @@ void C2_HOOK_FASTCALL QueueOilSpill2(
     gOily_spills[slot].field_0x4c = pField_0x4c;
     gOily_spills[slot].field_0x50 = pField_0x50;
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004a6dd0
 void C2_HOOK_FASTCALL QueueOilSpill(tCar_spec* pCar) {
@@ -478,10 +470,7 @@ void C2_HOOK_FASTCALL GetOilSpillDetails(int pIndex, br_actor** pActor, br_scala
 }
 
 #pragma inline_depth(0)
-#ifdef C2_USE_ASM
-#include "asm/game/oil/004a7530_GetOilFrictionFactors.c"
-#else
-// FUNCTION: CARMA2_C 0x004a7530
+// FUNCTION: CARMA2_HW 0x004a7530
 void C2_HOOK_FASTCALL GetOilFrictionFactors(tCar_spec* pCar, br_scalar* pFl, br_scalar* pFr, br_scalar* pRl, br_scalar* pRr) {
     int i;
     br_vector3 wheel_world;
@@ -540,7 +529,6 @@ void C2_HOOK_FASTCALL GetOilFrictionFactors(tCar_spec* pCar, br_scalar* pFl, br_
         }
     }
 }
-#endif
 #pragma inline_depth()
 
 // GLOBAL: CARMA2_HW 0x0058a464
@@ -703,10 +691,7 @@ void C2_HOOK_FASTCALL ReceivedOilSpill(tNet_message_chunk* pContents) {
         oily_material, NULL);
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/oil/004a7940_RemoveCarsOilSlicks.c"
-#else
-// FUNCTION: CARMA2_C 0x004a7940
+// FUNCTION: CARMA2_HW 0x004a7940
 void C2_HOOK_FASTCALL RemoveCarsOilSlicks(tCar_spec* pCar) {
     int i;
 
@@ -717,4 +702,3 @@ void C2_HOOK_FASTCALL RemoveCarsOilSlicks(tCar_spec* pCar) {
         }
     }
 }
-#endif

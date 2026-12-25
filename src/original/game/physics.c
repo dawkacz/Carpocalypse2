@@ -2023,10 +2023,7 @@ void C2_HOOK_FASTCALL ReadMechanicsShapes(tPhysics_shape** pShape, FILE* pF) {
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/physics/004c60a0_UpdateCollisionObject.c"
-#else
-// FUNCTION: CARMA2_C 0x004c60a0
+// FUNCTION: CARMA2_HW 0x004c60a0
 void C2_HOOK_FASTCALL UpdateCollisionObject(tPhysics_object* pCollision_info) {
     tPhysics_shape* shape;
     tPhysics_shape* current;
@@ -2054,7 +2051,6 @@ void C2_HOOK_FASTCALL UpdateCollisionObject(tPhysics_object* pCollision_info) {
             + MAX(CARPOCALYPSE2_SQR(pCollision_info->bb2.min.v[2]), CARPOCALYPSE2_SQR(pCollision_info->bb2.max.v[2]));
     pCollision_info->radius = sqrtf(pCollision_info->radius_squared);
 }
-#endif
 
 // Collinear
 

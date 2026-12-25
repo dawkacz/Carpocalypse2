@@ -1255,10 +1255,7 @@ void C2_HOOK_FASTCALL LoseOldestWastedMessage(void) {
 
 // LoseOldestWastedMassage
 
-#ifdef C2_USE_ASM
-#include "asm/game/mainloop/00492620_QueueWastedMessage.c"
-#else
-// FUNCTION: CARMA2_C 0x00492620
+// FUNCTION: CARMA2_HW 0x00492620
 void C2_HOOK_FASTCALL QueueWastedMessage(int pIndex) {
 
     if (gQueued_wasted_messages_count == CARPOCALYPSE2_ASIZE(gQueued_wasted_messages)) {
@@ -1276,7 +1273,6 @@ void C2_HOOK_FASTCALL QueueWastedMessage(int pIndex) {
     gQueued_wasted_messages[gQueued_wasted_messages_count] = pIndex;
     gQueued_wasted_messages_count++;
 }
-#endif
 
 // MungeHeadups
 

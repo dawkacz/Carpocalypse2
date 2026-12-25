@@ -5896,10 +5896,7 @@ intptr_t C2_HOOK_CDECL StopCarBeingItActorCallback(br_actor* pActor, tStopCarBei
     pCallback(pActor->model);
     return 0;
 }
-#ifdef C2_USE_ASM
-#include "asm/game/spark/004fe2c0_RemoveCarFromEffects.c"
-#else
-// FUNCTION: CARMA2_C 0x004fe2c0
+// FUNCTION: CARMA2_HW 0x004fe2c0
 void C2_HOOK_FASTCALL RemoveCarFromEffects(tCar_spec* pCar) {
     int i;
 
@@ -5924,7 +5921,6 @@ void C2_HOOK_FASTCALL RemoveCarFromEffects(tCar_spec* pCar) {
         gCar_to_view = &gProgram_state.current_car;
     }
 }
-#endif
 
 typedef int C2_HOOK_FASTCALL tStopCarBeingItModel_cbfn(br_model* pModel);
 

@@ -2531,10 +2531,7 @@ void C2_HOOK_FASTCALL DisposeSmashableEnvironment(void) {
     }
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/world/004f5750_ReinitSmashing.c"
-#else
-// FUNCTION: CARMA2_C 0x004f5750
+// FUNCTION: CARMA2_HW 0x004f5750
 void C2_HOOK_FASTCALL ReinitSmashing(void) {
     int i;
 
@@ -2561,7 +2558,6 @@ void C2_HOOK_FASTCALL ReinitSmashing(void) {
         gNet_host_smashes = BrMemAllocate(1000 * sizeof(tStored_smash), kMem_stored_smash);
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004f0940
 void C2_HOOK_FASTCALL DisposeSmashEnvNonCars(void) {

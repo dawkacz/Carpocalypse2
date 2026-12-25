@@ -799,10 +799,7 @@ void C2_HOOK_FASTCALL ARSetPause(int pPause) {
     gReplay_pause_state = pPause;
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/replay/004e7090_InitializeActionReplayPix.c"
-#else
-// FUNCTION: CARMA2_C 0x004e7090
+// FUNCTION: CARMA2_HW 0x004e7090
 void C2_HOOK_FASTCALL InitializeActionReplayPix(void) {
     int i;
 
@@ -812,12 +809,8 @@ void C2_HOOK_FASTCALL InitializeActionReplayPix(void) {
         BrMapAdd(gReplay_pixelmaps[i]);
     }
 }
-#endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/replay/004e70d0_DisposeReplayPixelmaps.c"
-#else
-// FUNCTION: CARMA2_C 0x004e70d0
+// FUNCTION: CARMA2_HW 0x004e70d0
 void C2_HOOK_FASTCALL DisposeReplayPixelmaps(void) {
     int i;
 
@@ -829,7 +822,6 @@ void C2_HOOK_FASTCALL DisposeReplayPixelmaps(void) {
         }
     }
 }
-#endif
 
 #pragma auto_inline(off)
 // FUNCTION: CARMA2_HW 0x00403cc0
