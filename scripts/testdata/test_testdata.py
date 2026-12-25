@@ -9,6 +9,7 @@ same crush_settings.txt.
 """
 
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -429,6 +430,51 @@ class MoodAndHudStringTests(unittest.TestCase):
         self.assertEqual(lines[21], "CP")
         self.assertEqual(lines[256], "HE")
         self.assertEqual(lines[175], "ARMOUR UPGRADED")
+
+    def test_key_names_belong_to_their_keys(self):
+        """The Controls menu shows line key + 2 of KEYNAMES.TXT for a key. Which key is where on the keyboard and on
+        a gamepad, the game's own source says."""
+        from datatree import DataTree
+        from generators.world import PAD_BUTTON_NAMES, gen_key_names
+
+        src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "port", "sdl3")
+        with open(os.path.join(src, "sdl3_input.c"), encoding="ascii") as f:
+            scan_codes = dict(re.findall(r"gScan_code\[(\d+)\] = SDL_SCANCODE_(\w+);", f.read()))
+        with open(os.path.join(src, "joysticks.h"), encoding="ascii") as f:
+            pad_buttons = int(re.search(r"kJoystick_button_count = (\d+)", f.read()).group(1))
+        with tempfile.TemporaryDirectory() as tmp:
+            gen_key_names(DataTree(tmp))
+            with open(os.path.join(tmp, "DATA", "KEYNAMES.TXT"), encoding="ascii") as f:
+                lines = [ln.rstrip("\r\n") for ln in f]
+
+        self.assertEqual(len(lines), 153)
+        # 0 to 3 are Shift, Alt and Ctrl on either side: PDSetKeyArray puts them together from the others.
+        keys = {0, 1, 2, 3} | {int(place) - 12 for place in scan_codes} | {107 + n for n in range(pad_buttons)}
+        self.assertEqual({n - 2 for n, name in enumerate(lines) if name != "NONE"}, keys)
+        same = {"CAPSLOCK": "CAPS LOCK", "RSHIFT": "R SHIFT", "RALT": "R ALT", "RCTRL": "R CTRL", "LSHIFT": "L SHIFT",
+                "LALT": "L ALT", "LCTRL": "L CTRL", "APOSTROPHE": "QUOTE", "LEFTBRACKET": "L BRACKET",
+                "RIGHTBRACKET": "R BRACKET", "PAGEUP": "PAGE UP", "PAGEDOWN": "PAGE DOWN",
+                "NUMLOCKCLEAR": "NUM LOCK", "KP_MULTIPLY": "KP TIMES", "KP_DECIMAL": "KP PERIOD",
+                "SCROLLLOCK": "SCRL LOCK"}
+        for place, name in scan_codes.items():
+            self.assertEqual(lines[int(place) - 12 + 2], same.get(name, name.replace("_", " ")))
+        self.assertEqual(len(PAD_BUTTON_NAMES), pad_buttons)
+        self.assertEqual(lines[107 + 2], "PAD A")
+        self.assertEqual(lines[107 + 2 + pad_buttons], "NONE")
+        for name in lines:
+            self.assertLessEqual(len(name), 9)
+
+    def test_controls_have_names(self):
+        """One name for each action of the Controls menu, short enough for its column."""
+        import menus
+
+        src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "original", "game")
+        with open(os.path.join(src, "interface.c"), encoding="latin-1") as f:
+            count = int(re.search(r"gControls_frontend_to_key_mapping_lut\[(\d+)\] = \{", f.read()).group(1))
+        self.assertEqual(len(menus.CONTROL_NAMES), count)
+        self.assertEqual(len(set(menus.CONTROL_NAMES)), count)
+        for name in menus.CONTROL_NAMES:
+            self.assertLessEqual(len(name), 14)
 
 
 class RegistryTests(unittest.TestCase):

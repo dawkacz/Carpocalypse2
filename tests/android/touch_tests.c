@@ -503,6 +503,30 @@ static void test_finger_presses_mapped_key(void) {
     gKey_mapping[C2_TOUCH_SLOT_ACCEL] = saved_accel;
 }
 
+/* Invariant: an action that the player gave to a button of a gamepad (keys 107 to 138) still works on the screen, when the
+ * game itself reads the keys. */
+static void test_finger_presses_gamepad_key(void) {
+    int saved_racing = gProgram_state.racing;
+    int saved_handbrake = gKey_mapping[C2_TOUCH_SLOT_HANDBRAKE];
+    tC2_touch_layout layout;
+
+    C2TouchDefaultLayout(&layout);
+    SDL3TouchInit();
+    gProgram_state.racing = 1;
+    gKey_mapping[C2_TOUCH_SLOT_HANDBRAKE] = 109;
+    memset(gKey_array, 0, sizeof(gKey_array));
+
+    Finger(SDL_EVENT_FINGER_DOWN, 1, layout.handbrake_cx * 640.f, layout.handbrake_cy * 480.f);
+    PollKeys();
+    ExpectTrue("down", gKey_array[109] != 0);
+    Finger(SDL_EVENT_FINGER_UP, 1, layout.handbrake_cx * 640.f, layout.handbrake_cy * 480.f);
+    PollKeys();
+    ExpectInt("up", gKey_array[109], 0);
+
+    gProgram_state.racing = saved_racing;
+    gKey_mapping[C2_TOUCH_SLOT_HANDBRAKE] = saved_handbrake;
+}
+
 /* Invariant: outside a race, a finger anywhere is the mouse with its left button down, at once; no pad presses a key,
  * even one that a finger still holds from the race. */
 static void test_finger_is_the_mouse_in_menus(void) {
@@ -549,6 +573,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(codes_reject_invalid),
     C2_TEST(edge_layout),
     C2_TEST(finger_presses_mapped_key),
+    C2_TEST(finger_presses_gamepad_key),
     C2_TEST(finger_is_the_mouse_in_menus),
 };
 

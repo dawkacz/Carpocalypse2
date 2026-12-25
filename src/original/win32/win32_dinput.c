@@ -1528,12 +1528,9 @@ tU32 C2_HOOK_FASTCALL PDGetJoystickButtonStates(void) {
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/win32/win32_dinput/0045b360_PDSetKeysFromJoystick.c"
-#else
-// FUNCTION: CARMA2_C 0x0045b360
+// FUNCTION: CARMA2_HW 0x0045b360
 void C2_HOOK_FASTCALL PDSetKeysFromJoystick(int *keys) {
-    if (gJoystick_index != 1) {
+    if (gJoystick_index != -1) {
         tU32 button_mask;
 
         button_mask = PDGetJoystickButtonStates();
@@ -1541,12 +1538,11 @@ void C2_HOOK_FASTCALL PDSetKeysFromJoystick(int *keys) {
             int i;
 
             for (i = 0; i < 32; i++) {
-                keys[107 + i] = !!(button_mask & (i << i));
+                keys[107 + i] = !!(button_mask & (1 << i));
             }
         }
     }
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/win32/win32_dinput/0051cef0_PDSetKeyArray.c"

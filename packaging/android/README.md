@@ -120,7 +120,9 @@ unreliable on real ES 3.0 contexts).
    `C2_TOUCH_EDGE=0`, `C2_RENDERER=gl` and the software renderer keep them
    inside the 4:3 HUD rect, hit-testing the drawn 4:3 overlay circles (not
    raw window coords under `C2_WIDESCREEN`). Centre taps still drive the
-   pointer. Disable with `C2_TOUCH_CONTROLS=0`. A physical gamepad still works.
+   pointer. Disable with `C2_TOUCH_CONTROLS=0`. A physical
+   gamepad works too: the left stick steers, up is gas and down is brake. Its
+   buttons do nothing until they are assigned in Options > Controls.
 7. Confirm landscape lock at the device native resolution (immersive
    fullscreen — no portrait letterbox of the whole app). Race/gameplay may
    fill the wide aspect; frontend menus must stay 4:3 (pillar/letterboxed,

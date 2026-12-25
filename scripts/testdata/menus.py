@@ -72,9 +72,19 @@ MENU_STRINGS = {
 }
 
 # TEXT.TXT lines 140..168: the 29 rebindable controls listed by the Controls
-# menu (RefreshScrollSet reads GetMiscString(140 + row)).
+# menu (RefreshScrollSet reads GetMiscString(140 + row)), in the order of
+# gControls_frontend_to_key_mapping_lut (interface.c). What each does is in
+# PollCarControls and gToggle_array (controls.c). At most 14 characters, so a
+# name fits in front of the column with the keys.
 CONTROL_NAMES_FIRST = 140
-CONTROL_NAMES_COUNT = 29
+CONTROL_NAMES = [
+    "ACCELERATE", "BRAKE", "LEFT", "RIGHT", "HANDBRAKE", "REPAIR", "RECOVER",
+    "ACTION REPLAY", "WHEEL SPIN", "COCKPIT VIEW", "MAP", "BUY ARMOUR",
+    "BUY POWER", "BUY OFFENSE", "SEND MESSAGE", "USE POWERUP", "POWERUP LIST",
+    "PREV POWERUP", "NEXT POWERUP", "DOORS", "HORN", "VIEW PLAYER", "CAMERA",
+    "CYCLE TARGET", "CAMERA MODE", "HUD LEVEL", "MINI MAP", "SMALLER VIEW",
+    "LARGER VIEW",
+]
 
 
 def item(x, y, w, h, text="XXX", font=FONT_TEXT, image=0, greyed=0, selectable=0,

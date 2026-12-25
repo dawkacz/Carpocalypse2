@@ -24,7 +24,8 @@ void SDL3TouchInit(void);
 int SDL3TouchHandleEvent(const SDL_Event* event);
 
 /*
- * OR virtual pad state into the engine key array PDSetKeyArray fills: pKeys[code]
+ * OR virtual pad state into the engine key array once the keyboard and the
+ * gamepad have filled it (PDSetKeysFromJoystick, joysticks.c): pKeys[code]
  * becomes pMark for every key that a pad presses. Resolves control slots through
  * gKey_mapping so retail KEYMAP files work.
  */

@@ -17,8 +17,8 @@
  *
  * Race: fingers on the edge pads press the same gKey_array slots that
  * KEYMAP_*.TXT assigns to steer / accel / brake / handbrake / repair / reset
- * (recover) / camera / pause. PDSetKeyArray merges the virtual presses after
- * reading the real keyboard.
+ * (recover) / camera / pause. PDSetKeysFromJoystick merges the virtual presses
+ * after the real keyboard and a gamepad have been read.
  *
  * Edge mode (sdl3gpurend, default there): the pads sit at the physical
  * screen edges (C2TouchEdgeLayout, window space) and are drawn as screen

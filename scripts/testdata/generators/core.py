@@ -381,8 +381,8 @@ def gen_misc_strings(t):
     lines[294] = "C"
     # Lines 140..168 name the 29 controls the Controls menu lists
     # (RefreshScrollSet reads GetMiscString(140 + row)).
-    for n in range(menus.CONTROL_NAMES_COUNT):
-        lines[menus.CONTROL_NAMES_FIRST + n] = "CONTROL %d" % (n + 1)
+    for n, text in enumerate(menus.CONTROL_NAMES):
+        lines[menus.CONTROL_NAMES_FIRST + n] = text
     t.text("TEXT.TXT", lines)
 
 
