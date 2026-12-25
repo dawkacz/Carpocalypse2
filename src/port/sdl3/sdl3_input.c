@@ -1,11 +1,13 @@
 #include "sdl3_input.h"
 
+#include "joysticks.h"
 #include "sdl3.h"
 #include "touch.h"
 
 #include "displays.h"
 #include "globvars.h"
 #include "joystick.h"
+#include "platform.h"
 
 #include <SDL3/SDL.h>
 
@@ -370,15 +372,6 @@ void C2_HOOK_FASTCALL PDInitJoysticks(void) {
 void C2_HOOK_FASTCALL FUN_0045a0c0(void) {
 }
 
-void C2_HOOK_FASTCALL PDPlayFFBEffect(const char* effectName) {
-}
-
-int C2_HOOK_FASTCALL SetJoystickFFBCollisionForce(long pMagnitude, long pDirection) {
-    (void)pMagnitude;
-    (void)pDirection;
-    return 0;
-}
-
 int C2_HOOK_FASTCALL PDIsJoystickAvailable(int pIndex) {
     return pIndex >= 0 && pIndex < g_Count_Joystick_infos;
 }
@@ -391,21 +384,6 @@ int C2_HOOK_FASTCALL ToggleJoystickYInvert(void) {
     return 0;
 }
 
-void C2_HOOK_FASTCALL SetAllFFBEffectsGain(int pGain) {
-}
-
-int C2_HOOK_FASTCALL SetJoystickFFBForce(int pMagnitude) {
-    return 0;
-}
-
-int C2_HOOK_FASTCALL SetJoystickFFBSteeringForce(int pMagnitude) {
-    return 0;
-}
-
-int C2_HOOK_FASTCALL IncreaseJoystickFFBGain(void) {
-    return 0;
-}
-
 int C2_HOOK_FASTCALL PDEnableJoysticks(void) {
     return 0;
 }
@@ -414,19 +392,9 @@ tButtonJoystickInfo* C2_HOOK_FASTCALL PDGetCurrentJoystickData(void) {
     return NULL;
 }
 
-const char* C2_HOOK_FASTCALL GetCurrentJoystickName(void) {
-    const char* name;
-
-    if (gJoystick_index < 0 || gJoystick_index >= g_Count_Joystick_infos) {
-        return "";
-    }
-    name = SDL_GetGamepadNameForID(g_Joystick_infos[gJoystick_index].which);
-    return name != NULL ? name : "";
-}
-
 /*
  * SDL3 counterpart of SelectNextDInputJoystick (0x00459a70): advances
- * gJoystick_index to the next attached gamepad (see GetNextJoystickIndex for
+ * gJoystick_index to the next attached gamepad (see Joysticks_Next for
  * the wrap-around rule) and shows "Joystick <index>: <name> <ffb>" in the
  * headup slot like the DirectInput build. SDL3 gamepads expose no force
  * feedback here, so the trailing FFB flag is always 0.
@@ -437,7 +405,7 @@ static void SelectNextSDL3Joystick(void) {
     if (gJoystick_index < 0 || g_Count_Joystick_infos <= 0) {
         return;
     }
-    gJoystick_index = GetNextJoystickIndex(gJoystick_index, g_Count_Joystick_infos);
+    gJoystick_index = Joysticks_Next(gJoystick_index, g_Count_Joystick_infos);
     SDL_snprintf(buffer, sizeof(buffer), "Joystick %d: %s %d", gJoystick_index, GetCurrentJoystickName(), 0);
     NewTextHeadupSlot(4, 0, 3000, -1, buffer);
 }

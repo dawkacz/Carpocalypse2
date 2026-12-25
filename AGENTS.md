@@ -25,7 +25,8 @@ name the mod's function in `src/overrides.h`, as for the collision overlay. The 
 (`cmake --preset classic`) leaves the mods out, so it has to keep working.
 
 When the original cannot work on today's machines, the replacement goes to `src/port/`, with `C2_BY_PORT` or
-`C2_IN_PORT` in `src/overrides.h`. It is part of every build but the exact one. `src/port/movie/recorder.c` is
+`C2_IN_PORT` in `src/overrides.h` (`C2_BY_SDL3` when it is in `src/port/sdl3/`, which a build for the original platform
+leaves out). It is part of every build but the exact one. `src/port/movie/recorder.c` is
 an example.
 
 What differs between a computer and a phone goes into `tHost` or a `Host_*` function (`src/port/sdl3/host.h`), with an
@@ -33,7 +34,8 @@ answer in both `src/port/sdl3/host_desktop.c` and `src/android/host.c`. Do not w
 
 `src/original/` never includes from `src/port/`, `src/mods/` or `src/android/`: it reaches the platform only through
 `src/original/include/platform.h`. Where the 1998 code calls Windows itself, it includes `c2_windows.h`: do not put `#ifdef _WIN32`
-around such calls, but add what is missing to that header and to `src/port/winapi/winapi.c`. Some port code is still inside `src/original/`
+around such calls, but add what is missing to that header and to `src/port/winapi/winapi.c`. `c2_dinput.h` is the same for what the game
+uses of the joystick code in `win32/`. Some port code is still inside `src/original/`
 ([`docs/source-layout-plan.md`](docs/source-layout-plan.md) has the steps that move it out); do not add more.
 `tests/original_only_list.txt` lists what is left, and the `original_only_tests` test fails when something new appears or
 a line is out of date. For a function that the original compiler inlined, or a fix that has to be inside an original
@@ -95,6 +97,7 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `controls_tests.c`: controls, key polling, and joystick helpers (`controls.c`, `input.c`, `joystick.c`).
    - `hud_tests.c`: headups, cockpit hands, fonts, graf data, 2D pixelmap copies/fades, shadow clip planes, and frame timers (`displays.c`, `font.c`, `grafdata.c`, `graphics.c`/`graphics2.c` 2D leaves, `timer.c`).
    - `frontend_tests.c`: front-end menu specs, links between menus, and menu handler helpers (`interface-*.c`, `frontend_*.c`).
+   - `port/directx_tests.c`: what the original did through DirectX: the table of joysticks and their names, force feedback (there is none), and playing a sound (`src/original/include/c2_dinput.h`, `src/port/sdl3/joysticks.c`, `force_feedback.c`, `sdl3_audio.c`).
    - `port/display_tests.c`: what the display settings in environment variables stand for, which part of the window menus and races fill, and a computer's answers to `host.h` (`src/port/sdl3`, `src/port/render/glrend/display_layout.c`).
    - `port/files_tests.c`: the game's files in any mix of upper and lower case, and the pictures that material files name with their extension (`src/port/files`).
    - `port/fonts_tests.c`: the quads that letters are drawn on, for a font that `CreatePolyFont` loads (`src/port/fonts`).

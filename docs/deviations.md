@@ -79,6 +79,27 @@ fields:
 - **Why:** those systems have none of it. The original code stays as it is and goes on as it does on a Windows computer without these things.
 - **Pinned by:** the other tests in `tests/port/winapi_tests.c`. On Windows they run against Windows itself.
 
+### Joysticks without DirectInput
+
+- **Where:** the table of joysticks (`gDirectInputJoystickDevices`, `gDirectInputJoystickInfos`), `GetCurrentJoystickName` (0x004599d0) and the rule of `SelectNextDInputJoystick` (0x00459a70), all of `src/original/win32/win32_dinput.c`, in `src/port/sdl3/joysticks.c`.
+- **What differs:** SDL3's gamepads fill the table. It changes while the game runs: those after an unplugged gamepad move up. When the current one is gone, the key for the next joystick starts again at the first, and its name is empty; the original does nothing, and reads a name that is no longer valid.
+- **Why:** SDL3 reads gamepads on every system, and they come and go. The original lists the joysticks once.
+- **Pinned by:** `table`, `table_limits`, `next` and `name_on_screen` in `tests/port/directx_tests.c`.
+
+### No force feedback
+
+- **Where:** the game asks for effects in `PlayExclusiveFFBEffect` (0x0045c6b0, `src/original/game/joystick.c`), `FUN_0045c5d0` and `FUN_0045c760` (`src/original/game/controls.c`), and for forces on the wheel in `car.c`. What answers is `src/port/sdl3/force_feedback.c` instead of `src/original/win32/win32_dinput.c`.
+- **What differs:** no joystick has force feedback, so the game starts no effect.
+- **Why:** nobody has written it for SDL3. The original code runs as it does with a joystick that has none.
+- **Pinned by:** `no_force_feedback` in `tests/port/directx_tests.c`.
+
+### Sounds without DirectSound
+
+- **Where:** `S3PlaySample` (0x00569865, `src/original/s3/src/sample.c`), in `src/port/sdl3/sdl3_audio.c`.
+- **What differs:** each channel plays a sound in an SDL3 audio stream of its own. In the original a sound has one DirectSound buffer, so a second channel that plays it starts the first one over.
+- **Why:** DirectSound exists only on Windows.
+- **Pinned by:** `play_sound` in `tests/port/directx_tests.c`.
+
 ### What BRender tells the hardware renderers
 
 - **Where:** around `BrDbSceneRenderBegin` (0x00521c10, `src/original/brender/core/v1db/render.c`) and `renderFaces` (0x00525fc0, `modrend.c` there), in `src/port/render/scene/scene.c`.

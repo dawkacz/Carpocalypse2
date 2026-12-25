@@ -181,10 +181,10 @@ HPALETTE gPDPalette;
 int gSignal_handler_entered;
 
 // GLOBAL: CARMA2_HW 0x0079ea84
-SYSTEM_INFO gSystem_info;
+extern SYSTEM_INFO gSystem_info;
 
 // GLOBAL: CARMA2_HW 0x0068c830
-DWORD gPage_size;
+extern DWORD gPage_size;
 
 // GLOBAL: CARMA2_HW 0x00681fa0
 FILE *gActionReplayBufferFile;
@@ -535,7 +535,7 @@ void DeActivateApp(void) {
 #include "asm/win32/win32/0051b0c0_Carma2MainWndProc.c"
 #else
 // FUNCTION: CARMA2_C 0x0051b0c0
-LRESULT C2_HOOK_STDCALL Carma2MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
+LRESULT CALLBACK Carma2MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     PAINTSTRUCT paint;
     POINT point;
     char buffer[256];

@@ -114,7 +114,10 @@ elseif(CARPOCALYPSE2_PLATFORM_SDL3)
         port/sdl3/sdl3.h
         port/sdl3/display_settings.h
         port/sdl3/gpu_options.h
+        port/sdl3/force_feedback.c
         port/sdl3/host.h
+        port/sdl3/joysticks.c
+        port/sdl3/joysticks.h
         port/sdl3/sdl3_hwrend.c
         port/sdl3/sdl3_hwrend.h
         port/sdl3/sdl3_input.c
@@ -166,7 +169,7 @@ if(CARPOCALYPSE2_PLATFORM_SDL3)
 endif()
 
 if(CARPOCALYPSE2_PLATFORM_WIN32)
-    # controls.c and joystick.c include "win32/win32_dinput.h".
+    # c2_dinput.h includes "win32/win32_dinput.h".
     target_include_directories(c2_platform
         PUBLIC
             "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/original>"

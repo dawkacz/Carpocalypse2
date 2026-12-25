@@ -177,16 +177,11 @@ fix win32/winmain.c WinMain 2
 platform brender/core/host/cpuid.c - 1
 platform brender/dll/dllmain.c - 3
 platform brender/drivers/d3d/backend.c DetectD3DDevices 1
-platform game/controls.c - 2
-platform game/controls.c FUN_0045c5d0 1
-platform game/controls.c FUN_0045c760 1
-platform game/controls.c ShowCurrentJoystickName 1
+platform game/controls.c - 1
 platform game/crush.c - 1
 platform game/finteray.c - 2
 platform game/interface.c LoadGameUpdateFunc 2
 platform game/interface.c PrintAPO 2
-platform game/joystick.c - 1
-platform game/joystick.c PlayExclusiveFFBEffect 1
 platform game/loading1.c - 1
 platform game/physics.c - 1
 platform game/physics.c FUN_00421fd0 2
@@ -197,6 +192,7 @@ platform game/spark.c ReplaySparks 2
 platform game/structur.c - 1
 platform game/timers.h - 1
 platform game/world3.c - 1
+platform include/c2_dinput.h - 1
 platform include/c2_hooks.c - 1
 platform include/c2_hooks.c carpocalypse2_error 1
 platform include/c2_hooks.h - 2
@@ -209,8 +205,6 @@ platform include/c2_sys/c2_stat.h - 1
 platform include/c2_sys_stat.h - 1
 platform include/c2_windows.h - 1
 platform include/carpocalypse2_types.h - 1
-platform s3/src/audio.c - 1
-platform s3/src/sample.c S3PlaySample 1
 platform win32/win32.c - 1
 platform win32/win32_dinput.c Win32DInputJoystickEnum 2
 helper brender/core/fw/assocarr.c Set_Associative_Array_Value
@@ -943,7 +937,6 @@ helper game/intrface.c ChoiceDisabled
 helper game/intrface.c RecopyAreas
 helper game/intrface.c ResetInterfaceTimeout__intrface
 helper game/istring.c IString_Free
-helper game/joystick.c GetNextJoystickIndex
 helper game/joystick.c InitJoysticks
 helper game/joystick.c Joystick_BackupSettings
 helper game/joystick.c SetupFFBValues
@@ -1369,7 +1362,6 @@ helper win32/win32_dinput.c PDPlayFFBEffectIndex
 helper win32/win32_dinput.c ResetForceFeedback
 helper win32/win32_sound.c PDS3CreateSoundBuffer
 helper win32/win32_sound.c PDS3IsSamplePlaying
-helper win32/win32_sound.c PDS3PlaySample
 helper win32/win32_windows.c PDDisposeActionReplayBuffer
 helper win32/win32net.c BroadcastMessage
 helper win32/win32net.c GetMessageTypeFromMessage

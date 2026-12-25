@@ -1,6 +1,6 @@
-/* Controls and input tests (controls.c, input.c, joystick.c): joystick index cycling, actor-list callbacks,
- * the nearest-pedestrian search used by the debug/edit keys, key polling and the headup text buffer, plus
- * PDEnterDebugger's debugger check (sdl3_debugger.h).
+/* Controls and input tests (controls.c, input.c, joystick.c): actor-list callbacks, the nearest-pedestrian search
+ * used by the debug/edit keys, key polling and the headup text buffer, plus PDEnterDebugger's debugger
+ * check (sdl3_debugger.h).
  * Runs without game data, a window, a renderer or an input device.
  *
  *   C2_CONTROLS_CASES=N   random cases per differential test (default 3000)
@@ -33,7 +33,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern int C2_HOOK_FASTCALL FUN_0045a7f0(char* pFilename, void** pContext);
 extern tU32 C2_HOOK_FASTCALL PDGetTotalTime(void);
 extern int gEdge_trigger_mode;
 extern int gKey_poll_counter;
@@ -68,31 +67,6 @@ static void test_actor_list_callback(void) {
         buffer.texts = text->next;
         free(text);
     }
-}
-
-/* Invariant: cycling visits every attached gamepad once and wraps to 0; a disabled joystick (-1)
- * or an empty device list is never switched on or changed by cycling. */
-static void test_cycle_joystick_index(void) {
-    int i;
-    int index;
-
-    ExpectInt("joystick next 0 of 3", GetNextJoystickIndex(0, 3), 1);
-    ExpectInt("joystick next 1 of 3", GetNextJoystickIndex(1, 3), 2);
-    ExpectInt("joystick wrap 2 of 3", GetNextJoystickIndex(2, 3), 0);
-    ExpectInt("joystick single pad wraps to itself", GetNextJoystickIndex(0, 1), 0);
-    ExpectInt("joystick disabled stays disabled", GetNextJoystickIndex(-1, 3), -1);
-    ExpectInt("joystick no devices keeps index", GetNextJoystickIndex(0, 0), 0);
-    ExpectInt("joystick no devices, disabled", GetNextJoystickIndex(-1, 0), -1);
-    ExpectInt("joystick unplugged pad restarts at 0", GetNextJoystickIndex(4, 2), 0);
-    /* the original tables hold 16 devices: slot 15 always wraps */
-    ExpectInt("joystick slot 14 of 20", GetNextJoystickIndex(14, 20), 15);
-    ExpectInt("joystick slot 15 of 20 wraps", GetNextJoystickIndex(15, 20), 0);
-
-    index = 0;
-    for (i = 0; i < 5; i++) {
-        index = GetNextJoystickIndex(index, 5);
-    }
-    ExpectInt("joystick full cycle of 5 returns to start", index, 0);
 }
 
 /* Invariant: FindNearestPed is a no-op when gPed_count == 0, picks the closest
@@ -543,7 +517,6 @@ static void test_toggle_map2_fullscreen(void) {
 static const tC2_test g_tests[] = {
 
     C2_TEST(actor_list_callback),
-    C2_TEST(cycle_joystick_index),
     C2_TEST(find_nearest_ped),
     C2_TEST(asm_cycle_poll_keys),
     C2_TEST(asm_edge_triggery_key),

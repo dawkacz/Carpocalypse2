@@ -221,6 +221,8 @@ int PDReverseAudio(tS3_channel* pChannel) {
     return 0;
 }
 
+/* Play a channel's sound from its start, in a voice of its own. So the same sound can play on two channels at once, where
+ * the original has one DirectSound buffer for both. */
 int PDS3PlaySample(tS3_channel* pChannel) {
     tS3_audio_sample* sample;
     tS3_audio_voice* voice;
@@ -270,7 +272,13 @@ int PDS3PlaySample(tS3_channel* pChannel) {
             voice->end_time = SDL_GetTicks() + 500;
         }
     }
+    return 1;
+}
 
+/* Instead of sample.c's, 0x00569865, which plays the DirectSound buffer that belongs to the sound. */
+int C2_HOOK_FASTCALL S3PlaySample(tS3_channel* pChannel, tS3_descriptor* pDescriptor) {
+    (void)pDescriptor;
+    PDS3PlaySample(pChannel);
     PDS3UpdateChannelVolume(pChannel);
     PDS3UpdateChannelFrequency(pChannel);
     return 1;

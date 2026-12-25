@@ -2,7 +2,7 @@
 
 src/overrides.h lists every original function that a mod or the port wraps, replaces or adds to. What this pins down:
   * Each entry has both of its lines, belongs to exactly one marked definition (`C2_FN(<name>)`) in src/original, and
-    is defined by exactly one file in src/mods (or in src/port, for C2_BY_PORT). A forgotten entry or mod would only
+    is defined by exactly one file in src/mods (or in src/port, for C2_BY_PORT, or in src/port/sdl3, for C2_BY_SDL3). A forgotten entry or mod would only
     fail in some builds: the classic build does not look at the mods, the exact build looks at neither.
   * The same for each point inside a function of src/original or src/port where a mod acts (`C2_SEAM(<name>);`): one
     entry, and one file in src/mods (or in src/port, for C2_IN_PORT) that defines the function it calls.
@@ -42,9 +42,9 @@ class Overrides(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.original, cls.mods = sources("src/original"), sources("src/mods")
-        cls.side = {"MODS": cls.mods, "PORT": sources("src/port")}
+        cls.side = {"MODS": cls.mods, "PORT": sources("src/port"), "SDL3": sources("src/port/sdl3")}
         cls.table = sources("src")["src/overrides.h"]
-        cls.entries = re.findall(r"^#define C2_FN_(\w+) C2_BY_(MODS|PORT)\((\w+)\)$", cls.table, re.M)
+        cls.entries = re.findall(r"^#define C2_FN_(\w+) C2_BY_(MODS|PORT|SDL3)\((\w+)\)$", cls.table, re.M)
         cls.marked = [(name, path) for path, text in cls.original.items() if path != MARKER_HEADER
                       for name in re.findall(r"\bC2_FN\((\w+)\)", text)]
         cls.seam_entries = re.findall(r"^#define C2_SEAM_(\w+) C2_IN_(MODS|PORT)\((\w+)\([\w&, ]*\)\)$", cls.table, re.M)

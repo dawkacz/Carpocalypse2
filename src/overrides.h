@@ -19,7 +19,7 @@
  *
  * The arguments are variables that the function with the point can see.
  *
- * What the port replaces uses C2_BY_PORT and C2_IN_PORT instead. */
+ * What the port replaces uses C2_BY_PORT and C2_IN_PORT instead, or C2_BY_SDL3 when only its SDL3 platform does. */
 
 #include "carpocalypse2_types.h"
 
@@ -42,6 +42,14 @@
  * build. */
 #define C2_BY_PORT(name) name##__original
 #define C2_IN_PORT(call) call
+
+/* The same for what only src/port/sdl3 replaces. A build for the original platform (CARPOCALYPSE2_PLATFORM=WIN32, on
+ * 32-bit Windows) has src/original/win32 in its place, and keeps the original. */
+#ifdef CARPOCALYPSE2_PLATFORM_WIN32
+#define C2_BY_SDL3(name) name
+#else
+#define C2_BY_SDL3(name) name##__original
+#endif
 
 /* controls.c, 0x00443e80: the test-drive autopilot replaces the controls that were just read
  * (mods/devtools/testdrive.c). */
@@ -153,6 +161,10 @@ int C2_BY_PORT(GetRegisterSourceLocation)(char* pSource_location);
 /* drmem.c, 0x0044c990: giving back no memory does not end the game (port/winapi/memory.c). */
 #define C2_FN_DRStdlibFree C2_BY_PORT(DRStdlibFree)
 void C2_HOOK_CDECL C2_BY_PORT(DRStdlibFree)(void* mem);
+
+/* The sound engine's sample.c, 0x00569865: sounds are played without DirectSound (port/sdl3/sdl3_audio.c). */
+#define C2_FN_S3PlaySample C2_BY_SDL3(S3PlaySample)
+int C2_HOOK_FASTCALL C2_BY_SDL3(S3PlaySample)(tS3_channel* pChannel, tS3_descriptor* pDescriptor);
 
 /* BRender's v1dbfile.c, in FopRead_PIXELMAP_REF (0x005239f0): a material file that calls its picture ROAD1.PIX finds the one
  * that is loaded as ROAD1 (port/files/map_names.c). */

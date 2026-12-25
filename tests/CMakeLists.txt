@@ -153,6 +153,8 @@ if(CARPOCALYPSE2_PLATFORM_SDL3)
     find_package(SDL3 REQUIRED CONFIG)
     c2_add_test_suite(port/display)
     target_link_libraries(c2_display_tests PRIVATE c2_platform SDL3::SDL3)
+    c2_add_test_suite(port/directx)
+    target_link_libraries(c2_directx_tests PRIVATE c2_platform SDL3::SDL3)
 
     # Suites of the Android app's code, in tests/android. They run on computers.
     c2_add_test_suite(android/touch)

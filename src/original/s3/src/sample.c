@@ -8,6 +8,7 @@
 #include <brender/brender.h>
 #include "carpocalypse2_types.h"
 
+#include "c2_fn.h"
 #include "c2_string.h"
 
 
@@ -294,37 +295,32 @@ int C2_HOOK_FASTCALL FUN_00564e5e(int pSample_id) {
     return locals.buffer_description->sample_size * 1000 / locals.buffer_description->sample_rate;
 }
 
-#ifdef C2_USE_ASM
-#include "asm/s3/src/sample/00569865_S3PlaySample.c"
-#else
-// FUNCTION: CARMA2_C 0x00569865
-int C2_HOOK_FASTCALL S3PlaySample(tS3_channel* pChannel, tS3_descriptor* pDescriptor) {
-    int unused;
+/* Plays the sound on its DirectSound buffer, by the numbers of the functions in the buffer's function table: 12 is Play,
+ * 13 is SetCurrentPosition. Visual C++ 5 places the variables on the stack by their names, and with these names they
+ * are where the original has them. */
+// FUNCTION: CARMA2_HW 0x00569865
+int C2_HOOK_FASTCALL C2_FN(S3PlaySample)(tS3_channel* pChannel, tS3_descriptor* pDescriptor) {
+    int status;
     void* sound_buffer;
-    int looping;
+    int dwFlags;
 
     (void)pDescriptor;
-    unused = 0;
-    looping = 0;
-#if defined(CARPOCALYPSE2_PLATFORM_WIN32)
+    status = 0;
+    dwFlags = 0;
     if (pChannel->descriptor != NULL && pChannel->descriptor->type == pChannel->type) {
         sound_buffer = pChannel->descriptor->pd_handle;
         if (sound_buffer != NULL) {
             if (pChannel->repetitions == 0) {
-                looping = 1;
+                dwFlags = 1;
             }
-            ((int (C2_HOOK_STDCALL *)(void*, unsigned int, int, unsigned int))(*(void***)sound_buffer)[12])(sound_buffer, 0, 0, looping);
-            if (looping == 0) {
+            ((int (C2_HOOK_STDCALL *)(void*, unsigned int, int, unsigned int))(*(void***)sound_buffer)[12])(sound_buffer, 0, 0, dwFlags);
+            if (dwFlags == 0) {
                 ((int (C2_HOOK_STDCALL *)(void*, unsigned int))(*(void***)sound_buffer)[13])(sound_buffer, 0);
             }
         }
     }
-#else
-    PDS3PlaySample(pChannel);
-#endif
     PDS3UpdateChannelVolume(pChannel);
     PDS3UpdateChannelFrequency(pChannel);
-    (void)unused;
+    (void)status;
     return 1;
 }
-#endif
