@@ -55,6 +55,7 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 | `lakeside/` | The lakeside village track, from `assets/tracks/lakeside` |
 | `generators/` | `core`, `races`, `world`, and the `GENERATORS` registry |
 | `blender/` | What needs Blender (bpy) and only writes to `assets/`: `build_vehicles.py` (the classic vehicles' bodies), `cars/` (the realistic vehicles), `lakeside/` (land, textures and models of the village) |
+| `opponent_paths.py` | Opponents' path nodes, sections and speed limits, from a track's roads |
 | `geom.py` | Vectors, arc/fillet sampling, `sample_arc_road`, `height_at`, `seeded_rng` |
 | `meshkit.py` | `loft_strip`, `panel_box` (flap hinge indices), `loft_road_edges`, `extrude_quad_ring` |
 
@@ -65,6 +66,7 @@ Leaf modules (`brfile.py`, `carart.py`, `hud.py`, `menus.py`, `replay_controls.p
 `python3 scripts/testdata/test_body_assets.py` checks the Blender vehicle bodies (also CTest `vehicle_asset_tests`).
 `python3 scripts/testdata/test_skinned.py` checks the realistic vehicles (also CTest `vehicle_skin_tests`).
 `python3 scripts/testdata/test_lakeside.py` checks the lakeside village (also CTest `lakeside_track_tests`).
+`python3 scripts/testdata/test_opponent_paths.py` checks the opponents' paths on both tracks (also CTest `opponent_paths_tests`).
 `python3 scripts/testdata/test_handling.py` checks the vehicles' tuned handling (also CTest `vehicle_handling_tests`).
 
 ## The lakeside village
@@ -127,20 +129,23 @@ kerbs, finish line, gates, opponent path graph and scenery) without starting the
   travel. Gates must be crossed in order (a gate out of order shows "wrong checkpoint"). The last gate is the
   finish: `gCheckpoint` must reach the count for a lap to end. The race asks for two laps
   (`TRACK_LAPS`), so CP and lap counters both roll over.
-- **Opponent paths.** `track.path_graph()` places a node every few units (on both ends of every bend)
-  and joins them with sections. A node's y is `geom.height_at`, so the section follows the hill.
-  The two junction nodes have three sections, so opponents choose
-  between the main route and the shortcut. Straights allow full speed (255), bends limit it to 170; both
-  are in the engine's 0 to 255 speed-limit units and have not been tuned against lap times.
+- **Opponent paths.** `track.path_graph()` cuts the roads into sections with `opponent_paths.py`, which the
+  lakeside village uses too. The engine takes a car to its next section within a third of the shorter section
+  from the node between them, so sections are as long as the bends allow: 1 to 3 units, as they once were in
+  bends, made opponents miss nodes and pile up. Speed limits are in metres a second: 45 on straights (30 on
+  the shortcut), in a bend what a slow vehicle can hold, and before a bend what it can still brake from. A car
+  that chases the player on their trail or in a straight line has no limit. A node's y is `geom.height_at`, so the
+  section follows the hill. The two junction nodes have three sections, so opponents choose between the main
+  route and the shortcut.
 - **Scenery** is placed deterministically (seed in `track.SEED`) relative to the road. Shops sit
   beside the right-hand straight; barns beside the top straight; fences along the bottom outer verge.
 - **Perimeter** (woods, cliff, mountains) is unchanged: `track/perimeter.py` (`add_perimeter`) still
   closes the square so cars cannot leave the map. Elevation is zero across that ring.
 
-Checks without the game: `python3 scripts/testdata/test_track.py` (road shape and smoothness, hairpin,
-shortcut length, gate normals/order/spacing, five-gate limit, path graph connectivity and on-road
-sections, hills, camber and verge height, the underwater shortcut, the bridges, scenery clearance, ground materials, and the generated
-`TESTTRK.TXT`) and `python3 tests/testdata_boundary_tests.py` (perimeter still closed;
+Checks without the game: `python3 scripts/testdata/test_track.py` (also CTest `testdata_track_tests`: road shape
+and smoothness, hairpin, shortcut length, gate normals/order/spacing, five-gate limit, path graph connectivity,
+hills, camber and verge height, the underwater shortcut, the bridges, scenery clearance, ground materials, and the generated
+`TESTTRK.TXT`), `python3 scripts/testdata/test_opponent_paths.py` (section lengths and speed limits) and `python3 tests/testdata_boundary_tests.py` (perimeter still closed;
 gameplay inside the cliff; woods ground flush with the wall).
 
 To check in the game (under Xvfb, `C2_RACE=TESTTRK.TXT C2_RENDERER=software`; the race starts ~15 s in):

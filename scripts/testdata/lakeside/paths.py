@@ -1,11 +1,9 @@
 """The race on the lakeside track: grid, checkpoint gates, opponent paths."""
 import math
 
+import opponent_paths
 from lakeside import layout as L
 from lakeside.assets import ground
-
-# Metres in a unit (the engine's WORLD_SCALE).
-UNIT_M = 6.9
 
 # Distances along the lake road. The grid stands in the village street, whose
 # straight is as long as its four rows from here back. The plank bridge leaves
@@ -23,15 +21,12 @@ GATES = [L.MAIN.closest_s(-2.0, -30.5), L.MAIN.closest_s(-12.0, 43.6), L.MAIN.cl
 GATE_HALF_WIDTH = L.ROAD_HALF + 1.5
 GATE_HEIGHT = 3.0
 
-# The opponents' ways, and their highest speed there in metres a second. They
-# choose at random where ways meet. The cross lanes and the plank bridge are
-# the player's alone: a car pushed off its line there is stuck between two
-# houses, or in the lake.
+# The opponents' ways, and their highest speed there in metres a second (bends
+# lower it). They choose at random where ways meet. The cross lanes and the
+# plank bridge are the player's alone: a car pushed off its line there is stuck
+# between two houses, or in the lake.
 SPEEDS = {"main": 45, "quay": 22, "church lane": 16}
 OPPONENT_WAYS = [w for w in L.WAYS if w.name in SPEEDS]
-# Sideways acceleration (g) of opponents in the road's bends. The fire engine
-# holds 0.78, and they take each other's paint off on the way.
-BEND_G = 0.6
 
 
 def heading_degrees(road, s):
@@ -118,104 +113,5 @@ def deck_height(s):
 
 def path_graph():
     """(nodes, sections) of OPPONENT_WAYS: nodes are (x, y, z); a section is
-    (a, b, highest speed in m/s, half width). Ways that end on another way share its
-    node there."""
-    nodes, sections, by_way = [], [], {}
-    joins = {w.name: set() for w in OPPONENT_WAYS}
-    ends = {}
-    # Ends first: every open way starts and stops on a way listed before it.
-    for w in OPPONENT_WAYS:
-        if w.closed:
-            continue
-        ends[w.name] = []
-        for s in (0.0, w.length):
-            x, z = w.point_at(s)
-            best = min((p for p in OPPONENT_WAYS if p is not w and p.order < w.order),
-                       key=lambda p: math.dist(p.point_at(p.closest_s(x, z)), (x, z)))
-            at = best.closest_s(x, z)
-            joins[best.name].add(at)
-            ends[w.name].append((best.name, at))
-    for w in OPPONENT_WAYS:
-        fixed = set(joins[w.name])
-        if not w.closed:
-            fixed |= {0.0, w.length}
-        stops = _stops(w, sorted(fixed))
-        ids = []
-        for s in stops:
-            if not w.closed and s in (0.0, w.length):
-                name, at = ends[w.name][0 if s == 0.0 else 1]
-                ids.append(by_way[name][at])
-                continue
-            x, z = w.point_at(s)
-            nodes.append((x, ground().height(x, z), z))
-            ids.append(len(nodes) - 1)
-        by_way[w.name] = dict(zip(stops, ids))
-        n = len(stops)
-        for k in range(n if w.closed else n - 1):
-            a, b = stops[k], stops[(k + 1) % n] + (w.length if k == n - 1 else 0)
-            sections.append((ids[k], ids[(k + 1) % n], _speed(w, a, b), w.half))
-    return nodes, sections
-
-
-def _speed(w, a, b):
-    """Highest speed (whole m/s) from a to b: the way's, or what the tightest
-    bend allows that takes up at least a quarter of the section."""
-    n = 16
-    radii = [w.radius_at(s % w.length if w.closed else s) for s in (a + (b - a) * (i + 0.5) / n for i in range(n))]
-    tight = [r for r in radii if r is not None]
-    if len(tight) < n / 4:
-        return SPEEDS[w.name]
-    return min(SPEEDS[w.name], round(math.sqrt(BEND_G * 9.81 * min(tight) * UNIT_M)))
-
-
-# The engine takes an opponent to its next section when the car passes the node
-# between two within a third of the shorter one (CalcCorners). A car that others
-# push wider than that misses the node, leaves the road and has to turn back for
-# it. So the sections are as long as the bends allow.
-SECTION_LENGTH = 5.0      # shorter ones only where a chord would leave the road
-SECTION_LONGEST = 12.0
-SECTION_OFF_ROAD = 0.35   # how far a section may cut a bend
-
-
-def _stops(w, fixed):
-    """Node distances along a way, in order: ``fixed`` ones, where other ways
-    join, and the best ones between them."""
-    out = []
-    spans = list(zip(fixed, fixed[1:]))
-    if w.closed:
-        spans.append((fixed[-1], fixed[0] + w.length))
-    for a, b in spans:
-        out += [s % w.length if w.closed else s for s in _split(w, a, b)[:-1]]
-    return sorted(out if w.closed else out + [fixed[-1]])
-
-
-def _split(w, a, b):
-    """Distances from a to b that cut the way into sections: near to the road,
-    and seldom shorter than SECTION_LENGTH (shortest path over marks 0.5 apart)."""
-    n = max(1, round((b - a) / 0.5))
-    marks = [a + (b - a) * i / n for i in range(n + 1)]
-    points = [w.point_at(m % w.length if w.closed else m) for m in marks]
-    best = [(0.0, None)] + [(math.inf, None)] * n
-    for j in range(1, n + 1):
-        for i in range(j - 1, -1, -1):
-            length = marks[j] - marks[i]
-            if length > SECTION_LONGEST:
-                break
-            off = _off_chord(points[i:j + 1])
-            if off > SECTION_OFF_ROAD:
-                break
-            cost = best[i][0] + (off / SECTION_OFF_ROAD) ** 2 + max(0.0, SECTION_LENGTH - length) ** 2 + 0.2
-            if cost < best[j][0]:
-                best[j] = (cost, i)
-    out, j = [], n
-    while j is not None:
-        out.append(marks[j])
-        j = best[j][1]
-    return out[::-1]
-
-
-def _off_chord(points):
-    """How far a line of points strays from the straight between its ends."""
-    (x0, z0), (x1, z1) = points[0], points[-1]
-    length = math.dist(points[0], points[-1])
-    return max(abs((x - x0) * (z1 - z0) - (z - z0) * (x1 - x0)) / length for x, z in points)
+    (a, b, highest speed in m/s, half width)."""
+    return opponent_paths.path_graph([(w, SPEEDS[w.name], w.half) for w in OPPONENT_WAYS], ground().height)

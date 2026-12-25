@@ -18,6 +18,14 @@ if(Python3_Interpreter_FOUND)
     # a gap-free wall, gameplay objects and the checkpoint gate inside it. Pure geometry, no game data.
     add_test(NAME testdata_boundary_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/testdata_boundary_tests.py")
+    # The synthetic test track itself (scripts/testdata/track): road shape, gates, opponent paths, hills, river,
+    # scenery, and the race file that is written.
+    add_test(NAME testdata_track_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_track.py")
+    # The opponents' paths on both synthetic tracks (scripts/testdata/opponent_paths.py): sections long enough for
+    # the engine to find their nodes, and speed limits that every vehicle can hold and brake for.
+    add_test(NAME opponent_paths_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_opponent_paths.py")
     # The lakeside village track (scripts/testdata/lakeside) and its committed assets (assets/tracks/lakeside):
     # houses and trees clear of the roads, gates and opponent paths, engine limits, the files that are written.
     add_test(NAME lakeside_track_tests

@@ -191,7 +191,8 @@ class CheckpointTests(unittest.TestCase):
 
 
 class PathGraphTests(unittest.TestCase):
-    """The opponent path graph follows the roads and fits the loader's limits."""
+    """The opponent path graph follows the roads and fits the loader's limits.
+    What the engine makes of its sections is in test_opponent_paths.py."""
 
     def setUp(self):
         self.nodes, self.sections = track.path_graph()
@@ -205,19 +206,6 @@ class PathGraphTests(unittest.TestCase):
             if abs(y) > 0.05:
                 lifted += 1
         self.assertGreater(lifted, 0, "path nodes should follow the hills")
-
-    def test_section_lengths_are_sensible(self):
-        for a, b, speed, _ in self.sections:
-            d = dist((self.nodes[a][0], self.nodes[a][2]), (self.nodes[b][0], self.nodes[b][2]))
-            self.assertGreater(d, 0.5)
-            self.assertLess(d, 12.0)
-            self.assertTrue(0 <= speed <= 255)
-
-    def test_section_stays_on_road(self):
-        """A section is a straight line between nodes: its middle must still be on the road."""
-        for a, b, _, _ in self.sections:
-            mid = ((self.nodes[a][0] + self.nodes[b][0]) / 2, (self.nodes[a][2] + self.nodes[b][2]) / 2)
-            self.assertLess(track.NET.road_distance(*mid), track.ROAD_HALF_WIDTH * 0.5)
 
     def test_node_degrees(self):
         degree = [0] * len(self.nodes)
@@ -242,10 +230,6 @@ class PathGraphTests(unittest.TestCase):
         self.assertEqual(len(seen), len(self.nodes))
         # One loop plus one shortcut: sections = nodes + 1.
         self.assertEqual(len(self.sections), len(self.nodes) + 1)
-
-    def test_bends_are_slower(self):
-        speeds = {s for _, _, s, _ in self.sections}
-        self.assertEqual(speeds, {track.STRAIGHT_SPEED, track.BEND_SPEED})
 
 
 class SceneryTests(unittest.TestCase):
