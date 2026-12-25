@@ -31,6 +31,7 @@ grooves are read, which LoadCar has already moved to the hub. So the
 steered wheels' pivots and the unsteered wheels slide up and down with
 their springs (``suspension_refs``).
 """
+from vehicles import skinned
 from vehicles.body_asset import body_wheel_meshes
 
 # Actor-name prefix of each axle, front to back. The engine has names for
@@ -77,7 +78,7 @@ def wheel_model_name(corner):
 
 def vehicle_wheels(spec):
     """``{model name: brfile.Mesh}`` of ``spec``'s wheel models (``FLWHEEL`` ...)."""
-    meshes = body_wheel_meshes(spec)
+    meshes = skinned.wheel_meshes(spec) if "skin" in spec else body_wheel_meshes(spec)
     out = {}
     for w in wheel_layout(spec):
         key = (w["axle"], w["side"])

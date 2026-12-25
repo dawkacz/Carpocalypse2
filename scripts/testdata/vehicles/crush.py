@@ -1,6 +1,7 @@
 """Crush (.WAM) text for synthetic vehicles."""
 from datatree import v
 
+from vehicles import skinned
 from vehicles.loader import loader_parts
 from vehicles.lorry_cargo import lorry_cargo_parts
 from vehicles.mesh import flap_mesh_and_hinges, flap_panels
@@ -35,6 +36,9 @@ def crush_text(spec):
     for that actor. Kev-o-flap 0 still allocates detach data, so a hard hit
     can tear the panel off after it has hinged.
 
+    A vehicle with a ``skin`` lists the parts of its design
+    (``skinned.crush_lines``) in place of all these.
+
     ``spec`` is in design units; the bend, split and driver positions are
     written in game units (``specs.game_spec``), like the models. Hinges are
     vertex indices, which scaling does not change.
@@ -44,6 +48,8 @@ def crush_text(spec):
     # Kind-specific detach actors with their own records: lorry freight, loader bucket.
     cargo = lorry_cargo_parts(spec) + loader_parts(spec)
     panels = flap_panels(spec)
+    classic = [] if "skin" in spec else VEHICLE_PARTS
+    own, own_lines = skinned.crush_lines(spec) if "skin" in spec else (0, [])
     lines = ["VERSION 4"]
     for axis in "XYZ":
         lines += [v(0, "number of %s mins" % axis), v(0, "number of %s maxs" % axis)]
@@ -54,10 +60,10 @@ def crush_text(spec):
         v(1.0, "snappability factor"),
         v(y1 * 0.5, "y split position"),
         v("0,%.3f,0" % (y1 * 0.6), "driver position"),
-        v(1 + len(VEHICLE_PARTS) + len(cargo) + len(panels), "number of crush data entries"),
+        v(1 + len(classic) + len(cargo) + len(panels) + own, "number of crush data entries"),
         spec["name"].lower(), "normal", "boring", v(0, "smashable materials"),
     ]
-    for suffix, ease, kind in VEHICLE_PARTS:
+    for suffix, ease, kind in classic:
         lines += [spec["name"].lower() + suffix, "soft", "detach", ease, kind, "box", v(0, "smashable materials")]
     for _ident, _mesh, entry in cargo:
         lines += entry
@@ -75,4 +81,4 @@ def crush_text(spec):
             "box",
             v(0, "smashable materials"),
         ]
-    return lines
+    return lines + own_lines

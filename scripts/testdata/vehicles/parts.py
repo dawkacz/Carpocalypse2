@@ -1,6 +1,7 @@
 """Detachable bumper, window, flap and lorry-freight part meshes."""
 import brfile
 
+from vehicles import skinned
 from vehicles.loader import loader_parts
 from vehicles.lorry_cargo import lorry_cargo_parts
 from vehicles.mesh import flap_mesh_and_hinges, flap_panels, vehicle_cabin
@@ -67,8 +68,11 @@ def vehicle_parts(spec):
     the opponents' model storage never clash. ``LoadCarCrushDataEntry``
     requires at least 4 characters and copies the name into
     ``tCar_crush_buffer_entry.actor_name`` (16 bytes), so the identifier is
-    at most 15 characters.
+    at most 15 characters. A vehicle with a ``skin`` has the parts that its
+    design has (``vehicles/skinned.py``).
     """
+    if "skin" in spec:
+        return skinned.vehicle_parts(spec)
     n = spec["name"]
     pane = n + "WINDOW.MAT"
     boxes = _classic_boxes(spec)

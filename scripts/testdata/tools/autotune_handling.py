@@ -10,7 +10,7 @@ Usage::
 Only the vehicle data is tuned; the engine is used as it is. What it does:
 
 1. Generates the synthetic ``DATA/`` tree once (``make_boot_data``), with the
-   race asking for no opponents so nothing runs into the test car, and copies
+   test track's race asking for no opponents so nothing runs into the test car, and copies
    it into one directory per parallel job.
 2. For each vehicle in ``vehicles/specs.py`` (and each candidate tuning) it
    rewrites the player's car file ``CARS/TESTCAR/TESTCAR.TXT`` with that
@@ -63,8 +63,9 @@ Only the vehicle data is tuned; the engine is used as it is. What it does:
    ``--fresh`` starts the power and the brakes from the model's guesses for
    the targets instead of the stem's current values.
 
-``--write`` rewrites ``vehicles/handling.py`` with the tuned values. Without it
-the tool only prints the table. ``--measure-only`` measures the current values.
+``--write`` puts the tuned values into ``vehicles/handling.py``, where the
+vehicles that ``--vehicles`` leaves out keep theirs. Without it the tool only
+prints the table. ``--measure-only`` measures the current values.
 
 Needs: a built ``carpocalypse2`` (SDL3 port), ``xvfb-run`` and Mesa (llvmpipe is
 fine). On Windows it needs only the game: it runs hidden on SDL's offscreen
@@ -706,7 +707,14 @@ def fmt_row(h, m, spec):
 def write_handling(results):
     """Rewrites vehicles/handling.py: HANDLING (the tuned mechanics, merged
     into the stems) and MEASURED (what the game measured with them, for the
-    data checks in test_handling.py)."""
+    data checks in test_handling.py). Stems that are not in ``results`` keep
+    what the file has for them."""
+    from vehicles.handling import HANDLING, MEASURED
+
+    tuned, measured = dict(HANDLING), dict(MEASURED)
+    for name, (h, m) in results.items():
+        tuned[name] = h
+        measured[name] = dict({k: m[k] for k in ("lat_g", "launch_g", "brake_g", "lock")}, first_gear=first_gear_ratio(h, m))
     lines = [
         '"""Tuned vehicle mechanics, merged into VEHICLES by vehicles/specs.py.',
         "",
@@ -729,16 +737,16 @@ def write_handling(results):
         "HANDLING = {",
     ]
     for spec in specs.VEHICLES:
-        h, m = results[spec["name"]]
+        h = tuned[spec["name"]]
         lines.append('    "%s": dict(accel=%s, grip=(%s, %s), traction=%s, brake=%s),' % (
             spec["name"], h["accel"], h["grip"][0], h["grip"][1], h["traction"], h["brake"]))
         lines.append("    # top %.0f km/h (red line %.0f)" % (
             top_speed(spec, h["accel"]) * 3.6, redline_speed(spec) * 3.6))
     lines += ["}", "", "MEASURED = {"]
     for spec in specs.VEHICLES:
-        h, m = results[spec["name"]]
+        m = measured[spec["name"]]
         lines.append('    "%s": dict(lat_g=%.3f, launch_g=%.3f, brake_g=%.3f, lock=%.2f, first_gear=%.2f),' % (
-            spec["name"], m["lat_g"], m["launch_g"], m["brake_g"], m["lock"], first_gear_ratio(h, m)))
+            spec["name"], m["lat_g"], m["launch_g"], m["brake_g"], m["lock"], m["first_gear"]))
     lines.append("}")
     with open(HANDLING_PATH, "w") as f:
         f.write("\n".join(lines) + "\n")
@@ -752,7 +760,7 @@ def main(argv=None):
     ap.add_argument("--vehicles", help="comma-separated stems (default: all)")
     ap.add_argument("--iterations", type=int, default=5)
     ap.add_argument("--measure-only", action="store_true", help="measure the current values only")
-    ap.add_argument("--write", action="store_true", help="rewrite vehicles/handling.py")
+    ap.add_argument("--write", action="store_true", help="put the measured vehicles' values into vehicles/handling.py")
     ap.add_argument("--fresh", action="store_true",
                     help="start the power from the model's launch guess instead of the current value")
     args = ap.parse_args(argv)
@@ -762,8 +770,6 @@ def main(argv=None):
     os.makedirs(work, exist_ok=True)
     names = args.vehicles.split(",") if args.vehicles else [s["name"] for s in specs.VEHICLES]
     todo = [s for s in specs.VEHICLES if s["name"] in names]
-    if args.write and len(todo) != len(specs.VEHICLES):
-        ap.error("--write needs every vehicle")
 
     print("generating the test data in %s" % work, flush=True)
     base = generate_base(work)

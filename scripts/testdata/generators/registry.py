@@ -1,5 +1,6 @@
 """Registry of all DATA/ writers and CLI entry."""
 from generators import core, races, world
+from lakeside.write import gen_lakeside
 from track.write import gen_track
 from vehicles.carfile import gen_car
 from vehicles.images import gen_car_images
@@ -22,6 +23,7 @@ GENERATORS = [
     races.gen_opponents,
     races.gen_races,
     gen_track,
+    gen_lakeside,
     world.gen_race_effects,
     gen_car,
     world.gen_ffb,

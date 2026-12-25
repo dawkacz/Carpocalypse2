@@ -68,7 +68,7 @@ class DataTree:
             indices = [0 if len(c) > 3 and c[3] < 8 else palette.nearest(*c[:3]) for c in rgb]
         elif indices is None:
             indices = [palette.index(fill)] * (width * height)
-        stem = name.rsplit(".", 1)[0]
+        stem = image_stem(name)
         self.binary("%s/PIX8/%s.PIX" % (rel_dir, stem),
                     brfile.pixelmap_file([(name, width, height, bytes(indices))]))
         if rgb is not None and argb4444:
@@ -81,6 +81,14 @@ class DataTree:
             deep = (palette.to_rgb565(indices), brfile.BR_PMT_RGB_565)
         self.binary("%s/PIX16/%s.PIX" % (rel_dir, stem),
                     brfile.pixelmap_file([(name, width, height) + deep]))
+
+
+def image_stem(name):
+    """The file stem of image ``name``; ``ValueError`` if the engine cannot list it."""
+    stem = name.rsplit(".", 1)[0]
+    if len(stem) > IMAGE_STEM_MAX:
+        raise ValueError("image stem %r is over %d characters" % (stem, IMAGE_STEM_MAX))
+    return stem
 
 
 def v(value, comment):

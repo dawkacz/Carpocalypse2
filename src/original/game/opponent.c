@@ -3436,7 +3436,7 @@ int C2_HOOK_FASTCALL TimeToBeBrakingWhenStruggling(tOpponent_spec* pOpponent_spe
 void C2_HOOK_FASTCALL SetCurvature(tCar_spec* pCar_spec, float pCurvature) {
 
     float error = pCurvature - pCar_spec->curvature;
-    float max_error = gFrame_period_for_this_munging * 5.f / 1000.f;
+    float max_error = gFrame_period_for_this_munging * .0005f;
     if (error > max_error) {
         pCar_spec->curvature += max_error;
     } else if (error < -max_error) {
@@ -3468,7 +3468,8 @@ int C2_HOOK_FASTCALL NearestSectionInStraight(const br_vector2* pPos2d, const br
 
     BrVector2Sub(&dir, pFinish2d, pStart2d);
     BrVector2Sub(&rel_pos, pPos2d, pStart2d);
-    unknown = BrVector2Dot(&dir, &rel_pos) / BrVector2Dot(&dir, &dir);
+    /* The distance along the straight, in the units of cumLength below. */
+    unknown = BrVector2Dot(&dir, &rel_pos) / BrVector2Length(&dir);
     cumLength = 0.f;
     for (;;) {
         tS16 prev_section;
@@ -3531,6 +3532,7 @@ tFollow_path_result C2_HOOK_FASTCALL ProcessFollowPath(tOpponent_spec* pOpponent
     br_scalar t;
     br_scalar acc;
     br_scalar speed;
+    br_scalar speed_3d;
     br_scalar dist_along;
     br_scalar acc_factor;
     br_scalar max_acc;
@@ -3610,6 +3612,7 @@ tFollow_path_result C2_HOOK_FASTCALL ProcessFollowPath(tOpponent_spec* pOpponent
         }
         car_spec->keys.acc = 1;
         speed = WORLD_SCALE * BrVector3Length(&car_spec->collision_info->v);
+        speed_3d = speed;
         if (speed > 0.2f) {
             data->has_moved_during_this_task = 1;
             pOpponent_spec->has_moved_at_some_point = 1;
@@ -3703,8 +3706,9 @@ tFollow_path_result C2_HOOK_FASTCALL ProcessFollowPath(tOpponent_spec* pOpponent
 
             BrVector2Sub(&delta, &oppo_pos2d, &data->field_0x40);
             unk1 = (BrVector2Length(&delta) - data->field_0x48) / data->corner_width;
+            /* The sine of the angle between the car's way and the corner's arc. */
             if (speed > BR_SCALAR_EPSILON) {
-                unk2 = BrVector2Dot(&v2d, &delta) / data->field_0x48 * speed;
+                unk2 = BrVector2Dot(&v2d, &delta) / (data->field_0x48 * speed);
             } else {
                 unk2 = 0.f;
             }
@@ -3726,12 +3730,14 @@ tFollow_path_result C2_HOOK_FASTCALL ProcessFollowPath(tOpponent_spec* pOpponent
             if (l <= BR_SCALAR_EPSILON) {
                 unk1 = 0.f;
             } else {
-                unk1 = Vector2Cross(&oppo_pos_rel, &delta) / l;
+                /* Before the straight or past its end: how far. Beside it: how far off its middle, in half widths.
+                 * More than 1 of either sends the car back to the straight, below. */
+                unk1 = BrVector2Dot(&delta, &oppo_pos_rel) / l;
                 if (unk1 > 0.f) {
                     if (unk1 > l) {
                         unk1 -= l;
                     } else {
-                        unk1 /= l;
+                        unk1 = Vector2Cross(&oppo_pos_rel, &delta) / (width * l);
                     }
                 }
             }
@@ -3743,7 +3749,7 @@ tFollow_path_result C2_HOOK_FASTCALL ProcessFollowPath(tOpponent_spec* pOpponent
                 unk3 = 0.f;
             }
         }
-        if (unk1 <= 1.f) {
+        if (fabsf(unk1) <= 1.f) {
             data->field_0x08 = 0;
             if (pOpponent_spec->follow_path_data.desired_speed > 6.f) {
                 pOpponent_spec->follow_path_data.desired_speed += (6.f - pOpponent_spec->follow_path_data.desired_speed) * fabsf(unk2);
@@ -3807,7 +3813,7 @@ tFollow_path_result C2_HOOK_FASTCALL ProcessFollowPath(tOpponent_spec* pOpponent
             acc_factor = 0.f;
         }
         max_acc = acc_factor * 12.0f;
-        error = data->desired_speed * effective_speed_factor - speed;
+        error = data->desired_speed * effective_speed_factor - speed_3d;
         acc = (error - data->prev_acc_error) * 1000.0f / gFrame_period_for_this_munging / 10.f + error + data->prev_acc;
         if (acc > max_acc) {
             acc = max_acc;
@@ -4515,6 +4521,7 @@ void C2_HOOK_FASTCALL ProcessCompleteRace(tOpponent_spec* pOpponent_spec, tProce
             case eFPR_end_of_path:
                 DoNotDprintf_opponent("%s: Giving up following race path because ran out of race path", pOpponent_spec->car_spec->driver_name);
                 NewObjective(pOpponent_spec, eOOT_get_near_player);
+                ObjectiveComplete(pOpponent_spec);
                 break;
             case eFPR_given_up:
                 ClearOpponentsProjectedRoute(pOpponent_spec);
@@ -4522,7 +4529,7 @@ void C2_HOOK_FASTCALL ProcessCompleteRace(tOpponent_spec* pOpponent_spec, tProce
                 ProcessFollowPath(pOpponent_spec, ePOC_start, 0, 0, 0);
                 break;
             default:
-                ObjectiveComplete(pOpponent_spec);
+                /* eFPR_OK: still on the way. */
                 break;
             }
         }

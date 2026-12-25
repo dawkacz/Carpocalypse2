@@ -1,17 +1,19 @@
 """OPPONENT.TXT and career/network/ped race lists."""
 from datatree import v
+from lakeside.constants import TRACK_NAME as LAKESIDE
 from track.constants import TRACK_LAPS
-from vehicles.specs import OPPONENTS, RACE_OPPONENTS
+from vehicles.specs import LAKE_OPPONENTS, OPPONENTS, RACE_OPPONENTS
 
-# Synthetic races: (name, race file, interface name, is boundary/mission).
+# Synthetic races: (name, race file, interface name, is boundary/mission,
+# description).
 # One race group: the front end (MainMenuInfunc) always lists four slots per
 # group (race_index = 4 * group), three races then the boundary mission, so a
 # shorter list would show LoadRaces' "END" terminator as a race name.
 RACES = [
-    ("Test Race One", "TESTTRK.TXT", "TESTTRK", 0),
-    ("Test Race Two", "TESTTRK.TXT", "TESTTRK", 0),
-    ("Test Race Three", "TESTTRK.TXT", "TESTTRK", 0),
-    ("Test Mission", "TESTTRK.TXT", "TESTTRK", 1),
+    ("Test Race One", "TESTTRK.TXT", "TESTTRK", 0, "A synthetic race for engine tests."),
+    ("Lakeside Village", LAKESIDE + ".TXT", LAKESIDE, 0, "Round the lake, through the village. The plank bridge is shorter, and narrow."),
+    ("Test Race Three", "TESTTRK.TXT", "TESTTRK", 0, "A synthetic race for engine tests."),
+    ("Test Mission", "TESTTRK.TXT", "TESTTRK", 1, "A synthetic race for engine tests."),
 ]
 
 def gen_opponents(t):
@@ -55,13 +57,17 @@ def gen_races(t):
         v(0.5, "nastiness, first race"),
         v(1.0, "nastiness, last race"),
     ]
-    for name, race_file, interface, boundary in RACES:
+    for name, race_file, interface, boundary, description in RACES:
+        # Named opponents start on the track's network start points (the
+        # test track has none), the others on the grid with the player.
+        against = LAKE_OPPONENTS if interface == LAKESIDE else []
         lines += [
             name,
             v(race_file, "race file"),
             v(interface, "interface name"),
-            v(RACE_OPPONENTS, "number of opponents"),
-            v(0, "number of explicit opponents"),
+            v(len(against) or RACE_OPPONENTS, "number of opponents"),
+            v(len(against), "number of explicit opponents"),
+            *[v(k, OPPONENTS[k][2]) for k in against],
             v(0.5, "opponent nastiness"),
             v(-1, "powerup exclusions (none; list ends with a negative)"),
             v(0, "no time awards"),
@@ -72,7 +78,7 @@ def gen_races(t):
             v("100,100,100", "completion bonus"),
             v("100,100,100", "completion bonus, all peds"),
             v("100,100,100", "completion bonus, all opponents"),
-            "A synthetic race for engine tests.",
+            description,
             v(0, "expansion pack race"),
         ]
     lines.append("END")

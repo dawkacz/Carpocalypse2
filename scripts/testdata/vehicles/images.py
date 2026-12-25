@@ -3,6 +3,7 @@ import carart
 import glyphs
 
 from track.write import rgb_tuple
+from vehicles import skinned
 from vehicles.specs import OPPONENTS, PORTRAIT_COLOURS, VEHICLES
 
 # Shared cockpit overlay stem (forward / left / right) in each graf PIXELMAP.
@@ -207,13 +208,16 @@ def gen_car_images(t):
     192x128 image, left to right then top to bottom). A ``menu_style``
     (a carart.STYLES key) draws the side elevation of that stem's race mesh
     in ``menu_paint``. ``menu_livery`` is an optional mark inside the
-    outline (TESTCAR plain, COUPE a shoulder band). A stem with no style
+    outline (TESTCAR plain, COUPE a shoulder band). A vehicle with a
+    ``skin`` has its portrait from Blender. A stem with no style
     keeps the flat box drawing. Each driver has a 64x64 portrait
     <abbreviation>64. A missing file falls back to 64by64.tif."""
     for spec in VEHICLES:
         stem = spec["name"]
         style = spec.get("menu_style")
-        if style:
+        if "skin" in spec:
+            pixels = skinned.menu_pixels(spec)
+        elif style:
             pixels = carart.car_picture_pixels(
                 192, 128, spec.get("menu_paint", "red"), style,
                 livery=spec.get("menu_livery", 0), spec=spec)
