@@ -12,7 +12,7 @@ static void apply_blend_mode(state_stack* self) {
     /* C_result = (C_source * F_Source) + (C_dest * F_dest) */
 
     /* NB: srcAlpha and dstAlpha are all GL_ONE and GL_ZERO respectively. */
-    switch (self->prim.blend_mode) {
+    switch ((int)self->prim.blend_mode) { /* one of the modes is a token of ours (port_tokens.h) */
     default:
         /* fallthrough */
     case BRT_BLEND_STANDARD:

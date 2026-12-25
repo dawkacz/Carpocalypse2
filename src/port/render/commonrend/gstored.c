@@ -11,6 +11,7 @@
 #include "drv.h"
 #include "formats.h"
 #include "commonrend.h"
+#include "scene.h"
 #include "state.h"
 #include <math.h>
 #include <stdlib.h>
@@ -957,8 +958,13 @@ static br_error V1Model_RenderStored(br_geometry_stored* self, br_renderer* rend
     return BRE_OK;
 }
 
-static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_stored), render)(br_geometry_stored* self, br_renderer* renderer, struct br_renderer_state_stored* default_state) {
+br_error BREND_FN(GeometryStored, Render)(br_geometry_stored* self, br_renderer* renderer, struct br_renderer_state_stored* default_state) {
     return V1Model_RenderStored(self, renderer, default_state);
+}
+
+/* BRender 1.4 passes the state of the actor's material along. The BRender of 1998 does not, so that comes from scene.h. */
+static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_stored), render)(br_geometry_stored* self, br_renderer* renderer) {
+    return V1Model_RenderStored(self, renderer, Scene_ModelDefaultState());
 }
 
 /*

@@ -692,6 +692,15 @@ static void test_prepmap_and_prepmatl(void) {
 
     BrMaterialClear(&mat);
     BrBufferClear(&map);
+
+    /* As in 1998, a material gets no picture that nobody gave to the renderer (BrMapAdd, BrMapUpdate): the update does
+     * not do that by itself. */
+    init_mock_renderer(&mr);
+    memset(&map, 0, sizeof(map));
+    BrMaterialUpdate(&mat, BR_MATU_COLOURMAP);
+    ExpectInt("BrMaterialUpdate hands over no map", mr.buffer_new_count, 0);
+    ExpectTrue("and uses none", mr.op_count > 0 && mr.ops[0].tv[0].t == BRT_COLOUR_MAP_O && mr.ops[0].tv[0].v.o == NULL);
+    BrMaterialClear(&mat);
     v1db = saved_v1db;
 }
 

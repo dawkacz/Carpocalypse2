@@ -1,9 +1,6 @@
 #include "prepmap.h"
 
 #include "dbsetup.h"
-#ifndef CARPOCALYPSE2_MATCHING
-#include "../fw/brprintf.h"
-#endif
 
 #ifdef CARPOCALYPSE2_MATCHING
 extern br_v1db_state v1db;

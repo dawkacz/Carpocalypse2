@@ -135,6 +135,8 @@ c2_add_test_suite(port/files)
 c2_add_test_suite(port/fonts)
 c2_add_test_suite(port/movie)
 target_link_libraries(c2_movie_tests PRIVATE c2_movie)
+c2_add_test_suite(port/scene)
+target_link_libraries(c2_scene_tests PRIVATE BRender::DDI)
 
 if(CARPOCALYPSE2_PLATFORM_SDL3)
     find_package(SDL3 REQUIRED CONFIG)

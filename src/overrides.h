@@ -129,6 +129,14 @@ void C2_HOOK_FASTCALL Mods_GpuRendererOpens(struct tGpu_options* pOptions);
 #define C2_SEAM_GpuFrameShown C2_IN_MODS(EyeAdaptation_FrameShown(&g_gpu_options))
 void C2_HOOK_FASTCALL EyeAdaptation_FrameShown(struct tGpu_options* pOptions);
 
+/* BRender (core/v1db): what the port's renderers for graphics cards have to know, because they come from a later BRender
+ * (port/render/scene/scene.c). render.c, 0x00521c10: a scene starts. modrend.c, 0x00525fc0: the material of the model
+ * that comes next. */
+#define C2_FN_BrDbSceneRenderBegin C2_BY_PORT(BrDbSceneRenderBegin)
+void C2_HOOK_CDECL C2_BY_PORT(BrDbSceneRenderBegin)(br_actor* world, br_actor* camera);
+#define C2_FN_renderFaces C2_BY_PORT(renderFaces)
+void C2_HOOK_STDCALL C2_BY_PORT(renderFaces)(br_actor* actor, br_model* model, br_material* material, void* render_data, br_uint_8 style, int on_screen);
+
 /* world.c, 0x00486c00 and 0x00486be0, and packfile.c, 0x004b4780: files are found whatever mix of upper and lower case
  * their names are in (port/files/any_case.c). */
 #define C2_FN_IsValidFile C2_BY_PORT(IsValidFile)

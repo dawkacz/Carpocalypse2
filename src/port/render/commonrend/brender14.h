@@ -7,6 +7,8 @@
 
 #include <stdint.h>
 
+#include "port_tokens.h"
+
 /* brerror.h */
 #ifndef BRE_OK
 #define BRE_OK 0x0
@@ -203,7 +205,6 @@ br_pool* C2_HOOK_CDECL BrPoolAllocate(int block_size, int chunk_size, br_uint_8 
 void C2_HOOK_CDECL BrPoolFree(br_pool* pool);
 void* C2_HOOK_CDECL BrPoolBlockAllocate(br_pool* pool);
 void C2_HOOK_CDECL BrPoolBlockFree(br_pool* pool, void* block);
-void C2_HOOK_CDECL BrRendererFrameBegin(void);
 
 /* compiler.h */
 #ifndef BR_TRUE

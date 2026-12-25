@@ -51,6 +51,13 @@ fields:
 - **Why:** the original leaves it to Windows, where the letter case of a name does not matter.
 - **Pinned by:** `any_letter_case`, `no_such_file` and `the_right_name_comes_first` in `tests/port/files_tests.c`.
 
+### What BRender tells the hardware renderers
+
+- **Where:** around `BrDbSceneRenderBegin` (0x00521c10, `src/original/brender/core/v1db/render.c`) and `renderFaces` (0x00525fc0, `modrend.c` there), in `src/port/render/scene/scene.c`.
+- **What differs:** the port's OpenGL and SDL3 GPU renderers also hear when a scene starts and which material the actor has whose stored model is drawn. The software renderer is told nothing new.
+- **Why:** both come from BRender 1.4, whose core told a renderer these things. The one of 1998 does not.
+- **Pinned by:** `a_scene_starts`, `other_renderers`, `one_flush_ends_a_scene` and `default_state_of_a_model` in `tests/port/scene_tests.c`.
+
 ### SDL3 GPU ambient occlusion
 
 - **Where:** not game code. The port's SDL3 GPU renderer: the AO camera-depth pass in `SDL3GPUREND_FlushShadowed` (`src/port/render/sdl3gpurend/video.c`, sharing the sun shadows' recording of solid draws), the AO targets in `CreateOffscreenTargets` / `CreateShadowResources`, `C2AoRect` and the `C2_AO_*` constants in `src/port/render/commonrend/shadowmath.h`, `ambientOcclusion()` and `shadow_mode` 3 in `brender.frag.glsl`, switched in `open_sdl3gpu_screen` (`src/port/sdl3/sdl3_hwrend.c`). The original has no ambient occlusion.

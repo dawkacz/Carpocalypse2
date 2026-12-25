@@ -1,10 +1,6 @@
 #include "prepmatl.h"
 
 #include "dbsetup.h"
-#ifndef CARPOCALYPSE2_MATCHING
-#include "../fw/brprintf.h"
-#include "prepmap.h"
-#endif
 
 /*
  * Mask of renderer state parts that materials are mapped to
@@ -244,16 +240,6 @@ void C2_HOOK_CDECL BrMaterialUpdate(br_material* mat, br_uint_16 flags) {
     }
 
     if (flags & BR_MATU_COLOURMAP) {
-#ifndef CARPOCALYPSE2_MATCHING
-        /* Port: hardware drivers reference the colour map's stored buffer
-         * object. Some materials (notably the frontend/poly fonts) are built
-         * lazily and their pixelmaps were never updated through BrMapUpdate,
-         * so the stored object is missing and the material would end up
-         * untextured. Create/refresh it on demand. */
-        if (mat->colour_map != NULL && mat->colour_map->stored == NULL) {
-            BrMapUpdate(mat->colour_map, BR_MAPU_ALL);
-        }
-#endif
         tvp = tva;
 
         tvp->t = BRT_COLOUR_MAP_O;

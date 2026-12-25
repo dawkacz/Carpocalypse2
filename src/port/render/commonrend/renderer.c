@@ -3,7 +3,7 @@
  *
  * Shared by the glrend/sdl3gpurend drivers. All methods are identical between
  * the two backends except sceneBegin/sceneEnd (backend-specific viewport/
- * program/UBO/render-pass setup), the frameBegin clear, partSet/partSetMany
+ * program/UBO/render-pass setup), FrameBegin, partSet/partSetMany
  * (GL applies template actions), and the per-backend allocate functions.
  */
 #include "brassert.h"
@@ -15,11 +15,15 @@
 #include "transparency.h"
 #endif
 #include "shadowmath.h"
+#include "scene.h"
+#include "core/v1db/dbsetup.h"
 
 /*
  * Default dispatch table for renderer (defined at end of file)
  */
 static const struct br_renderer_dispatch rendererDispatch;
+
+static void C2_HOOK_CDECL sceneBegin(br_renderer* self);
 
 #define F(f) offsetof(struct br_renderer, f)
 
@@ -68,6 +72,7 @@ br_renderer* BREND_FN(Renderer, Allocate)(br_device* device, br_renderer_facilit
     self->transparent_vao = self->transparent_vbo = self->transparent_ibo = 0;
 #endif
     dest->renderer = self;
+    Scene_OnBegin(&rendererDispatch, sceneBegin);
     return (br_renderer*)self;
 }
 
@@ -85,7 +90,8 @@ static br_uint_16 RendererFlipBaseY(br_device_pixelmap* colour_target, br_uint_1
     return screen_height - colour_target->pm_height - colour_target->pm_base_y;
 }
 
-static void BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), sceneBegin)(br_renderer* self) {
+/* Runs when a scene starts (scene.h). */
+static void C2_HOOK_CDECL sceneBegin(br_renderer* self) {
     br_device_pixelmap* screen = self->pixelmap->screen;
     HVIDEO hVideo = &screen->asFront.video;
     br_device_pixelmap *colour_target = NULL, *depth_target = NULL;
@@ -346,7 +352,7 @@ static void BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), sceneBegin)(br_renderer
     self->has_begun = 1;
 }
 
-static void BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), sceneEnd)(br_renderer* self) {
+static void sceneEnd(br_renderer* self) {
 #if defined(BREND_DRIVER_GL)
     GLFlushTransparent(self);
     glDisable(GL_CULL_FACE);
@@ -845,6 +851,8 @@ static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), viewDistance)(br_re
 }
 
 static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), flush)(br_renderer* self, br_boolean wait) {
+    /* BRender flushes the renderer at the end of each scene, and only there. */
+    sceneEnd(self);
     return BRE_OK;
 }
 
@@ -861,7 +869,13 @@ static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), stateQueryPerforman
     return BRE_FAIL;
 }
 
-static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), frameBegin)(br_renderer* self) {
+void BREND_FN(Renderer, FrameBegin)(void) {
+    /* The one that BRender uses, unless another driver made it. */
+    br_renderer* self = v1db.renderer;
+
+    if (self == NULL || self->dispatch != &rendererDispatch) {
+        return;
+    }
 #if defined(BREND_DRIVER_GL)
     /* The sky/horizon dome is positioned at sky_distance = yon_z - 1 (see MungeSkyModel),
      * i.e. right on the far clip plane. At certain camera pitch/yaw angles a thin strip of
@@ -875,19 +889,6 @@ static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), frameBegin)(br_rend
     /* port: the game clears its back/depth buffers itself (rectangleFill on the FBO) */
 #endif
     self->frame_stats.model_count = 0;
-    return BRE_OK;
-}
-
-static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), frameEnd)(br_renderer* self) {
-    return BRE_OK;
-}
-
-static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), focusLossBegin)(br_renderer* self) {
-    return BRE_OK;
-}
-
-static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), focusLossEnd)(br_renderer* self) {
-    return BRE_OK;
 }
 
 /*
@@ -957,10 +958,4 @@ static const struct br_renderer_dispatch rendererDispatch = {
     ._synchronise = BREND_CMETHOD_REF(BREND_CLASS(br_renderer), synchronise),
     ._partQueryCapability = BREND_CMETHOD_REF(BREND_CLASS(br_renderer), partQueryCapability),
     ._stateQueryPerformance = BREND_CMETHOD_REF(BREND_CLASS(br_renderer), stateQueryPerformance),
-    ._frameBegin = BREND_CMETHOD_REF(BREND_CLASS(br_renderer), frameBegin),
-    ._frameEnd = BREND_CMETHOD_REF(BREND_CLASS(br_renderer), frameEnd),
-    ._focusLossBegin = BREND_CMETHOD_REF(BREND_CLASS(br_renderer), focusLossBegin),
-    ._focusLossEnd = BREND_CMETHOD_REF(BREND_CLASS(br_renderer), focusLossEnd),
-    ._sceneBegin = BREND_CMETHOD_REF(BREND_CLASS(br_renderer), sceneBegin),
-    ._sceneEnd = BREND_CMETHOD_REF(BREND_CLASS(br_renderer), sceneEnd),
 };

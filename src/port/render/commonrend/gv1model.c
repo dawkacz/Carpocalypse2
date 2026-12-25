@@ -162,7 +162,7 @@ br_error BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_v1_model_), render)(struct b
 #endif
 #endif
     VPB(C2VP_G_RENDER);
-    r = sg->dispatch->_render(sg, renderer, default_state);
+    r = BREND_FN(GeometryStored, Render)(sg, renderer, default_state);
     VPE(C2VP_G_RENDER);
 #if defined(__vita__) && defined(BREND_DRIVER_GL)
     if (!cached)
