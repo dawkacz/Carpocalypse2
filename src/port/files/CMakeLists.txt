@@ -1,7 +1,8 @@
-# Finds the game's files when their names are in another mix of upper and lower case. Part of every build except the exact
-# one.
+# Finds what the game asks for by name: files in another mix of upper and lower case (any_case.c), and pictures that a
+# material file names with their extension (map_names.c). Part of every build except the exact one.
 add_library(c2_files STATIC
     any_case.c
+    map_names.c
 )
 target_include_directories(c2_files PRIVATE "${CMAKE_SOURCE_DIR}/src/port")
 target_link_libraries(c2_files PUBLIC c2_common)
@@ -10,5 +11,6 @@ if(CARPOCALYPSE2_PLATFORM_SDL3 AND UNIX AND NOT APPLE)
     target_compile_definitions(c2_files PRIVATE CARPOCALYPSE2_CASEFIX_WRAP)
 endif()
 
-# The game calls the functions that any_case.c defines, and those call the game.
+# The game and BRender call the functions that these files define, and those call the game and BRender.
 target_link_libraries(c2_common PRIVATE c2_files)
+target_link_libraries(brender-static PRIVATE c2_files)

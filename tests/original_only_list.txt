@@ -12,19 +12,6 @@ port brender/core/fw/tokenval.c ValueSet 1
 port brender/core/std/brmath.c BrFloatSqrt 1
 port brender/core/std/brstddiag.c BrStdioFailure 1
 port brender/core/std/brstdlib.c BrVSScanf 1
-port brender/core/v1db/modrend.c renderFaces 1
-port brender/core/v1db/prepmap.c - 1
-port brender/core/v1db/prepmatl.c - 1
-port brender/core/v1db/prepmatl.c BrMaterialUpdate 1
-port brender/core/v1db/render.c BrDbSceneRenderBegin 1
-port brender/core/v1db/render.c BrZbSceneRender 1
-port brender/core/v1db/render.c BrZbSceneRenderEnd 1
-port brender/core/v1db/render.c BrZbsSceneRender 1
-port brender/core/v1db/render.c BrZbsSceneRenderBegin 1
-port brender/core/v1db/render.c BrZbsSceneRenderEnd 1
-port brender/core/v1db/render.c BrZsSceneRender 1
-port brender/core/v1db/render.c BrZsSceneRenderEnd 1
-port brender/core/v1db/v1dbfile.c FopRead_PIXELMAP_REF 1
 port brender/drivers/ddi/tokenmap.h - 1
 port brender/drivers/softrend/gprim.c _M_br_geometry_primitives_soft_templateQuery 1
 port brender/drivers/softrend/gv1buckt.c _M_br_geometry_v1_buckets_soft_templateQuery 1
@@ -40,7 +27,6 @@ port brender/drivers/softrend/state.c - 1
 port brender/drivers/softrend/state.c FindStateTemplate 8
 port brender/drivers/softrend/v1model.c V1Face_CullTwoSided 1
 port brender/include/brender/br_defs.h - 1
-port brender/include/brender/br_types.h - 3
 port game/aiworld.c InitPanGameAIWorld 1
 port game/car.c - 1
 port game/car.c InitialiseCar2 1

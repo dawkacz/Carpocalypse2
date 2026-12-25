@@ -2,6 +2,8 @@
 
 #include "dbsetup.h"
 
+#include "c2_fn.h"
+
 // GLOBAL: CARMA2_HW 0x00665090
 render_style_cbfn RenderStyleCalls[] = {
     renderFaces,                /* BR_RSTYLE_DEFAULT			*/
@@ -78,36 +80,17 @@ br_model bounds_model = {
 };
 
 // FUNCTION: CARMA2_HW 0x00525fc0
-void C2_HOOK_STDCALL renderFaces(br_actor* actor, br_model* model, br_material* material, void* render_data, br_uint_8 style, int on_screen) {
+void C2_HOOK_STDCALL C2_FN(renderFaces)(br_actor* actor, br_model* model, br_material* material, void* render_data, br_uint_8 style, int on_screen) {
     // br_geometry_stored* stored_geometry;
     // br_geometry_v1_model* v1_model;
 
     if (model->stored != NULL) {
         // stored_geometry = (br_geometry_stored*)model->stored;
-#ifndef CARPOCALYPSE2_MATCHING
-        /* Port (from the Vita/hardware port): BRender 1.4's stored-geometry
-         * render call takes the actor material's stored state as the default
-         * state for groups without their own. The 1.2 call passes only two
-         * arguments, so the hardware drivers (glrend/sdl3gpurend) received a
-         * garbage default state and drew every group untextured. The
-         * non-matching br_geometry_stored_dispatch declares the 1.4 shape. */
-        {
-            br_geometry_stored* gs = (br_geometry_stored*)model->stored;
-            br_renderer_state_stored* default_state = material != NULL ? material->stored : NULL;
-
-            if (on_screen == BRT_ACCEPT) {
-                gs->dispatch->_renderOnScreen(gs, v1db.renderer, default_state);
-            } else {
-                gs->dispatch->_render(gs, v1db.renderer, default_state);
-            }
-        }
-#else
         if (on_screen == BRT_ACCEPT) {
             ((br_geometry_stored*)model->stored)->dispatch->_renderOnScreen((br_geometry_stored*)model->stored, v1db.renderer);
         } else {
             ((br_geometry_stored*)model->stored)->dispatch->_render((br_geometry_stored*)model->stored, v1db.renderer);
         }
-#endif
     } else if (model->prepared != NULL) {
         // v1_model = (br_geometry_v1_model*)v1db.format_model;
         if (on_screen == BRT_ACCEPT) {

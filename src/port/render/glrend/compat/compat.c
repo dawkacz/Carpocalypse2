@@ -129,12 +129,6 @@ void C2_HOOK_CDECL BrPoolFree(br_pool* pool) {
     BrMemFree(pool);
 }
 
-void C2_HOOK_CDECL BrRendererFrameBegin(void) {
-    if (v1db.renderer != NULL && v1db.renderer->dispatch->_frameBegin != NULL) {
-        v1db.renderer->dispatch->_frameBegin(v1db.renderer);
-    }
-}
-
 /*
  * Null BRT_GEOMETRY_LIGHTING format: BrV1dbRendererBegin requires one (1.4 takes it from
  * nulldev). The GL shaders do the lighting, so it renders nothing.

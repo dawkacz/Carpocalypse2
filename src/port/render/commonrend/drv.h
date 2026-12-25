@@ -48,6 +48,13 @@ extern "C" {
 #include "brsdl3gpurend.h"
 #endif
 
+/* The renderer (renderer.c) and its geometry (gstored.c), of the driver that includes this. */
+
+/* Runs after each frame that the driver has shown. */
+void BREND_FN(Renderer, FrameBegin)(void);
+/* Draws a model that is on the graphics card. default_state is for its groups without a material, or NULL. */
+br_error BREND_FN(GeometryStored, Render)(br_geometry_stored* self, br_renderer* renderer, struct br_renderer_state_stored* default_state);
+
 #include "formats.h"
 #include "pm.h"
 #include "video.h"

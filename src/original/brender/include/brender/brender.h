@@ -211,7 +211,7 @@ extern br_uint_32 C2_HOOK_CDECL BrTableEnum(const char* pattern, br_table_enum_c
 extern br_table_find_cbfn* C2_HOOK_CDECL BrTableFindHook(br_table_find_cbfn* hook);
 
 // BrTransform
-extern void C2_HOOK_CDECL BrTransformToMatrix34(br_matrix34* mat, br_transform* xform);
+extern void C2_HOOK_CDECL BrTransformToMatrix34(br_matrix34* mat, const br_transform* xform);
 
 // BrEuler
 extern br_matrix34* C2_HOOK_CDECL BrEulerToMatrix34(br_matrix34* mat, const br_euler* euler);
@@ -227,7 +227,7 @@ extern void C2_HOOK_CDECL BrVector3SetFloat(br_vector3* v1, float f1, float f2, 
 // extern void C2_HOOK_CDECL BrVector3Normalise(br_vector3* v1, br_vector3* v2);
 
 // BrTransform
-extern void C2_HOOK_CDECL BrTransformToTransform(br_transform* dest, br_transform* src);
+extern void C2_HOOK_CDECL BrTransformToTransform(br_transform* dest, const br_transform* src);
 
 // Logging
 extern C2_NORETURN void C2_HOOK_CDECL BrFailure(const char* s, ...);

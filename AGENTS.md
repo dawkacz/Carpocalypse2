@@ -5,7 +5,7 @@
 | Directory | Holds |
 |---|---|
 | `src/original/` | the reimplemented 1998 game: `game/`, `s3/`, `brender/`, `win32/`, `include/`, `asm/` |
-| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers), `files/` (file names in any letter case), `fonts/` (text on large and multisampled screens), `movie/` (replay movies without QuickTime) |
+| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers, and in `scene/` what BRender has to tell them), `files/` (files and pictures by name), `fonts/` (text on large and multisampled screens), `movie/` (replay movies without QuickTime) |
 | `src/mods/` | what we changed on purpose, one directory each with a `MOD.md` |
 | `src/android/` | what makes it an Android app: touch controls, first-run data, the window. The port asks for these through `src/port/sdl3/host.h` and `touch.h` |
 | `src/overrides.h` | the list of original functions that a mod or the port wraps, replaces or adds to |
@@ -95,9 +95,10 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `hud_tests.c`: headups, cockpit hands, fonts, graf data, 2D pixelmap copies/fades, shadow clip planes, and frame timers (`displays.c`, `font.c`, `grafdata.c`, `graphics.c`/`graphics2.c` 2D leaves, `timer.c`).
    - `frontend_tests.c`: front-end menu specs, links between menus, and menu handler helpers (`interface-*.c`, `frontend_*.c`).
    - `port/display_tests.c`: what the display settings in environment variables stand for, which part of the window menus and races fill, and a computer's answers to `host.h` (`src/port/sdl3`, `src/port/render/glrend/display_layout.c`).
-   - `port/files_tests.c`: the game's files in any mix of upper and lower case (`src/port/files`).
+   - `port/files_tests.c`: the game's files in any mix of upper and lower case, and the pictures that material files name with their extension (`src/port/files`).
    - `port/fonts_tests.c`: the quads that letters are drawn on, for a font that `CreatePolyFont` loads (`src/port/fonts`).
    - `port/movie_tests.c`: Action Replay movie export, i.e. the SDL3 QuickTime `.MOV` writer (Animation/raw codec, container, sample tables) the recorder on top of it (`src/port/movie`), and the game's state machine around both (`video.c`, `movie.c`).
+   - `port/scene_tests.c`: what BRender tells the hardware renderers about a scene and its models, and the numbers of our BRender tokens (`src/port/render/scene`, `src/port/render/commonrend/port_tokens.h`).
    - `s3_tests.c`: S3 audio engine and sound dispatch (`s3/src/*.c`, `sound.c`).
    - `math_util_tests.c`: fast trig, matrix rotations, BRender math, and string/path/random helpers (`trig.c`, `utility.c`, BRender core math).
    - `brender_v1db_tests.c`: BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`).

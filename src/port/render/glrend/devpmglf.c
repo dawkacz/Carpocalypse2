@@ -381,7 +381,7 @@ br_error BR_CMETHOD_DECL(br_device_pixelmap_glf, doubleBuffer)(br_device_pixelma
     DevicePixelmapGLSwapBuffers(self);
 
     // prep for next frame
-    BrRendererFrameBegin();
+    BREND_FN(Renderer, FrameBegin)();
 
     GL_CHECK_ERROR();
 

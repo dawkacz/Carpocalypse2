@@ -27,7 +27,7 @@
 #include <SDL3/SDL.h>
 
 #include <brender/brender.h>
-#include "drivers/ddi/brender14.h"
+#include "render/commonrend/brender14.h"
 
 /* glrend entry point / callbacks (src/port/render/glrend/include). */
 #ifndef BR_EXPORT

@@ -635,48 +635,7 @@ typedef enum br_token {
     BRT_INTERLACE_B = 460,
     BRT_DITHER_B = 461,
     BRT_BLENDER_PROGRAM_P = 462,
-#ifndef CARPOCALYPSE2_MATCHING
-    /* port only: tokens used by the BRender 1.4-style glrend driver */
-    BRT_ALL = 463,
-    BRT_BLEND_PREMULTIPLIED = 464,
-    BRT_COLOUR_KEY_B = 465,
-    BRT_DEPTH_BIAS_F = 466,
-    BRT_DEPTH_BIAS_X = 467,
-    BRT_DIVERT_T = 468,
-    BRT_FACE_GROUP_COUNT_U32 = 469,
-    BRT_FOG_B = 470,
-    BRT_FORCE_BACK_B = 471,
-    BRT_HITHER_Z_F = 472,
-    BRT_HITHER_Z_X = 473,
-    BRT_MSAA_SAMPLES_I32 = 474,
-    BRT_OPENGL_CALLBACKS_P = 475,
-    BRT_OPENGL_FRAGMENT_SHADER_STR = 476,
-    BRT_OPENGL_PROFILE_CORE = 477,
-    BRT_OPENGL_PROFILE_COMPATIBILITY = 478,
-    BRT_OPENGL_PROFILE_ES = 479,
-    BRT_OPENGL_PROFILE_T = 480,
-    BRT_OPENGL_RENDERER_CSTR = 481,
-    BRT_OPENGL_VENDOR_CSTR = 482,
-    BRT_OPENGL_VERSION_CSTR = 483,
-    BRT_OPENGL_VERSION_MAJOR_U8 = 484,
-    BRT_OPENGL_VERSION_MINOR_U8 = 485,
-    BRT_OPENGL_VERTEX_SHADER_STR = 486,
-    BRT_PRELIGHTING_B = 487,
-    BRT_STORED_ONLY_B = 488,
-    BRT_TRIANGLES_DRAWN_COUNT_U32 = 489,
-    BRT_TRIANGLES_RENDERED_COUNT_U32 = 490,
-    BRT_VERTICES_RENDERED_COUNT_U32 = 491,
-    BRT_WINDOW_MONITOR_I32 = 492,
-    BRT_YON_Z_F = 493,
-    /* port only: tokens used by the SDL3 GPU driver */
-    BRT_SDL3GPU_CALLBACKS_P = 494,
-    BRT_SDL3GPU_DEBUG_MODE = 495,
-    BRT_YON_Z_X = 494,
-    BRT_AMBIENT = 495,
-    _BRT_LAST_BUILTIN_TOKEN = BRT_AMBIENT,
-#else
     _BRT_LAST_BUILTIN_TOKEN = BRT_BLENDER_PROGRAM_P,
-#endif
     _BRT_MAX = 134217727,
 } br_token;
 
@@ -2105,15 +2064,6 @@ typedef struct br_renderer_dispatch {
     /* br_error (C2_HOOK_CDECL *_testRender)(br_renderer*, br_token, brp_vertex*, brp_vertex*, brp_vertex*); */
     br_error (C2_HOOK_CDECL *_partQueryCapability)(br_renderer*, br_token, br_int_32, br_token_value*, br_size_t);
     br_error (C2_HOOK_CDECL *_stateQueryPerformance)(br_renderer*, br_fixed_lu*);
-#ifndef CARPOCALYPSE2_MATCHING
-    /* port only: BRender 1.4-style hooks (NULL in softrend; used by glrend) */
-    br_error (C2_HOOK_CDECL *_frameBegin)(br_renderer*);
-    br_error (C2_HOOK_CDECL *_frameEnd)(br_renderer*);
-    br_error (C2_HOOK_CDECL *_focusLossBegin)(br_renderer*);
-    br_error (C2_HOOK_CDECL *_focusLossEnd)(br_renderer*);
-    void (C2_HOOK_CDECL *_sceneBegin)(br_renderer*);
-    void (C2_HOOK_CDECL *_sceneEnd)(br_renderer*);
-#endif
 } br_renderer_dispatch;
 
 typedef struct br_geometry_stored_dispatch {
@@ -2134,17 +2084,8 @@ typedef struct br_geometry_stored_dispatch {
     br_error (C2_HOOK_CDECL*_queryManySize)(br_object*, br_size_t*, br_token_value*);
     br_error (C2_HOOK_CDECL*_queryAll)(br_object*, br_token_value*, br_size_t);
     br_error (C2_HOOK_CDECL*_queryAllSize)(br_object*, br_size_t*);
-#ifdef CARPOCALYPSE2_MATCHING
     br_error (C2_HOOK_CDECL*_render)(br_geometry_stored*, br_renderer*);
     br_error (C2_HOOK_CDECL*_renderOnScreen)(br_geometry_stored*, br_renderer*);
-#else
-    /* BRender 1.4 shape. The only implementation is commonrend's (the
-     * glrend / sdl3gpurend hardware drivers): default_state is the actor
-     * material's stored state, applied to groups that have none of their
-     * own; NULL means "no default". See renderFaces (core/v1db/modrend.c). */
-    br_error (C2_HOOK_CDECL*_render)(br_geometry_stored*, br_renderer*, br_renderer_state_stored* default_state);
-    br_error (C2_HOOK_CDECL*_renderOnScreen)(br_geometry_stored*, br_renderer*, br_renderer_state_stored* default_state);
-#endif
 } br_geometry_stored_dispatch;
 
 typedef struct br_geometry_v1_model_dispatch br_geometry_v1_model_dispatch;

@@ -6,6 +6,7 @@
  * links BRender::DDI, because it goes into BRender's own state (v1db). */
 
 #include "core/v1db/dbsetup.h"
+#include "render/scene/scene.h"
 
 #include <brender/brender.h>
 
@@ -54,10 +55,6 @@ static br_error C2_HOOK_CDECL IgnoreFlush(br_renderer* pRenderer, br_boolean pWa
     return 0;
 }
 
-static void C2_HOOK_CDECL IgnoreScene(br_renderer* pRenderer) {
-    (void)pRenderer;
-}
-
 /* Puts the stand-in renderer in place. pScene_begin runs at the start of every scene, pModel_matrix for every actor with
  * a matrix of its own, with that matrix. Either can be NULL. */
 static void UseStandInRenderer(void (C2_HOOK_CDECL* pScene_begin)(br_renderer*), br_error (C2_HOOK_CDECL* pModel_matrix)(br_renderer*, br_matrix34_f*)) {
@@ -77,8 +74,8 @@ static void UseStandInRenderer(void (C2_HOOK_CDECL* pScene_begin)(br_renderer*),
     dispatch._stateDefault = IgnoreNumber;
     dispatch._stateStoredNew = StoreNothing;
     dispatch._flush = IgnoreFlush;
-    dispatch._sceneBegin = pScene_begin != NULL ? pScene_begin : IgnoreScene;
     renderer.dispatch = &dispatch;
+    Scene_OnBegin(&dispatch, pScene_begin);
     v1db.renderer = &renderer;
     v1db.format_buckets = (void*)&buckets;
     v1db.default_order_table = &order_table;

@@ -16,6 +16,7 @@
 #include "core/fw/resource.h"
 #include "core/fw/scratch.h"
 
+#include "c2_fn.h"
 #include "c2_stdlib.h"
 #include "c2_string.h"
 
@@ -884,23 +885,8 @@ int C2_HOOK_STDCALL FopRead_PIXELMAP_REF(br_datafile* df, br_uint_32 id, br_uint
         pm = BrTableFind(name);
     } else {
         pm = BrMapFind(name);
+        C2_SEAM(MaterialMapName);
     }
-#ifndef CARPOCALYPSE2_MATCHING
-    if (pm == NULL && MaterialMaps[i].table == 0) {
-        /* Data packs reference map/texture names with a trailing ".PIX"
-         * (e.g. "ROAD1.PIX"), while the loaded pixelmaps are registered under
-         * their bare stem ("ROAD1"). Retry once with the extension stripped. */
-        size_t ln = strlen(name);
-        if (ln > 4 &&
-            (name[ln - 4] == '.' && (name[ln - 3] | 0x20) == 'p' &&
-             (name[ln - 2] | 0x20) == 'i' && (name[ln - 1] | 0x20) == 'x')) {
-            char trimmed[256];
-            memcpy(trimmed, name, ln - 4);
-            trimmed[ln - 4] = '\0';
-            pm = BrMapFind(trimmed);
-        }
-    }
-#endif
     *(intptr_t*)(mp + MaterialMaps[i].offset) = (intptr_t)pm;
     return 0;
 }
@@ -1190,7 +1176,7 @@ int C2_HOOK_STDCALL FopRead_CAMERA(br_datafile* df, br_uint_32 id, br_uint_32 le
 }
 
 // FUNCTION: CARMA2_HW 0x00523de0
-br_uint_32 C2_HOOK_CDECL BrModelLoadMany(char* filename, br_model** models, br_uint_16 num) {
+br_uint_32 C2_HOOK_CDECL BrModelLoadMany(const char* filename, br_model** models, br_uint_16 num) {
     int count;
     int r;
     br_datafile* df;
@@ -1314,7 +1300,7 @@ br_uint_32 C2_HOOK_CDECL BrModelSaveMany(char* filename, br_model** models, br_u
 #endif
 
 // FUNCTION: CARMA2_HW 0x00524330
-br_uint_32 C2_HOOK_CDECL BrActorLoadMany(char* filename, br_actor** actors, br_uint_16 num) {
+br_uint_32 C2_HOOK_CDECL BrActorLoadMany(const char* filename, br_actor** actors, br_uint_16 num) {
     br_datafile* df;
     int count;
     int r;
@@ -1416,7 +1402,7 @@ br_uint_32 C2_HOOK_CDECL BrActorSaveMany(char* filename, br_actor** actors, br_u
 }
 
 // FUNCTION: CARMA2_HW 0x00524600
-br_uint_32 C2_HOOK_CDECL BrMaterialLoadMany(char* filename, br_material** materials, br_uint_16 num) {
+br_uint_32 C2_HOOK_CDECL BrMaterialLoadMany(const char* filename, br_material** materials, br_uint_16 num) {
     br_datafile* df;
     int count;
     int r;
@@ -1496,7 +1482,7 @@ br_uint_32 C2_HOOK_CDECL BrMaterialSaveMany(char* filename, br_material** materi
 #endif
 
 // FUNCTION: CARMA2_HW 0x005248e0
-br_model* C2_HOOK_CDECL BrModelLoad(char* filename) {
+br_model* C2_HOOK_CDECL BrModelLoad(const char* filename) {
     br_model* ptr;
 
     if (BrModelLoadMany(filename, &ptr, 1) == 1) {
@@ -1516,7 +1502,7 @@ br_uint_32 C2_HOOK_CDECL BrModelSave(char* filename, br_model* ptr) {
 #endif
 
 // FUNCTION: CARMA2_HW 0x005249e0
-br_material* C2_HOOK_CDECL BrMaterialLoad(char* filename) {
+br_material* C2_HOOK_CDECL BrMaterialLoad(const char* filename) {
     br_material* ptr;
 
     if (BrMaterialLoadMany(filename, &ptr, 1) == 1) {
@@ -1536,7 +1522,7 @@ br_uint_32 C2_HOOK_CDECL BrMaterialSave(char* filename, br_material* ptr) {
 #endif
 
 // FUNCTION: CARMA2_HW 0x00524be0
-br_actor* C2_HOOK_CDECL BrActorLoad(char* filename) {
+br_actor* C2_HOOK_CDECL BrActorLoad(const char* filename) {
     br_actor* ptr;
 
     if (BrActorLoadMany(filename, &ptr, 1) == 1) {

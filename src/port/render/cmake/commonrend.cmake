@@ -53,6 +53,9 @@ macro(brender_common_sources REND_COMMON_DIR)
         ${REND_COMMON_DIR}/devpixmp_base.h
         ${REND_COMMON_DIR}/devclut.c
         ${REND_COMMON_DIR}/devclut.h
+        ${REND_COMMON_DIR}/brddi.h
+        ${REND_COMMON_DIR}/brender14.h
+        ${REND_COMMON_DIR}/port_tokens.h
         ${REND_COMMON_DIR}/template.h
         ${REND_COMMON_DIR}/gstored_base.h
         )
@@ -80,5 +83,5 @@ function(brender_common_target_setup target driver_define driver_suffix_upper dr
             ${REND_COMMON_DIR}
             )
 
-    target_link_libraries(${target} PRIVATE BRender::DDI)
+    target_link_libraries(${target} PRIVATE BRender::DDI c2_render_scene)
 endfunction()

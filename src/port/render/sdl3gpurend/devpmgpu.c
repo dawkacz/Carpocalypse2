@@ -113,7 +113,7 @@ static br_error BR_CMETHOD_DECL(br_device_pixelmap_sdl3gpurendf, doubleBuffer)(b
     if (self->asFront.callbacks.swap_buffers)
         self->asFront.callbacks.swap_buffers((br_pixelmap*)self);
 
-    BrRendererFrameBegin();
+    BREND_FN(Renderer, FrameBegin)();
 
     return BRE_OK;
 }

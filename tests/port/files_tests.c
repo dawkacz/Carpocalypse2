@@ -1,9 +1,18 @@
-/* Tests for finding the game's files in any mix of upper and lower case (src/port/files). Windows, and macOS as it
- * comes, do that by themselves, so the same is expected there. */
+/* Tests for finding what the game asks for by name (src/port/files): its files in any mix of upper and lower case, and the
+ * pictures of material files with or without an extension. Windows, and macOS as it comes, find files in another case by
+ * themselves, so the same is expected there. */
+#include "carpocalypse2_macros.h"
 #include "packfile.h"
 #include "world.h"
 
+#include "core/fw/datafile.h"
+#include "core/v1db/chunkids.h"
+#include "core/v1db/stackids.h"
+#include "core/v1db/v1dbfile.h"
+
 #include "test_harness.h"
+
+#include <brender/brender.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -120,12 +129,71 @@ static void test_the_right_name_comes_first(void) {
     REMOVE_FOLDER(FOLDER);
 }
 
+static const char* gName_in_file;
+
+/* Stands in for the reader of a material file, which is at a picture's name. */
+static char* C2_HOOK_STDCALL ReadName(br_datafile* pFile, char* pName) {
+    (void)pFile;
+    return strcpy(pName, gName_in_file);
+}
+
+/* The picture that a material gets from a file with pName in it, through BRender's own reader. */
+static br_pixelmap* MapInFile(int pChunk, const char* pName) {
+    br_file_primitives reader = { 0 };
+    br_datafile file = { 0 };
+    br_pixelmap untouched = { 0 };
+    br_material material = { 0 };
+
+    material.colour_map = material.index_shade = &untouched;
+    reader.name_read = ReadName;
+    file.prims = &reader;
+    gName_in_file = pName;
+    DfPush(DF_MATERIAL, &material, 1);
+    FopRead_PIXELMAP_REF(&file, pChunk, 0, 1);
+    DfPop(DF_MATERIAL, NULL);
+    ExpectTrue("only one field", (pChunk == CHUNKID_MATERIAL_COLOUR_MAP ? material.index_shade : material.colour_map) == &untouched);
+    return pChunk == CHUNKID_MATERIAL_COLOUR_MAP ? material.colour_map : material.index_shade;
+}
+
+/* Invariant: a material file that names its picture with .PIX, in any case, gets the one that is loaded without. One that
+ * is loaded under the whole name comes first, other extensions mean something, and shade tables are not searched. */
+static void test_map_names_with_an_extension(void) {
+    br_pixelmap road = { 0 };
+    br_pixelmap wall = { 0 };
+    br_pixelmap wall_with_extension = { 0 };
+    br_pixelmap shade = { 0 };
+
+    road.identifier = "FT_ROAD";
+    wall.identifier = "FT_WALL";
+    wall_with_extension.identifier = "FT_WALL.PIX";
+    shade.identifier = "FT_SHADE";
+    BrMapAdd(&road);
+    BrMapAdd(&wall);
+    BrMapAdd(&wall_with_extension);
+    BrTableAdd(&shade);
+    ExpectTrue("as it is loaded", MapInFile(CHUNKID_MATERIAL_COLOUR_MAP, "FT_ROAD") == &road);
+    ExpectTrue("with the extension", MapInFile(CHUNKID_MATERIAL_COLOUR_MAP, "FT_ROAD.PIX") == &road);
+    ExpectTrue("in lower case", MapInFile(CHUNKID_MATERIAL_COLOUR_MAP, "FT_ROAD.pix") == &road);
+    ExpectTrue("the whole name first", MapInFile(CHUNKID_MATERIAL_COLOUR_MAP, "FT_WALL.PIX") == &wall_with_extension);
+    ExpectTrue("another extension", MapInFile(CHUNKID_MATERIAL_COLOUR_MAP, "FT_ROAD.TIF") == NULL);
+    ExpectTrue("not loaded", MapInFile(CHUNKID_MATERIAL_COLOUR_MAP, "FT_GRASS.PIX") == NULL);
+    ExpectTrue("nothing but an extension", MapInFile(CHUNKID_MATERIAL_COLOUR_MAP, ".PIX") == NULL);
+    ExpectTrue("a shade table", MapInFile(CHUNKID_MATERIAL_INDEX_SHADE, "FT_SHADE") == &shade);
+    ExpectTrue("a shade table with an extension", MapInFile(CHUNKID_MATERIAL_INDEX_SHADE, "FT_SHADE.PIX") == NULL);
+    BrTableRemove(&shade);
+    BrMapRemove(&wall_with_extension);
+    BrMapRemove(&wall);
+    BrMapRemove(&road);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(any_letter_case),
     C2_TEST(no_such_file),
     C2_TEST(the_right_name_comes_first),
+    C2_TEST(map_names_with_an_extension),
 };
 
 int main(int argc, char** argv) {
+    BrV1dbBeginWrapper_Float();
     return C2_RUN_TESTS("files", g_tests, argc, argv, NULL);
 }

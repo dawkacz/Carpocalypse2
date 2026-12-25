@@ -47,9 +47,10 @@ Code of the port has its suites in `tests/port`, built with every build that can
 | Suite | Covers |
 | --- | --- |
 | `port/display` | what the display settings in environment variables stand for (`display_settings.h`), which part of the window menus and races fill (`display_layout.c`), and a computer's answers to `host.h` |
-| `port/files` | the game's files in any mix of upper and lower case: whether they are there, their dates and their contents, and the exact name first (`any_case.c`) |
+| `port/files` | the game's files in any mix of upper and lower case: whether they are there, their dates and their contents, and the exact name first (`any_case.c`); the pictures that material files name with their extension (`map_names.c`) |
 | `port/fonts` | the quads that the letters of the game's fonts are drawn on (`glyph_quads.c`), for a small font (`test_font.h`) that the game's own `CreatePolyFont` loads |
 | `port/movie` | Action Replay movie export: QuickTime Animation codec, `.MOV` container written through SDL3's `SDL_IOStream` (`sdlmovie.c`), the recorder (`recorder.c`), and the game's state machine and frame pacing around it (`video.c`, `movie.c`) |
+| `port/scene` | what BRender tells the hardware renderers about a scene: its start, its one flush at the end, the depth buffer, the material of each model (`scene.c`), and the numbers of our BRender tokens (`port_tokens.h`) |
 
 The Android app's code (`src/android`) has its suites in `tests/android`. They run on computers:
 
