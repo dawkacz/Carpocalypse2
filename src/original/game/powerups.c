@@ -1383,14 +1383,13 @@ static __inline void C2_HOOK_FASTCALL ReadPowerupSmashable(FILE* pF, tSmashable_
     int i;
     int d1, d2;
 
-#ifndef CARPOCALYPSE2_MATCHING
     C2_HOOK_BUG_ON(offsetof(tShrapnel_spec, initial_pos) != 40);
     C2_HOOK_BUG_ON(offsetof(tShrapnel_spec, type_info) != 56);
     C2_HOOK_BUG_ON(sizeof(tShrapnel_spec) != 88);
-    C2_HOOK_BUG_ON(offsetof(tSmashable_item_spec, mode_data) + offsetof(tSmashable_item_spec_shrapnel, connotations.shrapnel) != 44);
-    C2_HOOK_BUG_ON(offsetof(tSmashable_item_spec, mode_data) + offsetof(tSmashable_item_spec_shrapnel, connotations.special_effects.explosion_animation) != 572);
+    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tSmashable_item_spec, mode_data, 20);
+    C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tSmashable_item_spec_shrapnel, connotations.shrapnel, 24);
+    C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tSmashable_item_spec_shrapnel, connotations.special_effects.explosion_animation, 552);
     C2_HOOK_BUG_ON(sizeof(tSmashable_item_spec) != 736);
-#endif
 
     memset(pSmashable_spec, 0, sizeof(tSmashable_item_spec));
     /* Number of sounds */
@@ -1471,13 +1470,11 @@ void C2_HOOK_FASTCALL InitMineShit(void) {
 
 void C2_HOOK_FASTCALL FillInMine(tNet_message_chunk* pChunk, tShit_mine* pMine, int pArg3) {
 
-#ifndef CARPOCALYPSE2_MATCHING
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tNet_message_chunk, mine_explode.mine_index, 0x2);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tNet_message_chunk, mine_explode.owner_index, 0x3);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tNet_message_chunk, mine_explode.powerup_index, 0x4);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tNet_message_chunk, mine_explode.player_index, 0x5);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tNet_message_chunk, mine_explode.field_0x8, 0x8);
-#endif
+    C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tNet_message_chunk, mine_explode.mine_index, 0x2);
+    C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tNet_message_chunk, mine_explode.owner_index, 0x3);
+    C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tNet_message_chunk, mine_explode.powerup_index, 0x4);
+    C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tNet_message_chunk, mine_explode.player_index, 0x5);
+    C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tNet_message_chunk, mine_explode.field_0x8, 0x8);
 
     pChunk->mine_explode.mine_index = pMine - gShit_mines;
     pChunk->mine_explode.owner_index = pMine->field_0x35;

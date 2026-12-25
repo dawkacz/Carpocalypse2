@@ -24,7 +24,7 @@
  * QueueNonCarCuboidActivation, network physics packing, ...). Invariant: on x86 each named field sits exactly at
  * the offset the old code used, so build32 behaviour is unchanged; on x64 the fields simply move. */
 static void test_x86_offsets_of_named_fields(void) {
-#if defined(_M_IX86)
+#if defined(_M_IX86) || defined(__i386__)
     static const struct { const char* name; size_t got; size_t want; } checks[] = {
         { "tPhysics_object.v", offsetof(tPhysics_object, v), 0x68 },
         { "tPhysics_object.omega", offsetof(tPhysics_object, omega), 0x74 },
@@ -70,6 +70,27 @@ static void test_x86_offsets_of_named_fields(void) {
         }
     }
 #endif
+}
+
+/* Invariant: a 32-bit x86 build compiles the checks of sizes and offsets that stand in the original code (c2_hooks.h).
+ * They were empty in every build but the exact one, which leaves some out, and nobody saw that two of them were wrong. */
+static void test_checks_in_the_original_are_compiled(void) {
+    /* Microsoft's preprocessor makes nothing at all of # with nothing behind it, hence the "". */
+#define TEXT_OF(...) ("" #__VA_ARGS__)
+#define EXPANDED(...) TEXT_OF(__VA_ARGS__)
+    int on = 0;
+
+#if defined(CARPOCALYPSE2_MATCHING) || defined(__i386__)
+    on = 1;
+#endif
+    ExpectInt("size", EXPANDED(C2_HOOK_BUG_ON(0))[0] != '\0', on);
+    ExpectInt("offset", EXPANDED(C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(br_actor, t, 0x28))[0] != '\0', on);
+    ExpectInt("size of a member", EXPANDED(C2_HOOK_STATIC_ASSERT_STRUCT_MEMBER_SIZE(br_actor, t, 0x34))[0] != '\0', on);
+#if !defined(CARPOCALYPSE2_MATCHING)
+    ExpectInt("offset in a member", EXPANDED(C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(br_actor, t.type, 0x28))[0] != '\0', on);
+#endif
+#undef EXPANDED
+#undef TEXT_OF
 }
 
 /* Regression: tCrush_info carries an extra tail on every 64-bit target (not just _WIN64), because MoveNonCar stores
@@ -127,6 +148,7 @@ static void test_world_callback_signatures(void) {
 static const tC2_test g_tests[] = {
 
     C2_TEST(x86_offsets_of_named_fields),
+    C2_TEST(checks_in_the_original_are_compiled),
     C2_TEST(types_64bit_layout),
     C2_TEST(crush_info_matches_non_car),
     C2_TEST(material_callback_signatures),

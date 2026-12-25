@@ -939,7 +939,7 @@ void* C2_HOOK_FASTCALL S3LoadSoundBankFile(const char* pPath) {
     } else {
         int fd;
 
-        C2_HOOK_BUG_ON(_O_BINARY != 0x8000);
+        /* _O_BINARY is 0x8000 on Windows. Other systems have no text mode, and c2_io.h makes it 0. */
         if (gS3_sound_dirname[0] != '\0') {
 
             PDExtractFilename(path, pPath);

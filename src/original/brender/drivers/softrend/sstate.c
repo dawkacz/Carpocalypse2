@@ -209,10 +209,8 @@ br_tv_template* C2_HOOK_CDECL _M_br_renderer_state_stored_soft_templateQuery(br_
 
     if (self->device->templates.rendererStateStoredTemplate == NULL) {
 
-#ifndef CARPOCALYPSE2_MATCHING
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(br_soft_device, templates.rendererStateStoredTemplate, 0x20);
+        C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(br_soft_device, templates.rendererStateStoredTemplate, 0x20);
         C2_HOOK_BUG_ON(BR_ASIZE(rendererStateStoredTemplateEntries) != 4);
-#endif
 
         self->device->templates.rendererStateStoredTemplate = BrTVTemplateAllocate(self->device,
             rendererStateStoredTemplateEntries,

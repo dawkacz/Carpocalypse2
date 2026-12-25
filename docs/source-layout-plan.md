@@ -251,17 +251,16 @@ Each step is its own pull request and must pass its check before the next starts
 | 3 | Extract the assembly with a script (done: `scripts/extract_asm.py`). | same scores, identical port object files |
 | 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug, starting in a race), the movie writer (done) and the mods in the table above (done: lights, eye adaptation, widescreen, draw distance, sun shadows, smooth fonts), with their tests, one pull request each. | same scores, classic has no mod symbols |
 | 5 | Move Android code to `android/`, with its tests (done). A setting in the app that turns every mod off. | APK builds, sideload checklist passes |
-| 6 | Check that nothing new gets in (done: `tests/original_only_tests.py`). Move out what is ours and still in the original's files, one pull request per group in the table below (done: the smash log, the HUD texts, the font pack reader, the placeholders for missing pictures of the map, file names in any letter case, what the hardware renderers need of BRender, Windows calls and their stand-ins, joysticks and sound without DirectX). | same scores; the list gets shorter |
+| 6 | Check that nothing new gets in (done: `tests/original_only_tests.py`). Move out what is ours and still in the original's files, one pull request per group in the table below (done: the smash log, the HUD texts, the font pack reader, the placeholders for missing pictures of the map, file names in any letter case, what the hardware renderers need of BRender, Windows calls and their stand-ins, joysticks and sound without DirectX, checks of struct sizes). | same scores; the list gets shorter |
 | 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |
 | 8 | Turn on `exact-c` and the fidelity test. | see below |
 
 **What step 6 has left.** `tests/original_only_list.txt` has every spot, by function. In December 2026 there were 150 with
-port code, 90 bug fixes and 79 that depend on the platform; once joysticks and sound were done, 101, 73 and 33:
+port code, 90 bug fixes and 79 that depend on the platform; once joysticks and sound were done, 101, 73 and 33; once no `#if` was left around checks of struct sizes, 77, 73 and 33:
 
 | Group | Examples | Where it goes |
 |---|---|---|
 | Features of ours | a material that no data has (`InitShadow` in `graphics1.c`) | `src/port/`, through `C2_BY_PORT` or `C2_IN_PORT` |
-| Checks of struct sizes that no build compiles | `C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET` in 24 functions | a test that the 32-bit build runs: Visual C++ 5 cannot work out most of these offsets while it compiles |
 | Pointers of 64 bits | conversions in `tokenval.c`, alignment in `piping.c` | stays: the same game on another machine |
 | Bug fixes | mostly one line in the middle of a function | stays, unless a player could notice it: then a mod |
 

@@ -1382,10 +1382,8 @@ void C2_HOOK_FASTCALL MungeDelayedSideEffects(void) {
     int i;
     tU32 the_time;
 
-#ifndef CARPOCALYPSE2_MATCHING
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tSmash_explosion, what.non_car, 0x8);
-    C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tSmash_explosion, what.non_car.count_actions, 0x24);
-#endif
+    C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tSmash_explosion, what.non_car, 0x8);
+    C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tSmash_explosion, what.non_car.count_actions, 0x24);
 
     the_time = PDGetTotalTime();
     for (i = 0; i < CARPOCALYPSE2_ASIZE(gSmash_explosions); i++) {

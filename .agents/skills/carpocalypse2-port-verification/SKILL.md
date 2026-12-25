@@ -92,7 +92,7 @@ lift it to C with `carpocalypse2-capstone-lift` (`capstone_disasm.py`). A call t
 
 ## Checking Struct Sizes and Offsets
 
-`C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET` is a no-op outside the matching build, so a wrong field name compiles silently. Use [offsets.py](./scripts/offsets.py) to compile a small MSVC probe against `carpocalypse2_types.h` and print exact hex offsets and sizes.
+The checks in the source (`C2_HOOK_BUG_ON`, `C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET`, and `..._NESTED_OFFSET` for a member of a member; see `c2_hooks.h`) are empty in a 64-bit build. The exact build compiles most of them, a 32-bit gcc or clang build (`-m32`, as the "CI Linux i386 tests" job) all of them. To look an offset up, use [offsets.py](./scripts/offsets.py) to compile a small MSVC probe against `carpocalypse2_types.h` and print exact hex offsets and sizes.
 
 - Check 32-bit layout (default, uses VS 2019 `vcvars32.bat`):
   ```powershell
