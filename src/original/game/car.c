@@ -1950,7 +1950,7 @@ void C2_HOOK_FASTCALL PangToCamera(br_vector3* pPos, br_matrix34* pMat)
     dz = pPos->v[2] - pMat->m[3][2];
     d = sqrt(dx * dx + dz * dz);
 
-    if (d >= BR_SCALAR_EPSILON * 2)
+    if (d > BR_SCALAR_EPSILON * 2)
     {
         nx = dx / d;
         nz = dz / d;
@@ -1963,7 +1963,7 @@ void C2_HOOK_FASTCALL PangToCamera(br_vector3* pPos, br_matrix34* pMat)
 
     pMat->m[0][0] = -nz;
     pMat->m[0][1] = 0.0f;
-    pMat->m[0][2] = -nx;
+    pMat->m[0][2] = nx;
     pMat->m[1][0] = 0.0f;
     pMat->m[1][1] = 1.0f;
     pMat->m[1][2] = 0.0f;
@@ -1972,10 +1972,10 @@ void C2_HOOK_FASTCALL PangToCamera(br_vector3* pPos, br_matrix34* pMat)
     pMat->m[2][2] = -nz;
 
     pitch = BR_ATAN2(pMat->m[3][1] - pPos->v[1],
-        sqrt((pMat->m[3][0] - pPos->v[2]) * (pMat->m[3][0] - pPos->v[2]) +
-             (pMat->m[3][2] - pPos->v[0]) * (pMat->m[3][2] - pPos->v[0])));
+        sqrt((pMat->m[3][0] - pPos->v[0]) * (pMat->m[3][0] - pPos->v[0]) +
+             (pMat->m[3][2] - pPos->v[2]) * (pMat->m[3][2] - pPos->v[2])));
 
-    BrMatrix34PostRotateY(pMat, (br_angle)(camera->field_of_view / 5) - pitch);
+    BrMatrix34PreRotateX(pMat, (br_angle)(camera->field_of_view / 5) - pitch);
 }
 #endif
 
@@ -2388,7 +2388,7 @@ void C2_HOOK_FASTCALL ControlOurCar(tU32 pTime_difference) {
             if (car->number_of_wheels_on_ground <= 2
                     && BrVector3LengthSquared(&car->collision_info->v) < .04
                     && car->oldd[0] == car->susp_height[0]
-                    && car->oldd[1] == car->susp_height[1]
+                    && car->oldd[1] == car->susp_height[0]
                     && (car->frame_collision_flag || car->collision_info->disable_move_rotate)) {
 
                 tmp.v[0] = -car->collision_info->transform_matrix.m[1][2];
@@ -5543,7 +5543,7 @@ int C2_HOOK_FASTCALL PipeNonCarObject(tPhysics_object* pCollision_info, void* pU
         if (actor != NULL) {
             non_car = (tNon_car_spec*)actor->type_data;
             if (non_car != NULL) {
-                PHILSendDetachBit(non_car->car_ID, actor);
+                AddNonCarActorToPipingSession((tU16)non_car->car_ID, actor);
             }
         }
     }

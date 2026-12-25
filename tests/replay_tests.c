@@ -723,6 +723,42 @@ static void test_replay_memory_is_given_back(void) {
     BrAllocatorSet(previous);
 }
 
+extern int C2_HOOK_FASTCALL PipeNonCarObject(tPhysics_object* pCollision_info, void* pUser_data);
+
+/* Invariant: PipeNonCarObject (0x004207a0), called for each moving object while its session is open, adds one
+ * chunk with the place of the object to that session. An object that lies still is not recorded. */
+static void test_moving_objects_are_recorded(void) {
+    static tNon_car_spec non_car;
+    static tPhysics_object body;
+    br_actor actor;
+    tU8* chunk;
+    tPipe_chunk_non_car* data;
+
+    memset(&non_car, 0, sizeof(non_car));
+    memset(&body, 0, sizeof(body));
+    memset(&actor, 0, sizeof(actor));
+    non_car.car_ID = 0x305;
+    actor.type_data = &non_car;
+    BrMatrix34Translate(&actor.t.t.mat, 1.f, 2.f, 3.f);
+    body.actor = &actor;
+    body.owner = &non_car;
+
+    chunk = BeginPipeSession(ePipe_chunk_non_car);
+    PipeNonCarObject(&body, NULL);
+    ExpectOneChunk("moving object", chunk, ePipe_chunk_non_car);
+    ExpectInt("its number", (long long)*(uintptr_t*)chunk, 0x305);
+    data = (tPipe_chunk_non_car*)(chunk + sizeof(uintptr_t));
+    ExpectTrue("its actor", data->actor == &actor);
+    ExpectNear("its place", data->matrix.m[3][2], 3.0, 0.0);
+
+    BeginPipeSession(ePipe_chunk_non_car);
+    body.disable_move_rotate = 1;
+    PipeNonCarObject(&body, NULL);
+    ExpectInt("an object at rest is left out", (int)((tPipe_chunk*)gLocal_buffer)->count, 0);
+    ExpectInt("the object knows that it rests", ((tU8*)&non_car)[0xfc], 1);
+    gProgram_state.racing = 0;
+}
+
 static const tC2_test g_tests[] = {
 
     C2_TEST(replay_chunk_lengths),
@@ -735,6 +771,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(replay_powerup_respawn_worker),
     C2_TEST(replay_of_a_torn_car),
     C2_TEST(replay_memory_is_given_back),
+    C2_TEST(moving_objects_are_recorded),
 };
 
 int main(int argc, char** argv) {

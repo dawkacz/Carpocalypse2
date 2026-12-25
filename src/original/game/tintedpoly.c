@@ -1088,6 +1088,7 @@ void C2_HOOK_FASTCALL UpdateFirePoly(int pIndex) {
                 sprintf(save_path, "%s", path);
                 break;
             }
+            fclose(f);
         }
         BrPixelmapSave(save_path, gTintedPolys[pIndex].pixelmap);
     }

@@ -8790,7 +8790,7 @@ int C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU8* pBuffe
         /* x86 +0x8c is transform_matrix; raw offsets shift on x64 */
         BrMatrix34ToQuat(&quat, &pObject->transform_matrix);
         {
-            float q = quat.z;
+            float q = quat.x;
             if (q > 1.0f) {
                 q = 1.0f;
             }
@@ -8838,7 +8838,7 @@ int C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU8* pBuffe
         /* x86 +0x8c is transform_matrix; raw offsets shift on x64 */
         BrMatrix34ToQuat(&quat, &pObject->transform_matrix);
         {
-            float q = quat.z;
+            float q = quat.x;
             if (q > 1.0f) {
                 q = 1.0f;
             }
@@ -8894,7 +8894,7 @@ check_big:
         }
         BrMatrix34ToQuat(&quat, &pObject->transform_matrix);
         {
-            float q = quat.z;
+            float q = quat.x;
             if (q > 1.0f) {
                 q = 1.0f;
             }

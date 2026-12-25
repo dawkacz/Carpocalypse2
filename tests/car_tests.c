@@ -483,6 +483,94 @@ static void test_no_road_force_in_the_air(void) {
     BrActorFree(car.car_master_actor);
 }
 
+extern void C2_HOOK_FASTCALL PangToCamera(br_vector3* pPos, br_matrix34* pMat);
+
+/* Invariant: PangToCamera (0x004121b0), the replay's camera for incidents, leaves a plain rotation that looks at
+ * the place: it is straight ahead, and as far below the middle of the picture as a fifth of the angle of view,
+ * whatever direction it lies in and also when the camera is higher. */
+static void test_incident_camera_looks_at_the_place(void) {
+    static const br_vector3 places[] = {
+        { { 14.f, 2.f, -5.f } }, { { 10.f, 2.f, -15.f } }, { { 3.f, 2.f, -5.f } }, { { 10.f, 2.f, 9.f } }, { { 13.f, -1.f, -9.f } },
+    };
+    br_actor* saved_camera = gCamera;
+    br_camera camera;
+    br_actor actor;
+    int i;
+
+    memset(&camera, 0, sizeof(camera));
+    memset(&actor, 0, sizeof(actor));
+    camera.field_of_view = BR_ANGLE_DEG(50);
+    actor.type_data = &camera;
+    gCamera = &actor;
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(places); i++) {
+        br_matrix34 mat;
+        br_vector3 place = places[i];
+        br_vector3 to_place;
+        br_vector3 seen;
+        int j;
+
+        memset(&mat, 0, sizeof(mat));
+        BrVector3Set((br_vector3*)mat.m[3], 10.f, 2.f, -5.f);
+        PangToCamera(&place, &mat);
+        for (j = 0; j < 3; j++) {
+            ExpectNear("unit length", BrVector3Length((br_vector3*)mat.m[j]), 1.0, 1e-4);
+            ExpectNear("right angles", BrVector3Dot((br_vector3*)mat.m[j], (br_vector3*)mat.m[(j + 1) % 3]), 0.0, 1e-4);
+        }
+        ExpectNear("the camera stays where it is", mat.m[3][0], 10.0, 0.0);
+        BrVector3Sub(&to_place, &place, (br_vector3*)mat.m[3]);
+        BrMatrix34TApplyV(&seen, &to_place, &mat);
+        ExpectNear("in the middle from left to right", seen.v[0], 0.0, 1e-3);
+        ExpectTrue("in front of the camera", seen.v[2] < 0.f);
+        ExpectNear("below the middle", atan2(-seen.v[1], -seen.v[2]) * 57.29578, 10.0, 0.1);
+    }
+    gCamera = saved_camera;
+}
+
+typedef void C2_HOOK_FAKE_THISCALL tControl_car(tCar_spec* pCar, undefined4 pArg2, br_scalar pDt);
+extern tControl_car* ControlCar[6];
+extern int gControl__car;
+
+/* Stands in for the driving code: the test is only about the key that rights the car. */
+static void C2_HOOK_FAKE_THISCALL ControlNothing(tCar_spec* pCar, undefined4 pArg2, br_scalar pDt) {
+    CARPOCALYPSE2_THISCALL_UNUSED(pArg2);
+    (void)pCar;
+    (void)pDt;
+}
+
+/* Turn that the key for the lower gear gives a car that lies still in the air, with its wheels hanging at pHang. */
+static float TurnFromKey(float pHang) {
+    static tPhysics_object body;
+    tCar_spec* car = &gProgram_state.current_car;
+    tControl_car* saved_control = ControlCar[gControl__car];
+    float result;
+
+    memset(car, 0, sizeof(*car));
+    memset(&body, 0, sizeof(body));
+    car->collision_info = &body;
+    /* on its side: its own upward axis lies along the ground */
+    BrMatrix34Identity(&body.transform_matrix);
+    BrMatrix34PreRotateZ(&body.transform_matrix, BR_ANGLE_DEG(90));
+    car->frame_collision_flag = 1;
+    car->susp_height[0] = .3f;
+    car->susp_height[1] = .5f;
+    car->oldd[0] = car->oldd[1] = pHang;
+    ControlCar[gControl__car] = ControlNothing;
+    ControlOurCar(10); /* the key is up */
+    car->keys.change_down = 1;
+    ControlOurCar(10);
+    ControlCar[gControl__car] = saved_control;
+    result = BrVector3Length(&body.omega);
+    memset(car, 0, sizeof(*car));
+    return result;
+}
+
+/* Invariant: ControlOurCar (0x00414cb0) rights a car whose first two wheels hang as far down as the suspension of
+ * the first axle lets them. The height of the second axle does not count. */
+static void test_key_rights_the_car(void) {
+    ExpectNear("both wheels hang", TurnFromKey(.3f), 1.0, 1e-4);
+    ExpectNear("wheels pushed in", TurnFromKey(.2f), 0.0, 0.0);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(damage_unit_clamping),
     C2_TEST(car_bounds_and_suspension),
@@ -495,6 +583,8 @@ static const tC2_test g_tests[] = {
     C2_TEST(calc_engine_force_rev_match_launch),
     C2_TEST(camera_push_out_of_coplanar_faces),
     C2_TEST(no_road_force_in_the_air),
+    C2_TEST(incident_camera_looks_at_the_place),
+    C2_TEST(key_rights_the_car),
 };
 
 int main(int argc, char** argv) {

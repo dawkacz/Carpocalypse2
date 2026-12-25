@@ -2672,6 +2672,53 @@ static void test_hull_of_eight_points_has_room(void) {
     BrModelFree(model);
 }
 
+/* The rows of pObject's matrix as the receiver of a network message sees them, against what was sent. */
+static void ExpectSentPosition(const char* pName, int pJoint_type, int pSize) {
+    static tPhysics_object sent;
+    static tPhysics_object received;
+    static tPhysics_object parent;
+    static tPhysics_joint joint;
+    tU8 buffer[0x28];
+    br_matrix34 turn;
+    char name[96];
+    int i;
+
+    memset(&sent, 0, sizeof(sent));
+    memset(&parent, 0, sizeof(parent));
+    memset(&joint, 0, sizeof(joint));
+    BrMatrix34Identity(&parent.transform_matrix);
+    /* A turn on all three axes, so that the four numbers of the quaternion differ. */
+    BrMatrix34RotateX(&turn, BR_ANGLE_DEG(20));
+    BrMatrix34PostRotateY(&turn, BR_ANGLE_DEG(50));
+    BrMatrix34PostRotateZ(&turn, BR_ANGLE_DEG(100));
+    sent.transform_matrix = turn;
+    if (pJoint_type != 0) {
+        joint.type = pJoint_type;
+        joint.hinge_axis.v[0] = 1.f;
+        sent.physics_joint1 = &joint;
+        sent.parent = &parent;
+    }
+    received = sent;
+    BrMatrix34Identity(&received.transform_matrix);
+
+    sprintf(name, "%s: size of the message", pName);
+    ExpectInt(name, GetObjectNetworkStuff(&sent, buffer, sizeof(buffer)), pSize);
+    sprintf(name, "%s: bytes read", pName);
+    ExpectInt(name, SetObjectNetworkStuff(buffer, &received, 0), pSize);
+    for (i = 0; i < 9; i++) {
+        sprintf(name, "%s: matrix %d,%d", pName, i / 3, i % 3);
+        ExpectNear(name, received.transform_matrix.m[i / 3][i % 3], turn.m[i / 3][i % 3], 1e-3);
+    }
+}
+
+/* Invariant: what GetObjectNetworkStuff packs for the other players, SetObjectNetworkStuff unpacks to the same
+ * orientation, for a loose object and for one on a hinge or a ball joint. */
+static void test_object_orientation_over_the_network(void) {
+    ExpectSentPosition("loose", 0, 0x28);
+    ExpectSentPosition("hinge", 1, 0xc);
+    ExpectSentPosition("ball joint", 2, 0x10);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(constraint_record_views_share_layout),
     C2_TEST(contact_scratch_bounds),
@@ -2712,6 +2759,7 @@ static const tC2_test g_tests[] = {
 #endif
     C2_TEST(polyhedron_blocks_have_room),
     C2_TEST(hull_of_eight_points_has_room),
+    C2_TEST(object_orientation_over_the_network),
 };
 
 int main(int argc, char** argv) {

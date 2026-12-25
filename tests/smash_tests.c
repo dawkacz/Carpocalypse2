@@ -303,6 +303,57 @@ static void test_collectible_index(void) {
     free(ordinary);
 }
 
+extern void C2_HOOK_FASTCALL ActuallySmashCarPart(tCar_spec* pCar_spec, tCar_crush_smashable_part* pSmashable, int pLevel);
+
+/* Invariant: a smashed window or lamp shows its broken texture as it is or mirrored, so that two of them do not
+ * look the same. ActuallySmashCarPart (0x004ed2b0) never scales it. */
+static void test_broken_glass_is_mirrored(void) {
+    static tSmashable_level level;
+    static tCar_crush_smashable_part part;
+    static const int flags[] = { 4, 8, 4 | 8, 0x10 };
+    int i;
+
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(flags); i++) {
+        int seen_plain = 0;
+        int seen_mirrored = 0;
+        int all_unscaled = 1;
+        int seed;
+
+        for (seed = 0; seed < 64; seed++) {
+            br_material material;
+            const br_matrix23* map = &material.map_transform;
+            float determinant;
+
+            memset(&level, 0, sizeof(level));
+            memset(&part, 0, sizeof(part));
+            memset(&material, 0, sizeof(material));
+            BrMatrix23Identity(&material.map_transform);
+            level.flags = flags[i];
+            part.levels = &level;
+            part.funk_material = &material;
+            part.funk = -1;
+            srand(seed);
+            ActuallySmashCarPart(NULL, &part, 0);
+            determinant = map->m[0][0] * map->m[1][1] - map->m[0][1] * map->m[1][0];
+            if (flags[i] != 0x10) {
+                all_unscaled &= fabsf(map->m[0][0]) == 1.f && fabsf(map->m[1][1]) == 1.f;
+                all_unscaled &= (flags[i] & 4) || map->m[0][0] == 1.f;
+                all_unscaled &= (flags[i] & 8) || map->m[1][1] == 1.f;
+                seen_plain |= determinant == 1.f;
+                seen_mirrored |= determinant == -1.f;
+            } else {
+                /* turned by half: both axes at once */
+                all_unscaled &= fabsf(map->m[0][0]) == 1.f || map->m[0][0] == 0.f;
+                seen_plain |= map->m[0][0] == 1.f;
+                seen_mirrored |= map->m[0][0] == -1.f && map->m[1][1] == -1.f;
+            }
+        }
+        ExpectTrue("never scaled", all_unscaled);
+        ExpectTrue("sometimes as it is", seen_plain);
+        ExpectTrue("sometimes mirrored", seen_mirrored);
+    }
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(smash_targets),
     C2_TEST(smash_material_identifier),
@@ -311,6 +362,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(smash_actor_search_callback),
     C2_TEST(smash_trigger_remove_runs_connotations),
     C2_TEST(collectible_index),
+    C2_TEST(broken_glass_is_mirrored),
 };
 
 int main(int argc, char** argv) {

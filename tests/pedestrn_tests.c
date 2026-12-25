@@ -1108,6 +1108,29 @@ static void test_character_bone_model_ar(void) {
     gProgram_state.racing = 0;
 }
 
+extern void C2_HOOK_FASTCALL MakeCharacterPhysicsSetup(tPhysics_object* obj, br_bounds3* frame, int bone_pos_null, br_vector3* bone_vec, br_vector3* bone_ptr);
+
+/* Invariant: MakeCharacterPhysicsSetup (0x004087b0) gives a part of a pedestrian the moments of inertia
+ * mass * (a * a + b * b) * 0.025 on each axis, a and b the lengths of its box on the other two. */
+static void test_inertia_of_a_body_part(void) {
+    static tPhysics_shape shape;
+    static tPhysics_object obj;
+    br_bounds3 box = { { { -1.f, 0.f, 2.f } }, { { 1.f, 3.f, 6.f } } };
+
+    memset(&shape, 0, sizeof(shape));
+    memset(&obj, 0, sizeof(obj));
+    shape.common.type = kCollisionShapeType_Sphere;
+    obj.shape = &shape;
+    obj.M = 2.f;
+    MakeCharacterPhysicsSetup(&obj, &box, 1, NULL, NULL);
+    ExpectNear("x", obj.I.v[0], 2.0 * (9.0 + 16.0) * 0.025, 1e-5);
+    ExpectNear("y", obj.I.v[1], 2.0 * (4.0 + 16.0) * 0.025, 1e-5);
+    ExpectNear("z", obj.I.v[2], 2.0 * (4.0 + 9.0) * 0.025, 1e-5);
+    ExpectNear("centre x", obj.cmpos.v[0], 0.0, 1e-5);
+    ExpectNear("centre y", obj.cmpos.v[1], 1.5, 1e-5);
+    ExpectNear("centre z", obj.cmpos.v[2], 4.0, 1e-5);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(get_character_move_id_plus_one),
     C2_TEST(drop_point_onto_plane),
@@ -1128,6 +1151,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(ped_table_walks),
     C2_TEST(ped_callbacks),
     C2_TEST(character_bone_model_ar),
+    C2_TEST(inertia_of_a_body_part),
 };
 
 int main(int argc, char** argv) {

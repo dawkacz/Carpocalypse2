@@ -55,6 +55,7 @@
 #include "loading.h"
 #include "phil.h"
 #include "physics.h"
+#include "piping.h"
 #include "powerup.h"
 #include "powerups.h"
 #include "spark.h"
@@ -1750,6 +1751,85 @@ static void test_shit_mine_launches(void) {
     gTrack_actor = saved_track;
 }
 
+extern const tReplay_callback gReplay_callbacks[70];
+extern int gNumber_of_powerups;
+extern int gInventory[20];
+extern struct tS3_outlet* gXXX_outlet;
+extern int gSound_enabled;
+extern int gS3_enabled;
+extern int gMutant_tail_state;
+extern tPhysics_object* gMutant_tail_first_collision_info;
+extern char* gMisc_strings[300];
+extern int C2_HOOK_FASTCALL PowerupCancel(tPowerup* powerup, tCar_spec* car);
+
+/* Invariant: the powerup that cancels all others also drops a mutant tail that hangs on the car, and that is heard:
+ * PowerupCancel (0x004dff30) starts the sound 0xf3e as when the tail is dropped otherwise, then its own (0xeda).
+ * The sounds are read back from the recording for the action replay. */
+static void test_cancel_drops_the_mutant_tail(void) {
+    static union { tU8 bytes[0x1000]; uintptr_t align[2]; } record;
+    static union { tU8 bytes[15000]; uintptr_t align[2]; } local;
+    static const int expected[2] = { 0xf3e, 0xeda };
+    tPowerup* saved_powerups = gPowerup_array;
+    char* saved_string = gMisc_strings[0x113];
+    tCar_spec* car = calloc(1, sizeof(tCar_spec));
+    tPhysics_object* tail = calloc(1, sizeof(tPhysics_object));
+    tPhysics_object* car_body = calloc(1, sizeof(tPhysics_object));
+    tU8* session = record.bytes;
+    int i;
+
+    gPowerup_array = calloc(100, sizeof(tPowerup));
+    gNumber_of_powerups = 0;
+    gMisc_strings[0x113] = "CANCEL";
+    gPHIL_enabled = 1; /* the physics calls do nothing */
+    gNet_mode = eNet_mode_none;
+    car->driver = eDriver_local_human;
+    tail->parent = car_body;
+    car_body->child = tail;
+    gMutant_tail_first_collision_info = tail;
+    gMutant_tail_state = 2;
+    gInventory[3] = 0x5f;
+    gXXX_outlet = C2TestTaggedPointer(0x10); /* only compared: S3 is off */
+    gSound_enabled = 1;
+    gS3_enabled = 0;
+    gPed_676914 = 0;
+    gProgram_state.racing = 1;
+    gLocal_buffer = local.bytes;
+    gPipe_buffer_start = gPipe_record_ptr = gPipe_buffer_working_end = record.bytes;
+    gPipe_buffer_oldest = NULL;
+    gPipe_buffer_phys_end = record.bytes + sizeof(record);
+    gPipe_callbacks = gReplay_callbacks;
+
+    ExpectInt("the powerup's own number", PowerupCancel(&gPowerup_array[7], car), 7);
+    ExpectInt("the tail is loose", gMutant_tail_state, 1);
+    ExpectTrue("off the car", car_body->child == NULL && tail->parent == NULL);
+    ExpectInt("out of the inventory", gInventory[3], -1);
+    for (i = 0; i < 2; i++) {
+        tU8* chunk = session + sizeof(tPipe_chunk);
+
+        if (!ExpectTrue("one more sound", session < gPipe_record_ptr)) {
+            break;
+        }
+        ExpectInt("a sound", ((tPipe_chunk*)session)->type, ePipe_chunk_single_sound);
+        ExpectInt("which one", (long long)((tPipe_chunk_sound*)chunk)->field_0x0, expected[i]);
+        session = chunk + LengthOfChunk(chunk, ePipe_chunk_single_sound) + C2_PIPE_TRAILER_SIZE;
+    }
+    ExpectTrue("and no other", session == gPipe_record_ptr);
+
+    gPipe_buffer_start = gPipe_record_ptr = gPipe_buffer_working_end = gPipe_buffer_phys_end = NULL;
+    gLocal_buffer = NULL;
+    gProgram_state.racing = 0;
+    gXXX_outlet = NULL;
+    gSound_enabled = 0;
+    gMutant_tail_state = 0;
+    gMutant_tail_first_collision_info = NULL;
+    gMisc_strings[0x113] = saved_string;
+    free(gPowerup_array);
+    gPowerup_array = saved_powerups;
+    free(car_body);
+    free(tail);
+    free(car);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(asm_may_queue_powerup_respawn),
     C2_TEST(asm_remove_repulse_links_for_car),
@@ -1781,6 +1861,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(restore_car_pixelmaps),
     C2_TEST(munge_repulse_rays_spring),
     C2_TEST(shit_mine_launches),
+    C2_TEST(cancel_drops_the_mutant_tail),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

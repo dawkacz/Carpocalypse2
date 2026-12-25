@@ -7503,9 +7503,10 @@ void C2_HOOK_FASTCALL MakeCharacterPhysicsSetup(tPhysics_object* obj, br_bounds3
         d[2] = frame->max.v[2] - frame->min.v[2];
     }
 
-    obj->I.v[0] = obj->M * (d[1] * d[1] + d[2] * d[2]);
-    obj->I.v[1] = obj->M * (d[0] * d[0] + d[2] * d[2]);
-    obj->I.v[2] = obj->M * (d[0] * d[0] + d[1] * d[1]);
+    /* A solid box would have 1/12: the original makes pedestrians turn more easily than that. */
+    obj->I.v[0] = obj->M * (d[1] * d[1] + d[2] * d[2]) * 0.025f;
+    obj->I.v[1] = obj->M * (d[0] * d[0] + d[2] * d[2]) * 0.025f;
+    obj->I.v[2] = obj->M * (d[0] * d[0] + d[1] * d[1]) * 0.025f;
 
     if (bone_pos_null != 0) {
         obj->cmpos.v[0] = frame->min.v[0] - (-0.5f * d[0]);

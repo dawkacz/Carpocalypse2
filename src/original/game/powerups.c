@@ -3046,6 +3046,7 @@ int C2_HOOK_FASTCALL PowerupCancel(tPowerup* powerup, tCar_spec* car) {
             tailp->got_time = 0;
         }
         gMutant_tail_state = 1;
+        DRS3StartSound2(gXXX_outlet, 0xf3e, 1, 0xff, 0xff, -1, -1);
         gINT_00705b70 = GetTotalTime();
         any = 1;
     }

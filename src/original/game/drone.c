@@ -1147,32 +1147,10 @@ void C2_HOOK_FASTCALL DoDroneFunkyGroovyThings(tDrone_spec *pDrone) {
                 float factor;
                 float angle;
                 if (gAction_replay_mode) {
-                    if (pDrone->field_0xe8 < 0) {
-                        f = 0;
-                    } else {
-                        f = pDrone->field_0xe8;
-                    }
-                    if (f > 10.f) {
-                        f = 0.f;
-                    } else if (pDrone->field_0xe8 < 0.f) {
-                        f = 1.f / WORLD_SCALE;
-                    } else {
-                        f = (10.f - pDrone->field_0xe8) / WORLD_SCALE / 10.f;
-                    }
+                    f = (10.f - MIN(10.f, MAX(0.f, pDrone->field_0xe8))) / 70.f;
                 } else {
                     if (pDrone->field_0xdc == 2) {
-                        if (pDrone->h_radius < 0.f) {
-                            f = 0.f;
-                        } else {
-                            f = pDrone->h_radius;
-                        }
-                        if (f > 10.f) {
-                            f = 0.f;
-                        } else if (pDrone->h_radius < 0.f) {
-                            f = 1.f / WORLD_SCALE;
-                        } else {
-                            f = (10.f - pDrone->h_radius) / WORLD_SCALE / 10.f;
-                        }
+                        f = (10.f - MIN(10.f, MAX(0.f, pDrone->h_radius))) / 70.f;
                     } else {
                         f = 0.0;
                     }

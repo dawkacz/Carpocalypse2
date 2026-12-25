@@ -782,7 +782,7 @@ void C2_HOOK_FASTCALL InitSplash(FILE* pF) {
 #else
             strcpy(the_path, s);
 #endif
-            num_files = LoadTextureTryAllLocations(the_path, &splash_maps[gNum_splash_types], CARPOCALYPSE2_ASIZE(splash_maps));
+            num_files = LoadTextureTryAllLocations(the_path, &splash_maps[gNum_splash_types], CARPOCALYPSE2_ASIZE(splash_maps) - gNum_splash_types);
             if (num_files == 0) {
                 FatalError(kFatalError_CantLoadPixelmapFile_S, the_path);
             }

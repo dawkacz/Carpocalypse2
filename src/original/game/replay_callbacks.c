@@ -763,7 +763,9 @@ void C2_HOOK_FASTCALL ApplySound(tPipe_chunk** pChunk) {
             + chunk->field_0xc * chunk->field_0xc
             + chunk->field_0x10 * chunk->field_0x10;
 
-        if (dot >= 0.0f) {
+        /* A sound without a place was recorded with the position 0, 0, 0: then field_0x16 has its volumes on the
+         * left and on the right. */
+        if (dot == 0.0f) {
             DRS3StartSound2(
                 GetOutletFromIndex(((tPipe_chunk_sound*)*pChunk)->field_0x14),
                 ((tPipe_chunk_sound*)*pChunk)->field_0x0,

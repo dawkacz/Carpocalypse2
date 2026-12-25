@@ -1221,10 +1221,10 @@ void C2_HOOK_FASTCALL ActuallySmashCarPart(tCar_spec* pCar_spec, tCar_crush_smas
     flags = pSmashable->levels[pLevel].flags;
     if (pCar_spec == NULL || (flags & 0x1c) != 0) {
         if ((flags & 4) != 0 && PercentageChance(0x32)) {
-            pSmashable->funk_material->map_transform.m[0][0] *= 0.8f;
+            pSmashable->funk_material->map_transform.m[0][0] *= -1.0f;
         }
         if ((flags & 8) != 0 && PercentageChance(0x32)) {
-            pSmashable->funk_material->map_transform.m[1][1] *= 0.8f;
+            pSmashable->funk_material->map_transform.m[1][1] *= -1.0f;
         }
         if ((flags & 0x10) != 0) {
             i = IRandomBetween(0, 3);
@@ -1254,8 +1254,8 @@ random_rotate_1:
             fVar1 = -fVar1;
             goto set_m11;
 random_scale:
-            pSmashable->funk_material->map_transform.m[0][0] *= 0.8f;
-            fVar1 = pSmashable->funk_material->map_transform.m[1][1] * 0.8f;
+            pSmashable->funk_material->map_transform.m[0][0] *= -1.0f;
+            fVar1 = pSmashable->funk_material->map_transform.m[1][1] * -1.0f;
 set_m11:
             pSmashable->funk_material->map_transform.m[1][1] = fVar1;
         }

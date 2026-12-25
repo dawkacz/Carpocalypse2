@@ -2081,6 +2081,49 @@ static void test_navigation_compare_and_truncate(void) {
     ExpectInt("Truncate(NaN) is indefinite", NavigationTruncate(nan_value), 0);
 }
 
+extern void C2_HOOK_FASTCALL DoDroneFunkyGroovyThings(tDrone_spec* pDrone);
+
+/* Turn of a drone's front wheel, in parts of a full turn, halfway through a corner of radius pRadius. */
+static float WheelInCorner(float pRadius, int pReplay) {
+    static tDrone_spec drone;
+    tFunk_grooves grooves;
+    br_actor wheel;
+    float result;
+
+    memset(&drone, 0, sizeof(drone));
+    memset(&grooves, 0, sizeof(grooves));
+    memset(&wheel, 0, sizeof(wheel));
+    grooves.count = 1;
+    grooves.items[0].type = 1;
+    grooves.items[0].actor = &wheel;
+    drone.funk_grooves = &grooves;
+    drone.field_0xdc = 2; /* in a corner */
+    drone.h_radius = pReplay ? 5.f : pRadius;
+    drone.field_0xe8 = pReplay ? pRadius : 5.f;
+    drone.field_0x74 = drone.field_0xe0 = .5f;
+    drone.field_0xe4 = -1.f; /* in a replay: negative for a corner to the right */
+    gAction_replay_mode = pReplay;
+    DoDroneFunkyGroovyThings(&drone);
+    gAction_replay_mode = 0;
+    result = (float)(atan2(fabs(wheel.t.t.mat.m[0][2]), wheel.t.t.mat.m[0][0]) / 6.283185307179586);
+    return result;
+}
+
+/* Invariant: DoDroneFunkyGroovyThings (0x00451e70) turns the front wheels of a drone by up to
+ * (10 - radius) / 70 of a turn: 51 degrees in the tightest corner, straight ahead from a radius of 10. The same in
+ * a replay, from the radius that was recorded. */
+static void test_drone_wheels_in_a_corner(void) {
+    int replay;
+
+    for (replay = 0; replay < 2; replay++) {
+        ExpectNear("radius 3", WheelInCorner(3.f, replay), 7.0 / 70.0, 1e-4);
+        ExpectNear("radius 0", WheelInCorner(0.f, replay), 10.0 / 70.0, 1e-4);
+        ExpectNear("negative radius", WheelInCorner(-2.f, replay), 10.0 / 70.0, 1e-4);
+        ExpectNear("radius 10", WheelInCorner(10.f, replay), 0.0, 1e-4);
+        ExpectNear("radius 20", WheelInCorner(20.f, replay), 0.0, 1e-4);
+    }
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(asm_calc_negative_x_vector),
     C2_TEST(asm_section_node_points),
@@ -2130,6 +2173,7 @@ static const tC2_test g_tests[] = {
 #endif
     C2_TEST(navigation_arithmetic),
     C2_TEST(navigation_compare_and_truncate),
+    C2_TEST(drone_wheels_in_a_corner),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */
