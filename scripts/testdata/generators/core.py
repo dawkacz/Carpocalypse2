@@ -11,6 +11,7 @@ import hud
 import loadscrn
 import menus
 import palette
+import replay_controls
 import sounds
 
 from datatree import (
@@ -504,24 +505,15 @@ DR_FONTS = (
 
 
 def gen_dr_fonts(t):
-    """<mode>/FONTS/<NAME>.PIX and .TXT, loaded by LoadFont (font.c): glyphs
-    ' '..'Z' stacked vertically, each one pixel right of the left edge, in
-    RGB565. TXT: height, fixed width, spacing, ASCII offset, glyph count."""
-    table = glyphs.glyph_table()
-    codes = range(POLY_FONT_FIRST, POLY_FONT_LAST + 1)
-    width, height = 8, glyphs.GLYPH_H + 2  # even width: LoadFont pads row_bytes to 4
-    pixels = [0] * (width * height * len(codes))
-    for n, code in enumerate(codes):
-        for y, row in enumerate(table.get(code) or ()):
-            for x in range(glyphs.GLYPH_W):
-                if row[x] == "#":
-                    pixels[(n * height + y) * width + 1 + x] = 0xFFFF
-    pm = brfile.pixelmap_file([("FONT", width, height * len(codes), pixels, brfile.BR_PMT_RGB_565)])
-    info = [v(height, "height"), v(glyphs.GLYPH_W, "width"), v(1, "spacing"),
-            v(POLY_FONT_FIRST, "ASCII offset"), v(len(codes), "number of characters")]
+    """<mode>/FONTS/<NAME>.TXT, loaded by LoadFont (font.c): height, fixed
+    width, spacing, ASCII offset and count of the characters ' '..'Z'. The
+    game only takes sizes and the range of letters from these fonts. It draws
+    with the polygon fonts, so there is no picture of these letters."""
+    count = POLY_FONT_LAST + 1 - POLY_FONT_FIRST
+    info = [v(glyphs.GLYPH_H + 2, "height"), v(glyphs.GLYPH_W, "width"), v(1, "spacing"),
+            v(POLY_FONT_FIRST, "ASCII offset"), v(count, "number of characters")]
     for d in GRAF_DIRS:
         for name in DR_FONTS:
-            t.binary("%s/FONTS/%s.PIX" % (d, name), pm)
             t.text("%s/FONTS/%s.TXT" % (d, name), info)
 
 
@@ -630,10 +622,11 @@ def gen_misc_pixelmaps(t):
     """Images the engine loads by name at start-up: the flat-colour ones in
     MISC_PIXELMAPS, the HUD images InitHeadups (displays.c) loads (hud.py,
     RGBA_4444 like the HUD textures they are copied into), the map markers
-    InitMap (graphics3.c) converts to the back-screen format, and
-    LOADSCRN.PIX for StartLoadingScreen (cutscene.c) → SplashScreenWith
-    (graphics2.c). Android APK synthesised DATA picks this up via
-    prepare-android-assets.sh → make_boot_data.py."""
+    InitMap (graphics3.c) converts to the back-screen format, the Action
+    Replay's control panel (replay_controls.py), and LOADSCRN.PIX for
+    StartLoadingScreen (cutscene.c) → SplashScreenWith (graphics2.c). Android
+    APK synthesised DATA picks this up via prepare-android-assets.sh →
+    make_boot_data.py."""
     splash = loadscrn.loadscrn_pixels()
     for d in GRAF_DIRS:
         pix = d + "/PIXELMAP"
@@ -642,6 +635,8 @@ def gen_misc_pixelmaps(t):
         for name, (w, h, px) in hud.hud_images().items():
             t.image(pix, name, w, h, rgb=px, argb4444=True)
         for name, (w, h, px) in (("CPNUMB.PIX", hud.checkpoint_digits()), ("SMASHY.PIX", hud.smash_dot())):
+            t.image(pix, name, w, h, rgb=px)
+        for name, (w, h, px) in replay_controls.replay_images().items():
             t.image(pix, name, w, h, rgb=px)
         # Full-screen race-load splash (hi-res back buffer). Both PIX8 and
         # PIX16 so LoadPixelmap finds it in either depth; SDL3 uses PIX16.

@@ -7,34 +7,12 @@
 
 extern br_pixelmap* gTexture_maps[1024];
 
-/* Polyfont glyph texture page size. Retail packs glyphs into 64x64 pages (a 32 px
- * font fits 4 glyphs per page), so consecutive characters rarely share a texture
- * and every glyph needs its own draw. The port packs into larger pages; glyph
- * UVs and the material map_transform are derived from the page size, so the
- * sampled texels are unchanged. The car icon pages (graphics3.c) share the same
- * page pool and must use the same size. */
-#ifdef CARPOCALYPSE2_MATCHING
-#define C2_FONT_PAGE 64
-#else
-#define C2_FONT_PAGE 256
-#endif
 extern int gSize_font_texture_pages;
 extern br_actor* gPolyfont_glyph_actors[256];
 extern int gCount_polyfont_glyph_actors;
 extern tDR_font gFonts[28];
 extern br_actor* gString_root_actor;
 extern int gRender_poly_text;
-
-#ifndef CARPOCALYPSE2_MATCHING
-#include <stdio.h>
-
-/* Size in bytes of the TWT pack file open on pF, for the port's direct
- * PIXIES.P16 font parser (PolyPixGet). Returns -1 when pF cannot be read as a
- * file (a directory opened by POSIX fopen when the font is unpacked) or is
- * shorter than the 8-byte TWT header. Leaves the position at the start of the
- * file on success; error flags are cleared on failure. */
-long C2_HOOK_FASTCALL PolyPixPackFileSize(FILE* pF);
-#endif
 
 extern int C2_HOOK_FASTCALL PolyFontHeight(int pFont_index);
 

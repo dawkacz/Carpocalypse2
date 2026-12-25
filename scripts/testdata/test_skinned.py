@@ -24,6 +24,7 @@ from vehicles import skinned  # noqa: E402
 from vehicles.body_asset import MAX_CRUSH_VERTICES, VERTEX_BUDGET, WORLD_SCALE  # noqa: E402
 from vehicles.carfile import car_text, gen_car  # noqa: E402
 from vehicles.crush import crush_text  # noqa: E402
+from vehicles.images import GRID_NAME_MAX, GRID_PORTRAITS  # noqa: E402
 from vehicles.lod import lod_and_shell_meshes, lod_model_name  # noqa: E402
 from vehicles.mesh import vehicle_mesh  # noqa: E402
 from vehicles.parts import vehicle_parts  # noqa: E402
@@ -63,9 +64,9 @@ class SkinnedVehicleTests(unittest.TestCase):
 
     def test_names_fit_the_engines_buffers(self):
         """actor_name[16] in the crush data; the driver pictures' names, made
-        of the car's and FRNK, end up in char[14] (8.3)."""
+        of the car's and up to three letters, end up in char[14] (8.3)."""
         for spec in SKINNED:
-            self.assertLessEqual(len(spec["name"] + "FRNK"), 13)
+            self.assertLessEqual(max(len(spec["name"] + w) for w in GRID_PORTRAITS), GRID_NAME_MAX)
             for ident in vehicle_parts(spec):
                 self.assertLessEqual(len(ident), 15, ident)
 

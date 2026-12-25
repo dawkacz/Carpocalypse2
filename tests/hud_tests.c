@@ -38,6 +38,7 @@
  */
 #include "carpocalypse2_macros.h"
 #include "displays.h"
+#include "drfile.h"
 #include "font.h"
 #include "globvars.h"
 #include "globvrpb.h"
@@ -46,12 +47,14 @@
 #include "loading.h"
 #include "mainloop.h"
 #include "opponent.h"
+#include "packfile.h"
 #include "platform.h"
 #include "timers.h"
 #include "tinted.h"
 #include "tintedpoly.h"
 
 #include "stand_in_renderer.h"
+#include "test_font.h"
 #include "test_harness.h"
 
 #include <brender/brender.h>
@@ -63,20 +66,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#ifdef _WIN32
-#include <direct.h>
-#define C2_TEST_MKDIR(P) _mkdir(P)
-#define C2_TEST_RMDIR(P) _rmdir(P)
-#else
-#include <sys/stat.h>
-#include <unistd.h>
-#define C2_TEST_MKDIR(P) mkdir((P), 0700)
-#define C2_TEST_RMDIR(P) rmdir(P)
-#endif
-
-extern void C2_HOOK_FASTCALL LoadFont(int pFont_ID);
-extern int gDecode_thing;
 
 extern tOpponent_Status C2_HOOK_FASTCALL GetOpponentStatus(tCar_spec* pCar);
 extern int C2_HOOK_FASTCALL MungeHeadupWidth(tHeadup* pHeadup);
@@ -1843,134 +1832,256 @@ static void test_portable_map_small_blip_16bit(void) {
     gRender_palette = NULL;
 }
 
-/* --- Polygon-font pack files (font.c): PolyPixPackFileSize --- */
+/* --- The race's map (graphics3.c): InitMap --- */
 
-/* Write pLen bytes of a counting pattern to a fresh temporary file and rewind
- * it to an arbitrary non-zero offset, so the helper must reposition it. */
-static FILE* TempFileWithBytes(int pLen) {
-    FILE* f;
-    int i;
+/* Writes a 16-bit picture <folder>/PIXELMAP/<name>.P16, filled with pColour. */
+static void WriteMapPicture(const char* pFolder, const char* pName, int pWidth, int pHeight, tU16 pColour) {
+    char path[128];
+    br_pixelmap* map = BrPixelmapAllocate(BR_PMT_RGB_565, pWidth, pHeight, NULL, 0);
 
-    f = tmpfile();
-    if (f == NULL) {
-        return NULL;
-    }
-    for (i = 0; i < pLen; i++) {
-        fputc(0x40 + i, f);
-    }
-    fflush(f);
-    if (pLen > 1) {
-        fseek(f, 1, SEEK_SET);
-    }
-    return f;
+    BrPixelmapFill(map, pColour);
+    sprintf(path, "%s/PIXELMAP/%s.P16", pFolder, pName);
+    ExpectTrue("picture written", BrPixelmapSave(path, map) != 0);
+    BrPixelmapFree(map);
 }
 
-/* Invariant: a directory opened with fopen (POSIX allows it; unpacked font
- * directories reach PolyPixGet this way) is rejected with -1 instead of
- * reporting ftell's bogus size, which made PolyPixGet try to allocate
- * LONG_MAX bytes and abort the game with "out of memory". */
-static void test_portable_pack_file_size_rejects_directory(void) {
+/* Invariant: the map takes the checkpoint digits, the dot of a smash target and the height meter from the game's files, and
+ * the size of a digit from its picture. CARICONS.PIX is the only one that may be missing, as in the original. (The port
+ * went on without the others, too, with pictures of whatever was in memory.) */
+static void test_portable_map_pictures(void) {
+    static const char folder[] = "c2_hud_map";
+    static const struct {
+        const char* name;
+        br_pixelmap** map;
+        int width, height;
+        tU16 colour;
+    } pictures[] = {
+        { "CPNUMB", &gCheckpoint_numbers, 6, 90, 0x1234 },
+        { "SMASHY", &gSmashy_dot, 4, 5, 0x2345 },
+        { "ALTMETER", &gAlt_meter, 16, 64, 0x3456 },
+    };
+    static tGraf_data graf_data;
+    tGraf_data* saved_graf_data = gCurrent_graf_data;
+    br_pixelmap* saved_screen = gBack_screen;
+    br_pixelmap* screen = BrPixelmapAllocate(BR_PMT_RGB_565, 640, 480, NULL, 0);
+    char path[128];
     FILE* f;
+    size_t i;
 
-    f = fopen(".", "rb");
-    if (f == NULL) {
-        /* Windows (and some libcs) refuse to open a directory at all, which
-         * PolyPixGet already handles. */
+    EnterTestFolder(folder);
+    sprintf(path, "%s/PIXELMAP", folder);
+    C2_TEST_FONT_MKDIR(path);
+    for (i = 0; i < CARPOCALYPSE2_ASIZE(pictures); i++) {
+        WriteMapPicture(folder, pictures[i].name, pictures[i].width, pictures[i].height, pictures[i].colour);
+        *pictures[i].map = NULL;
+    }
+    sprintf(path, "%s/STATUS.TXT", folder); /* InitMap also reads what opponents are up to: no messages for any mood */
+    f = fopen(path, "wb");
+    if (ExpectTrue("STATUS.TXT written", f != NULL)) {
+        for (i = 0; i < 32; i++) {
+            fputs("0\n", f);
+        }
+        fclose(f);
+        gBack_screen = screen;
+        gCurrent_graf_data = &graf_data;
+        gHeadup_map_x = 560;
+        gHeadup_map_y = 400;
+        gHeadup_map_w = 64;
+        gHeadup_map_h = 64;
+        gMini_map = NULL;
+        gMap_overlay = NULL;
+        gInitMap_done = 0;
+
+        InitMap();
+
+        for (i = 0; i < CARPOCALYPSE2_ASIZE(pictures); i++) {
+            const br_pixelmap* map = *pictures[i].map;
+
+            if (ExpectTrue(pictures[i].name, map != NULL)) {
+                ExpectInt("width", map->width, pictures[i].width);
+                ExpectInt("height", map->height, pictures[i].height);
+                ExpectInt("colour", *(const tU16*)map->pixels, pictures[i].colour);
+            }
+        }
+        ExpectInt("height of a digit", gCheckpoint_digit_height, 9);
+        ExpectInt("middle of a digit across", gCheckpoint_digit_center_x, 3);
+        ExpectInt("middle of a digit down", gCheckpoint_digit_center_y, 4);
+        ExpectPtr("no car icons", gIcons_pix, NULL);
+        BrPixelmapFree(gMini_map);
+        BrPixelmapFree(gMap_overlay);
+        gMini_map = NULL;
+        gMap_overlay = NULL;
+        gInitMap_done = 0;
+    }
+    remove(path);
+    for (i = 0; i < CARPOCALYPSE2_ASIZE(pictures); i++) {
+        if (*pictures[i].map != NULL) {
+            BrPixelmapFree(*pictures[i].map);
+            *pictures[i].map = NULL;
+        }
+        sprintf(path, "%s/PIXELMAP/%s.P16", folder, pictures[i].name);
+        remove(path);
+    }
+    sprintf(path, "%s/PIXELMAP", folder);
+    C2_TEST_FONT_RMDIR(path);
+    LeaveTestFolder(folder);
+    gBack_screen = saved_screen;
+    gCurrent_graf_data = saved_graf_data;
+    BrPixelmapFree(screen);
+}
+
+/* --- Polygon fonts (font.c): fonts in pack files --- */
+
+/* Writes <folder>/FONTS/<font>.TWT, as the fonts come on the original's disc: FONT.TXT, and PIXIES.P16 with every letter in
+ * it. Letters start at 'A'; the one with number i is filled pFirst_width + i texels wide, in the colour pInk. */
+static void WriteFontPack(const char* pFolder, const char* pFont, int pSize, int pCount, int pFirst_width, tU16 pInk) {
+    static const char* const names[2] = { "FONT.TXT", "PIXIES.P16" };
+    static tU8 pixies[16384];
+    br_pixelmap* maps[8];
+    char path[128];
+    char text[64];
+    const void* datas[2];
+    tU32 sizes[2];
+    tU32 total;
+    tU32 count = 2;
+    FILE* f;
+    int i, x, y;
+
+    for (i = 0; i <= pCount; i++) {
+        maps[i] = BrPixelmapAllocate(BR_PMT_RGBA_4444, pSize, pSize, NULL, 0);
+        BrPixelmapFill(maps[i], 0);
+        sprintf(text, "%d", 'A' + i - 1);
+        maps[i]->identifier = BrResStrDup(maps[i], i == 0 ? "BLANK" : text);
+        for (y = 0; i > 0 && y < pSize; y++) {
+            for (x = 0; x < pFirst_width + i - 1; x++) {
+                ((tU16*)((char*)maps[i]->pixels + y * maps[i]->row_bytes))[x] = pInk;
+            }
+        }
+    }
+    sprintf(path, "%s/PIXIES.P16", pFolder);
+    ExpectInt("letters written", BrPixelmapSaveMany(path, maps, pCount + 1), pCount + 1);
+    for (i = 0; i <= pCount; i++) {
+        BrPixelmapFree(maps[i]);
+    }
+    f = fopen(path, "rb");
+    sizes[1] = f == NULL ? 0 : (tU32)fread(pixies, 1, sizeof(pixies), f);
+    if (f != NULL) {
+        fclose(f);
+    }
+    remove(path);
+    /* letters, spacing, the first letter, height, width of a blank */
+    sprintf(text, "%d\n1\n%d\n%d\n4\n", pCount, 'A', pSize);
+    sizes[0] = (tU32)strlen(text);
+    datas[0] = text;
+    datas[1] = pixies;
+
+    sprintf(path, "%s/FONTS/%s.TWT", pFolder, pFont);
+    f = fopen(path, "wb");
+    if (!ExpectTrue("pack written", f != NULL)) {
         return;
     }
-    ExpectInt("directory is not a pack file", PolyPixPackFileSize(f), -1);
+    total = 8 + 2 * sizeof(tTwatFileHeader) + ((sizes[0] + 3u) & ~3u) + ((sizes[1] + 3u) & ~3u);
+    fwrite(&total, 4, 1, f);
+    fwrite(&count, 4, 1, f);
+    for (i = 0; i < 2; i++) {
+        tTwatFileHeader header;
+
+        memset(&header, 0, sizeof(header));
+        header.fileSize = sizes[i];
+        strcpy(header.filename, names[i]);
+        fwrite(&header, sizeof(header), 1, f);
+    }
+    for (i = 0; i < 2; i++) {
+        fwrite(datas[i], 1, sizes[i], f);
+        fwrite("\0\0\0", 1, (0u - sizes[i]) & 3u, f);
+    }
     fclose(f);
 }
 
-/* Invariant: a regular file reports its byte size and is left positioned at
- * offset 0, where PolyPixGet starts reading the TWT header. */
-static void test_portable_pack_file_size_regular_file(void) {
-    FILE* f;
+/* Invariant: the original's own loader reads the letters of a font from its pack file, also where pointers have 64 bits,
+ * and each font gets its own letters. The port had a second reader for these packs, which never found one. */
+static void test_portable_fonts_from_pack_files(void) {
+    static const struct {
+        const char* name;
+        int slot, size, first_width;
+        tU16 ink;
+    } fonts[] = {
+        { "PACK1", kPolyfont_ingame_medium_blue, 16, 3, 0xf123 },
+        { "PACK2", kPolyfont_ingame_medium_red, 32, 9, 0xf89a },
+    };
+    static const char folder[] = "c2_hud_packs";
+    int saved_pages = gSize_font_texture_pages;
+    size_t i;
+    int letter;
 
-    f = TempFileWithBytes(16);
-    if (!ExpectTrue("tmpfile available", f != NULL)) {
-        return;
-    }
-    ExpectInt("16-byte file size", PolyPixPackFileSize(f), 16);
-    ExpectInt("positioned at start", ftell(f), 0);
-    ExpectInt("first byte readable", fgetc(f), 0x40);
-    fclose(f);
-}
+    EnterTestFolder(folder);
+    InitPackFiles();
+    InstallDRFileCalls(); /* BRender opens its files through the packs, as in the game */
+    for (i = 0; i < CARPOCALYPSE2_ASIZE(fonts); i++) {
+        char path[128];
 
-/* Invariant: files too short to hold the 8-byte TWT header (and empty files)
- * are rejected, so the parser never reads a file count past the end. */
-static void test_portable_pack_file_size_rejects_short_files(void) {
-    FILE* f;
+        WriteFontPack(folder, fonts[i].name, fonts[i].size, 5, fonts[i].first_width, fonts[i].ink);
+        CreatePolyFont(fonts[i].name, fonts[i].size, fonts[i].slot);
+        sprintf(path, "%s/FONTS/%s.TWT", folder, fonts[i].name);
+        remove(path);
+    }
+    for (i = 0; i < CARPOCALYPSE2_ASIZE(fonts); i++) {
+        for (letter = 0; letter < 5; letter++) {
+            const tPolyFontGlyph* glyph = &gPoly_fonts[fonts[i].slot].glyphs['A' + letter];
+            const br_pixelmap* page = gTexture_maps[glyph->index];
+            const tU16* row;
 
-    f = TempFileWithBytes(7);
-    if (ExpectTrue("tmpfile available", f != NULL)) {
-        ExpectInt("7-byte file rejected", PolyPixPackFileSize(f), -1);
-        fclose(f);
+            if (!ExpectTrue("letter loaded", glyph->used && glyph->model != NULL)) {
+                continue;
+            }
+            row = (const tU16*)((const char*)page->pixels + (int)(glyph->texCoord.v[1] * page->height) * page->row_bytes)
+                + (int)(glyph->texCoord.v[0] * page->width);
+            ExpectInt("width of the letter", glyph->glyph_width, fonts[i].first_width + letter);
+            ExpectInt("its first texel", row[0], fonts[i].ink);
+            ExpectInt("its last texel", row[fonts[i].first_width + letter - 1], fonts[i].ink);
+            ExpectInt("clear beside it", row[fonts[i].first_width + letter] >> 12, 0);
+        }
     }
-    f = TempFileWithBytes(8);
-    if (ExpectTrue("tmpfile available", f != NULL)) {
-        ExpectInt("8-byte file accepted", PolyPixPackFileSize(f), 8);
-        fclose(f);
-    }
-    f = TempFileWithBytes(0);
-    if (ExpectTrue("tmpfile available", f != NULL)) {
-        ExpectInt("empty file rejected", PolyPixPackFileSize(f), -1);
-        fclose(f);
-    }
+    BrFilesystemSet(NULL);
+    LeaveTestFolder(folder);
+    gSize_font_texture_pages = saved_pages;
 }
 
 /* --- DR fonts (font.c): LoadFont --- */
 
-/* Invariant: with no TWT archive and no TIFF, LoadFont loads the loose FONTS/<NAME>.PIX and .TXT. The failed
- * TIFF attempt used to leave the path cut back to FONTS/, ending in "Can't load font image". */
-static void test_portable_load_font_loose_pix(void) {
-    br_pixelmap* pm;
-    FILE* f;
+/* Invariant: LoadFont needs FONTS/<NAME>.TXT and nothing else, as in the original: its text is drawn with the polygon
+ * fonts. The port also loaded a picture of the letters, which nothing drew, and stopped the game when there was none. */
+static void test_portable_load_font_needs_no_picture(void) {
+    static const char folder[] = "c2_hud_font";
     tDR_font saved_font = gFonts[1];
-    char saved_path[sizeof(gApplication_path)];
-    char* saved_dir = gGraf_specs[0].data_dir_name;
-    int saved_spec = gGraf_spec_index;
-    const char* saved_separator = gDir_separator;
-    int saved_decode = gDecode_thing;
+    char path[128];
+    FILE* f;
 
-    gDir_separator = "/"; /* set by PDSystemInit in the game */
-    gDecode_thing = 0; /* the width table below is plain text */
-    memcpy(saved_path, gApplication_path, sizeof(saved_path));
-    C2_TEST_MKDIR("c2_hud_font");
-    C2_TEST_MKDIR("c2_hud_font/FONTS");
-    pm = BrPixelmapAllocate(BR_PMT_RGB_565, 8, 18, NULL, 0);
-    BrPixelmapFill(pm, 0);
-    ExpectTrue("font image written", BrPixelmapSave("c2_hud_font/FONTS/ORANGHED.PIX", pm) != 0);
-    BrPixelmapFree(pm);
-    f = fopen("c2_hud_font/FONTS/ORANGHED.TXT", "wb");
+    EnterTestFolder(folder);
+    sprintf(path, "%s/FONTS/ORANGHED.TXT", folder);
+    f = fopen(path, "wb");
     if (ExpectTrue("width table written", f != NULL)) {
-        fputs("9\n5\n1\n32\n2\n", f);
+        fputs("9\n0\n1\n32\n2\n4\n7\n", f);
         fclose(f);
-        strcpy(gApplication_path, ".");
-        gGraf_specs[0].data_dir_name = "c2_hud_font";
-        gGraf_spec_index = 0;
-        gFonts[1].images = NULL;
-        gFonts[1].file_read_once = 0;
+        memset(&gFonts[1], 0, sizeof(gFonts[1]));
 
         LoadFont(1);
 
-        if (ExpectTrue("font image loaded", gFonts[1].images != NULL)) {
-            ExpectInt("image height", gFonts[1].images->height, 18);
-            BrPixelmapFree(gFonts[1].images);
-        }
-        ExpectInt("glyph height", gFonts[1].height, 9);
-        ExpectInt("glyph count", gFonts[1].num_entries, 2);
+        ExpectInt("letter height", gFonts[1].height, 9);
+        ExpectInt("spacing", gFonts[1].spacing, 1);
+        ExpectInt("first letter", gFonts[1].offset, 32);
+        ExpectInt("letter count", gFonts[1].num_entries, 2);
+        ExpectInt("width of the second letter", gFonts[1].width_table[1], 7);
+        ExpectInt("font number", gFonts[1].id, 1);
+        ExpectPtr("no picture", gFonts[1].images, NULL);
+
+        remove(path);
+        gFonts[1].height = 0;
+        LoadFont(1); /* the file is gone: a font that is loaded is not read again */
+        ExpectInt("read once", gFonts[1].height, 0);
     }
     gFonts[1] = saved_font;
-    memcpy(gApplication_path, saved_path, sizeof(saved_path));
-    gGraf_specs[0].data_dir_name = saved_dir;
-    gGraf_spec_index = saved_spec;
-    gDir_separator = saved_separator;
-    gDecode_thing = saved_decode;
-    remove("c2_hud_font/FONTS/ORANGHED.PIX");
-    remove("c2_hud_font/FONTS/ORANGHED.TXT");
-    C2_TEST_RMDIR("c2_hud_font/FONTS");
-    C2_TEST_RMDIR("c2_hud_font");
+    LeaveTestFolder(folder);
 }
 
 static const tC2_test g_tests[] = {
@@ -2008,10 +2119,9 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_timer_text_uses_polyfont),
     C2_TEST(portable_headup_texts_are_drawn_once),
     C2_TEST(portable_map_small_blip_16bit),
-    C2_TEST(portable_pack_file_size_rejects_directory),
-    C2_TEST(portable_pack_file_size_regular_file),
-    C2_TEST(portable_pack_file_size_rejects_short_files),
-    C2_TEST(portable_load_font_loose_pix),
+    C2_TEST(portable_map_pictures),
+    C2_TEST(portable_fonts_from_pack_files),
+    C2_TEST(portable_load_font_needs_no_picture),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

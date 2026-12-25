@@ -604,30 +604,46 @@ class CockpitGridReflectTests(unittest.TestCase):
             self.assertTrue(any(ln.startswith(view + "\t") for ln in screen), view)
         self.assertFalse(any(ln.startswith("none\t// cockpit") for ln in screen))
 
-    def test_grid_image_names_fit_the_engine_buffer(self):
-        """LoadCar strcpys each name into grid_icon_names[3][14]; a longer one overruns the car spec."""
-        from vehicles.images import GRID_NAME_MAX, grid_image_line, grid_portrait_name
-        self.assertEqual(GRID_NAME_MAX, 13)
-        for spec in VEHICLES:
-            names = grid_image_line(spec).split(",")
-            self.assertEqual(len(names), 3)
-            for name in names:
-                self.assertLessEqual(len(name), 13, name)
-        with self.assertRaises(ValueError):
-            grid_portrait_name({"name": "HATCHBACK"}, "ANNIE")
+    def test_grid_image_names_fit_the_games_fields(self):
+        """LoadCar copies the three names of a car file with strcpy into tCar_spec.grid_icon_names. A longer name ran
+        into the next field, and builds with checked copies stopped there: no race with that car could start."""
+        import re
+        from vehicles.carfile import car_text
+        from vehicles.images import grid_portrait_name
+        from vehicles.specs import VEHICLES
 
-    def test_image_stems_fit_the_engine_file_list(self):
-        """tName_list keeps 16 bytes per file; a longer stem runs into the next file's name."""
-        from datatree import image_stem
-        from vehicles.images import GRID_PORTRAITS, grid_portrait_name, reflective_map_name
-        from vehicles.textures import TAIL_FRAME_SUFFIXES, paint_map_name, tail_map_name
+        header = os.path.join(HERE, "..", "..", "src", "original", "include", "carpocalypse2_types.h")
+        with open(header, encoding="latin-1") as f:
+            count, size = map(int, re.search(r"char grid_icon_names\[(\d+)\]\[(\d+)\];", f.read()).groups())
         for spec in VEHICLES:
-            for name in ([paint_map_name(spec), reflective_map_name(spec)]
-                         + [tail_map_name(spec, f) for f in TAIL_FRAME_SUFFIXES]
-                         + [grid_portrait_name(spec, w) for w in GRID_PORTRAITS]):
-                self.assertLessEqual(len(image_stem(name)), 15, name)
+            line = [ln for ln in car_text(spec) if "// grid images" in ln]
+            self.assertEqual(len(line), 1, spec["name"])
+            names = re.split(r"[\t ,/]+", line[0].split("//")[0].strip())
+            self.assertEqual(len(names), count, spec["name"])
+            self.assertEqual(len(set(names)), count, spec["name"])
+            for name in names:
+                self.assertLess(len(name), size, name)  # one byte is for the terminating 0
         with self.assertRaises(ValueError):
-            image_stem("HATCHBACKTAILREV.PIX")
+            grid_portrait_name({"name": "ELEVENCHARS"}, "OPP")
+
+    def test_image_names_fit_the_games_list(self):
+        """The game lists the images of a folder in tName_list. HATCHBACKTAILREV filled its 16 letters without a
+        terminating 0, so the game looked for a file named after that and the next one, and stopped."""
+        import re
+        import tempfile
+        from datatree import IMAGE_STEM_MAX, DataTree
+        from vehicles.carfile import gen_car
+
+        header = os.path.join(HERE, "..", "..", "src", "original", "include", "carpocalypse2_types.h")
+        with open(header, encoding="latin-1") as f:
+            size = int(re.search(r"char items\[\d+\]\[(\d+)\];\s*\} tName_list;", f.read()).group(1))
+        self.assertEqual(IMAGE_STEM_MAX, size - 1)  # one byte is for the terminating 0
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = DataTree(tmp)
+            gen_car(tree)  # every car; raises for a name that is too long
+            tree.image("CARS", "A" * IMAGE_STEM_MAX, 1, 1)
+            with self.assertRaises(ValueError):
+                tree.image("CARS", "A" * (IMAGE_STEM_MAX + 1), 1, 1)
 
     def test_gen_car_writes_the_pixelmaps_and_reflect_mat(self):
         """Grid/reflect PIX land under the car; cockpit overlays under each graf PIXELMAP."""

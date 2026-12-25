@@ -95,7 +95,7 @@ def tail_map_name(spec, frame):
     """Pixelmap id of one TAIL FUNK frame (``frame`` in ``TAIL_FRAME_SUFFIXES``)."""
     if frame not in TAIL_FRAME_SUFFIXES:
         raise ValueError("unknown tail frame %r" % (frame,))
-    return "%sTL%s" % (spec["name"], frame)
+    return "%sTL%s" % (spec["name"], frame)  # "TL", as HATCHBACKTAILBOTH is over datatree.IMAGE_STEM_MAX
 
 
 def tail_pixels(spec, frame, size=LIGHT_SIZE):

@@ -132,22 +132,16 @@ def cockpit_pixels(view):
     return c.px
 
 
-# Grid portraits in the car file's order: the car's own opponent, Frank, Annie.
-GRID_PORTRAITS = ("OPP", "FRNK", "ANNE")
-# LoadCar copies each name with strcpy into tCar_spec.grid_icon_names[3][14].
-GRID_NAME_MAX = 13
+# The three portraits a car file names, in its order: driven by an opponent, by Frank, by Annie.
+GRID_PORTRAITS = ("OPP", "FRK", "ANN")
+GRID_NAME_MAX = 13  # LoadCar copies each name into tCar_spec.grid_icon_names[3][14] without looking at its length
 
 
 def grid_portrait_name(spec, which):
-    """Pixelmap id for one grid portrait: ``which`` is one of ``GRID_PORTRAITS``.
-
-    Raises ``ValueError`` for a name longer than ``GRID_NAME_MAX``: LoadCar
-    would write past its buffer (``HATCHBACKANNIE`` did, and a build with
-    ``_FORTIFY_SOURCE`` aborted while loading the opponents).
-    """
+    """Pixelmap id for one grid portrait: ``which`` is one of ``GRID_PORTRAITS``."""
     name = spec["name"] + which
     if len(name) > GRID_NAME_MAX:
-        raise ValueError("grid image name %r is over %d characters" % (name, GRID_NAME_MAX))
+        raise ValueError("%s is longer than the game's %d letters for a grid image" % (name, GRID_NAME_MAX))
     return name
 
 
@@ -189,8 +183,8 @@ def write_car_view_pixelmaps(t, spec):
     d = "CARS/" + spec["name"]
     colours = {
         "OPP": PORTRAIT_COLOURS[0],
-        "FRNK": (240, 200, 120),
-        "ANNE": (220, 120, 180),
+        "FRK": (240, 200, 120),
+        "ANN": (220, 120, 180),
     }
     for which, colour in colours.items():
         t.image(d, grid_portrait_name(spec, which), 64, 64,

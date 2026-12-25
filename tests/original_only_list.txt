@@ -56,14 +56,9 @@ port game/errors.c dr_dprintf 1
 port game/flap.c - 2
 port game/flap.c DoFlapping 1
 port game/flap.c SendDetachBit 1
-port game/font.c - 1
-port game/font.c CreatePolyFont 1
-port game/font.c LoadFont 1
-port game/font.h - 2
 port game/graphics1.c DisposeSavedShadeTables 1
 port game/graphics1.c FUN_0044b980 1
 port game/graphics1.c InitShadow 1
-port game/graphics3.c InitMap 5
 port game/init.c AllocateCamera 1
 port game/loading.c LoadDrone 1
 port game/loading1.c - 1
@@ -170,9 +165,7 @@ fix game/loading2.c LoadGeneralParameters 1
 fix game/mainmenu.c DoOptionsMenu 1
 fix game/opponent.c WeightedFindNearestNodeAndSection 1
 fix game/options.c StripControls 2
-fix game/packfile.c - 1
 fix game/packfile.c OpenPackFile 1
-fix game/packfile.c PFfopen 1
 fix game/packfile.c PFfread 1
 fix game/pedestrn.c ReadMove 1
 fix game/pedestrn.c SetRandomOmega 1
@@ -221,8 +214,6 @@ platform game/interface.c PrintAPO 2
 platform game/joystick.c - 1
 platform game/joystick.c PlayExclusiveFFBEffect 1
 platform game/loading1.c - 1
-platform game/loadtif.c - 1
-platform game/loadtif_zlib.c - 1
 platform game/movie.c FUN_0056a940 1
 platform game/movie.c FUN_0056abe0 1
 platform game/movie.c FUN_0056b240 1
@@ -248,8 +239,6 @@ platform game/piping.c ARDoSingleVariedSession 1
 platform game/spark.c ReplaySparks 2
 platform game/structur.c - 1
 platform game/timers.h - 1
-platform game/world.c GetLastModificationTime 1
-platform game/world.c IsValidFile 1
 platform game/world3.c - 1
 platform include/c2_hooks.c - 1
 platform include/c2_hooks.c carpocalypse2_error 1
@@ -900,9 +889,6 @@ helper game/font.c DrawDigitAt
 helper game/font.c InitPolyFontMaterials
 helper game/font.c IntLineWidth
 helper game/font.c KillThePixies
-helper game/font.c PolyPixGet
-helper game/font.c PolyPixGetGlyphMap
-helper game/font.c PolyPixPackFileSize
 helper game/frontend_loadgame.c LoadSlotN
 helper game/frontend_netsync.c MungePlayers
 helper game/frontend_netsync.c NetSync_Draw
@@ -1166,7 +1152,6 @@ helper game/oppoproc.c Vector2Cross
 helper game/options.c BackupKeyMappings
 helper game/options.c DisposeKeyNames
 helper game/options.c LoadKeyNames
-helper game/packfile.c CI_FopenCaseInsensitive
 helper game/pedestrn.c AcceleratePed
 helper game/pedestrn.c AnimationDrivenPedestrian
 helper game/pedestrn.c AreaOfTriangle
@@ -1266,7 +1251,7 @@ helper game/raycast.c DRScenePick2D
 helper game/raycast.c DRVector2AccumulateScale_raycast
 helper game/raycast.c DrGroupMaterial
 helper game/replay.c IsCameraTypeAllowed
-helper game/replay_callbacks.c swGetChunk
+helper game/replay_callbacks.c CarFromID
 helper game/replay_workers.c WorkerPowerupRespawn
 helper game/shrapnel.c AddMaterialToFogification
 helper game/shrapnel.c ReadShrapnelSpec_InitialPosition

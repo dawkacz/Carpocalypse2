@@ -36,6 +36,10 @@ if(Python3_Interpreter_FOUND)
     # circles, car-file plumbing and the tuner's telemetry metrics. The tuning itself needs the game.
     add_test(NAME vehicle_handling_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_handling.py")
+    # The synthetic Action Replay pictures (scripts/testdata/replay_controls.py): every picture that replay.c loads, on
+    # the places and click areas in replay.c and grafdata.c.
+    add_test(NAME testdata_replay_controls_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_replay_controls.py")
     # Damage/camera/suspension playtest helpers (scripts/testdata/tools/playtest_damage.py):
     # telemetry summaries and the crash-grid rewrite. The live crash/ram/bumps runs need the game.
     add_test(NAME vehicle_playtest_damage_tests
@@ -135,6 +139,7 @@ c2_add_test_suite(layout)
 c2_add_test_suite(loading ASM asm_loading_leaves.c)
 
 # Suites of the port's own code, in tests/port.
+c2_add_test_suite(port/files)
 c2_add_test_suite(port/fonts)
 c2_add_test_suite(port/movie)
 target_link_libraries(c2_movie_tests PRIVATE c2_movie)

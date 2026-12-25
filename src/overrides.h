@@ -129,6 +129,15 @@ void C2_HOOK_FASTCALL Mods_GpuRendererOpens(struct tGpu_options* pOptions);
 #define C2_SEAM_GpuFrameShown C2_IN_MODS(EyeAdaptation_FrameShown(&g_gpu_options))
 void C2_HOOK_FASTCALL EyeAdaptation_FrameShown(struct tGpu_options* pOptions);
 
+/* world.c, 0x00486c00 and 0x00486be0, and packfile.c, 0x004b4780: files are found whatever mix of upper and lower case
+ * their names are in (port/files/any_case.c). */
+#define C2_FN_IsValidFile C2_BY_PORT(IsValidFile)
+int C2_HOOK_FASTCALL C2_BY_PORT(IsValidFile)(const char* path);
+#define C2_FN_GetLastModificationTime C2_BY_PORT(GetLastModificationTime)
+int C2_HOOK_FASTCALL C2_BY_PORT(GetLastModificationTime)(const char* path);
+#define C2_FN_PFfopen C2_BY_PORT(PFfopen)
+FILE* C2_HOOK_FASTCALL C2_BY_PORT(PFfopen)(const char* pPath, const char* mode);
+
 /* movie.c and video.c: Action Replay movies are recorded without QuickTime (port/movie/recorder.c). In order: enabling
  * the record button (0x004e1700), preparing the movie file (0x004e0f20), starting (0x004e0fe0), one frame (0x004e1c70),
  * cleaning up after an error (part of 0x004e1da0), and saving, in MovieStopRecordingIfNecessary (0x004e1a20). */

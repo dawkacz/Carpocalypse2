@@ -34,7 +34,7 @@ One suite per subsystem. Put a test in the suite of the source module it exercis
 | `net` | wire-message layouts and sizes, guaranteed messages, scores, player bookkeeping (`network.c`, `netgame.c`, `win95net.c`) |
 | `replay` | action-replay pipe chunks, sessions, car-position replay, replay workers (`piping.c`, `replay*.c`) |
 | `controls` | joystick index cycling, actor-list callbacks, nearest-pedestrian search, key polling, headup text lists, the check for an attached debugger (`controls.c`, `input.c`, `joystick.c`, `sdl3_debugger.h`) |
-| `hud` | headups and opponent status, cockpit hands, DR font widths, graf data, 2D pixelmap copies and fades, shadow clip planes, frame timers (`displays.c`, `font.c`, `grafdata.c`, `graphics.c` / `graphics2.c` 2D leaves, `timer.c`) |
+| `hud` | headups and opponent status, cockpit hands, DR font widths, fonts in pack files, the pictures of the map, graf data, 2D pixelmap copies and fades, shadow clip planes, frame timers (`displays.c`, `font.c`, `grafdata.c`, `graphics.c` / `graphics2.c` 2D leaves, `graphics3.c`, `timer.c`) |
 | `frontend` | front-end menu specs (`tFrontend_spec` tables in `interface-*.c`) and menu handler helpers (`frontend_*.c`) |
 | `s3` | S3 audio engine: 3D, channels, outlets, samples, sound sources, DRS3 dispatch (`s3/src/*.c`, `sound.c`) |
 | `math_util` | fast trig, matrix rotations, BRender core math, string/path/random/timer helpers (`trig.c`, `utility.c`, `brender/core/math`) |
@@ -47,6 +47,7 @@ Code of the port has its suites in `tests/port`, built with every build that can
 | Suite | Covers |
 | --- | --- |
 | `port/display` | what the display settings in environment variables stand for (`display_settings.h`), which part of the window menus and races fill (`display_layout.c`), and a computer's answers to `host.h` |
+| `port/files` | the game's files in any mix of upper and lower case: whether they are there, their dates and their contents, and the exact name first (`any_case.c`) |
 | `port/fonts` | the quads that the letters of the game's fonts are drawn on (`glyph_quads.c`), for a small font (`test_font.h`) that the game's own `CreatePolyFont` loads |
 | `port/movie` | Action Replay movie export: QuickTime Animation codec, `.MOV` container written through SDL3's `SDL_IOStream` (`sdlmovie.c`), the recorder (`recorder.c`), and the game's state machine and frame pacing around it (`video.c`, `movie.c`) |
 
@@ -81,6 +82,8 @@ still there is in `original_only_list.txt`, which `python3 tests/original_only_t
 `testdata_boundary_tests`
 (`testdata_boundary_tests.py`: the synthetic test map's perimeter woods, cliff and mountains, and that the
 gameplay objects and checkpoint gate stay inside them; see `scripts/testdata/README.md`),
+`testdata_replay_controls_tests` (`scripts/testdata/test_replay_controls.py`: the synthetic Action Replay pictures
+against the names, places and click areas in `replay.c` and `grafdata.c`),
 `vehicle_asset_tests` (the classic vehicles' Blender bodies), `vehicle_skin_tests` (the realistic vehicles,
 `scripts/testdata/test_skinned.py`), `lakeside_track_tests` (the lakeside village,
 `scripts/testdata/test_lakeside.py`), `vehicle_handling_tests` (the synthetic vehicles'
