@@ -4,6 +4,12 @@ name: reccmp-report
 # builds, scores the result with reccmp and commits the report. On pull requests
 # it only builds: a check that the change still compiles with Visual C++ 5. It
 # then needs neither reccmp nor the original EXE, and commits nothing.
+#
+# reccmp does not see the C of functions that have their original assembly in
+# that build. So a second build has only C, and scripts/score_c.py compares the
+# two. The scores go to the summary of the run, on main also to
+# reccmp-report/c-bodies.json. A lower score does not fail the run: C that is
+# more like the original can compile to code that is less like it.
 on:
   push:
     branches:
@@ -26,6 +32,7 @@ env:
   # Pinned: a new reccmp release can score unchanged code differently, which
   # hides real changes in the report. Raise it in a commit of its own.
   RECCMP_VERSION: 0.1.12
+  CAPSTONE_VERSION: 5.0.9 # the disassembler of scripts/score_c.py
   RECCMP_SYMBOL_COUNT: 5162 # FIXME: remove once reccmp supports symbol count in reccmp-project.yml
 
 jobs:
@@ -60,10 +67,14 @@ jobs:
         uses: ./.github/actions/setup-ninja
 
       - name: Setup Python
-        if: ${{ github.event_name != 'pull_request' }}
         uses: actions/setup-python@main
         with:
           python-version: 3.x
+
+      - name: Install capstone
+        shell: sh
+        run: |
+          python -m pip -q install "capstone==${CAPSTONE_VERSION}"
 
       - name: Install reccmp
         if: ${{ github.event_name != 'pull_request' }}
@@ -108,6 +119,20 @@ jobs:
         run: |
           cmake --build build -- -k 0
 
+      - name: CMake (configure and build, C only)
+        shell: sh
+        run: |
+          cmake -S . -B build-c -GNinja -DCARPOCALYPSE2_MATCHING=TRUE -DCARPOCALYPSE2_ORIGINAL_ASM=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCARPOCALYPSE2_VENDORED=ON
+          cmake --build build-c -- -k 0
+
+      - name: Score the C of functions that have an assembly body
+        shell: bash
+        run: |
+          python tests/score_c_tests.py
+          python scripts/score_c.py build build-c --json c-bodies.json \
+            --compare reccmp-report/c-bodies.json | tee score-c.txt
+          { echo '```'; cat score-c.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+
       - name: Run reccmp
         if: ${{ github.event_name != 'pull_request' }}
         working-directory: build
@@ -133,9 +158,10 @@ jobs:
           mkdir -p reccmp-report
           cp build/new-reccmp-progress.svg reccmp-report/progress.svg
           cp build/new-reccmp-report.json reccmp-report/report.json
+          cp c-bodies.json reccmp-report/c-bodies.json
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add reccmp-report/progress.svg reccmp-report/report.json
+          git add reccmp-report/progress.svg reccmp-report/report.json reccmp-report/c-bodies.json
           git commit -m "Update reccmp report from ${GITHUB_SHA::7}" || echo "No changes to commit"
           if ! git push; then
             # Another merge landed while this run was building. Its own run

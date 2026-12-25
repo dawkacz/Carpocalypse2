@@ -1755,7 +1755,7 @@ __inline void C2_HOOK_FASTCALL LosePowerupX(tPowerup* pPowerup, undefined4 pArg2
     pPowerup->got_time = 0;
 }
 
-__inline void C2_HOOK_FASTCALL LosePowerup(tPowerup* pPowerup) {
+void C2_HOOK_FASTCALL LosePowerup(tPowerup* pPowerup) {
 
     LosePowerupX(pPowerup, 1);
 }

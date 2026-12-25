@@ -14,6 +14,10 @@ if(Python3_Interpreter_FOUND)
     # its own C file, with the same signature as the C body.
     add_test(NAME extract_asm_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/extract_asm_tests.py")
+    # The scores of the C bodies of those functions (scripts/score_c.py), on object files that the test writes. The part that
+    # disassembles is skipped where Python has no capstone.
+    add_test(NAME score_c_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/score_c_tests.py")
     # The synthetic test map's perimeter woods, cliff and mountains (scripts/testdata/make_boot_data.py):
     # a gap-free wall, gameplay objects and the checkpoint gate inside it. Pure geometry, no game data.
     add_test(NAME testdata_boundary_tests

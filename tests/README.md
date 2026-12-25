@@ -88,7 +88,8 @@ Plain-Python ctest entries sit beside the C suites (registered only where a Pyth
 functions it lists and the mods that define them), `original_only_tests` (our code stays out of `src/original`; what is
 still there is in `original_only_list.txt`, which `python3 tests/original_only_tests.py --update` rewrites),
 `extract_asm_tests` (the original assembly in
-`src/original/asm`), `appimage_icon_tests` (the AppImage's icon fits the packaging tool's size limit),
+`src/original/asm`), `score_c_tests` (`scripts/score_c.py`, which scores the C of functions that have such assembly; the
+part that disassembles needs `pip install capstone`), `appimage_icon_tests` (the AppImage's icon fits the packaging tool's size limit),
 `testdata_boundary_tests`
 (`testdata_boundary_tests.py`: the synthetic test map's perimeter woods, cliff and mountains, and that the
 gameplay objects and checkpoint gate stay inside them; see `scripts/testdata/README.md`),

@@ -13,7 +13,8 @@
 
 A function whose C does not match the original yet has a second body, the original assembly, in
 `src/original/asm/<source without .c>/<address>_<name>.c`. The exact build compiles that one
-(`C2_USE_ASM`); every other build compiles the C. Keep both signatures the same. Add new assembly
+(`C2_USE_ASM`); every other build compiles the C, the preset `exact-c` with the same compiler: `scripts/score_c.py` compares
+the two bodies (`--show <name>` for one function). Keep both signatures the same. Add new assembly
 in the usual two-body form and run `scripts/extract_asm.py` on the file. When the C matches,
 delete the assembly file and its `#ifdef C2_USE_ASM`, and mark the C `// FUNCTION: CARMA2_HW`.
 
@@ -134,6 +135,7 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `overrides_tests.py`: `src/overrides.h` against the original functions it lists and the mods that define them.
    - `original_only_tests.py`: our code stays out of `src/original`; `original_only_list.txt` has what is still there.
    - `extract_asm_tests.py`: the original assembly in `src/original/asm` and the script that moves it there (`scripts/extract_asm.py`).
+   - `score_c_tests.py`: the scores of the C bodies against that assembly (`scripts/score_c.py`).
    - `scripts/testdata/test_compare_runs.py`: what the comparison of two builds of the game says (`scripts/testdata/tools/compare_runs.py`).
    - `appimage_icon_tests.py`: the Linux AppImage's icon against the size limit of the packaging tool (`packaging/make-appimage.sh`).
    - `loading_tests.c`: pack files and VFS streams, text-line readers, file encoding, save records, and gzip skipping (`packfile.c`, `loading.c`, `loading1.c`, `loadsave.c`, `loadtif_zlib.c`, `drfile.c`, `options.c`).

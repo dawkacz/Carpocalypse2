@@ -638,7 +638,11 @@ void C2_HOOK_CDECL ARDoSingleVariedSession(int pType, uintptr_t pOwner, int pCou
 
         /* ARAddDataToSession writes the owner itself: pass only the data after it (as ARAddVariedDataToSession
          * does). Passing the whole buffer stored the owner twice and shifted every PipeSingle* chunk. */
+#ifndef CARPOCALYPSE2_MATCHING
         ARAddDataToSession(pType, pOwner, buffer + sizeof(uintptr_t), LengthOfChunkData(buffer, pType));
+#else
+        ARAddDataToSession(pType, pOwner, buffer + sizeof(uintptr_t), LengthOfChunk(buffer, pType) - sizeof(uintptr_t));
+#endif
     }
     AREndPipingSession();
 }

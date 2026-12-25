@@ -34,12 +34,20 @@
         "CARPOCALYPSE2_MATCHING": "TRUE",
         "CARPOCALYPSE2_VENDORED": "ON"
       }
+    },
+    {
+      "name": "exact-c",
+      "displayName": "Exact, C only",
+      "description": "Like exact, but with the C of the functions that do not match yet in place of their original assembly. For scripts/score_c.py.",
+      "inherits": "exact",
+      "cacheVariables": { "CARPOCALYPSE2_ORIGINAL_ASM": "OFF" }
     }
   ],
   "buildPresets": [
     { "name": "enhanced", "configurePreset": "enhanced" },
     { "name": "classic", "configurePreset": "classic" },
-    { "name": "exact", "configurePreset": "exact" }
+    { "name": "exact", "configurePreset": "exact" },
+    { "name": "exact-c", "configurePreset": "exact-c" }
   ],
   "testPresets": [
     { "name": "enhanced", "configurePreset": "enhanced", "output": { "outputOnFailure": true } },

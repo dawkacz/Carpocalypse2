@@ -13,6 +13,7 @@ port game/piping.c - 1
 port game/piping.c ARAddDataToSession 1
 port game/piping.c ARAddVariedDataToSession 1
 port game/piping.c ARAdvanceChunkPtr 1
+port game/piping.c ARDoSingleVariedSession 1
 port game/piping.c ARGetStartTime 1
 port game/piping.c LengthOfChunk 1
 port game/piping.h - 2

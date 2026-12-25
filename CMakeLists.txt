@@ -57,7 +57,12 @@ if(CARPOCALYPSE2_MATCHING)
     add_compile_definitions(-DCARPOCALYPSE2_MATCHING)
     # Functions whose C does not match yet: compile their original assembly
     # (src/original/asm, one file per function) in place of the C body.
-    add_compile_definitions(C2_USE_ASM)
+    # Without it (the preset exact-c) the compiler gets the C that players run,
+    # and scripts/score_c.py says how close that comes to the original.
+    option(CARPOCALYPSE2_ORIGINAL_ASM "Compile the original assembly of functions whose C does not match yet" ON)
+    if(CARPOCALYPSE2_ORIGINAL_ASM)
+        add_compile_definitions(C2_USE_ASM)
+    endif()
     add_compile_options(-Gr) # __fastcall calling convention
 endif()
 

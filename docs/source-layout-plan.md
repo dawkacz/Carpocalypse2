@@ -1,7 +1,8 @@
 # Source layout plan: original, port, mods, Android
 
-**Status:** steps 0 to 2 are done: the directories exist, but our code is not yet out of the original files.
-Numbers were measured on `main` at `6df0f44`.
+**Status:** all steps are done (December 2026). What remains is ongoing work, not reorganization: making the C bodies match
+([Scoring the C that players run](#scoring-the-c-that-players-run)). Numbers in the text were measured on `main` at `6df0f44`,
+before step 1, unless it says otherwise.
 
 ## Goal
 
@@ -85,8 +86,8 @@ This one is real: it is the function moved in step 1. `C2_USE_ASM` is set by the
 The assembly has to stay in the same translation unit. In a separate one, Visual C++ 5 would see the C body
 and could inline it into callers that match today.
 
-The assembly file keeps `// FUNCTION: CARMA2_HW`. The C body gets a second reccmp target, `CARMA2_C`, so it
-can be scored on its own.
+The assembly file keeps `// FUNCTION: CARMA2_HW`. The C body has `// FUNCTION: CARMA2_C`, which reccmp ignores:
+`scripts/score_c.py` scores it.
 
 ### Mods: wrap, replace, or seam
 
@@ -201,7 +202,8 @@ the same for the few names of the joystick code in `win32/` that the game uses i
 | `enhanced` | classic + mods | default desktop release |
 | `android` | enhanced + android | APK |
 
-`exact`, `classic` and `enhanced` are CMake presets; the option behind the last two is `CARPOCALYPSE2_MODS`.
+`exact`, `exact-c`, `classic` and `enhanced` are CMake presets. The option behind the last two is `CARPOCALYPSE2_MODS`, and
+`exact-c` is `exact` with `CARPOCALYPSE2_ORIGINAL_ASM=OFF`.
 `CARPOCALYPSE2_DEVTOOLS` adds the tools in `mods/devtools/` to classic, without the other mods. `enhanced` also has one
 master switch that turns every mod off at runtime: `C2_CLASSIC=1` (`src/mods/mods.h`). It draws the same pictures as the
 classic build, pixel by pixel. A mod's own variable still wins, so `C2_CLASSIC=1 C2_FIRE_LIGHT=1` runs just that one mod.
@@ -260,7 +262,7 @@ Each step is its own pull request and must pass its check before the next starts
 | 5 (done) | Move Android code to `android/`, with its tests. | APK builds, sideload checklist passes |
 | 6 (done) | Check that nothing new gets in (`tests/original_only_tests.py`). Move out what was ours and still in the original's files. | same scores; the list gets shorter |
 | 7 (done) | Split mods out of the GPU renderer and shaders: shadows of the sun and of fires, ambient occlusion, eye adaptation, grading, texture filtering. | the pictures are the same as before pixel by pixel; those of classic and of `C2_CLASSIC=1` too |
-| 8 | Turn on `exact-c` and the fidelity test. | see below |
+| 8 (done) | Turn on `exact-c` (`scripts/score_c.py`) and the fidelity test (`compare_runs.py`). | see below |
 
 **What step 6 left.** `tests/original_only_list.txt` has every spot, by function. In December 2026 the list started with 150 spots
 with port code, 90 bug fixes and 79 that depend on the platform. 20, 73 and 26 are left, and they stay:
@@ -348,9 +350,8 @@ the test that pins it. `docs/deviations.md` is then generated from those files.
 
 ## Protecting how the game plays
 
-1. **Score the real C.** `exact-c` gives each of the 1,493 C bodies its own reccmp score. A low score means
-   an inaccurate port or a hidden mod. Work through them worst first, using the existing benches where C
-   cannot match.
+1. **Score the real C.** `exact-c` gives the C bodies a score of their own, see below. A low score can mean an
+   inaccurate port or a hidden mod.
 2. **Compare classic with enhanced.** Run the test-drive manoeuvres (launch, circle, crash, ram, bumps) in
    both and compare telemetry frame by frame. They must be identical unless a mod says it changes gameplay.
    Done: `scripts/testdata/tools/compare_runs.py`, also in CI on Linux. The game read the real clock and seeded its
@@ -360,6 +361,48 @@ the test that pins it. `docs/deviations.md` is then generated from those files.
 3. **Two rules for mods.** Do not call the game's random functions, because one extra call changes
    everything after it. Do not store data in original structs. One known exception: `Explode` tags a spare
    byte so that replays keep the light type.
+
+## Scoring the C that players run
+
+1,366 functions have two bodies: reccmp scores the assembly, players run the C. `scripts/score_c.py` compares the two, from the
+object files of `exact` and `exact-c`. It scores as reccmp does, and needs neither the original EXE nor reccmp:
+
+```sh
+cmake --preset exact && cmake --build --preset exact
+cmake --preset exact-c && cmake --build --preset exact-c
+python3 scripts/score_c.py build-exact build-exact-c                      # summary, lowest scores
+python3 scripts/score_c.py build-exact build-exact-c --show ApplySound    # the differences in one function
+```
+
+CI does this in the job of the exact build. Pull requests show in its summary which scores they change against
+`reccmp-report/c-bodies.json`, which every push to `main` updates.
+
+The first run had 1,442 functions and found 87 whose C gives the original's code. 76 of these dropped their assembly, so
+reccmp now scores their C. The other 11 are the original's code only as long as all the C around them is compiled: next to the
+assembly of a function, the compiler can no longer put that function into its callers, or puts others into them that the
+original did not. So after dropping an assembly body, compare the reccmp scores of the whole file.
+
+A score says how alike the code is, not whether it does the same. Of the low ones, most call a function that the original
+compiler put into the caller, or use the registers in another order. Reading the constants, calls and variables that only
+one body has is what finds mistakes. The first pass, over all functions, found twelve:
+
+| Function | What was wrong in the C |
+|---|---|
+| `ApplySound` 0x004c9370 | in replays, every sound with a place in the world came from the left speaker only |
+| `PangToCamera` 0x004121b0 | the replay's camera for incidents looked past them |
+| `PipeNonCarObject` 0x004207a0 | recorded moving objects in a session of its own, inside an open one |
+| `MakeCharacterPhysicsSetup` 0x004087b0 | pedestrians were 40 times as hard to turn |
+| `GetObjectNetworkStuff` 0x0049c0d0 | sent the first number of an orientation in place of the third |
+| `ActuallySmashCarPart` 0x004ed2b0 | broken glass was scaled instead of mirrored |
+| `StartFlic` 0x00461ad0 | read packed animations with `fread` |
+| `ControlOurCar` 0x00414cb0 | the key that rights the car looked at the wrong axle |
+| `DisposeSoundSources` 0x00455de0 | stopped the driver's sounds instead of the engines |
+| `PowerupCancel` 0x004dff30 | dropped the mutant tail without its sound |
+| `DoDroneFunkyGroovyThings` 0x00451e70 | front wheels of drones: 1/69 for 1/70 |
+| `SmoothificatePowerupMaterial` 0x004f6a20 | 0.999 for 0.9999 |
+
+Not read line by line: `IncidentCam`, and the large functions with a score below 0.5. In these a mistake that uses the same
+constants and calls as the original, such as a wrong sign, can still hide.
 
 ## What has been tested
 

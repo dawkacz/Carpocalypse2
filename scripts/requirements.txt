@@ -1,2 +1,3 @@
 pcpp
 pycparser
+capstone
