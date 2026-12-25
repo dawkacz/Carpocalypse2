@@ -12,7 +12,6 @@ port brender/core/fw/tokenval.c ValueSet 1
 port brender/core/std/brmath.c BrFloatSqrt 1
 port brender/core/std/brstddiag.c BrStdioFailure 1
 port brender/core/std/brstdlib.c BrVSScanf 1
-port brender/core/v1db/v1dbfile.c FopRead_PIXELMAP_REF 1
 port brender/drivers/ddi/tokenmap.h - 1
 port brender/drivers/softrend/gprim.c _M_br_geometry_primitives_soft_templateQuery 1
 port brender/drivers/softrend/gv1buckt.c _M_br_geometry_v1_buckets_soft_templateQuery 1

@@ -51,6 +51,13 @@ fields:
 - **Why:** the original leaves it to Windows, where the letter case of a name does not matter.
 - **Pinned by:** `any_letter_case`, `no_such_file` and `the_right_name_comes_first` in `tests/port/files_tests.c`.
 
+### Material files that name a picture with its extension
+
+- **Where:** in `FopRead_PIXELMAP_REF` (0x005239f0, `src/original/brender/core/v1db/v1dbfile.c`), in `src/port/files/map_names.c`.
+- **What differs:** when a binary material file asks for the picture `ROAD1.PIX` and none is loaded under that name, the material gets the one that is loaded as `ROAD1`. The original looks for the name as it is and leaves the material without a picture.
+- **Why:** the note that came with the change says that data packs name pictures that way. No file of the synthesised test data does, and it has not been checked with the retail game's.
+- **Pinned by:** `map_names_with_an_extension` in `tests/port/files_tests.c`.
+
 ### What BRender tells the hardware renderers
 
 - **Where:** around `BrDbSceneRenderBegin` (0x00521c10, `src/original/brender/core/v1db/render.c`) and `renderFaces` (0x00525fc0, `modrend.c` there), in `src/port/render/scene/scene.c`.

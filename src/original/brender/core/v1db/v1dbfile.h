@@ -111,7 +111,7 @@ int C2_HOOK_STDCALL FopWrite_CAMERA(br_datafile* df, br_camera* cp);
 
 int C2_HOOK_STDCALL FopRead_CAMERA(br_datafile* df, br_uint_32 id, br_uint_32 length, br_uint_32 count);
 
-br_uint_32 C2_HOOK_CDECL BrModelLoadMany(char* filename, br_model** models, br_uint_16 num);
+br_uint_32 C2_HOOK_CDECL BrModelLoadMany(const char* filename, br_model** models, br_uint_16 num);
 
 int C2_HOOK_CDECL PtrCompare(void* a, void* b);
 
@@ -119,27 +119,27 @@ br_uint_32 C2_HOOK_CDECL WriteModel(br_model* mp, br_datafile* df);
 
 br_uint_32 C2_HOOK_CDECL BrModelSaveMany(char* filename, br_model** models, br_uint_16 num);
 
-br_uint_32 C2_HOOK_CDECL BrActorLoadMany(char* filename, br_actor** actors, br_uint_16 num);
+br_uint_32 C2_HOOK_CDECL BrActorLoadMany(const char* filename, br_actor** actors, br_uint_16 num);
 
 int C2_HOOK_STDCALL WriteActor(br_actor* a, br_datafile* df);
 
 br_uint_32 C2_HOOK_CDECL BrActorSaveMany(char* filename, br_actor** actors, br_uint_16 num);
 
-br_uint_32 C2_HOOK_CDECL BrMaterialLoadMany(char* filename, br_material** materials, br_uint_16 num);
+br_uint_32 C2_HOOK_CDECL BrMaterialLoadMany(const char* filename, br_material** materials, br_uint_16 num);
 
 br_uint_32 C2_HOOK_CDECL WriteMaterial(br_material* mp, void* df);
 
 br_uint_32 C2_HOOK_CDECL BrMaterialSaveMany(char* filename, br_material** materials, br_uint_16 num);
 
-br_model* C2_HOOK_CDECL BrModelLoad(char* filename);
+br_model* C2_HOOK_CDECL BrModelLoad(const char* filename);
 
 br_uint_32 C2_HOOK_CDECL BrModelSave(char* filename, br_model* ptr);
 
-br_material* C2_HOOK_CDECL BrMaterialLoad(char* filename);
+br_material* C2_HOOK_CDECL BrMaterialLoad(const char* filename);
 
 br_uint_32 C2_HOOK_CDECL BrMaterialSave(char* filename, br_material* ptr);
 
-br_actor* C2_HOOK_CDECL BrActorLoad(char* filename);
+br_actor* C2_HOOK_CDECL BrActorLoad(const char* filename);
 
 br_uint_32 C2_HOOK_CDECL BrActorSave(char* filename, br_actor* ptr);
 

@@ -146,6 +146,11 @@ int C2_HOOK_FASTCALL C2_BY_PORT(GetLastModificationTime)(const char* path);
 #define C2_FN_PFfopen C2_BY_PORT(PFfopen)
 FILE* C2_HOOK_FASTCALL C2_BY_PORT(PFfopen)(const char* pPath, const char* mode);
 
+/* BRender's v1dbfile.c, in FopRead_PIXELMAP_REF (0x005239f0): a material file that calls its picture ROAD1.PIX finds the one
+ * that is loaded as ROAD1 (port/files/map_names.c). */
+#define C2_SEAM_MaterialMapName C2_IN_PORT(FindMapWithoutExtension(&pm, name))
+void C2_HOOK_FASTCALL FindMapWithoutExtension(br_pixelmap** pMap, const char* pName);
+
 /* movie.c and video.c: Action Replay movies are recorded without QuickTime (port/movie/recorder.c). In order: enabling
  * the record button (0x004e1700), preparing the movie file (0x004e0f20), starting (0x004e0fe0), one frame (0x004e1c70),
  * cleaning up after an error (part of 0x004e1da0), and saving, in MovieStopRecordingIfNecessary (0x004e1a20). */

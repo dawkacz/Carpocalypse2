@@ -165,7 +165,7 @@ src/
     sdl3/                from carma2/platform/sdl3
     render/              from brender/drivers/commonrend, sdl3gpurend, glrend
       scene/               what BRender has to tell those about a scene
-    files/               file names in any mix of upper and lower case
+    files/               file names in any mix of upper and lower case, pictures named with their extension
     fonts/               text on large and multisampled screens
     movie/               the .MOV writer and the recorder that replaces QuickTime
     fixes/               crash and leak fixes for original bugs
