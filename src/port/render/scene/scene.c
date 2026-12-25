@@ -40,3 +40,12 @@ void C2_HOOK_STDCALL renderFaces(br_actor* actor, br_model* model, br_material* 
     gModel_default_state = material != NULL ? material->stored : NULL;
     renderFaces__original(actor, model, material, render_data, style, on_screen);
 }
+
+const br_uint_32* C2_HOOK_FASTCALL Scene_TexturePalette(const br_pixelmap* pTexture) {
+    const br_pixelmap* palette = pTexture->map;
+
+    if (palette == NULL || palette->pixels == NULL || palette->type != BR_PMT_RGBX_888 || palette->width * palette->height < 256) {
+        return NULL;
+    }
+    return (const br_uint_32*)palette->pixels;
+}

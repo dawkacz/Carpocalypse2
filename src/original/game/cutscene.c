@@ -1,5 +1,6 @@
 #include "cutscene.h"
 
+#include "c2_fn.h"
 #include "drmem.h"
 #include "errors.h"
 #include "flicplay.h"
@@ -198,6 +199,7 @@ void C2_HOOK_FASTCALL PlaySmackerFile(const char* pSmack_name) {
     br_scalar b, u;
     br_uint_32 paletteColour;
     int keyPressed;
+    unsigned int wait;
     int buffer_start;
     int current_buffer_start;
     char *material_pixels;
@@ -370,12 +372,12 @@ void C2_HOOK_FASTCALL PlaySmackerFile(const char* pSmack_name) {
         BrActorAdd(g2d_camera, gSmackerActor);
         load_failed:
         if (gSmackerActor != NULL) {
-            if (SmackBufferOpen(gHWnd, SMACKFRAMERATE, SMACK_WIDTH, SMACK_HEIGHT, SMACK_WIDTH, SMACK_WIDTH) == 0) {
+            if (SmackBufferOpen(gHWnd, SMACKFRAMERATE, SMACK_WIDTH, SMACK_HEIGHT, SMACK_WIDTH, SMACK_HEIGHT) == 0) {
                 PDEnterDebugger("sbuf");
             }
-            SmackToBuffer(smackHandle, 0, 0, SMACK_WIDTH, SMACK_WIDTH, gSmackerBuffer, 0);
+            SmackToBuffer(smackHandle, 0, 0, SMACK_WIDTH, SMACK_HEIGHT, gSmackerBuffer, 0);
             if (smackHandle->Frames != 0) {
-                for (currentFrame = 1; currentFrame != smackHandle->Frames; currentFrame++) {
+                for (currentFrame = 1; currentFrame <= smackHandle->Frames; currentFrame++) {
                     frameStart = PDGetTotalTime();
                     if (smackHandle->NewPalette) {
                         BrMapRemove(gSmackerCurrentPalette);
@@ -420,13 +422,10 @@ void C2_HOOK_FASTCALL PlaySmackerFile(const char* pSmack_name) {
                     if (currentFrame != smackHandle->Frames) {
                         SmackNextFrame(smackHandle);
                     }
-                    keyPressed = 0;
-                    while (SmackWait(smackHandle) && PDGetTotalTime() < frameStart + 67u) {
+                    do {
                         keyPressed = AnyKeyDown();
-                        if (keyPressed) {
-                            break;
-                        }
-                    }
+                        wait = SmackWait(smackHandle);
+                    } while (!keyPressed && wait && PDGetTotalTime() < frameStart + 67u);
                     if (keyPressed) {
                         break;
                     }
@@ -448,73 +447,69 @@ void C2_HOOK_FASTCALL PlaySmackerFile(const char* pSmack_name) {
         }
         FadePaletteDown();
         ClearEntireScreen();
-    } else if (gBack_screen->type == BR_PMT_RGB_565 || gBack_screen->type == BR_PMT_RGB_555) {
-        smackBlitHandle = SmackBlitOpen(smackBlitFlags);
-        if (smackBlitHandle != NULL) {
-            if (smackHandle->Frames != 0) {
-                for (currentFrame = 1; currentFrame != smackHandle->Frames; currentFrame++) {
-                    frameStart = PDGetTotalTime();
-                    frameCount++;
-                    if (gBack_screen->type == BR_PMT_RGB_565 ||
-                        gBack_screen->type == BR_PMT_RGB_555) {
-                        SmackToBuffer(smackHandle, 0, 0, 320, 200, gSmackerBuffer, 0);
-                    } else {
-                        SmackToBuffer(smackHandle, 0, 0, gBack_screen->row_bytes,
-                                      gBack_screen->height, gBack_screen->pixels, smackBufferFlags);
+    } else {
+        if (gBack_screen->type == BR_PMT_RGB_565 || gBack_screen->type == BR_PMT_RGB_555) {
+            smackBlitHandle = SmackBlitOpen(smackBlitFlags);
+            if (smackBlitHandle == NULL) {
+                goto close_film;
+            }
+        }
+        for (currentFrame = 1; currentFrame <= smackHandle->Frames; currentFrame++) {
+            frameCount++;
+            if (gBack_screen->type == BR_PMT_RGB_565 || gBack_screen->type == BR_PMT_RGB_555) {
+                SmackToBuffer(smackHandle, 0, 0, SMACK_WIDTH, SMACK_HEIGHT, gSmackerBuffer, 0);
+            } else {
+                SmackToBuffer(smackHandle, 0, 0, gBack_screen->row_bytes,
+                              gBack_screen->height, gBack_screen->pixels, smackBufferFlags);
+            }
+            paletteChanged = 0;
+            if (smackHandle->NewPalette) {
+                paletteChanged = 1;
+                paletteChangeCount += 1;
+                if (gBack_screen->type == BR_PMT_RGB_565 || gBack_screen->type == BR_PMT_RGB_555) {
+                    SmackBlitSetPalette(smackBlitHandle, smackHandle->Palette, smackHandle->PalType);
+                } else {
+                    /* Check added by carpocalypse2 */
+                    if (palette_pixels == NULL) {
+                        abort();
                     }
-                    paletteChanged = 0;
-                    if (smackHandle->NewPalette) {
-                        paletteChanged = 1;
-                        paletteChangeCount += 1;
-                        if (gBack_screen->type == BR_PMT_RGB_565 ||
-                            gBack_screen->type == BR_PMT_RGB_555) {
-                            SmackBlitSetPalette(smackBlitHandle, smackHandle->Palette, smackHandle->PalType);
-                        } else {
-                            /* Check added by carpocalypse2 */
-                            if (palette_pixels == NULL) {
-                                abort();
-                            }
-                            for (i = 0; i < 256; i++) {
-                                ((br_uint_32 *) palette_pixels)[i] = BR_COLOUR_RGB(smackHandle->Palette[3 * i + 0],
-                                                                                   smackHandle->Palette[3 * i + 1],
-                                                                                   smackHandle->Palette[3 * i + 2]);
-                            }
-                        }
-                    }
-                    SmackDoFrame(smackHandle);
-                    if (gBack_screen->type == BR_PMT_RGB_565 ||
-                        gBack_screen->type == BR_PMT_RGB_555) {
-                        SmackBlit(smackBlitHandle, gBack_screen->pixels, gBack_screen->row_bytes, 0,
-                                  40, gSmackerBuffer, 320, 0, 0, 320, 200);
-                    }
-                    if (currentFrame != smackHandle->Frames) {
-                        SmackNextFrame(smackHandle);
-                    }
-                    if (paletteChanged) {
-                        DRSetPalette(gCurrent_palette);
-                    }
-                    PDScreenBufferSwap(0);
-                    PDServiceSystem(0);
-                    keyPressed = 0;
-                    while (SmackWait(smackHandle) && PDGetTotalTime() < frameStart + 67u) {
-                        keyPressed = AnyKeyDown();
-                        if (keyPressed) {
-                            break;
-                        }
-                    }
-                    if (keyPressed) {
-                        break;
+                    for (i = 0; i < 256; i++) {
+                        ((br_uint_32 *) palette_pixels)[i] = BR_COLOUR_RGB(smackHandle->Palette[3 * i + 0],
+                                                                           smackHandle->Palette[3 * i + 1],
+                                                                           smackHandle->Palette[3 * i + 2]);
                     }
                 }
             }
-            FadePaletteDown();
-            ClearEntireScreen();
+            SmackDoFrame(smackHandle);
+            if (gBack_screen->type == BR_PMT_RGB_565 || gBack_screen->type == BR_PMT_RGB_555) {
+                SmackBlit(smackBlitHandle, gBack_screen->pixels, gBack_screen->row_bytes, 0,
+                          40, gSmackerBuffer, SMACK_WIDTH, 0, 0, SMACK_WIDTH, SMACK_HEIGHT);
+            }
+            if (currentFrame != smackHandle->Frames) {
+                SmackNextFrame(smackHandle);
+            }
+            if (paletteChanged) {
+                DRSetPalette(gCurrent_palette);
+            }
+            PDScreenBufferSwap(0);
+            PDServiceSystem(0);
+            PDGetTotalTime();
+            do {
+                keyPressed = AnyKeyDown();
+                wait = SmackWait(smackHandle);
+            } while (!keyPressed && wait);
+            if (keyPressed) {
+                break;
+            }
+        }
+        FadePaletteDown();
+        ClearEntireScreen();
+        if (smackBlitHandle != NULL) {
             SmackBlitClose(smackBlitHandle);
         }
     }
-    if (smackHandle != NULL) {
-        SmackClose(smackHandle);
-    }
+close_film:
+    SmackClose(smackHandle);
     timeEnd = PDGetTotalTime();
     dr_dprintf("Frames %d, time %d, pal changes %d, pal changes per sec %f, av fps %f",
                frameCount, 1000 * (timeEnd - timeStart), paletteChangeCount,
@@ -524,7 +519,7 @@ void C2_HOOK_FASTCALL PlaySmackerFile(const char* pSmack_name) {
 #endif
 
 // FUNCTION: CARMA2_HW 0x0043f330
-void C2_HOOK_FASTCALL DoOpeningAnimation(void) {
+void C2_HOOK_FASTCALL C2_FN(DoOpeningAnimation)(void) {
     PlaySmackerFile("INTERPLAYGO.SMK");
     PlaySmackerFile("MIX_INTR.SMK");
     WaitForNoKeys();

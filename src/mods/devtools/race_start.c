@@ -4,6 +4,7 @@
 #include "c2_fn.h"
 #include "carpocalypse2_macros.h"
 #include "carpocalypse2_types.h"
+#include "cutscene.h"
 #include "font.h"
 #include "globvars.h"
 #include "loading.h"
@@ -45,16 +46,22 @@ int RaceStart_SkipsMenu(void) {
     return 1;
 }
 
-/* Wraps the original (0x00494540), which shows the main menu. DoProgram calls it when the game starts and after each race.
- * Returns 0 to quit the game. */
-int C2_HOOK_FASTCALL DoMainScreen(void) {
+/* Wraps the original (0x0043f330), which shows the films that the game starts with: not on the way to a race. */
+void C2_HOOK_FASTCALL DoOpeningAnimation(void) {
+    if (ChosenRace() == NULL) {
+        DoOpeningAnimation__original();
+    }
+}
+
+/* Wraps the original (0x00494540), which shows the main menu. DoProgram calls it when the game starts and after each race. */
+void C2_HOOK_FASTCALL DoMainScreen(void) {
     if (RaceStart_SkipsMenu()) {
         InitPolyFonts(); /* normally done when the menu first opens: the race screen needs its letters and car icons */
         GoToChosenRace();
         gProgram_state.prog_status = eProg_game_starting;
-        return 1;
+        return;
     }
-    return DoMainScreen__original();
+    DoMainScreen__original();
 }
 
 /* Put the player in the car that C2_CAR names: the opponent list has the cars, by their files. The car joins those the

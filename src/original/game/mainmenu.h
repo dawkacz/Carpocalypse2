@@ -24,7 +24,7 @@ extern int C2_HOOK_FASTCALL DoVerifyQuit(int pReplace_background);
 #include "c2_hooks.h"
 
 
-int C2_HOOK_FASTCALL DoMainScreen(void);
+void C2_HOOK_FASTCALL DoMainScreen(void);
 
 void C2_HOOK_FASTCALL DoOptionsMenu(void);
 

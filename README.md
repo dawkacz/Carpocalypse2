@@ -109,6 +109,14 @@ button. The game remembers the assignments, and the settings of each gamepad
 by its name in `JOYSTICK.TXT`. Steering wheels and other joysticks that SDL
 does not list as gamepads are not read, and there is no force feedback.
 
+### Films
+
+The game starts with its opening films, `INTERPLAYGO.SMK` and `MIX_INTR.SMK` in
+`DATA/CUTSCENE/`, and shows `TOPRANK.SMK` when you have won everything, like
+the original. Any key or mouse button skips a film, and the command line option
+`-NOCUTSCENES` leaves them all out. Without the files, the game starts with its
+menu.
+
 ### Action Replay movies
 
 The record button in Action Replay saves the replay as a QuickTime movie,

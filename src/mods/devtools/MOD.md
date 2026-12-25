@@ -40,18 +40,20 @@ environment variables are set, the collision overlay until F12 is pressed.
 
 ## Into a race without the menus, and into any car
 
-- **Where:** wraps `DoMainScreen` (0x00494540, `src/original/game/mainmenu.c`) and `FillInRaceInfo` (0x0048d0e0,
-  `src/original/game/loading.c`). The code is in `race_start.c`.
+- **Where:** wraps `DoOpeningAnimation` (0x0043f330, `src/original/game/cutscene.c`), `DoMainScreen` (0x00494540,
+  `src/original/game/mainmenu.c`) and `FillInRaceInfo` (0x0048d0e0, `src/original/game/loading.c`). The code is in
+  `race_start.c`.
 - **What differs:** with `C2_RACE=<race file>`, for example `C2_RACE=Newsumo.TXT`, the game starts with a race on that
-  track instead of the main menu: the one that the race list has there, with its opponents and laps, or the first race
-  if the list does not have the track. The menu comes after the race, and a race chosen there loads the same file. The letters
-  and car icons of the race screen, which the menu builds when it first opens, are built before the race. Without the
-  variable the wrappers change nothing.
+  track instead of the opening films and the main menu: the one that the race list has there, with its opponents and
+  laps, or the first race if the list does not have the track. The menu comes after the race, and a race chosen there
+  loads the same file. The letters and car icons of the race screen, which the menu builds when it first opens, are
+  built before the race. Without the variable the wrappers change nothing.
   With `C2_CAR=<car file>`, for example `C2_CAR=FIRETRK.TXT`, the player drives that car in every race and owns it from
   then on. It has to be a car of `OPPONENT.TXT`; any other name changes nothing.
 - **Why:** the scripts that drive the test track (see the test drive) and tests of the picture need a race without going
   through the menus, and a new car can be tried without winning it first.
-- **Pinned by:** `race_instead_of_the_first_menu`, `race_file` and `race_car` in `tests/mods/devtools_tests.c`.
+- **Pinned by:** `race_instead_of_the_films`, `race_instead_of_the_first_menu`, `race_file` and `race_car` in
+  `tests/mods/devtools_tests.c`.
 - **Left out when this moved here:** `CARMA2_TEST_TRACK`, which was to load a track, show one picture of it and quit. It
   never worked: it crashed while loading any track with pedestrians, because no race was chosen, and its camera could not
   have seen the track. `C2_RACE` shows a track.

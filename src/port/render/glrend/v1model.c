@@ -6,6 +6,7 @@
 #include "drv.h"
 #include "commonrend.h"
 #include "pixconv.h"
+#include "scene.h"
 #include <string.h>
 
 static void apply_blend_mode(state_stack* self) {
@@ -116,11 +117,9 @@ static void apply_depth_properties(state_stack* state, uint32_t states) {
 static void update_paletted_texture(br_pixelmap *src, const br_uint_32 *palette) {
     uint32_t* buffer;
 
-    /* port: a pixelmap's own palette (pm->map) takes precedence over the device CLUT, as with the
-     * original 3Dfx driver: the Smacker cutscenes give their frame textures the video palette so */
-    if (src->map != NULL && src->map->pixels != NULL && src->map->type == BR_PMT_RGBX_888
-            && src->map->width * src->map->height >= 256) {
-        palette = (const br_uint_32*)src->map->pixels;
+    /* A texture's own palette takes precedence over the one of the screen, as with the original 3Dfx driver. */
+    if (Scene_TexturePalette(src) != NULL) {
+        palette = Scene_TexturePalette(src);
     }
     if (palette == NULL) {
         return;

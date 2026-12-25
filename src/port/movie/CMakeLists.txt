@@ -1,5 +1,5 @@
 # Action Replay movies, in place of QuickTime: the recorder that the game calls (src/overrides.h) and the file writer.
-# Part of every build except the exact one.
+# And the films of the game, in place of RAD's smackw32.dll. Part of every build except the exact one.
 #
 # The writer puts out QuickTime movies through SDL3's SDL_IOStream. The SDL3 platform always has SDL3; the Win32
 # platform uses it when it can be found and otherwise compiles sdlmovie.c without C2_HAVE_SDL3_MOVIE, which reports
@@ -25,3 +25,18 @@ endif()
 
 # The game calls the functions that the recorder defines, and the recorder calls the game.
 target_link_libraries(c2_common PRIVATE c2_movie)
+
+# The films need SDL3 for their sound. A build for the original platform uses the DLL (external/smackw32).
+if(CARPOCALYPSE2_PLATFORM_SDL3)
+    add_library(c2_films STATIC smackw32.c)
+    target_include_directories(c2_films
+        PUBLIC "${PROJECT_SOURCE_DIR}/external/smackw32/include"
+        PRIVATE "${PROJECT_SOURCE_DIR}/src/port"
+    )
+    target_link_libraries(c2_films PRIVATE libsmacker SDL3::SDL3)
+    if(UNIX AND NOT APPLE)
+        # The linker puts the port's fopen() in place of the C library's (see src/CMakeLists.txt).
+        target_compile_definitions(c2_films PRIVATE CARPOCALYPSE2_CASEFIX_WRAP)
+    endif()
+    add_library(Smackw32::Smackw32 ALIAS c2_films)
+endif()

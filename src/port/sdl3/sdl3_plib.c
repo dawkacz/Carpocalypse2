@@ -1045,8 +1045,9 @@ static void C2_HOOK_CDECL sdlTriangleRender(brp_block* block, brp_vertex* v0, br
                     unsigned char oi = ti;
                     unsigned r, g, b;
 
-                    if (ti == 0) {
-                        /* palette index 0 is the transparent colour */
+                    if (ti == 0 && !(sdlPaletteLookup(tpm->pm_map, 0, &r, &g, &b) && (r | g | b) != 0)) {
+                        /* palette index 0 is the transparent colour, but not where the texture's own palette has a
+                         * colour there: the films use all 256 */
                         goto next;
                     }
                     if (use_shade && shade->pm != NULL && shade->pm->pm_pixels != NULL) {
@@ -1268,7 +1269,9 @@ static br_error C2_HOOK_CDECL state_renderBegin(br_primitive_state_sdl* self, br
         /* Texture/flags changed - fall through to create new block */
     }
 
-    lb = BrResAllocate(self, sizeof(*lb), BR_MEMORY_OBJECT);
+    /* Not BR_MEMORY_OBJECT: a block has no dispatch table, and BRender frees an object through its dispatch table when
+     * the device goes, so quitting from the menu crashed. */
+    lb = BrResAllocate(self, sizeof(*lb), BR_MEMORY_OBJECT_DATA);
     if (lb == NULL) {
         return SDL_PRIM_UNSUPPORTED;
     }
