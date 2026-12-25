@@ -75,7 +75,8 @@ static void test_x86_offsets_of_named_fields(void) {
 /* Invariant: a 32-bit x86 build compiles the checks of sizes and offsets that stand in the original code (c2_hooks.h).
  * They were empty in every build but the exact one, which leaves some out, and nobody saw that two of them were wrong. */
 static void test_checks_in_the_original_are_compiled(void) {
-#define TEXT_OF(...) #__VA_ARGS__
+    /* Microsoft's preprocessor makes nothing at all of # with nothing behind it, hence the "". */
+#define TEXT_OF(...) ("" #__VA_ARGS__)
 #define EXPANDED(...) TEXT_OF(__VA_ARGS__)
     int on = 0;
 
