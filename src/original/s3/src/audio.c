@@ -19,10 +19,6 @@
 #include "c2_stdlib.h"
 #include "c2_string.h"
 
-#ifdef CARPOCALYPSE2_PLATFORM_WIN32
-#include "../../win32/win32_sound.h"
-#endif
-
 #include <fcntl.h>
 #include <stddef.h>
 

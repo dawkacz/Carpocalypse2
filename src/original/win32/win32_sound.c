@@ -545,23 +545,6 @@ int C2_HOOK_FASTCALL PDS3UpdateChannelFrequency(tS3_channel* pChannel) {
 }
 #endif
 
-int C2_HOOK_FASTCALL PDS3PlaySample(tS3_channel* pChannel) {
-
-    if (pChannel->descriptor != NULL && pChannel->descriptor->type == pChannel->type) {
-        IDirectSoundBuffer *sound_buffer = pChannel->descriptor->pd_handle;
-        if (sound_buffer != NULL) {
-            int looping = pChannel->repetitions == 0;
-            IDirectSoundBuffer_Play(sound_buffer, 0, 0, looping ? DSBPLAY_LOOPING : 0);
-            if (!looping) {
-                IDirectSoundBuffer_SetCurrentPosition(sound_buffer, 0);
-            }
-        }
-        PDS3UpdateChannelVolume(pChannel);
-        PDS3UpdateChannelFrequency(pChannel);
-    }
-    return 1;
-}
-
 #ifdef C2_USE_ASM
 #include "asm/win32/win32_sound/00569b93_PDS3StartMidiChannel.c"
 #else

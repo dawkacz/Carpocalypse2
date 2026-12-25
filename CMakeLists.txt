@@ -87,10 +87,9 @@ foreach(choice IN LISTS CARPOCALYPSE2_PLATFORM_CHOICES)
     endif()
 endforeach()
 if(CARPOCALYPSE2_PLATFORM_WIN32)
-    # Also expose the platform choice to the code: common code (controls.c)
-    # must tell the win32 platform apart from a Windows build of the SDL3
-    # platform, because only the former compiles win32/win32_dinput.c and
-    # its DirectInput joystick globals.
+    # The code has to tell the win32 platform apart from a Windows build of the
+    # SDL3 platform: only the former has DirectInput and DirectSound
+    # (original/include/c2_dinput.h and C2_BY_SDL3 in overrides.h).
     add_compile_definitions(CARPOCALYPSE2_PLATFORM_WIN32)
 endif()
 

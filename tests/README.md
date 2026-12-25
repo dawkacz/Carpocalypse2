@@ -46,6 +46,7 @@ Code of the port has its suites in `tests/port`, built with every build that can
 
 | Suite | Covers |
 | --- | --- |
+| `port/directx` | what the original did through DirectX: the table of joysticks and the name on the screen (`joysticks.c`), force feedback, which there is none of (`force_feedback.c`), and playing a sound (`sdl3_audio.c`, on SDL's pretend sound card) |
 | `port/display` | what the display settings in environment variables stand for (`display_settings.h`), which part of the window menus and races fill (`display_layout.c`), and a computer's answers to `host.h` |
 | `port/files` | the game's files in any mix of upper and lower case: whether they are there, their dates and their contents, and the exact name first (`any_case.c`); the pictures that material files name with their extension (`map_names.c`) |
 | `port/fonts` | the quads that the letters of the game's fonts are drawn on (`glyph_quads.c`), for a small font (`test_font.h`) that the game's own `CreatePolyFont` loads |

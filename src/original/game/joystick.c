@@ -26,9 +26,7 @@
 #include "carpocalypse2_types.h"
 #include "c2_string.h"
 #include "c2_stdio.h"
-#ifdef CARPOCALYPSE2_PLATFORM_WIN32
-#include "win32/win32_dinput.h"
-#endif
+#include "c2_dinput.h"
 #include <ctype.h>
 #include <string.h>
 
@@ -690,7 +688,6 @@ void C2_HOOK_FASTCALL SetJoystickDPadEnabled(int pEnabled) {
 
 // FUNCTION: CARMA2_HW 0x0045c6b0
 void C2_HOOK_FASTCALL PlayExclusiveFFBEffect(const char* pEffect_name, int pArg2) {
-#ifdef CARPOCALYPSE2_PLATFORM_WIN32
     int index;
     tJoystick_force_effect* effect;
 
@@ -714,7 +711,6 @@ void C2_HOOK_FASTCALL PlayExclusiveFFBEffect(const char* pEffect_name, int pArg2
     }
     gCurrent_ffb_effect_index = index;
     StartDinputEffect(index);
-#endif
 }
 
 void C2_HOOK_FASTCALL Joystick_BackupSettings(void) {
@@ -1031,35 +1027,6 @@ int C2_HOOK_FASTCALL ReadUntilCharacter(FILE* pF, char* pBuffer, int pBuffer_siz
 // FUNCTION: CARMA2_HW 0x0045a0f0
 int C2_HOOK_FASTCALL HasCurrentJoystick(void) {
     return gJoystick_index != -1;
-}
-
-/*
- * Index of the joystick that CycleJoystick() selects after pCurrent.
- *
- * Platform-neutral core of SelectNextDInputJoystick (0x00459a70), shared with
- * the SDL3 gamepad list so the wrap-around rule is tested without a device.
- *
- * pCurrent: gJoystick_index, or -1 when joysticks are disabled.
- * pCount:   number of attached joysticks/gamepads.
- * Returns:  the next index, wrapping to 0 after the last device or after
- *           slot 15 (the original tables hold 16 devices). Disabled (-1) and
- *           "no devices" stay unchanged: cycling must not switch the
- *           joystick back on by itself. A stale index at or past pCount (a
- *           pad was unplugged) is not an error here: the original read a NULL
- *           device and did nothing, but with a hot-plug list restarting at 0
- *           is the only sensible recovery.
- */
-int C2_HOOK_FASTCALL GetNextJoystickIndex(int pCurrent, int pCount) {
-    int next;
-
-    if (pCurrent < 0 || pCount <= 0) {
-        return pCurrent;
-    }
-    next = pCurrent + 1;
-    if (next > pCount - 1 || next > 0xf) {
-        next = 0;
-    }
-    return next;
 }
 
 // FUNCTION: CARMA2_HW 0x0045a2e0

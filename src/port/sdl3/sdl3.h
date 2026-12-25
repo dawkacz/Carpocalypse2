@@ -5,18 +5,10 @@
 
 #include <SDL3/SDL.h>
 
-typedef struct {
-    SDL_JoystickID which;
-    Uint64 buttons;
-    Sint16 axis_motions[SDL_GAMEPAD_AXIS_COUNT];
-} tJoystick_info;
-
 extern Uint64 g_PerformanceFrequency;
 extern SDL_Window *g_SDL_Window;
 extern char gPathNetworkIni[256];
 extern int gScaleMouse;
-extern tJoystick_info g_Joystick_infos[16];
-extern int g_Count_Joystick_infos;
 
 extern void PDInitialiseSystem(void);
 

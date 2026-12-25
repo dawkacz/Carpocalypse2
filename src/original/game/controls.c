@@ -21,9 +21,7 @@
 #include "init.h"
 #include "input.h"
 #include "joystick.h"
-#ifdef CARPOCALYPSE2_PLATFORM_WIN32
-#include "win32/win32_dinput.h"
-#endif
+#include "c2_dinput.h"
 #include "loading.h"
 #include "netgame.h"
 #include "network.h"
@@ -3207,11 +3205,9 @@ void C2_HOOK_FASTCALL FUN_0045b150(void) {
 
 // FUNCTION: CARMA2_HW 0x0045c760
 void C2_HOOK_FASTCALL FUN_0045c760(void) {
-#ifdef CARPOCALYPSE2_PLATFORM_WIN32
     if (gCurrent_ffb_effect_index != -1) {
         StopDinputEffect(gCurrent_ffb_effect_index);
     }
-#endif
 }
 
 // FUNCTION: CARMA2_HW 0x00502e70
@@ -3344,10 +3340,6 @@ void C2_HOOK_FASTCALL CycleSoundDetailLevel(void) {
 
 // FUNCTION: CARMA2_HW 0x004599f0
 void C2_HOOK_FASTCALL ShowCurrentJoystickName(void) {
-/* DirectInput joystick names exist only on the win32 platform: the
- * gDirectInput* globals live in win32/win32_dinput.c, which a Windows build
- * of the SDL3 platform does not compile. */
-#ifdef CARPOCALYPSE2_PLATFORM_WIN32
     char buffer[256];
 
     if (gJoystick_index == -1 || gDirectInputJoystickDevices[gJoystick_index] == NULL) {
@@ -3357,9 +3349,6 @@ void C2_HOOK_FASTCALL ShowCurrentJoystickName(void) {
             gDirectInputJoystickInfos[gJoystick_index].productName,
             (gJoystickFFB & (1 << gJoystick_index)) != 0);
     NewTextHeadupSlot(4, 0, 3000, -1, buffer);
-#else
-    (void)0;
-#endif
 }
 
 // FUNCTION: CARMA2_HW 0x0045c240
@@ -4198,20 +4187,14 @@ void C2_HOOK_FASTCALL ToggleShellModel(void) {
 
 // ChangeCameraTypeInGame
 
-#ifdef C2_USE_ASM
-#include "asm/game/controls/0045c5d0_FUN_0045c5d0.c"
-#else
-// FUNCTION: CARMA2_C 0x0045c5d0
+// FUNCTION: CARMA2_HW 0x0045c5d0
 void C2_HOOK_FASTCALL FUN_0045c5d0(void) {
 
-    if (gAccent_poly_prims[2].v.i32 != -1) {
-#ifdef CARPOCALYPSE2_PLATFORM_WIN32
-        UnloadDinputFFBEffectAtIndex(gAccent_poly_prims[2].v.i32);
-#endif
+    if (gCurrent_ffb_effect_index != -1) {
+        UnloadDinputFFBEffectAtIndex(gCurrent_ffb_effect_index);
     }
-    gAccent_poly_prims[2].v.i32 = -1;
+    gCurrent_ffb_effect_index = -1;
 }
-#endif
 
 // SteelBollock
 

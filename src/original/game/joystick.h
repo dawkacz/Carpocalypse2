@@ -125,9 +125,9 @@ void C2_HOOK_FASTCALL MungeJoystickHeadups(void);
 
 int C2_HOOK_FASTCALL HasCurrentJoystick(void);
 
-/* Next joystick index for CycleJoystick: pCurrent + 1 wrapped to 0 past the last of pCount devices
- * (or slot 15); -1 (disabled) and pCount <= 0 are returned unchanged. */
-int C2_HOOK_FASTCALL GetNextJoystickIndex(int pCurrent, int pCount);
+/* For each file name: adds an .ACT file (without power-ups, checkpoints and the horizon) to a list of texts.
+ * pContext[0] is the list, a tHeadup_text_buffer*, and pContext[1] what the names have to have in them. */
+int C2_HOOK_FASTCALL FUN_0045a7f0(char* pFilename, void** pContext);
 
 int C2_HOOK_FASTCALL FUN_0045a920(tHeadup_text_buffer* pText_buffer, tHeadup_text* pText, int pSorted);
 

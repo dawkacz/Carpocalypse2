@@ -1,7 +1,7 @@
 /* Original assembly of Carma2MainWndProc. win32.c includes this file in place of the C body when C2_USE_ASM is set
  * (the exact build); it is not compiled on its own. */
 // FUNCTION: CARMA2_HW 0x0051b0c0
-LRESULT C2_NAKED C2_HOOK_STDCALL Carma2MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
+LRESULT C2_NAKED CALLBACK Carma2MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     __asm {
             push ebp
             mov ebp, esp

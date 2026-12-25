@@ -196,6 +196,8 @@ extern void C2_HOOK_FASTCALL PDS3ReleaseSound(tS3_descriptor* pSound_descriptor)
 
 extern int C2_HOOK_FASTCALL PDS3UpdateChannelFrequency(tS3_channel* pChannel);
 
+/* Port-only: src/port/sdl3/sdl3_audio.c, for its S3PlaySample. It is still declared here because Visual C++ 5 compiles
+ * ten other functions differently without it (DoACompleteRenderPass, 0x004e54f0, is one). */
 extern int C2_HOOK_FASTCALL PDS3PlaySample(tS3_channel* pChannel);
 
 extern tS3_error_codes C2_HOOK_FASTCALL PDS3StartMidiChannel(tS3_channel* pChannel);
