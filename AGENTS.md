@@ -5,7 +5,7 @@
 | Directory | Holds |
 |---|---|
 | `src/original/` | the reimplemented 1998 game: `game/`, `s3/`, `brender/`, `win32/`, `include/`, `asm/` |
-| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers, and in `scene/` what BRender has to tell them), `files/` (files and pictures by name), `fonts/` (text on large and multisampled screens), `movie/` (replay movies without QuickTime), `winapi/` (the Windows calls of the original code, for other systems) |
+| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers, and in `scene/` what BRender has to tell them), `files/` (files and pictures by name), `fonts/` (text on large and multisampled screens), `movie/` (replay movies without QuickTime, films without RAD's DLL), `winapi/` (the Windows calls of the original code, for other systems) |
 | `src/mods/` | what we changed on purpose, one directory each with a `MOD.md` |
 | `src/android/` | what makes it an Android app: touch controls, first-run data, the window. The port asks for these through `src/port/sdl3/host.h` and `touch.h` |
 | `src/overrides.h` | the list of original functions that a mod or the port wraps, replaces or adds to |
@@ -100,18 +100,20 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `port/directx_tests.c`: what the original did through DirectX, but for joysticks: force feedback (there is none), and playing a sound (`src/port/sdl3/force_feedback.c`, `sdl3_audio.c`).
    - `port/joysticks_tests.c`: gamepads: the table of them, the stick and the buttons as the game reads them, and their settings in `JOYSTICK.TXT` (`src/original/include/c2_dinput.h`, `src/port/sdl3/joysticks.c`).
    - `port/display_tests.c`: what the display settings in environment variables stand for, which part of the window menus and races fill, and a computer's answers to `host.h` (`src/port/sdl3`, `src/port/render/glrend/display_layout.c`).
+   - `port/films_tests.c`: the film player in place of RAD's DLL, on small Smacker films that the tests write (`tests/test_film.h`): pictures, palettes, time and sound (`src/port/movie/smackw32.c`).
    - `port/files_tests.c`: the game's files in any mix of upper and lower case, and the pictures that material files name with their extension (`src/port/files`).
    - `port/fonts_tests.c`: the quads that letters are drawn on, for a font that `CreatePolyFont` loads (`src/port/fonts`).
    - `port/movie_tests.c`: Action Replay movie export, i.e. the SDL3 QuickTime `.MOV` writer (Animation/raw codec, container, sample tables) the recorder on top of it (`src/port/movie`), and the game's state machine around both (`video.c`, `movie.c`).
    - `port/winapi_tests.c`: what the original code asks Windows for: memory, the registry, ini files and DLLs, the same on every system, and where the game's data is (`src/original/include/c2_windows.h`, `src/port/winapi`, `src/port/files/source_location.c`).
-   - `port/scene_tests.c`: what BRender tells the hardware renderers about a scene and its models, and the numbers of our BRender tokens (`src/port/render/scene`, `src/port/render/commonrend/port_tokens.h`).
+   - `port/scene_tests.c`: what BRender tells the hardware renderers about a scene and its models, the rule for the palette of a texture, and the numbers of our BRender tokens (`src/port/render/scene`, `src/port/render/commonrend/port_tokens.h`).
+   - `port/software_tests.c`: the software renderer, drawing into memory: which faces and texels it draws, a film as the game shows it (`cutscene.c`), and the end of the game after it has drawn (BRender's `softrend`, `src/port/sdl3/sdl3_plib.c`, `sdl3_rend.c`).
    - `s3_tests.c`: S3 audio engine and sound dispatch (`s3/src/*.c`, `sound.c`).
    - `math_util_tests.c`: fast trig, matrix rotations, BRender math, and string/path/random helpers (`trig.c`, `utility.c`, BRender core math).
    - `brender_v1db_tests.c`: BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`).
    - `layout_tests.c`: cross-module struct layout and callback-signature (ABI) checks; a check that belongs to one subsystem goes in that subsystem's suite.
    - `android/touch_tests.c`: the on-screen controls: layout, hit-test, the keys they press, a finger as the mouse (`src/android/touch.c`, `touch_layout.h`).
    - `android/startup_tests.c`: how the app starts, with Android's own files running on a pretend phone: storage folders, first-run data, the window (`src/android/host.c`, `first_run_data.c`, `apk_manifest.h`, `launch_window.h`).
-   - `mods/devtools_tests.c`: the test-drive autopilot, the F12 collision overlay, the smash log (`C2_OBJLOG`), starting in a race with `C2_RACE` and in a car with `C2_CAR`, and how they attach to the game (`src/mods/devtools`).
+   - `mods/devtools_tests.c`: the test-drive autopilot, the F12 collision overlay, the smash log (`C2_OBJLOG`), starting in a race with `C2_RACE`, without films and menu, and in a car with `C2_CAR`, and how they attach to the game (`src/mods/devtools`).
    - `mods/draw_distance_tests.c`: what `C2_DRAW_DISTANCE` stands for, its switches, and what the GPU renderer is told (`src/mods/draw_distance`).
    - `mods/eye_adaptation_tests.c`: the roof test over the camera, its switches, and what the GPU renderer is told (`src/mods/eye_adaptation`, `src/mods/attach.c`).
    - `mods/lights_tests.c`: the fire and car lights, how they attach to the game, and the switches that turn mods off (`src/mods/lights`, `src/mods/mods.c`).

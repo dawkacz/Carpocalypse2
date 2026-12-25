@@ -33,7 +33,7 @@ port game/init.c AllocateCamera 1
 port game/loading1.c - 1
 port game/loading1.c GetALineWithNoPossibleService 2
 port game/loading2.c FinishLoadingGeneral 1
-port game/mainmenu.c - 2
+port game/mainmenu.c - 1
 port game/network.c - 1
 port game/network.c NetSendMessageStacks 1
 port game/opponent.c - 1
@@ -64,7 +64,6 @@ port game/replay.c DisposeActionReplay 1
 port game/smashing.c MungeGlassFragments 1
 port game/spark.c - 1
 port game/structur.c - 1
-port game/structur.c DoProgram 2
 port game/temp.c - 1
 port game/temp.c FogificateMaterials 1
 port game/timer.c - 1
@@ -962,7 +961,6 @@ helper game/mainloop.c CheckActiveCarList
 helper game/mainloop.c CheckTimer
 helper game/mainloop.c LoseOldestWastedMessage
 helper game/mainloop.c MungeRaceFinished
-helper game/mainmenu.c DoMainScreen
 helper game/mainmenu.c QuitVerifyStart
 helper game/movie.c FUN_0056abe0
 helper game/movie.c FUN_0056b240

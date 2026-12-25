@@ -17,7 +17,7 @@ fields:
 
 - [Developer tools](../src/mods/devtools/MOD.md): the test-drive autopilot, around `PollCarControls` (0x00443e80),
   the F12 collision overlay, in `DoARenderPass` (0x004e5680) and around `DoCollisions` (0x004ba6b0), and starting in a
-  race, around `DoMainScreen` (0x00494540) and `FillInRaceInfo` (0x0048d0e0).
+  race, around `DoOpeningAnimation` (0x0043f330), `DoMainScreen` (0x00494540) and `FillInRaceInfo` (0x0048d0e0).
 - [Fire and car lights](../src/mods/lights/MOD.md): around `MungeExplosions` (0x004eaaf0) and in `Explode`
   (0x004ead00).
 - [Eye adaptation](../src/mods/eye_adaptation/MOD.md): around `MungeExplosions` (0x004eaaf0).
@@ -110,9 +110,9 @@ fields:
 ### What BRender tells the hardware renderers
 
 - **Where:** around `BrDbSceneRenderBegin` (0x00521c10, `src/original/brender/core/v1db/render.c`) and `renderFaces` (0x00525fc0, `modrend.c` there), in `src/port/render/scene/scene.c`.
-- **What differs:** the port's OpenGL and SDL3 GPU renderers also hear when a scene starts and which material the actor has whose stored model is drawn. The software renderer is told nothing new.
+- **What differs:** the port's OpenGL and SDL3 GPU renderers also hear when a scene starts and which material the actor has whose stored model is drawn. The software renderer is told nothing new. All of our renderers take the colours of a texture from a palette for the hardware that it brings along, as the 3Dfx driver did, before those of the screen (`Scene_TexturePalette`): the films need it.
 - **Why:** both come from BRender 1.4, whose core told a renderer these things. The one of 1998 does not.
-- **Pinned by:** `a_scene_starts`, `other_renderers`, `one_flush_ends_a_scene` and `default_state_of_a_model` in `tests/port/scene_tests.c`.
+- **Pinned by:** `a_scene_starts`, `other_renderers`, `one_flush_ends_a_scene`, `default_state_of_a_model` and `palette_of_a_texture` in `tests/port/scene_tests.c`.
 
 ### SDL3 GPU ambient occlusion
 
@@ -138,6 +138,13 @@ fields:
   - A build without SDL3 (the Win32 platform) cannot record, and the record button stays disabled.
 - **Why:** QuickTime for Windows no longer exists on today's machines, and never did on the other platforms.
 - **Pinned by:** `tests/port/movie_tests.c`.
+
+### Films without RAD's DLL
+
+- **Where:** the functions of `smackw32.dll` that `PlaySmackerFile` (0x0043e770, `src/original/game/cutscene.c`) calls, in `src/port/movie/smackw32.c`, on libsmacker (`external/libsmacker`) and SDL. Also part of the classic build. `PlaySmackerFile` itself is the original's.
+- **What differs:** nothing that one should see or hear: the game draws the pictures and keeps the time as in 1998, and the sound plays by itself, now through SDL. The DLL can do more than the game asks for, such as scaling and drawing into a window, and that is left out. So is the game's own second way to play a film, which it takes when the screen does not have 16 bits per pixel. Ours always has.
+- **Why:** the DLL is closed, for 32-bit Windows, and draws and plays through DirectX.
+- **Pinned by:** `tests/port/films_tests.c`, and `film_on_the_screen` in `tests/port/software_tests.c`.
 
 Candidates to document when they are decided:
 

@@ -19,6 +19,7 @@
 #include "brassert.h"
 #include "drv.h"
 #include "pixconv.h"
+#include "scene.h"
 #include "mipgen.h"
 
 /* Backend-specific init for the fields written by BufferStoredSDL3GPURENDUpdate
@@ -185,7 +186,7 @@ static br_error updateMemory(struct br_buffer_stored* self, br_pixelmap* pm) {
 
     br_uint_32* rgba = BrScratchAllocate(rgbaSize);
 
-    br_uint_32* palette = NULL;
+    const br_uint_32* palette = NULL;
     if (pm->type == BR_PMT_INDEX_8) {
         br_device* dev_obj = ObjectDevice(self);
         if (dev_obj && dev_obj->clut) {
@@ -196,10 +197,9 @@ static br_error updateMemory(struct br_buffer_stored* self, br_pixelmap* pm) {
             self->palette_revision = 0;
         }
 
-        if (dev_obj && dev_obj->clut && dev_obj->clut->entries)
+        palette = Scene_TexturePalette(pm);
+        if (palette == NULL && dev_obj && dev_obj->clut)
             palette = dev_obj->clut->entries;
-        else if (pm->map && pm->map->pixels)
-            palette = (br_uint_32*)pm->map->pixels;
     }
 
     if (BREND_FN(Pixelmap, ExpandToRGBA8888)(pm->pixels, w, h, pm->row_bytes, pm->type, rgba, palette) != BRE_OK) {
@@ -222,7 +222,7 @@ static br_error updateMemory(struct br_buffer_stored* self, br_pixelmap* pm) {
     self->pixel_type = pm->type;
     self->paletted_source_dirty = BR_FALSE;
     if (pm->type == BR_PMT_INDEX_8)
-        self->paletted_source_dirty = BR_TRUE;
+        self->paletted_source_dirty = Scene_TexturePalette(pm) == NULL;
 
     return BRE_OK;
 }
@@ -297,6 +297,10 @@ br_boolean BufferStoredSDL3GPURENDReupload(struct br_buffer_stored* self) {
     if (pm->type != BR_PMT_INDEX_8)
         return BR_FALSE;
 
+    /* Such a texture does not change with the palette of the screen: BrMapUpdate says when it changes. */
+    if (Scene_TexturePalette(pm) != NULL)
+        return BR_TRUE;
+
     if (dev_obj && dev_obj->clut && self->palette_pointer && self->palette_revision != dev_obj->clut->revision)
         self->paletted_source_dirty = BR_TRUE;
 
@@ -305,11 +309,7 @@ br_boolean BufferStoredSDL3GPURENDReupload(struct br_buffer_stored* self) {
 
     HVIDEO hVideo = BufferStoredVideo(self);
 
-    br_uint_32* palette = NULL;
-    if (dev_obj && dev_obj->clut && dev_obj->clut->entries)
-        palette = dev_obj->clut->entries;
-    else if (pm->map && pm->map->pixels)
-        palette = (br_uint_32*)pm->map->pixels;
+    const br_uint_32* palette = dev_obj && dev_obj->clut ? dev_obj->clut->entries : NULL;
     if (!palette)
         return BR_FALSE;
 

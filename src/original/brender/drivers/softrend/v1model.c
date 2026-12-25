@@ -704,15 +704,11 @@ br_error C2_HOOK_STDCALL V1Model_Render(br_geometry_v1_model_soft* self, br_soft
         rend.nvertices = model->groups[g].nvertices;
         rend.nedges = model->groups[g].nedges;
 
-        /* First restore material's stored state FULLY (including cull from material flags) */
-        if (default_state != NULL) {
-            renderer->dispatch->_stateRestore((br_renderer*)renderer, (br_renderer_state_stored*)default_state, BR_STATE_ALL);
-        }
+        /* The material of these faces, or the actor's where they have none. */
+        state = model->groups[g].stored ? model->groups[g].stored : (br_renderer_state_stored_soft*)default_state;
 
-        /* Then restore model group's stored state WITHOUT cull (don't override material's cull) */
-        state = model->groups[g].stored;
         if (state != NULL) {
-            renderer->dispatch->_stateRestore((br_renderer*)renderer, (br_renderer_state_stored*)state, BR_STATE_ALL & ~BR_STATE_CULL);
+            renderer->dispatch->_stateRestore((br_renderer*)renderer, (br_renderer_state_stored*)state, BR_STATE_ALL);
         }
 
         z_sort = renderer->state.hidden.type == BRT_BUCKET_SORT &&
@@ -734,7 +730,7 @@ br_error C2_HOOK_STDCALL V1Model_Render(br_geometry_v1_model_soft* self, br_soft
         z_sort |= z_sort_blended;
 
         scache.colour = renderer->state.surface.colour & 0xffffff;
-        scache.colour |= ((int)(renderer->state.surface.opacity * 256.f)) << 24;
+        scache.colour |= (br_uint_32)(int)(renderer->state.surface.opacity * 256.f) << 24;
 
         renderer->state.cache.face_blocks[0].chain = rend.block;
         renderer->state.cache.face_blocks_onscreen[0].chain = rend.block;

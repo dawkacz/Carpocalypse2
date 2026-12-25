@@ -8,7 +8,9 @@
 #include "carpocalypse2_types.h"
 #include "c2_fn.h"
 #include "controls.h"
+#include "cutscene.h"
 #include "globvars.h"
+#include "globvrbm.h"
 #include "globvrpb.h"
 #include "grafdata.h"
 #include "input.h"
@@ -294,7 +296,7 @@ static void test_race_instead_of_the_first_menu(void) {
     gProgram_state.current_race_index = 0;
 
     SetVariable("C2_RACE", "TESTTRK.TXT");
-    ExpectInt("the game goes on", DoMainScreen(), 1);
+    DoMainScreen();
     ExpectInt("the race of that track", gProgram_state.current_race_index, 2);
     ExpectTrue("its group", gCurrent_race_group == &gRace_groups[1]);
     ExpectInt("its kind", gIs_boundary_race, 1);
@@ -557,6 +559,32 @@ static void test_smash_log_from_the_game(void) {
     gUniverse_actor = universe;
 }
 
+/* With C2_RACE the game goes straight to the race, without the films it starts with. */
+static void test_race_instead_of_the_films(void) {
+    static const char folder[] = "c2_devtools_test";
+    const char* text;
+
+    EnterTestFolder(folder);
+    gBack_screen = BrPixelmapAllocate(BR_PMT_RGB_565, 16, 16, NULL, 0);
+    gDepth_buffer = BrPixelmapAllocate(BR_PMT_DEPTH_16, 16, 16, NULL, 0);
+    gKey_array[eTest_key_down] = 0; /* the game waits for this after the films */
+    StartDiagnostics();
+    SetVariable("C2_RACE", "TESTTRK.TXT");
+    DoOpeningAnimation();
+    ExpectTrue("no film", strstr(Diagnostics(), ".SMK") == NULL);
+    SetVariable("C2_RACE", "");
+    DoOpeningAnimation();
+    text = Diagnostics();
+    ExpectTrue("the first film", strstr(text, "INTERPLAYGO.SMK") != NULL);
+    ExpectTrue("the second film", strstr(text, "MIX_INTR.SMK") != NULL);
+    StopDiagnostics();
+    BrPixelmapFree(gBack_screen);
+    BrPixelmapFree(gDepth_buffer);
+    gBack_screen = NULL;
+    gDepth_buffer = NULL;
+    LeaveTestFolder(folder);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(testdrive_steering_helpers),
     C2_TEST(testdrive_idle_keeps_player_controls), /* before the one that starts the autopilot */
@@ -567,6 +595,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(race_instead_of_the_first_menu),
     C2_TEST(race_file),
     C2_TEST(race_car),
+    C2_TEST(race_instead_of_the_films),
 };
 
 int main(int argc, char** argv) {

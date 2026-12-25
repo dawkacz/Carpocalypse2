@@ -203,6 +203,33 @@ static void test_default_state_of_a_model(void) {
     ExpectTrue("a material that no renderer knows yet", gDrawn == 5 && gDrawn_with == NULL);
 }
 
+/* Invariant: a texture has colours of its own when it brings a palette for the hardware along, of 256 colours. The game's
+ * films do. Other textures leave it at the palette of the screen. */
+static void test_palette_of_a_texture(void) {
+    static const struct {
+        const char* name;
+        int type, width, height, own;
+    } palettes[] = {
+        { "as films have it", BR_PMT_RGBX_888, 1, 256, 1 },
+        { "in 16 rows", BR_PMT_RGBX_888, 16, 16, 1 },
+        { "too few colours", BR_PMT_RGBX_888, 1, 128, 0 },
+        { "in 16 bits", BR_PMT_RGB_565, 1, 256, 0 },
+    };
+    br_pixelmap* texture = BrPixelmapAllocate(BR_PMT_INDEX_8, 4, 4, NULL, 0);
+    size_t i;
+
+    ExpectTrue("no palette", Scene_TexturePalette(texture) == NULL);
+    for (i = 0; i < BR_ASIZE(palettes); i++) {
+        br_pixelmap* palette = BrPixelmapAllocate((br_uint_8)palettes[i].type, palettes[i].width, palettes[i].height, NULL, 0);
+
+        texture->map = palette;
+        ExpectTrue(palettes[i].name, (const void*)Scene_TexturePalette(texture) == (palettes[i].own ? palette->pixels : NULL));
+        BrPixelmapFree(palette);
+    }
+    texture->map = NULL;
+    BrPixelmapFree(texture);
+}
+
 /* Invariant: no two of our tokens share a number, and none has that of an original token or of one that BRender makes up
  * while the game runs. Those start right after the original ones, as in 1998. */
 static void test_our_tokens(void) {
@@ -239,6 +266,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(depth_buffer),
     C2_TEST(one_flush_ends_a_scene),
     C2_TEST(default_state_of_a_model),
+    C2_TEST(palette_of_a_texture),
     C2_TEST(our_tokens),
 };
 

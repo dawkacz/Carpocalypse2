@@ -167,7 +167,7 @@ src/
       scene/               what BRender has to tell those about a scene
     files/               file names in any mix of upper and lower case, pictures named with their extension, where the data is
     fonts/               text on large and multisampled screens
-    movie/               the .MOV writer and the recorder that replaces QuickTime
+    movie/               the .MOV writer and the recorder that replaces QuickTime, the player of the game's films
     winapi/              the few functions of Windows that the original code calls itself, for other systems
     fixes/               crash and leak fixes for original bugs
   mods/                changes we chose to make, one directory each
@@ -222,7 +222,7 @@ These are the changes to original functions found so far.
 | Test drive (done) | `PollCarControls` 0x00443e80 | wrap |
 | Collision debug: start of a physics step (done) | `DoCollisions` 0x004ba6b0 | wrap |
 | Collision debug: drawing (done) | `DoARenderPass` 0x004e5680 | seam |
-| Starting in a race: skip the first menu (done) | `DoProgram` 0x00503c50 | wrap `DoMainScreen` |
+| Starting in a race: skip the films and the first menu (done) | `DoProgram` 0x00503c50 | wrap `DoOpeningAnimation`, `DoMainScreen` |
 | Starting in a race: which file (done) | `FillInRaceInfo` 0x0048d0e0 | wrap |
 
 **Bug fixes** (`CARPOCALYPSE2_FIX_BUGS`) split by effect. Crash and leak fixes go to `port/fixes/`, so
@@ -251,7 +251,7 @@ Each step is its own pull request and must pass its check before the next starts
 | 3 | Extract the assembly with a script (done: `scripts/extract_asm.py`). | same scores, identical port object files |
 | 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug, starting in a race), the movie writer (done) and the mods in the table above (done: lights, eye adaptation, widescreen, draw distance, sun shadows, smooth fonts), with their tests, one pull request each. | same scores, classic has no mod symbols |
 | 5 | Move Android code to `android/`, with its tests (done). A setting in the app that turns every mod off. | APK builds, sideload checklist passes |
-| 6 | Check that nothing new gets in (done: `tests/original_only_tests.py`). Move out what is ours and still in the original's files, one pull request per group in the table below (done: the smash log, the HUD texts, the font pack reader, the placeholders for missing pictures of the map, file names in any letter case, what the hardware renderers need of BRender, Windows calls and their stand-ins, joysticks and sound without DirectX, checks of struct sizes). | same scores; the list gets shorter |
+| 6 | Check that nothing new gets in (done: `tests/original_only_tests.py`). Move out what is ours and still in the original's files, one pull request per group in the table below (done: the smash log, the HUD texts, the font pack reader, the placeholders for missing pictures of the map, file names in any letter case, what the hardware renderers need of BRender, Windows calls and their stand-ins, joysticks and sound without DirectX, checks of struct sizes, the way through the program from the films to the menu). | same scores; the list gets shorter |
 | 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |
 | 8 | Turn on `exact-c` and the fidelity test. | see below |
 
@@ -273,6 +273,10 @@ Two things to know when taking something out:
   race turned out to be in the original (`BrZbsSceneRenderBegin`): the C had left it out.
 - Compile the C of a function that still has assembly, and compare. `FUN_0045c5d0` only had the wrong variable, and
   `S3PlaySample` was right but for the names of two of its own, which decide where Visual C++ 5 puts them on the stack.
+- Where the C has the original's lines for the exact build and others for the rest, ask why. In `DoProgram` and
+  `DoMainScreen` there was no reason: the port had left out the opening films, the menu's music, the saved volumes and
+  the last saved game, and films could not play at all, because the player took libsmacker's 0, "no error", for a
+  failure.
 - A declaration that goes from a header can change the code of other functions, because Visual C++ 5 depends on the names
   it has seen, and on the folder that it compiles in. So compare the whole exact build, and let the scoring run
   (`reccmp-report.yaml`) have the last word. Taking two false declarations out of `displays.h` cost

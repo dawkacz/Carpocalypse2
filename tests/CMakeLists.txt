@@ -157,6 +157,10 @@ if(CARPOCALYPSE2_PLATFORM_SDL3)
     target_link_libraries(c2_directx_tests PRIVATE c2_platform SDL3::SDL3)
     c2_add_test_suite(port/joysticks)
     target_link_libraries(c2_joysticks_tests PRIVATE c2_platform SDL3::SDL3)
+    c2_add_test_suite(port/films)
+    target_link_libraries(c2_films_tests PRIVATE c2_films SDL3::SDL3)
+    c2_add_test_suite(port/software)
+    target_link_libraries(c2_software_tests PRIVATE c2_platform SDL3::SDL3)
 
     # Suites of the Android app's code, in tests/android. They run on computers.
     c2_add_test_suite(android/touch)

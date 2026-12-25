@@ -1027,7 +1027,6 @@ void C2_HOOK_FASTCALL SendGameplayToHost(tNet_gameplay_mess pMess, int pParam_1,
 #else
 // FUNCTION: CARMA2_C 0x00503c50
 void C2_HOOK_FASTCALL DoProgram(void) {
-#ifdef CARPOCALYPSE2_MATCHING
     InitialiseProgramState();
 
     while (gProgram_state.prog_status != eProg_quit) {
@@ -1063,54 +1062,6 @@ void C2_HOOK_FASTCALL DoProgram(void) {
             break;
         }
     }
-#else
-    extern int DoMainScreen(void);
-
-    /* InitialiseProgramState (inlined by retail compiler) */
-    gProgram_state.prog_status = eProg_idling;
-    gProgram_state.last_slot = 0;
-    gProgram_state.racing = 0;
-    gProgram_state.cut_scene = 0;
-    gProgram_state.saving = 0;
-    gProgram_state.loading = 0;
-    gProgram_state.dont_save_or_load = 0;
-    gProgram_state.dont_load = 0;
-    gProgram_state.mirror_on = 1;
-    gProgram_state.prat_cam_on = 1;
-#ifndef CARPOCALYPSE2_MATCHING
-    gProgram_state.cockpit_on = 0;
-#else
-    gProgram_state.cockpit_on = 1;
-#endif
-    gProgram_state.frank_or_anniness = eFrankie;
-
-    do {
-        switch (gProgram_state.prog_status) {
-        case eProg_intro:
-        case eProg_opening:
-            gProgram_state.prog_status = eProg_idling;
-            break;
-
-        case eProg_idling:
-            if (!DoMainScreen()) {
-                gProgram_state.prog_status = eProg_quit;
-            }
-            break;
-
-        case eProg_demo:
-        case eProg_game_ongoing:
-            gProgram_state.prog_status = eProg_quit;
-            break;
-
-        case eProg_game_starting:
-            DoGame();
-            break;
-
-        default:
-            break;
-        }
-    } while (gProgram_state.prog_status != eProg_quit);
-#endif
 }
 #endif
 
