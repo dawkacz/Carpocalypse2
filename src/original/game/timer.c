@@ -140,7 +140,7 @@ void C2_HOOK_FASTCALL Timers_Init(void) {
  * gTimers + 4 + (i * 7 + index) * 4 with no bound, and `durations` has one entry, so index 1 lands on the
  * `index` byte and its padding. Rebase from the struct so the alias stays exact without forming
  * durations[1], which is an out-of-bounds subscript (UBSan rejects it). */
-#ifndef CARPOCALYPSE2_MATCHING
+#ifndef C2_USE_ASM
 static tU32* TimerCurrentDuration(tTimer* pTimer) {
     return (tU32*)((char*)pTimer + offsetof(tTimer, durations)) + pTimer->index;
 }

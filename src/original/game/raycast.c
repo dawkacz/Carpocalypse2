@@ -703,7 +703,6 @@ void C2_HOOK_FASTCALL FindBestY(br_vector3* pPosition, br_actor* pWorld, br_scal
 
 // FUNCTION: CARMA2_HW 0x004e3660
 void C2_HOOK_FASTCALL InitRayCasting(void) {
-#ifndef CARPOCALYPSE2_MATCHING
     br_camera* cam;
 
     gY_picking_camera = BrActorAllocate(BR_ACTOR_CAMERA, NULL);
@@ -723,27 +722,6 @@ void C2_HOOK_FASTCALL InitRayCasting(void) {
     gY_picking_camera->t.t.mat.m[2][0] = 0.0f;
     gY_picking_camera->t.t.mat.m[2][1] = 1.0f;
     gY_picking_camera->t.t.mat.m[2][2] = 0.0f;
-#else
-    br_camera* cam;
-
-    gY_picking_camera = BrActorAllocate(BR_ACTOR_CAMERA, NULL);
-    cam = gY_picking_camera->type_data;
-    cam->type = BR_CAMERA_PERSPECTIVE_FOV;
-    cam->field_of_view = BrDegreeToAngle(70);
-    cam->hither_z = 0.001f;
-    cam->yon_z = 1000.0f;
-    cam->aspect = 1.0f;
-
-    gY_picking_camera->t.t.mat.m[0][0] = 1.0f;
-    gY_picking_camera->t.t.mat.m[0][1] = 0.0f;
-    gY_picking_camera->t.t.mat.m[0][2] = 0.0f;
-    gY_picking_camera->t.t.mat.m[1][0] = 0.0f;
-    gY_picking_camera->t.t.mat.m[1][1] = 0.0f;
-    gY_picking_camera->t.t.mat.m[1][2] = -1.0f;
-    gY_picking_camera->t.t.mat.m[2][0] = 0.0f;
-    gY_picking_camera->t.t.mat.m[2][1] = 1.0f;
-    gY_picking_camera->t.t.mat.m[2][2] = 0.0f;
-#endif
 }
 
 // BadDiv
@@ -1022,6 +1000,7 @@ int C2_HOOK_FASTCALL FUN_00422fe0(tCollision_contact* pCollision_list, float* pC
     int iVar6;
     register int iVar8;
     register int iVar9;
+    int j;
 
     (void)pUnk5;
     (void)pUnk5;
@@ -1094,7 +1073,7 @@ int C2_HOOK_FASTCALL FUN_00422fe0(tCollision_contact* pCollision_list, float* pC
         if (iVar8 < 4) {
             iVar6 = iVar8;
         }
-        for (int j = iVar6; j > iVar9; j--) {
+        for (j = iVar6; j > iVar9; j--) {
             pCollision_list[j] = pCollision_list[j - 1];
         }
         pCollision_list[iVar9].impulse = pT;

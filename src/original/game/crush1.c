@@ -388,35 +388,6 @@ float C2_HOOK_FASTCALL DistanceToBounds(const br_vector3* pPoint, const br_bound
 
 // FUNCTION: CARMA2_HW 0x0042c420
 void C2_HOOK_FASTCALL DisposeMasterCrushData(tCar_crush_spec* pCar_crush, tCar_spec* pCar) {
-#ifndef CARPOCALYPSE2_MATCHING
-    int i;
-
-    if (pCar_crush == NULL) {
-        return;
-    }
-    if (pCar_crush->actor != NULL) {
-        BrActorFree(pCar_crush->actor);
-    }
-    if (pCar_crush->field_0x1cc != NULL) {
-        BrMemFree(pCar_crush->field_0x1cc);
-    }
-    for (i = 0; i < pCar_crush->count_shapes; i++) {
-        BrMemFree(pCar_crush->field_0x4[i].field_0x18);
-        BrMemFree(pCar_crush->field_0x4[i].field_0x0);
-        BrMemFree(pCar_crush->field_0x4[i].field_0x4);
-    }
-    BrMemFree(pCar_crush->field_0x4);
-    if (pCar->collision_info != NULL) {
-        pCar->collision_info->shape = pCar_crush->field_0xc;
-    }
-    if (pCar_crush->network_stuff != NULL) {
-        BrMemFree(pCar_crush->network_stuff);
-    }
-    for (i = 0; i < 4; i++) {
-        BrMemFree(pCar_crush->field_0x564[i]);
-    }
-    BrMemFree(pCar_crush);
-#else
     int i;
 
     if (pCar_crush == NULL) {
@@ -440,7 +411,6 @@ void C2_HOOK_FASTCALL DisposeMasterCrushData(tCar_crush_spec* pCar_crush, tCar_s
         BrMemFree(pCar_crush->field_0x564[i]);
     }
     BrMemFree(pCar_crush);
-#endif
 }
 
 // FUNCTION: CARMA2_HW 0x0042c4f0

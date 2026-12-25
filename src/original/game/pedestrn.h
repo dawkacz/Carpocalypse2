@@ -7,10 +7,6 @@
 
 #include "c2_hooks.h"
 
-#ifndef CARPOCALYPSE2_MATCHING
-void RefreshPedestrianAfterInterpolation(tPhysics_object* object);
-int PedestrianOwnsPassiveRoot(tPhysics_object* object);
-#endif
 
 void C2_HOOK_FASTCALL FUN_004d2320(tPhysics_object* pObject1, tPhysics_object* pObject2, void* pCollision_data, float pImpact, br_vector3* pPosition);
 

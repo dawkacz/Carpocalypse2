@@ -165,7 +165,12 @@ void SDL3ServiceMessages(void) {
     }
 }
 
+/* The memory that Action Replay records a race in, 8 MB. It serves every race, as in the original
+ * (Win32AllocateActionReplayBuffer, 0x0051b810), which took less on a computer with less than 48 MB. */
 void PDReallyAllocateActionReplayBuffer(void) {
+    if (gPDActionReplayBuffer != NULL) {
+        return;
+    }
     gPDActionReplayBufferSize = 8000000;
     gPDActionReplayBuffer = SDL_malloc(gPDActionReplayBufferSize);
     if (gPDActionReplayBuffer == NULL) {

@@ -21,6 +21,7 @@
 #include "oil.h"
 #include "skidmark.h"
 #include "smash.h"
+#include "spark.h"
 #include "trig.h"
 #include "world.h"
 #include "world2.h"
@@ -38,8 +39,20 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <direct.h>
+#define MAKE_FOLDER(P) _mkdir(P)
+#define REMOVE_FOLDER(P) _rmdir(P)
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#define MAKE_FOLDER(P) mkdir((P), 0700)
+#define REMOVE_FOLDER(P) rmdir(P)
+#endif
+
 extern void C2_HOOK_FASTCALL SmoothificateWorldMaterial(br_material* pMaterial);
 extern tU32 gLost_time;
+extern br_pixelmap* gWater_shade_table;
 extern int gNbPixelBits;
 extern br_actor* gLast_actor;
 extern br_actor* gLast_actor_position_cache_actor;
@@ -1482,6 +1495,92 @@ static void test_road_material_callback(void) {
     ExpectTrue("an untextured face needs no road material", FUN_00448480(model, 0) == NULL);
 }
 
+/* Invariant: at the start of the game, InitDepthEffects takes the material of the sky from the data, builds the curtain that
+ * the sky is drawn on, and sets the colours of smoke. Regression: the port used a version of its own, which left all smoke
+ * black. */
+static void test_init_depth_effects(void) {
+    static const char* const tables[] = { "DEPTHCUE.TAB", "FOG.TAB", "ACIDFOG.TAB", "BLUEGIT.TAB" };
+    br_pixelmap* table = BrPixelmapAllocate(BR_PMT_INDEX_8, 256, 16, NULL, 0);
+    br_pixelmap screen;
+    br_pixelmap* old_screen = gScreen;
+    br_actor* old_universe = gUniverse_actor;
+    br_material* found_later;
+    char old_path[sizeof(gApplication_path)];
+    char path[64];
+    int with_material;
+    int i;
+
+    memset(&screen, 0, sizeof(screen));
+    screen.type = BR_PMT_RGB_565;
+    memcpy(old_path, gApplication_path, sizeof(old_path));
+    strcpy(gApplication_path, "c2_world_fx_data");
+    gDir_separator = "/";
+    MAKE_FOLDER("c2_world_fx_data");
+    MAKE_FOLDER("c2_world_fx_data/SHADETAB");
+    memset(table->pixels, 1, 256 * 16);
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(tables); i++) {
+        sprintf(path, "c2_world_fx_data/SHADETAB/%s", tables[i]);
+        ExpectTrue(tables[i], BrPixelmapSave(path, table) != 0);
+    }
+    gScreen = &screen;
+
+    for (with_material = 1; with_material >= 0; with_material--) {
+        br_material* material = NULL;
+        br_face* faces;
+
+        if (with_material) {
+            material = BrMaterialAllocate("HORIZON.MAT");
+            material->flags = BR_MATF_ALWAYS_VISIBLE;
+            BrMaterialAdd(material);
+        }
+        gUniverse_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+        memset(gShade_list, 0, sizeof(gShade_list));
+        gWater_shade_table = NULL;
+
+        InitDepthEffects();
+
+        found_later = BrMaterialFind("HORIZON.MAT");
+        ExpectPtr("the sky's material", gHorizon_material, found_later);
+        if (with_material) {
+            ExpectPtr("the one of the data", gHorizon_material, material);
+            ExpectInt("with its flags, and smooth", gHorizon_material->flags, BR_MATF_ALWAYS_VISIBLE | BR_MATF_MAP_INTERPOLATION);
+        } else {
+            ExpectInt("our own is not lit", gHorizon_material->flags & (BR_MATF_LIGHT | BR_MATF_MAP_INTERPOLATION), BR_MATF_MAP_INTERPOLATION);
+        }
+        ExpectTrue("the table for water", gWater_shade_table != NULL);
+        ExpectInt("dark smoke", gShade_list[1], 0x404040);
+        ExpectInt("white smoke", gShade_list[3], 0xc8c8c8);
+        ExpectInt("glow of a fire", gShade_list[7], 0xfedf43);
+
+        ExpectPtr("the sky is in the world", gForward_sky_actor->parent, gUniverse_actor);
+        ExpectInt("but only drawn when its time comes", gForward_sky_actor->render_style, BR_RSTYLE_NONE);
+        ExpectPtr("its model", gForward_sky_actor->model, gForward_sky_model);
+        ExpectInt("points", gForward_sky_model->nvertices, 88);
+        ExpectInt("triangles", gForward_sky_model->nfaces, 126);
+        faces = gForward_sky_model->faces;
+        ExpectInt("last triangle", faces[125].vertices[0] * 10000 + faces[125].vertices[1] * 100 + faces[125].vertices[2], 828786);
+
+        BrActorFree(gUniverse_actor);
+        BrModelRemove(gForward_sky_model);
+        BrMaterialRemove(gHorizon_material);
+        BrMaterialFree(gHorizon_material);
+        gHorizon_material = NULL;
+        gForward_sky_actor = NULL;
+        gForward_sky_model = NULL;
+    }
+
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(tables); i++) {
+        sprintf(path, "c2_world_fx_data/SHADETAB/%s", tables[i]);
+        remove(path);
+    }
+    REMOVE_FOLDER("c2_world_fx_data/SHADETAB");
+    REMOVE_FOLDER("c2_world_fx_data");
+    BrPixelmapFree(table);
+    memcpy(gApplication_path, old_path, sizeof(old_path));
+    gUniverse_actor = old_universe;
+    gScreen = old_screen;
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(queue_oil_spill2_slot_selection),
     C2_TEST(oil_remove_cars_slicks_and_details),
@@ -1516,6 +1615,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(world_enum_callbacks),
     C2_TEST(rename_special_actor_number),
     C2_TEST(road_material_callback),
+    C2_TEST(init_depth_effects),
 };
 
 int main(int argc, char** argv) {

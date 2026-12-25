@@ -1196,7 +1196,6 @@ static __inline void FlapInvScale(br_vector3* v1, const br_vector3* v2, br_scala
     v1->v[2] = v2->v[2] / s;
 }
 
-#ifndef CARPOCALYPSE2_MATCHING
 static __inline void C2_HOOK_FASTCALL FlapBits(tCar_spec* pCar) {
     tCar_crush_spec* car_crush_spec;
 
@@ -1223,7 +1222,6 @@ static __inline void C2_HOOK_FASTCALL FlapBits(tCar_spec* pCar) {
         last_flap_bits = gPHIL_last_physics_tick;
     }
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/game/flap/004381b0_DoFlapping.c"
@@ -1258,35 +1256,7 @@ void C2_HOOK_FASTCALL DoFlapping(void) {
 
         car = gActive_car_list[i];
         if (car != NULL && car->driver > eDriver_oppo - 1) {
-#ifdef CARPOCALYPSE2_MATCHING
-            {
-                tCar_crush_spec* car_crush_spec;
-                float dt;
-                br_vector3 force;
-                tFlapBit_arg flapbit_arg;
-
-                car_crush_spec = car->car_crush_spec;
-                if (car_crush_spec != NULL) {
-                    if (car_crush_spec->field_0x134) {
-                        BrVector3Sub(&force, &car->collision_info->v, &car_crush_spec->field_0x138);
-                        dt = (float)(gPHIL_last_physics_tick - last_flap_bits) * gFLOAT_00589b34;
-                        FlapInvScale(&force, &force, dt);
-                        force.v[0] = gBatty_gravity.v[0] + force.v[0];
-                        force.v[1] = gBatty_gravity.v[1] + force.v[1];
-                        force.v[2] = gBatty_gravity.v[2] + force.v[2];
-                        BrMatrix34TApplyV(&flapbit_arg.force, &force, &car->car_master_actor->t.t.mat);
-                        flapbit_arg.car = car;
-                        ARStartPipingSession(ePipe_chunk_flap_bits);
-                        DRActorEnumRecurseWithSnart(car->car_model_actor, NULL, FlapBit, &flapbit_arg);
-                        AREndPipingSession();
-                    }
-                    BrVector3Copy(&car_crush_spec->field_0x138, &car->collision_info->v);
-                    last_flap_bits = gPHIL_last_physics_tick;
-                }
-            }
-#else
             FlapBits(car);
-#endif
         }
     }
 }
@@ -2084,7 +2054,7 @@ void C2_HOOK_FASTCALL DoFullyDetaching(void) {
 }
 #endif
 
-#ifndef CARPOCALYPSE2_MATCHING
+#ifndef C2_USE_ASM
 /**
  * Decides whether a bit hanging off the car must be tested for detaching/reattaching by BendCar.
  *

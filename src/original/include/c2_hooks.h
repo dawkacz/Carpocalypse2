@@ -48,6 +48,20 @@ extern void carpocalypse2_not_implemented(const char *function, const char *file
 #endif
 #define UNUSED() carpocalypse2_error("Unused", C2_FUNCTION, __FILE__, __LINE__)
 
+/* C2_MATCHING_INLINE marks a function that the original compiler inlined into its only caller. Visual C++ 5 needs to be
+ * told, or the caller does not match; elsewhere it is an ordinary function.
+ *
+ * C2_MISSING_RETURN(value) stands at the end of an original function that forgets to return something: the caller gets
+ * what was left in eax. The exact build leaves it out as the original did. The others return `value`, because on
+ * today's compilers a missing return is undefined. */
+#ifdef CARPOCALYPSE2_MATCHING
+#define C2_MATCHING_INLINE __inline
+#define C2_MISSING_RETURN(value)
+#else
+#define C2_MATCHING_INLINE
+#define C2_MISSING_RETURN(value) return value
+#endif
+
 #ifdef CARPOCALYPSE2_MATCHING
 
 #define C2_HOOK_CDECL __cdecl

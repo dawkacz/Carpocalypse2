@@ -513,30 +513,8 @@ void C2_HOOK_FASTCALL MungeAnimationRepairs(void) {
 #else
 // FUNCTION: CARMA2_C 0x004f00f0
 void C2_HOOK_FASTCALL MungeGlassFragments(void) {
-#ifdef CARPOCALYPSE2_MATCHING
-    tU32 the_time;
-    tRepair_animation* animation;
-    int i;
-
-    MungeGlassFragments2(0);
-    the_time = GetTotalTime();
-    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gRepair_animations); i++) {
-        animation = &gRepair_animations[i];
-        if (animation->field_0x0 != NULL && the_time - animation->field_0x4 >= 150) {
-            tCar_crush_smashable_part* smashable = (tCar_crush_smashable_part*)animation->field_0x0;
-            if (smashable->field_0x4c != 0) {
-                ActuallyRepairSmash(animation->field_0x8, smashable, smashable->field_0x4c - 1);
-                animation->field_0x4 += 150;
-            }
-            if (smashable->field_0x4c == 0) {
-                animation->field_0x0 = NULL;
-            }
-        }
-    }
-#else
     MungeGlassFragments2(0);
     MungeAnimationRepairs();
-#endif
 }
 #endif
 

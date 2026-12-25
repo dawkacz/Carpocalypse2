@@ -5809,18 +5809,10 @@ int C2_HOOK_CDECL PredicateSpamPanel(br_actor* pActor, tCar_spec* pCar) {
     detached->v.v[0] += pCar->collision_info->v.v[0];
     detached->v.v[1] += pCar->collision_info->v.v[1];
     detached->v.v[2] += pCar->collision_info->v.v[2];
-#ifdef CARPOCALYPSE2_MATCHING
-    /* Original falls through with whatever value happens to be in eax
-     * (non-zero in practice); no explicit return to reproduce its codegen. */
-    goto done;
-fail:
-    return 0;
-done:;
-#else
+    /* The original has no return here; what is left in eax is not zero in practice. */
     return 1;
 fail:
     return 0;
-#endif
 }
 #endif
 

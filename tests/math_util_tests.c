@@ -12,6 +12,7 @@
 #include "utility.h"
 #include "world.h"
 #include "world2.h"
+#include "loadtif.h"
 #include "test_harness.h"
 
 #include <brender/brender.h>
@@ -1327,6 +1328,20 @@ static void test_asm_wave4_f_math(void) {
 }
 #endif
 
+/* Invariant: DRmemicmp and what builds on it take upper and lower case letters for the same. Regression: that was so on
+ * Windows only, so elsewhere the game missed names in another case than it expects. */
+static void test_comparisons_without_case(void) {
+    int offset = -1;
+
+    ExpectInt("the same but for the case", DRmemicmp("PixelMap", "PIXELMAP", 8), 0);
+    ExpectInt("only as many as asked for", DRmemicmp("PIXmap", "pixels", 3), 0);
+    ExpectTrue("smaller", DRmemicmp("CAR_A", "car_b", 5) < 0);
+    ExpectTrue("greater", DRmemicmp("car_b", "CAR_A", 5) > 0);
+    ExpectInt("the last one in a name", DRstrrcasestr(&offset, "Data/Tiff/x/TIFF/car.tif", 24, "/tiff"), 1);
+    ExpectInt("where it is", offset, 11);
+    ExpectInt("not in the name", DRstrrcasestr(&offset, "Data/Tiff/x", 11, "tiffx"), 0);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(fast_trig_degrees),
     C2_TEST(fast_trig_angles_and_inverse),
@@ -1369,6 +1384,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(asm_fast_trig),
     C2_TEST(asm_dr_matrix_rotations),
 #endif
+    C2_TEST(comparisons_without_case),
 };
 
 int main(int argc, char** argv) {

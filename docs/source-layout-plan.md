@@ -251,20 +251,22 @@ Each step is its own pull request and must pass its check before the next starts
 | 3 | Extract the assembly with a script (done: `scripts/extract_asm.py`). | same scores, identical port object files |
 | 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug, starting in a race), the movie writer (done) and the mods in the table above (done: lights, eye adaptation, widescreen, draw distance, sun shadows, smooth fonts), with their tests, one pull request each. | same scores, classic has no mod symbols |
 | 5 | Move Android code to `android/`, with its tests (done). A setting in the app that turns every mod off. | APK builds, sideload checklist passes |
-| 6 | Check that nothing new gets in (done: `tests/original_only_tests.py`). Move out what is ours and still in the original's files, one pull request per group in the table below (done: the smash log, the HUD texts, the font pack reader, the placeholders for missing pictures of the map, file names in any letter case, what the hardware renderers need of BRender, Windows calls and their stand-ins, joysticks and sound without DirectX, checks of struct sizes, the way through the program from the films to the menu). | same scores; the list gets shorter |
+| 6 (done) | Check that nothing new gets in (`tests/original_only_tests.py`). Move out what was ours and still in the original's files. | same scores; the list gets shorter |
 | 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |
 | 8 | Turn on `exact-c` and the fidelity test. | see below |
 
-**What step 6 has left.** `tests/original_only_list.txt` has every spot, by function. In December 2026 there were 150 with
-port code, 90 bug fixes and 79 that depend on the platform; once joysticks and sound were done, 101, 73 and 33; once no `#if` was left around checks of struct sizes, 77, 73 and 33:
+**What step 6 left.** `tests/original_only_list.txt` has every spot, by function. In December 2026 the list started with 150 spots
+with port code, 90 bug fixes and 79 that depend on the platform. 20, 73 and 26 are left, and they stay:
 
-| Group | Examples | Where it goes |
+| Group | Examples | Why it stays |
 |---|---|---|
-| Features of ours | a material that no data has (`InitShadow` in `graphics1.c`) | `src/port/`, through `C2_BY_PORT` or `C2_IN_PORT` |
-| Pointers of 64 bits | conversions in `tokenval.c`, alignment in `piping.c` | stays: the same game on another machine |
-| Bug fixes | mostly one line in the middle of a function | stays, unless a player could notice it: then a mod |
+| Pointers of 64 bits (`port`) | conversions in `tokenval.c`, alignment in `piping.c` | the same game on another machine |
+| Macros (`port`) | `c2_fn.h`, `c2_hooks.h` | they are how the port and the mods get in |
+| Bug fixes (`fix`) | mostly one line in the middle of a function | only crashes; one that a player could notice would be a mod |
+| Compilers and systems (`platform`) | `strcasecmp` for `_stricmp` | the same thing by another name |
+| Functions without an address (`helper`) | `GetFourFloats` | nearly all are pieces that the original compiler put into their callers |
 
-Two things to know when taking something out:
+Things to know when taking something out:
 
 - Try the game without it first. The HUD texts were drawn a second time because they were plain pixels once. They had long
   become letter shapes in the same scene as the panels, so the second time only did harm: darker edges, and the race's
@@ -276,7 +278,9 @@ Two things to know when taking something out:
 - Where the C has the original's lines for the exact build and others for the rest, ask why. In `DoProgram` and
   `DoMainScreen` there was no reason: the port had left out the opening films, the menu's music, the saved volumes and
   the last saved game, and films could not play at all, because the player took libsmacker's 0, "no error", for a
-  failure.
+  failure. `InitDepthEffects` had a home-made body that left out `GenerateSmokeShades`: all smoke and dust was black.
+- Look for the cause behind a workaround. Three functions of `loading.c` had been rewritten because `strtok` lost its
+  place in a line. The culprit was our own file opener, which used `strtok` too.
 - A declaration that goes from a header can change the code of other functions, because Visual C++ 5 depends on the names
   it has seen, and on the folder that it compiles in. So compare the whole exact build, and let the scoring run
   (`reccmp-report.yaml`) have the last word. Taking two false declarations out of `displays.h` cost
@@ -325,7 +329,7 @@ Two tests in ctest, and so in CI, fail when `src/original/`:
 - includes a header from `port/`, `mods/` or `android/`;
 - uses SDL, tests for Android or calls `getenv`;
 - has an `#if` for port code, a bug fix or a platform that is not in `tests/original_only_list.txt`;
-- defines a function with no original address that is not in that list (1,198 are: pieces that the original compiler
+- defines a function with no original address that is not in that list (1,155 are: pieces that the original compiler
   inlined, functions nobody has found in the original yet, and ours. They need sorting);
 - has a `C2_FN` or seam that is missing from `overrides.h`.
 

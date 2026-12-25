@@ -972,7 +972,7 @@ extern void C2_HOOK_FASTCALL ReceivedCrush(tU8* pContents);
 extern void C2_HOOK_FASTCALL FUN_0043c940(void* pPayload);
 extern void C2_HOOK_FASTCALL FUN_0043cd60(void* pPayload);
 extern void C2_HOOK_FASTCALL ReceiveMineUpdate(tNet_message_chunk_mine_explode* pChunk);
-#ifndef CARPOCALYPSE2_MATCHING
+#ifndef C2_USE_ASM
 /* Profiling timer the original pushed around each chunk type (0 = none). */
 static const tU8 gReceive_chunk_timers[52] = {
     TIMER_MAN, TIMER_MAN, TIMER_MAN, TIMER_MAN, TIMER_GUA, TIMER_GUA, TIMER_MAN, TIMER_MAN,
@@ -2659,19 +2659,6 @@ tNet_message_chunk* C2_HOOK_FASTCALL NetGetToHostContents(tNet_message_type pTyp
 
 // FUNCTION: CARMA2_HW 0x0049fcf0
 void C2_HOOK_FASTCALL NetSendMessageStacks(void) {
-#ifndef CARPOCALYPSE2_MATCHING
-    int i;
-
-    if (gNet_mode == eNet_mode_none) {
-        return;
-    }
-    for (i = 0; i < gNumber_of_net_players; i++) {
-        if (i != gThis_net_player_index && gNet_players[i].field_0xcc != NULL) {
-            NetReallySendMessageToPlayer(gCurrent_net_game, gNet_players[i].field_0xcc, gNet_players[i].ID);
-            gNet_players[i].field_0xcc = NULL;
-        }
-    }
-#else
     int i;
 
     gLast_flush_message = PDGetTotalTime();
@@ -2681,7 +2668,6 @@ void C2_HOOK_FASTCALL NetSendMessageStacks(void) {
             gNet_players[i].field_0xcc = NULL;
         }
     }
-#endif
 }
 
 // GLOBAL: CARMA2_HW 0x00690c60

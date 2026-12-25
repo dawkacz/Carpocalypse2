@@ -58,6 +58,34 @@ fields:
 - **Why:** the note that came with the change says that data packs name pictures that way. No file of the synthesised test data does, and it has not been checked with the retail game's.
 - **Pinned by:** `map_names_with_an_extension` in `tests/port/files_tests.c`.
 
+### Packs in the folder that they are named after
+
+- **Where:** around `OpenPackFile` (0x004b45b0, `src/original/game/packfile.c`), in `src/port/files/pack_in_folder.c`.
+- **What differs:** a pack that is not next to its folder (`DATA.TWT`) is also looked for inside (`DATA/DATA.TWT`).
+- **Why:** some copies of the game have it there. The original does not find it.
+- **Pinned by:** `pack_in_its_folder` in `tests/port/files_tests.c`.
+
+### Encoded text files
+
+- **Where:** around `GetALineWithNoPossibleService` (0x00490f30, `src/original/game/loading1.c`), in `src/port/files/encoded_text.c`.
+- **What differs:** lines that `EncodeFile` (0x00490840) has written, `@` and the encoded text, are decoded. The original passes over them like over comments, although it asks for encoded files as long as `DATA/ACTORS/PROG.ACT` is missing.
+- **Why:** the function that did this was still in the first Carmageddon, and is gone from the retail game. The game's own data is plain text, with that file.
+- **Pinned by:** `encoded_text_is_read` and `plain_lines_in_encoded_text` in `tests/port/files_tests.c`.
+
+### The game's log
+
+- **Where:** `OpenDiagnostics` (0x0044c580) and `dr_dprintf` (0x0044c590, `src/original/game/errors.c`), in `src/port/files/diagnostics.c`.
+- **What differs:** the game writes `DIAGNOST.TXT` into the folder it runs in. In the original both functions are empty.
+- **Why:** it is the first thing to look at when something goes wrong. The calls were left in the retail game, only the writing was not.
+- **Pinned by:** `log_of_the_game` in `tests/port/files_tests.c`.
+
+### A sky without a material
+
+- **Where:** around `InitDepthEffects` (0x00445620, `src/original/game/depth.c`), in `src/port/files/sky_material.c`.
+- **What differs:** data without `HORIZON.MAT` gets one, a material without lighting. The original ends with an error.
+- **Why:** the data that we generate did not have it until December 2026, and a phone keeps its data when the app is updated.
+- **Pinned by:** `init_depth_effects` in `tests/world_fx_tests.c`.
+
 ### Where the game's data is
 
 - **Where:** `GetRegisterSourceLocation` (0x004910d0, `src/original/game/loading1.c`), in `src/port/files/source_location.c`.
@@ -146,6 +174,13 @@ fields:
 - **Why:** the DLL is closed, for 32-bit Windows, and draws and plays through DirectX.
 - **Pinned by:** `tests/port/films_tests.c`, and `film_on_the_screen` in `tests/port/software_tests.c`.
 
-Candidates to document when they are decided:
+### Bugs of the original that are fixed
 
-- Original game bugs that are fixed rather than reproduced: record the original bug and the fixed behaviour.
+All of these are behind `CARPOCALYPSE2_FIX_BUGS`, which is on in every build but the exact one. `tests/original_only_list.txt`
+names each spot (kind `fix`). Nearly all are one line that keeps the game from reading or writing outside of its memory,
+where the original got away with it because of what lay next to it. Players see no difference. These are more than one line:
+
+| Where | What the original does | What ours does | Pinned by |
+|---|---|---|---|
+| `gTinted_poly_material_tokens` and the two lists after it (0x0065e840, `tintedpoly.c`) | the lists have no end, so BRender reads each on into the next, and then into other data. The opacity in the last one counts | the three are one struct, in the same order, with an end | `tints_share_the_last_opacity` in `tests/hud_tests.c` |
+| `AllocateShapePolyhedron` and the other functions that take memory for crash shapes (`physics.c`) | the size and the place of the planes are for pointers of 32 bits; with an odd number of points the planes start in the middle of 8 bytes | sizes for this machine, planes at a multiple of 8 | `polyhedron_blocks_have_room`, `hull_of_eight_points_has_room` in `tests/physics_tests.c` |

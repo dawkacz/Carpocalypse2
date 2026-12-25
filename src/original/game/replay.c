@@ -369,10 +369,6 @@ void C2_HOOK_FASTCALL PositionExternalCamera(tCar_spec* pCar_spec, tU32 pTime) {
                 camera->hither_z = gCamera_cockpit_hither;
                 PositionCarMountedCamera(c, pTime);
                 break;
-#ifdef CARPOCALYPSE2_FIX_BUGS
-            default:
-                abort();
-#endif
             }
             old_camera_mode = gAction_replay_camera_mode;
         }
@@ -499,25 +495,11 @@ void C2_HOOK_FASTCALL InitialiseActionReplay(void) {
 
 // FUNCTION: CARMA2_HW 0x004c6c60
 void C2_HOOK_FASTCALL DisposeActionReplay(void) {
-#ifndef CARPOCALYPSE2_MATCHING
-    if (gLocal_buffer != NULL) {
-        BrMemFree(gLocal_buffer);
-        gLocal_buffer = NULL;
-    }
-    PDDisposeActionReplayBuffer();
-    gPipe_buffer_start = NULL;
-    gPipe_buffer_phys_end = NULL;
-    gPipe_buffer_working_end = NULL;
-    gPipe_buffer_oldest = NULL;
-    gPipe_record_ptr = NULL;
-    gPipe_buffer_size = 0;
-#else
     DisposePiping();
     if (gCrush_space != NULL) {
         BrMemFree(gCrush_space);
         gCrush_space = NULL;
     }
-#endif
 }
 
 // FUNCTION: CARMA2_HW 0x004e6ff0

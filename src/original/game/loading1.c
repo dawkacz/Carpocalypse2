@@ -23,15 +23,6 @@
 #include "platform.h"
 #include "globvars.h"
 #include "globvrpb.h"
-#ifdef CARPOCALYPSE2_MATCHING
-#if defined(_MSC_VER)
-#define C2_MATCHING_INLINE __inline
-#else
-#define C2_MATCHING_INLINE inline
-#endif
-#else
-#define C2_MATCHING_INLINE
-#endif
 
 // GLOBAL: CARMA2_HW 0x0068b88c
 int gKey_map_index;
@@ -723,7 +714,7 @@ void C2_HOOK_FASTCALL SkipLines(FILE* pF) {
 #include "asm/game/loading1/00490f30_GetALineWithNoPossibleService.c"
 #else
 // FUNCTION: CARMA2_C 0x00490f30
-char * C2_HOOK_FASTCALL GetALineWithNoPossibleService(FILE* pF, char* pS) {
+char * C2_HOOK_FASTCALL C2_FN(GetALineWithNoPossibleService)(FILE* pF, char* pS) {
     char* result;
     size_t len;
     char s[256];
@@ -760,9 +751,6 @@ char * C2_HOOK_FASTCALL GetALineWithNoPossibleService(FILE* pF, char* pS) {
              && *result != '('
              && *result != '\''
              && *result != '\"'
-#ifndef CARPOCALYPSE2_MATCHING
-             && *result != '@'
-#endif
              && (unsigned char)*result < 0x80);
 
     if (result != NULL) {
@@ -777,13 +765,6 @@ char * C2_HOOK_FASTCALL GetALineWithNoPossibleService(FILE* pF, char* pS) {
             result[len - 1] = '\0';
             len--;
         }
-#ifndef CARPOCALYPSE2_MATCHING
-        if (gDecode_thing == '@' && result[0] == '@') {
-            memmove(result, result + 1, len);
-            DecodeLine2(result);
-            len = strlen(result);
-        }
-#endif
         memcpy(pS, result, len + 1);
 #ifdef CARPOCALYPSE2_FIX_BUGS
         result = pS;

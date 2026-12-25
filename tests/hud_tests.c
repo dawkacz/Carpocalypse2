@@ -2084,6 +2084,48 @@ static void test_portable_load_font_needs_no_picture(void) {
     LeaveTestFolder(folder);
 }
 
+extern void C2_HOOK_FASTCALL FreeAllTintedPolyActor(void);
+
+/* The opacity that a renderer ends up with for a tint: it goes through the tokens up to the end mark, and the last
+ * opacity counts. -1 when there is no end mark where one has to be. */
+static int TintOpacity(int pTinted_index) {
+    const br_token_value* tokens = gTintedPolys[pTinted_index].material->extra_prim;
+    int opacity = -1;
+    int i;
+
+    for (i = 0; i < 7; i++) {
+        if (tokens[i].t == BR_NULL_TOKEN) {
+            return opacity;
+        }
+        if (tokens[i].t == BRT_OPACITY_X) {
+            opacity = (int)(tokens[i].v.x >> 16);
+        }
+    }
+    return -1;
+}
+/* The three token lists of the tints have no end mark in the original (0x0065e840, 0x0065e850, 0x0065e860). They lie one
+ * after the other, so each runs into the next, and what counts is the opacity that a single-coloured tint set last: 192,
+ * from the lines of the mouse cursor. Regression: our compilers laid the lists out in another order, which left the
+ * underwater tint at 128, and the lists were read past their end. */
+static void test_tints_share_the_last_opacity(void) {
+    static br_pixelmap screen;
+    br_pixelmap* old_screen = gScreen;
+    int water;
+    int cursor;
+
+    screen.width = 640;
+    screen.height = 480;
+    gScreen = &screen;
+    InitTintedPolyStuff();
+    water = CreateTintedPoly(0, 0, 640, 480, 2, 0, 0, 0);
+    ExpectInt("the water before there is a cursor", TintOpacity(water), 0x80);
+    cursor = CreateTintedPoly(0, 0, 2, 480, 1, 127, 192, 0);
+    ExpectInt("the cursor", TintOpacity(cursor), 192);
+    ExpectInt("the water in a race", TintOpacity(water), 192);
+    FreeAllTintedPolyActor();
+    gScreen = old_screen;
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(asm_get_opponent_status),
     C2_TEST(asm_clear_queued_headups),
@@ -2122,6 +2164,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_map_pictures),
     C2_TEST(portable_fonts_from_pack_files),
     C2_TEST(portable_load_font_needs_no_picture),
+    C2_TEST(tints_share_the_last_opacity),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

@@ -1011,7 +1011,7 @@ static void RunVfs(tVfs_routine pRoutine, const tVfsCase* pCase, int pAsm, tVfsR
         break;
     case kVfs_getline:
         line = pAsm ? CALL_ASM_GetALineWithNoPossibleService(f, (char*)g_vfs_out)
-                    : GetALineWithNoPossibleService(f, (char*)g_vfs_out);
+                    : GetALineWithNoPossibleService__original(f, (char*)g_vfs_out);
         ret = line != NULL;
         break;
     case kVfs_five:
@@ -1050,18 +1050,15 @@ static void AppendLineEnd(tU8* pDst, int* pAt, int pCap, int pAllowLoneCr) {
     AppendText(pDst, pAt, pCap, ends[RandomBelow(CARPOCALYPSE2_ASIZE(ends) - (pAllowLoneCr ? 0 : 1))]);
 }
 
-/* A printable ASCII character other than '@': GetALineWithNoPossibleService text never holds '@', because the
- * C port accepts and decodes '@' lines (a deliberate departure from the original, which skips them). */
+/* A printable ASCII character. */
 static tU8 RandomTextChar(void) {
-    tU8 c = (tU8)(0x20 + RandomBelow(0x5f));
-
-    return c == '@' ? (tU8)'?' : c;
+    return (tU8)(0x20 + RandomBelow(0x5f));
 }
 
 /* A line GetALineWithNoPossibleService skips: blank, or starting (after blanks) with a character it rejects. */
 static void AppendCommentLine(tU8* pDst, int* pAt, int pCap, int pAllowLoneCr) {
     static const char* const starts[] = { "#", ";", "//", "=", "_", ",", "", " ", "\t" };
-    static const char rejected[] = "#;/=_,<>?[]^`|$%:";
+    static const char rejected[] = "#;/=_,<>?[]^`|$%:@";
     int n = RandomBelow(30);
 
     AppendText(pDst, pAt, pCap, starts[RandomBelow(CARPOCALYPSE2_ASIZE(starts))]);
@@ -1159,11 +1156,6 @@ static void BuildVfsCase(tVfs_routine pRoutine, tVfsCase* pCase, int* pLen) {
 
     for (i = 0; i < VFS_DATA_SIZE; i++) {
         g_vfs_initial[i] = (tU8)NextRandom();
-        /* GetALineWithNoPossibleService reads past the end of the file (see PFfgets): keep '@' out of the
-         * bytes it may read there too (see RandomTextChar). */
-        if (pRoutine == kVfs_getline && g_vfs_initial[i] == '@') {
-            g_vfs_initial[i] = '?';
-        }
     }
     for (i = 0; i < 51; i++) {
         pCase->files[i].start = (tU8*)(uintptr_t)NextRandom();

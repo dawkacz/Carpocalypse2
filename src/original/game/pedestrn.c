@@ -55,89 +55,6 @@ extern const int gPed_flags_0058f2e4[3];
 
 #include <math.h>
 
-/* Animation velocity must survive physics callbacks between animation frames.
- * Keep it outside the character struct: its retail layout is also used by replay. */
-typedef struct {
-    tPed_character_instance* character;
-    br_vector3 velocity;
-    int valid;
-} tPed_animation_velocity;
-static tPed_animation_velocity gPed_animation_velocities[PEDESTRIAN_MAX_COUNT];
-
-static tPed_animation_velocity* PedAnimationVelocityState(tPed_character_instance* character) {
-    uintptr_t base = (uintptr_t)gPedestrian_array;
-    uintptr_t address = (uintptr_t)character->ped;
-    tPed_animation_velocity* state;
-    if (base == 0 || address < base || address - base >= PEDESTRIAN_MAX_COUNT * sizeof(tPedestrian)
-            || (address - base) % sizeof(tPedestrian) != 0 || character->ped->character != character) {
-        return NULL;
-    }
-    state = &gPed_animation_velocities[(address - base) / sizeof(tPedestrian)];
-    if (state->character != character) {
-        state->character = character;
-        state->valid = 0;
-    }
-    return state;
-}
-
-static tPed_character_instance* AnimationDrivenPedestrian(tPhysics_object* object) {
-    tPed_character_instance* character;
-    tPedestrian* ped;
-
-    if (gAction_replay_mode || object->flags_0x238 != 2 || object->owner == NULL) {
-        return NULL;
-    }
-    character = object->owner;
-    ped = character->ped;
-    if (!(character->field_0x14 & 1) || (character->field_0x14 & 4)
-            || character->field_0x4 < 0 || character->field_0x7 < 0
-            || character->field_0xbc != NULL || ped == NULL || ped->hit_points <= 0
-            || (ped->action != ePed_action_walking && ped->action != ePed_action_running)) {
-        return NULL;
-    }
-    return character;
-}
-
-int PedestrianOwnsPassiveRoot(tPhysics_object* object) {
-    tPHIL_queued_header* info = object->field_0x240;
-    tPed_character_instance* character;
-
-    if (object->field_0xf0 != 2 || info == NULL || info->field_0x8 != 1) {
-        return 0;
-    }
-    character = AnimationDrivenPedestrian(object);
-    return character != NULL && object->actor != NULL
-        && GetCharacterMatrixPtr(character) == &object->actor->t.t.mat;
-}
-
-/* PHIL skips changed_objects callbacks on interpolation-only frames. The root
- * still moves, while attached bones use independent world-space matrices. */
-
-void RefreshPedestrianAfterInterpolation(tPhysics_object* object) {
-    tPed_character_instance* character = AnimationDrivenPedestrian(object);
-    if (character == NULL) {
-        return;
-    }
-    /* Same pose reconstruction as BonerPedMovedByPhysics, without its velocity,
-     * tumble, replay recording, or gameplay callback side effects. Mode 3 keeps
-     * the interpolated root and skips detached bones. Do not advance animation. */
-    RecalculateOrientationOfRoot(character);
-    SetCharacterBonePositions(character, 3, 0);
-}
-
-const br_vector3* GetPedestrianMovementVelocity(tPedestrian* ped) {
-    tPed_character_instance* character = ped->character;
-    if (!gAction_replay_mode && !(character->field_0x14 & 4) && character->field_0xbc == NULL
-            && ped->hit_points > 0
-            && (ped->action == ePed_action_walking || ped->action == ePed_action_running)) {
-        tPed_animation_velocity* state = PedAnimationVelocityState(character);
-        if (state != NULL && state->valid) {
-            return &state->velocity;
-        }
-    }
-    return &character->field_0xd8;
-}
-
 void C2_HOOK_FASTCALL MakeCharacterPhysicsSetup(tPhysics_object* obj, br_bounds3* frame, int bone_pos_null, br_vector3* bone_vec, br_vector3* bone_ptr);
 void C2_HOOK_FASTCALL SetPhysicsObjectOmegaRecursive(tPhysics_object* pObject, br_vector3* pOmega);
 void C2_HOOK_FASTCALL ApplyNonCarTumble(tPhysics_object* pObject, br_vector3* pV, br_scalar pTumbleFactor, br_scalar pTumbleThreshold);
@@ -3631,7 +3548,7 @@ void C2_HOOK_FASTCALL ScalePedForm(tPed_form* pForm, int pIndex, br_scalar* pSca
                 tPhysics_object* obj = pForm->boned_physicing[n].collision_infos[i];
 
                 C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(br_model, bounds, 0x34);
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef CARPOCALYPSE2_FIX_BUGS
                 if (obj == NULL) {
                     continue; /* massless bones have no physics object (form loader) */
                 }
@@ -4708,14 +4625,8 @@ void C2_HOOK_FASTCALL CheckForAvoidingAction(tPedestrian* pPed, tU32 pTime) {
 
 void C2_HOOK_FASTCALL SetRandomOmega(tPhysics_object* pObject, float pMax) {
 
-#ifdef CARPOCALYPSE2_FIX_BUGS
-    BrVector3Set(&pObject->omega, SRandomPosNeg(1.f), SRandomPosNeg(1.f), SRandomPosNeg(1.f));
-    BrVector3Normalise(&pObject->omega, &pObject->omega);
-    BrVector3Scale(&pObject->omega, &pObject->omega, pMax);
-#else
     BrVector3Set(&pObject->omega, SRandomPosNeg(1.f), SRandomPosNeg(1.f), SRandomPosNeg(1.f));
     BrVector3Scale(&pObject->omega, &pObject->omega, pMax / BrVector3Length(&pObject->omega));
-#endif
 }
 
 void C2_HOOK_FASTCALL CheckPowerupMoveSubstitution(tPedestrian* pPed, tU32 pTime) {
@@ -9484,15 +9395,6 @@ void C2_HOOK_FASTCALL MungeCharacterAnimation(tPed_character_instance* pCharacte
     int i;
     int moved;
 
-#ifndef CARPOCALYPSE2_MATCHING
-    if ((pCharacter->field_0x14 & 4) || gAction_replay_mode) {
-        tPed_animation_velocity* state = PedAnimationVelocityState(pCharacter);
-        if (state != NULL) {
-            state->valid = 0;
-        }
-    }
-#endif
-
     if (pCharacter->field_0x7 < 0) {
         return;
     }
@@ -9612,16 +9514,6 @@ void C2_HOOK_FASTCALL MungeCharacterAnimation(tPed_character_instance* pCharacte
         pCharacter->field_0xd8.v[1] = 0.0f;
         pCharacter->field_0xd8.v[2] = 0.0f;
     }
-#ifndef CARPOCALYPSE2_MATCHING
-    if (!(pCharacter->field_0x14 & 4) && !gAction_replay_mode
-            && (loop_count != 0 || (tS16)pCharacter->field_0x1e == 0)) {
-        tPed_animation_velocity* state = PedAnimationVelocityState(pCharacter);
-        if (state != NULL) {
-            state->velocity = pCharacter->field_0xd8;
-            state->valid = 1;
-        }
-    }
-#endif
 }
 #endif
 

@@ -356,9 +356,7 @@ OSErr C2_HOOK_FASTCALL C2_FN(InitMovie)(void) {
         PathCat(gQuick_time_movie_path_stub, gApplication_path, "MOVIE");
         return CreateMovieFile(&gQt_file_spec, sigMoviePlayer, smCurrentScript, createMovieFileDeleteCurFile, &gQuicktime_movie_file, &gQuicktime_movie);
     }
-#ifndef CARPOCALYPSE2_MATCHING
-    return noErr; /* the original has no return here: eax still holds CreateMovieFile's result */
-#endif
+    C2_MISSING_RETURN(noErr); /* eax still holds CreateMovieFile's result */
 }
 
 #ifdef C2_USE_ASM

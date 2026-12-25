@@ -10,6 +10,7 @@
 #include "netgame.h"
 #include "network.h"
 #include "opponent.h"
+#include "platform.h"
 #include "win95net.h"
 
 #include "test_harness.h"
@@ -695,6 +696,60 @@ static void test_net_guaranteed_send_notify_fail(void) {
     gNumber_of_net_players = 0;
 }
 
+/* Puts one message for the player with pPlayer_id on the stack that waits to be sent. */
+static void NetTestStackMessage(tPlayer_ID pPlayer_id) {
+    ExpectTrue("a message can be stacked", NetGetToPlayerContents(eNet_message_chunk_type_5, 0, pPlayer_id) != NULL);
+}
+
+/* NetService sends the stacked messages five times a second in a race, as the original does: NetSendMessageStacks
+ * notes when it last did (0x0049fcf0). Invariant: a message that is stacked right after that waits for the next turn.
+ * Regression: the port did not note the time, so it sent a packet per frame. */
+static void test_net_stacks_wait_for_their_turn(void) {
+    tU32 before;
+    int i;
+
+    PDInitTimer();
+    NetTestInitMessagePools();
+    memset(gNet_players, 0, sizeof(gNet_players));
+    gNumber_of_net_players = 3;
+    gThis_net_player_index = 1;
+    gLocal_net_ID = 0x100;
+    before = PDGetTotalTime();
+    for (i = 0; i < 3; i++) {
+        gNet_players[i].ID = 0x200 + i;
+        gNet_players[i].last_heard_from_him = before;
+    }
+    gCurrent_net_game = &g_test_net_game;
+    gNet_mode = eNet_mode_client;
+    gNet_service_disable = 0;
+    gIn_net_service = 0;
+    gLast_status_broadcast = before;
+    gProgram_state.racing = 1;
+
+    NetTestStackMessage(0x200);
+    NetTestStackMessage(0x202);
+    gLast_flush_message = before - 201;
+    NetService(1);
+    ExpectPtr("the first player's stack is sent", gNet_players[0].field_0xcc, NULL);
+    ExpectPtr("the third player's stack is sent", gNet_players[2].field_0xcc, NULL);
+    ExpectTrue("the time of it is noted", gLast_flush_message - before <= PDGetTotalTime() - before);
+
+    NetTestStackMessage(0x200);
+    gLast_flush_message = PDGetTotalTime() + 1000;
+    NetService(1);
+    ExpectTrue("the next message waits for its turn", gNet_players[0].field_0xcc != NULL);
+
+    gProgram_state.racing = 0;
+    NetService(1);
+    ExpectPtr("nothing waits outside a race", gNet_players[0].field_0xcc, NULL);
+
+    NetTestFreeMessagePools();
+    memset(gNet_players, 0, sizeof(gNet_players));
+    gNumber_of_net_players = 0;
+    gNet_mode = eNet_mode_none;
+    gCurrent_net_game = NULL;
+}
+
 /* NetPlayersChanged with an unchanged roster: every record the host sends is matched to the known player by id,
  * the per-player state (including the car pointer) is carried over, and the table is replaced with a copy of the
  * whole array. Invariant: with sizeof(tNet_game_player_info) differing on x64, record N must still land at
@@ -914,6 +969,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(net_clear_car_references),
     C2_TEST(net_player_info_wire),
     C2_TEST(net_guaranteed_send_notify_fail),
+    C2_TEST(net_stacks_wait_for_their_turn),
     C2_TEST(net_players_changed_same_roster),
     C2_TEST(net_car_physics_state_unpack),
     C2_TEST(race_board_reads_net_players),

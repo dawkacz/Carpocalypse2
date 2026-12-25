@@ -11,7 +11,9 @@
 #ifdef _WIN32
 #define c2_memicmp _memicmp
 #else
-#define c2_memicmp memcmp
+#include <strings.h>
+/* The game only compares text with it, without a '\0' inside, where the two do the same. */
+#define c2_memicmp strncasecmp
 #endif
 
 #endif /* C2_STRING_H */

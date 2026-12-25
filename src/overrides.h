@@ -156,6 +156,24 @@ int C2_HOOK_FASTCALL C2_BY_PORT(GetLastModificationTime)(const char* path);
 #define C2_FN_PFfopen C2_BY_PORT(PFfopen)
 FILE* C2_HOOK_FASTCALL C2_BY_PORT(PFfopen)(const char* pPath, const char* mode);
 
+/* depth.c, 0x00445620: data without a material for the sky gets one (port/files/sky_material.c). */
+#define C2_FN_InitDepthEffects C2_BY_PORT(InitDepthEffects)
+void C2_HOOK_FASTCALL C2_BY_PORT(InitDepthEffects)(void);
+
+/* packfile.c, 0x004b45b0: a pack may also be in the folder that it is named after (port/files/pack_in_folder.c). */
+#define C2_FN_OpenPackFile C2_BY_PORT(OpenPackFile)
+tTWTVFS C2_HOOK_FASTCALL C2_BY_PORT(OpenPackFile)(const char* path);
+
+/* loading1.c, 0x00490f30: the lines of encoded text files are decoded (port/files/encoded_text.c). */
+#define C2_FN_GetALineWithNoPossibleService C2_BY_PORT(GetALineWithNoPossibleService)
+char* C2_HOOK_FASTCALL C2_BY_PORT(GetALineWithNoPossibleService)(FILE* pF, char* pS);
+
+/* errors.c, 0x0044c580 and 0x0044c590: the game's log is written (port/files/diagnostics.c). */
+#define C2_FN_OpenDiagnostics C2_BY_PORT(OpenDiagnostics)
+void C2_HOOK_FASTCALL C2_BY_PORT(OpenDiagnostics)(void);
+#define C2_FN_dr_dprintf C2_BY_PORT(dr_dprintf)
+void C2_HOOK_CDECL C2_BY_PORT(dr_dprintf)(const char* fmt_string, ...);
+
 /* loading1.c, 0x004910d0: the folder with the game's data is not in the registry (port/files/source_location.c). */
 #define C2_FN_GetRegisterSourceLocation C2_BY_PORT(GetRegisterSourceLocation)
 int C2_BY_PORT(GetRegisterSourceLocation)(char* pSource_location);

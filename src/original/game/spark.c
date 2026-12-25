@@ -269,7 +269,7 @@ int gSmoke_flags;
 // GLOBAL: CARMA2_HW 0x006aa594
 int gSmoke_num;
 
-#ifndef CARPOCALYPSE2_MATCHING
+#ifndef C2_USE_ASM
 // The original keeps the smoke prim's token list as a raw blob at 0x660148
 // (BRT_BLEND_B = 1, BRT_OPACITY_X = 0x4b0000, BR_NULL_TOKEN) and points every
 // smoke material at it; RenderRecordedSmokeCircles rewrites the opacity entry

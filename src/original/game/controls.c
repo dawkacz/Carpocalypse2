@@ -58,18 +58,7 @@
 #include "loading1.h"
 #include "input.h"
 
-#ifdef CARPOCALYPSE2_MATCHING
 #include "c2_hooks.h"
-
-/* The retail compiler inlined this single-call-site helper into PollCarControls. */
-#if defined(_MSC_VER)
-#define C2_MATCHING_INLINE __inline
-#else
-#define C2_MATCHING_INLINE inline
-#endif
-#else
-#define C2_MATCHING_INLINE
-#endif
 extern tU32* C2_HOOK_FASTCALL KevKeyService(void);
 /* VC5 float-to-int runtime helper, called directly from transcribed asm. */
 // GLOBAL: CARMA2_HW 0x0067c474

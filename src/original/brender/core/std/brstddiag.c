@@ -45,10 +45,6 @@ void C2_HOOK_CDECL BrStdioFailure(char* message) {
     fputs(message, stderr);
     fputc('\n', stderr);
     fflush(stderr);
-#ifdef CARPOCALYPSE2_MATCHING
     exit(10);
-#else
-    abort();
-#endif
 }
 #endif

@@ -2568,6 +2568,110 @@ static void test_contact_scratch_bounds(void) {
     free(block);
 }
 
+extern tCollision_shape_polyhedron_data* C2_HOOK_FASTCALL FUN_00421fd0(int pCount_points);
+
+/* An allocator that puts a fence behind every block and looks at it when the block is freed. */
+enum { FENCE_SIZE = 64 };
+static size_t g_fenced_size;  /* of the last block */
+static int g_broken_fences;
+
+static void* C2_HOOK_CDECL FencedAllocate(br_size_t pSize, br_uint_8 pType) {
+    size_t* block = malloc(2 * sizeof(size_t) + pSize + FENCE_SIZE);
+
+    (void)pType;
+    block[0] = g_fenced_size = pSize;
+    memset(block + 2, 0, pSize);
+    memset((tU8*)(block + 2) + pSize, 0xa5, FENCE_SIZE);
+    return block + 2;
+}
+
+static void C2_HOOK_CDECL FencedFree(void* pBlock) {
+    size_t* block = (size_t*)pBlock - 2;
+    int i;
+
+    for (i = 0; i < FENCE_SIZE; i++) {
+        if (((tU8*)pBlock)[block[0] + i] != 0xa5) {
+            g_broken_fences++;
+            break;
+        }
+    }
+    free(block);
+}
+
+static br_size_t C2_HOOK_CDECL FencedInquire(br_uint_8 pType) {
+    (void)pType;
+    return 0;
+}
+
+static br_uint_32 C2_HOOK_CDECL FencedAlign(br_uint_8 pType) {
+    (void)pType;
+    return 1;
+}
+
+static br_allocator g_fenced_allocator = { "physics_tests", FencedAllocate, FencedFree, FencedInquire, FencedAlign };
+
+/* The planes of a polyhedron in the block that was allocated last: at an address that floats can be read from on every
+ * processor, and with room for pCount_planes. */
+static void ExpectPlanesFit(const char* pWhat, const void* pBlock, const tCollision_shape_polyhedron_data* pPolyhedron, int pCount_planes) {
+    char name[96];
+
+    sprintf(name, "%s: planes start at a multiple of 4", pWhat);
+    ExpectInt(name, (long long)((uintptr_t)pPolyhedron->planes % 4), 0);
+    sprintf(name, "%s: planes fit", pWhat);
+    ExpectTrue(name, (size_t)((const tU8*)(pPolyhedron->planes + pCount_planes) - (const tU8*)pBlock) <= g_fenced_size);
+}
+
+/* The points, edges and planes of a polyhedron follow its header in one block. Invariant: there is room for all that the
+ * number of points can lead to, and the planes are aligned. Regressions: the sizes counted on the header of a 32-bit game,
+ * so that the last planes did not fit elsewhere, and with an odd number of points the planes began in the middle of a word,
+ * where 32-bit ARM processors cannot read floats. */
+static void test_polyhedron_blocks_have_room(void) {
+    br_allocator* previous = BrAllocatorSet(&g_fenced_allocator);
+    int n;
+
+    for (n = 4; n <= 9; n++) {
+        tCollision_shape_polyhedron_data* bare;
+        tCollision_shape_polyhedron* shape;
+
+        bare = FUN_00421fd0(n);
+        ExpectPlanesFit("bare polyhedron", bare, bare, 2 * (n - 2));
+        BrMemFree(bare);
+        shape = AllocateShapePolyhedron(n, kMem_collision_shape);
+        ExpectPlanesFit("polyhedron", shape, &shape->polyhedron, 2 * (n - 2));
+        BrMemFree(shape);
+        shape = AllocateShapeWireframePolyhedron(n, kMem_collision_shape);
+        ExpectPlanesFit("wireframe polyhedron", shape, &shape->polyhedron, n + 2);
+        BrMemFree(shape);
+    }
+    BrAllocatorSet(previous);
+}
+
+/* FUN_004222c0 builds the hull of a model in a block of its own. Invariant: a hull that needs all 12 planes that 8 points
+ * can lead to stays inside it. */
+static void test_hull_of_eight_points_has_room(void) {
+    /* On a sphere, no four in one plane: 12 triangles. */
+    static const br_vector3 points[8] = {
+        { { 0.f, 1.f, 0.f } }, { { 0.9f, 0.4f, 0.17f } }, { { -0.3f, 0.5f, 0.81f } }, { { -0.6f, 0.45f, -0.66f } },
+        { { 0.75f, -0.35f, 0.56f } }, { { -0.8f, -0.4f, 0.45f } }, { { 0.2f, -0.45f, -0.87f } }, { { 0.05f, -1.f, 0.05f } },
+    };
+    br_model* model = BrModelAllocate("ball", 8, 12);
+    br_allocator* previous;
+    int indices[8];
+    int count_points = 0;
+    int i;
+
+    for (i = 0; i < 8; i++) {
+        model->vertices[i].p = points[i];
+    }
+    previous = BrAllocatorSet(&g_fenced_allocator);
+    g_broken_fences = 0;
+    FUN_004222c0(&count_points, indices, model, 8, 8);
+    ExpectInt("all points", count_points, 8);
+    ExpectInt("nothing is written behind the block", g_broken_fences, 0);
+    BrAllocatorSet(previous);
+    BrModelFree(model);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(constraint_record_views_share_layout),
     C2_TEST(contact_scratch_bounds),
@@ -2606,6 +2710,8 @@ static const tC2_test g_tests[] = {
     C2_TEST(asm_physics_batch),
     C2_TEST(asm_physics_solver),
 #endif
+    C2_TEST(polyhedron_blocks_have_room),
+    C2_TEST(hull_of_eight_points_has_room),
 };
 
 int main(int argc, char** argv) {

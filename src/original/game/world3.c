@@ -20,19 +20,8 @@
 #include "smashing.h"
 #include "spark.h"
 #include "platform.h"
-#ifdef CARPOCALYPSE2_MATCHING
 #include "c2_hooks.h"
-#endif
 #include "carpocalypse2_macros.h"
-#ifdef CARPOCALYPSE2_MATCHING
-#if defined(_MSC_VER)
-#define C2_MATCHING_INLINE __inline
-#else
-#define C2_MATCHING_INLINE inline
-#endif
-#else
-#define C2_MATCHING_INLINE
-#endif
 
 #include <string.h>
 extern void C2_HOOK_FASTCALL LoadTrackMaterials(tBrender_storage* pStorage, const char* pPath);

@@ -1,9 +1,6 @@
 #include <stdlib.h>
 
 #include "car.h"
-#ifndef CARPOCALYPSE2_MATCHING
-#include "errors.h"
-#endif
 
 #include "brucetrk.h"
 #include "compress.h"
@@ -2663,10 +2660,6 @@ void C2_HOOK_FASTCALL InitialiseCar2(tCar_spec* pCar, int pClear_disabled_flag) 
     case eDriver_local_human:
         pCar->car_ID = 0;
         break;
-#ifndef CARPOCALYPSE2_MATCHING
-    default:
-        break;
-#endif
     }
     PossibleService();
     pCar->collision_info->box_face_ref = gFace_num__car - 2;
@@ -6827,13 +6820,8 @@ void C2_HOOK_FASTCALL DamageRRWheel(int pDamage_amount) {
 
 // FUNCTION: CARMA2_HW 0x00413f40
 void C2_HOOK_FASTCALL SwitchCarModels(tCar_spec* pCar, int pIndex) {
-#ifndef CARPOCALYPSE2_MATCHING
     DRActorEnumRecurse(pCar->car_model_actor, SwitchCarModel, &pIndex);
     pCar->field_0xe18 = pIndex;
-#else
-    DRActorEnumRecurse(pCar->car_model_actor, SwitchCarModel, &pIndex);
-    pCar->field_0xe18 = pIndex;
-#endif
 }
 
 

@@ -3,7 +3,9 @@
  * Runs without game data, a window or a renderer. */
 #include "drmem.h"
 #include "globvars.h"
+#include "globvrpb.h"
 #include "piping.h"
+#include "replay.h"
 
 #include "test_harness.h"
 
@@ -659,6 +661,68 @@ static void test_replay_of_a_torn_car(void) {
     gProgram_state.racing = 0;
 }
 
+/* What the counting allocator below has handed out and not got back. */
+static int g_live_blocks;
+
+static void* C2_HOOK_CDECL CountedAllocate(br_size_t pSize, br_uint_8 pType) {
+    (void)pType;
+    g_live_blocks++;
+    return calloc(1, pSize);
+}
+
+static void C2_HOOK_CDECL CountedFree(void* pBlock) {
+    g_live_blocks--;
+    free(pBlock);
+}
+
+static br_size_t C2_HOOK_CDECL CountedInquire(br_uint_8 pType) {
+    (void)pType;
+    return 0;
+}
+
+static br_uint_32 C2_HOOK_CDECL CountedAlign(br_uint_8 pType) {
+    (void)pType;
+    return 1;
+}
+
+/* Every race sets the replay up and disposes of it. Invariant: that leaves no memory behind, and all races use the
+ * same buffer for the recording, as in the original. Regressions: the port kept the 16 KB for crushed cars and got
+ * 8 MB of new memory for the recording, for every race. */
+static void test_replay_memory_is_given_back(void) {
+    static br_allocator counting_allocator = {
+        "replay_tests", CountedAllocate, CountedFree, CountedInquire, CountedAlign
+    };
+    br_allocator* previous;
+    tU8* first_buffer;
+
+    gAusterity_mode = 0;
+    gNet_mode = eNet_mode_none;
+    previous = BrAllocatorSet(&counting_allocator);
+    g_live_blocks = 0;
+
+    InitialiseActionReplay();
+    first_buffer = gPipe_buffer_start;
+    ExpectTrue("a race can be recorded", ARIsActionReplayAvailable() && gCrush_space != NULL && gLocal_buffer != NULL);
+    ExpectTrue("the recording has room", gPipe_buffer_phys_end - gPipe_buffer_start >= 0x10000);
+    DisposeActionReplay();
+    ExpectInt("all memory is given back", g_live_blocks, 0);
+    ExpectPtr("no space for crushed cars any more", gCrush_space, NULL);
+    ExpectTrue("no recording any more", !ARIsActionReplayAvailable());
+
+    InitialiseActionReplay();
+    ExpectPtr("the next race records into the same buffer", gPipe_buffer_start, first_buffer);
+    DisposeActionReplay();
+    ExpectInt("all memory is given back again", g_live_blocks, 0);
+
+    gNet_mode = eNet_mode_host;
+    InitialiseActionReplay();
+    ExpectTrue("a network game is not recorded", !ARIsActionReplayAvailable() && gCrush_space == NULL);
+    DisposeActionReplay();
+    ExpectInt("a network game leaves nothing either", g_live_blocks, 0);
+    gNet_mode = eNet_mode_none;
+    BrAllocatorSet(previous);
+}
+
 static const tC2_test g_tests[] = {
 
     C2_TEST(replay_chunk_lengths),
@@ -670,6 +734,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(pipe_sessions_aligned),
     C2_TEST(replay_powerup_respawn_worker),
     C2_TEST(replay_of_a_torn_car),
+    C2_TEST(replay_memory_is_given_back),
 };
 
 int main(int argc, char** argv) {

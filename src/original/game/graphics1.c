@@ -169,17 +169,6 @@ void C2_HOOK_FASTCALL InitShadow(void) {
 
     gFancy_shadow = 1;
     gShadow_material = BrMaterialFind("SHADOW.MAT");
-#ifndef CARPOCALYPSE2_MATCHING
-    if (gShadow_material == NULL) {
-        /* SHADOW.MAT is not present in the retail data set; the fancy path
-         * uses the track materials instead, but keep a material around for
-         * the solid-shadow toggle. */
-        gShadow_material = BrMaterialAllocate(NULL);
-        gShadow_material->flags &= ~BR_MATF_LIGHT;
-        gShadow_material->flags |= BR_MATF_ALWAYS_VISIBLE;
-        BrMaterialAdd(gShadow_material);
-    }
-#endif
     BrVector3Set(&gShadow_light_ray, 0.f, -1.f, 0.f);
     BrVector3Set(&gShadow_light_z, 0.f, 0.f, -1.f);
     BrVector3Set(&gShadow_light_x, 1.f, 0.f, 0.f);
@@ -200,23 +189,11 @@ extern int gSaved_table_count;
 
 // FUNCTION: CARMA2_HW 0x004e9b60
 void C2_HOOK_FASTCALL DisposeSavedShadeTables(void) {
-#ifndef CARPOCALYPSE2_MATCHING
-    int i;
-
-    for (i = 0; i < CARPOCALYPSE2_ASIZE(gSaved_shade_tables); i++) {
-        if (gSaved_shade_tables[i].copy != NULL) {
-            BrMemFree(gSaved_shade_tables[i].copy);
-            gSaved_shade_tables[i].copy = NULL;
-        }
-    }
-    gSaved_table_count = 0;
-#else
     int i;
 
     for (i = 0; i < gSaved_table_count; i++) {
         BrMemFree(gSaved_shade_tables[i].copy);
     }
-#endif
 }
 
 // ShadowMode
@@ -545,9 +522,7 @@ br_pixelmap* C2_HOOK_FASTCALL FUN_0044b980(int pIndex) {
     case 12:
         return gDAT_0074ca74;
     }
-#ifndef CARPOCALYPSE2_MATCHING
-    return NULL;
-#endif
+    C2_MISSING_RETURN(NULL);
 }
 
 // FUNCTION: CARMA2_HW 0x0044ba10

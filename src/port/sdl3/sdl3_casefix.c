@@ -32,6 +32,7 @@ const char* carpocalypse2_fix_path_case(const char* pPath) {
     static char fixed[1024];
     char walk[1024];
     char* component;
+    char* rest;
 
     if (pPath == NULL || strlen(pPath) >= sizeof(walk)) {
         return pPath;
@@ -42,7 +43,8 @@ const char* carpocalypse2_fix_path_case(const char* pPath) {
         strcat(fixed, "/");
     }
 
-    component = strtok(walk, "/");
+    /* Not strtok: the game opens files while it is taking a line apart with that. */
+    component = strtok_r(walk, "/", &rest);
     while (component != NULL) {
         DIR* dir;
         struct dirent* entry;
@@ -56,7 +58,7 @@ const char* carpocalypse2_fix_path_case(const char* pPath) {
                 strcat(fixed, "/");
             }
             strcat(fixed, component);
-            component = strtok(NULL, "/");
+            component = strtok_r(NULL, "/", &rest);
             continue;
         }
         match[0] = '\0';
@@ -79,7 +81,7 @@ const char* carpocalypse2_fix_path_case(const char* pPath) {
         } else {
             strcat(fixed, component);
         }
-        component = strtok(NULL, "/");
+        component = strtok_r(NULL, "/", &rest);
     }
 
     return fixed;

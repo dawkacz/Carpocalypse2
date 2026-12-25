@@ -1909,7 +1909,7 @@ void C2_HOOK_FASTCALL RebuildActiveCarList(void) {
 }
 #endif
 
-#ifndef CARPOCALYPSE2_MATCHING
+#ifndef C2_USE_ASM
 /* Resets the AI / car state of cop pIndex for the start of a race (pass 1 of SetInitialCopPositions).
  * pIndex: index into gProgram_state.AI_vehicles.cops / cop_start_points / cop_start_vectors.
  * The x86 original walked raw 32-bit words from &cops[i].stun_time_ends (stride 0x69 words); that
@@ -3478,7 +3478,8 @@ int C2_HOOK_FASTCALL NearestSectionInStraight(const br_vector2* pPos2d, const br
         smaller = 0;
         prev_section = pSection_no;
         pSection_no = GetOpponentsNextSection(pOpponent_spec, prev_section);
-#ifndef CARPOCALYPSE2_MATCHING
+#ifdef CARPOCALYPSE2_FIX_BUGS
+        /* A route can end before pEnd_section. */
         if (pSection_no < 0) {
             return prev_section;
         }
@@ -3584,8 +3585,8 @@ tFollow_path_result C2_HOOK_FASTCALL ProcessFollowPath(tOpponent_spec* pOpponent
         }
         return eFPR_OK;
     case ePOC_run:
-#ifndef CARPOCALYPSE2_MATCHING
-        /* port: a projected-route section (>= 20000) past the end of next_sections. NewCalcGetNearPlayerRoute leaves
+#ifdef CARPOCALYPSE2_FIX_BUGS
+        /* A projected-route section (>= 20000) past the end of next_sections. NewCalcGetNearPlayerRoute leaves
          * the list empty when no path section is "near" the car (its position is NaN/inf), and the section lookups
          * then fall through to the pursuee trail with a NULL pursuee and crash (GetStraight). Report end of path
          * so the objective recalculates instead. */
@@ -5139,18 +5140,6 @@ void C2_HOOK_FASTCALL NewCalcGetNearPlayerRoute(tOpponent_spec* pOpponent_spec, 
     if (pForce || pPursuee->field_0x155c != pOpponent_spec->players_section_when_last_calced_full_path) {
         section = FindNearestGeneralSection(NULL, &pOpponent_spec->car_spec->car_master_actor->t.t.translate.t, &direction, &intersect, &distance);
         if (section < 0) {
-#ifndef CARPOCALYPSE2_MATCHING
-            /* port: the nearest-section search only fails when the car position is not finite; log the car's
-             * physics state to find what blew it up. */
-            {
-                const tPhysics_object* ci = pOpponent_spec->car_spec->collision_info;
-                const br_vector3* p = &pOpponent_spec->car_spec->car_master_actor->t.t.translate.t;
-
-                dr_dprintf("NO-SECTION %s pos=(%g %g %g) v=(%g %g %g) omega=(%g %g %g) M=%g",
-                    pOpponent_spec->car_spec->driver_name, p->v[0], p->v[1], p->v[2],
-                    ci->v.v[0], ci->v.v[1], ci->v.v[2], ci->omega.v[0], ci->omega.v[1], ci->omega.v[2], ci->M);
-            }
-#endif
             PDEnterDebugger("No path section near us. THIS CAN'T HAPPEN!");
             return;
         }
@@ -5368,7 +5357,6 @@ int C2_HOOK_FASTCALL GetCarCount(tVehicle_type pCategory) {
 
 // FUNCTION: CARMA2_HW 0x004ae7e0
 tCar_spec* C2_HOOK_FASTCALL GetCarSpec(tVehicle_type pCategory, int pIndex) {
-#ifndef CARPOCALYPSE2_MATCHING
     switch (pCategory) {
     case eVehicle_self:
         return &gProgram_state.current_car;
@@ -5390,29 +5378,6 @@ tCar_spec* C2_HOOK_FASTCALL GetCarSpec(tVehicle_type pCategory, int pIndex) {
     default:
         return NULL;
     }
-#else
-    switch (pCategory) {
-    case eVehicle_self:
-        return &gProgram_state.current_car;
-    case eVehicle_net_player:
-        if (pIndex < gThis_net_player_index) {
-            return gNet_players[pIndex].car;
-        } else {
-            return gNet_players[pIndex + 1].car;
-        }
-    case eVehicle_opponent:
-        return gProgram_state.AI_vehicles.opponents[pIndex].car_spec;
-    case eVehicle_rozzer:
-        return gProgram_state.AI_vehicles.cops[pIndex].car_spec;
-    case eVehicle_drone:
-        PDEnterDebugger("OPPONENT.C: GetCarSpec() can't return drone car_specs");
-        return NULL;
-    case eVehicle_not_really:
-        return (tCar_spec*)gActive_non_car_list[pIndex];
-    default:
-        return NULL;
-    }
-#endif
 }
 
 // GetDriverName
