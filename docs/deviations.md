@@ -160,6 +160,13 @@ These change no original function, only the pictures of our renderers for graphi
 - **Why:** the DLL is closed, for 32-bit Windows, and draws and plays through DirectX.
 - **Pinned by:** `tests/port/films_tests.c`, and `film_on_the_screen` in `tests/port/software_tests.c`.
 
+### Where network messages begin
+
+- **Where:** around `NetGetToPlayerContentsSize` (0x004a5140), `NetSendMessageToPlayer` (0x0049ef20) and `NetGuaranteedSendMessageToPlayer` (0x004a5e20) (`src/original/game/network.c`), in `src/port/network/aligned_messages.c`.
+- **What differs:** the messages in a packet begin at multiples of 4. The original begins them at any even address. When one ends in between, it now says that it is two bytes longer.
+- **Why:** the game reads and writes whole numbers and floats in these messages. An x86 processor takes them from any address. The 32-bit processors of phones end the program at a float that is not at a multiple of 4, which happened after every text on the screen and every loose object that was sent. Whoever receives a packet goes by the length of each message, so nothing else changes. A phone still needs the others in the game to have this version too, as it reads what they send.
+- **Pinned by:** `tests/port/network_tests.c`.
+
 ### Points for the second to the sixth place
 
 - **Where:** `gScores_for_places` (0x00659c18, `src/original/game/network.c`), read by `DeclareWinner` (0x0049a760) and `CalcPlayerScores` (0x0049abf0).

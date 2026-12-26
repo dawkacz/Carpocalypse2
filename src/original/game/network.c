@@ -55,6 +55,7 @@
 #include "win95net.h"
 
 #include "polyfont.h"
+#include "c2_fn.h"
 
 #include "c2_string.h"
 
@@ -1676,7 +1677,7 @@ int C2_HOOK_FASTCALL NetReallySendMessageToPlayer(tNet_game_details* pNet_game, 
 }
 
 // FUNCTION: CARMA2_HW 0x004a5140
-tNet_message_chunk* C2_HOOK_FASTCALL NetGetToPlayerContentsSize(tNet_game_player_info* pPlayer, int pContents_size) {
+tNet_message_chunk* C2_HOOK_FASTCALL C2_FN(NetGetToPlayerContentsSize)(tNet_game_player_info* pPlayer, int pContents_size) {
     tNet_message* message;
     tNet_message_chunk* contents;
 
@@ -1769,7 +1770,7 @@ int C2_HOOK_FASTCALL NetGuaranteedSendMessageToEverybody(tNet_game_details* pNet
 #include "asm/game/network/004a5e20_NetGuaranteedSendMessageToPlayer.c"
 #else
 // FUNCTION: CARMA2_C 0x004a5e20
-int C2_HOOK_FASTCALL NetGuaranteedSendMessageToPlayer(tNet_game_details* pNet_game, tNet_message* pMessage, undefined4 pPlayer, void* pNotifyFail) {
+int C2_HOOK_FASTCALL C2_FN(NetGuaranteedSendMessageToPlayer)(tNet_game_details* pNet_game, tNet_message* pMessage, undefined4 pPlayer, void* pNotifyFail) {
     int i;
     int idx;
     tNet_game_player_info* target;
@@ -2423,7 +2424,7 @@ int C2_HOOK_FASTCALL NetSendMessageToAddress(tNet_game_details* pDetails, tNet_m
 #include "asm/game/network/0049ef20_NetSendMessageToPlayer.c"
 #else
 // FUNCTION: CARMA2_C 0x0049ef20
-int C2_HOOK_FASTCALL NetSendMessageToPlayer(tNet_game_details* pNet_game, tNet_message* pMessage, tPlayer_ID pPlayer_id) {
+int C2_HOOK_FASTCALL C2_FN(NetSendMessageToPlayer)(tNet_game_details* pNet_game, tNet_message* pMessage, tPlayer_ID pPlayer_id) {
     int i;
     int contents_size;
     tNet_message* message;
@@ -3298,15 +3299,17 @@ void C2_HOOK_FASTCALL ResendGuaranteedMessages(void) {
                         int guarantee_size = 0;
                         int chunk;
                         void* message_data;
-                        tNet_message_chunk* message_chunk;
+                        tNet_message_chunk_header* message_chunk;
 
-                        message_chunk = &gGuarantee_list[i].message->contents;
+                        message_chunk = &gGuarantee_list[i].message->contents.raw.header;
                         for (chunk = 0; chunk < 2; chunk++) {
-                            guarantee_size += message_chunk->raw.header.size;
-                            message_chunk = (tNet_message_chunk*)((tU8*)message_chunk + message_chunk->raw.header.size);
+                            guarantee_size += message_chunk->size;
+                            message_chunk = (tNet_message_chunk_header*)((tU8*)message_chunk + message_chunk->size);
                         }
                         message_data = NetGetToPlayerContentsSize(&gNet_players[k], guarantee_size);
                         memcpy(message_data, &gGuarantee_list[i].message->contents, guarantee_size);
+                        /* These are two: the message, and the number by which the player confirms it. */
+                        gNet_players[k].field_0xcc->header.field_0x14++;
                     } else {
                         /* The player has gone: the next pass drops the message. */
                         gGuarantee_list[i].recieved = 1;

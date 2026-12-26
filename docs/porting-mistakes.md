@@ -185,7 +185,7 @@ And some are not in the C at all, because only the original's editors use them o
 | `NetLeaveGame` 0x0049dc90, `BroadcastStatus` 0x004a4ac0, `NetPlayerStatusChanged` 0x004a57e0 | the other players never heard of a new status, or that someone left |
 | `CheckForDisappearees` 0x004a4da0 | players who fell silent stayed in the game |
 | `CheckForNeedyEnvironmentRecipients` 0x0049b9a0 | who joined a running race was never told what had been smashed or moved |
-| `ResendGuaranteedMessages` 0x004a6080 | sent them to the wrong player, and never gave up |
+| `ResendGuaranteedMessages` 0x004a6080 | sent them to the wrong player, and never gave up; left out the number by which a player confirms a message, so that they acted on it again each time |
 | `GetObjectNetworkStuff` 0x0049c0d0 | sent the first number of an orientation in place of the third, and rounded speeds the wrong way, so that parts at rest turned |
 | `ReceivedDetachedNonCarData` 0x0043d340 | looked up a lost car part in the wrong list |
 | `UpdateCrushPainList` 0x0043ceb0 | a part that came off had other bounds than the host's |

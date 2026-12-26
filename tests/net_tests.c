@@ -15,6 +15,7 @@
 #include "win95net.h"
 
 #include "test_harness.h"
+#include "test_net_pools.h"
 
 #include <brender/brender.h>
 
@@ -78,7 +79,6 @@ static void test_net_player_id(void) {
 
 extern int C2_HOOK_CDECL SortNetScoresAscending(const void* pFirst, const void* pSecond);
 extern int C2_HOOK_CDECL SortNetScoresDescending(const void* pFirst, const void* pSecond);
-extern int gMessage_header_size;
 
 typedef enum {
     NCS_CONST,       /* size is a constant */
@@ -186,34 +186,6 @@ static void test_net_get_contents_size_matches_jump_table(void) {
     }
     ExpectInt("NetGetContentsSize(0x34) default", NetGetContentsSize(0x34, 0), 4);
     ExpectInt("NetGetContentsSize(0xff) default", NetGetContentsSize(0xff, 99), 4);
-}
-
-/* Hands the message allocator small private pools (the game builds them in NetInitialise). */
-static void SetUpNetMessagePools(void) {
-    int i;
-
-    gMessage_header_size = 0;
-    gMin_messages = calloc(MIN_MESSAGES_CAPACITY, sizeof(tMin_message));
-    gMid_messages = calloc(MID_MESSAGES_CAPACITY, sizeof(tMid_message));
-    gMax_messages = calloc(MAX_MESSAGES_CAPACITY, sizeof(tMax_message));
-    for (i = 0; i < MIN_MESSAGES_CAPACITY; i++) {
-        ((tNet_message*)gMin_messages[i].buffer)->contents.raw.header.type = eNetMsg_none;
-    }
-    for (i = 0; i < MID_MESSAGES_CAPACITY; i++) {
-        ((tNet_message*)gMid_messages[i].buffer)->contents.raw.header.type = eNetMsg_none;
-    }
-    for (i = 0; i < MAX_MESSAGES_CAPACITY; i++) {
-        ((tNet_message*)gMax_messages[i].buffer)->contents.raw.header.type = eNetMsg_none;
-    }
-}
-
-static void TearDownNetMessagePools(void) {
-    free(gMin_messages);
-    free(gMid_messages);
-    free(gMax_messages);
-    gMin_messages = NULL;
-    gMid_messages = NULL;
-    gMax_messages = NULL;
 }
 
 /* Invariant: a guaranteed message is "contents, then a type-5 trailer": the allocation covers the
@@ -1260,6 +1232,9 @@ static void test_guaranteed_messages_are_repeated(void) {
         gGuarantee_list[0].next_resend_time = 0;
         ResendGuaranteedMessages();
         ExpectTrue("again to its player", gNet_players[2].field_0xcc != NULL);
+        /* Without the count of two the player never sees the number, never confirms the message, and acts on it again
+         * and again. */
+        ExpectInt("the message and its number", gNet_players[2].field_0xcc->header.field_0x14, 2);
         ExpectPtr("and to nobody else", gNet_players[1].field_0xcc, NULL);
         ExpectInt("still in the list", gNext_guarantee, 1);
 

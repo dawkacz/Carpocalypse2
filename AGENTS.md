@@ -5,7 +5,7 @@
 | Directory | Holds |
 |---|---|
 | `src/original/` | the reimplemented 1998 game: `game/`, `s3/`, `brender/`, `win32/`, `include/`, `asm/` |
-| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers, and in `scene/` what BRender has to tell them), `files/` (files and pictures by name), `fonts/` (text on large and multisampled screens), `movie/` (replay movies without QuickTime, films without RAD's DLL), `winapi/` (the Windows calls of the original code, for other systems) |
+| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers, and in `scene/` what BRender has to tell them), `files/` (files and pictures by name), `fonts/` (text on large and multisampled screens), `movie/` (replay movies without QuickTime, films without RAD's DLL), `network/` (where messages begin in a packet), `winapi/` (the Windows calls of the original code, for other systems) |
 | `src/mods/` | what we changed on purpose, one directory each with a `MOD.md` |
 | `src/android/` | what makes it an Android app: touch controls, first-run data, the window. The port asks for these through `src/port/sdl3/host.h` and `touch.h` |
 | `src/overrides.h` | the list of original functions that a mod or the port wraps, replaces or adds to |
@@ -112,6 +112,7 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `port/files_tests.c`: the game's files in any mix of upper and lower case, the pictures that material files name with their extension, packs in a folder of their own, encoded text, and the game's log (`src/port/files`).
    - `port/fonts_tests.c`: the quads that letters are drawn on, for a font that `CreatePolyFont` loads (`src/port/fonts`).
    - `port/movie_tests.c`: Action Replay movie export, i.e. the SDL3 QuickTime `.MOV` writer (Animation/raw codec, container, sample tables) the recorder on top of it (`src/port/movie`), and the game's state machine around both (`video.c`, `movie.c`).
+   - `port/network_tests.c`: where the messages in a packet of a network game begin (`src/port/network`).
    - `port/winapi_tests.c`: what the original code asks Windows for: memory, the registry, ini files and DLLs, the same on every system, and where the game's data is (`src/original/include/c2_windows.h`, `src/port/winapi`, `src/port/files/source_location.c`).
    - `port/scene_tests.c`: what BRender tells the hardware renderers about a scene and its models, the rule for the palette of a texture, and the numbers of our BRender tokens (`src/port/render/scene`, `src/port/render/commonrend/port_tokens.h`).
    - `port/software_tests.c`: the software renderer, drawing into memory: which faces and texels it draws, a film as the game shows it (`cutscene.c`), the faces of a car's shadow, and the end of the game after it has drawn (BRender's `softrend`, `src/port/sdl3/sdl3_plib.c`, `sdl3_rend.c`).

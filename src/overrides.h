@@ -258,6 +258,15 @@ int C2_BY_PORT(GetRegisterSourceLocation)(char* pSource_location);
 #define C2_FN_DRStdlibFree C2_BY_PORT(DRStdlibFree)
 void C2_HOOK_CDECL C2_BY_PORT(DRStdlibFree)(void* mem);
 
+/* network.c, 0x004a5140, 0x0049ef20 and 0x004a5e20: messages begin at a multiple of 4 in the packet that waits for a player
+ * (port/network/aligned_messages.c). */
+#define C2_FN_NetGetToPlayerContentsSize C2_BY_PORT(NetGetToPlayerContentsSize)
+tNet_message_chunk* C2_HOOK_FASTCALL C2_BY_PORT(NetGetToPlayerContentsSize)(tNet_game_player_info* pPlayer, int pContents_size);
+#define C2_FN_NetSendMessageToPlayer C2_BY_PORT(NetSendMessageToPlayer)
+int C2_HOOK_FASTCALL C2_BY_PORT(NetSendMessageToPlayer)(tNet_game_details* pNet_game, tNet_message* pMessage, tPlayer_ID pPlayer_id);
+#define C2_FN_NetGuaranteedSendMessageToPlayer C2_BY_PORT(NetGuaranteedSendMessageToPlayer)
+int C2_HOOK_FASTCALL C2_BY_PORT(NetGuaranteedSendMessageToPlayer)(tNet_game_details* pNet_game, tNet_message* pMessage, undefined4 pPlayer, void* pNotifyFail);
+
 /* The sound engine's sample.c, 0x00569865: sounds are played without DirectSound (port/sdl3/sdl3_audio.c). */
 #define C2_FN_S3PlaySample C2_BY_SDL3(S3PlaySample)
 int C2_HOOK_FASTCALL C2_BY_SDL3(S3PlaySample)(tS3_channel* pChannel, tS3_descriptor* pDescriptor);

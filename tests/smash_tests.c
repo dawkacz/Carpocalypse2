@@ -318,9 +318,10 @@ static void test_broken_glass_is_mirrored(void) {
         int seen_plain = 0;
         int seen_mirrored = 0;
         int all_unscaled = 1;
-        int seed;
+        int attempt;
 
-        for (seed = 0; seed < 64; seed++) {
+        srand(1);
+        for (attempt = 0; attempt < 64; attempt++) {
             br_material material;
             const br_matrix23* map = &material.map_transform;
             float determinant;
@@ -333,7 +334,6 @@ static void test_broken_glass_is_mirrored(void) {
             part.levels = &level;
             part.funk_material = &material;
             part.funk = -1;
-            srand(seed);
             ActuallySmashCarPart(NULL, &part, 0);
             determinant = map->m[0][0] * map->m[1][1] - map->m[0][1] * map->m[1][0];
             if (flags[i] != 0x10) {
