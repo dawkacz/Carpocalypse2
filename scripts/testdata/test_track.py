@@ -25,6 +25,7 @@ import track.river as river  # noqa: E402
 import track.surface as surface  # noqa: E402
 import track.water as water  # noqa: E402
 from generators import core  # noqa: E402
+from track.props import prop_mesh  # noqa: E402
 
 elevation.install()
 
@@ -284,6 +285,13 @@ class SceneryTests(unittest.TestCase):
         sx, _, sz = track.TRACK_START
         for x, z in LAY.coins + LAY.lamps + LAY.signs + LAY.poles + LAY.bins:
             self.assertFalse(abs(x - sx) < 2.5 and sz - 2 < z < sz + 5, (x, z))
+
+    def test_cars_can_touch_collectibles_and_breakables(self):
+        # The game shuts the edges of things that are too small (Mesh.open_edges): cars went through the coin.
+        models = {spec[0] for spec in make_boot_data.TRACK_COLLECTIBLES} | {s["model"] for s in make_boot_data.SMASHABLES}
+        self.assertIn("COIN", models)
+        for model in sorted(models):
+            self.assertGreaterEqual(len(prop_mesh(model).open_edges()), 12, model)
 
     def test_shops_and_barns_face_a_straight(self):
         # A shop is open towards -x: the road beside it runs straight along z.

@@ -167,7 +167,7 @@ And some are not in the C at all, because only the original's editors use them o
 | `SmoothificatePowerupMaterial` 0x004f6a20 | 0.999 for 0.9999 |
 | `StartFlic` 0x00461ad0 | read packed animations with `fread` |
 | `FindHighestSpecialActorNumber` 0x00507ea0 | took over the number of the actor before |
-| `LoadTrack` 0x00504bf0 | memory for an animated sky; the edge that two faces share was marked on a wrong edge of the second one; the angle of two pictures |
+| `LoadTrack` 0x00504bf0 | memory for an animated sky; the edge that two faces share was marked on a wrong edge of the second one, so that very small things could be hit that the original lets cars through (the generated coins had to change for that); the angle of two pictures |
 | `AddFunkotronics` 0x00474ac0 | mirrors showed no reflection: their matrix, how far they see, and where the picture goes |
 | `UpdateFirePoly` 0x004d86e0 | the fire over the screen drifted to the right, not to the left |
 | `GenerateContinuousSmoke` 0x004fa5b0 | a car sliding to one side raised no dust |

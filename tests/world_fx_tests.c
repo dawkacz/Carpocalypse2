@@ -1716,6 +1716,48 @@ static void test_shared_edges_of_the_track(void) {
     BrMaterialFree(material);
 }
 
+/* The number of edges of a cube with sides of pSize that MungeTrackModel leaves unmarked. */
+static int UnmarkedEdgesOfCube(float pSize) {
+    static const br_uint_16 corners[12][3] = {
+        { 0, 1, 3 }, { 0, 3, 2 }, { 4, 6, 7 }, { 4, 7, 5 }, { 0, 4, 5 }, { 0, 5, 1 },
+        { 2, 3, 7 }, { 2, 7, 6 }, { 0, 2, 6 }, { 0, 6, 4 }, { 1, 5, 7 }, { 1, 7, 3 },
+    };
+    br_model* model = BrModelAllocate("CUBE", 8, 12);
+    int count = 0;
+    int i;
+    int j;
+
+    for (i = 0; i < 8; i++) {
+        BrVector3Set(&model->vertices[i].p, (i >> 2) * pSize, ((i >> 1) & 1) * pSize, (i & 1) * pSize);
+    }
+    for (i = 0; i < 12; i++) {
+        for (j = 0; j < 3; j++) {
+            model->faces[i].vertices[j] = corners[i][j];
+        }
+        model->faces[i].smoothing = 1;
+    }
+    model->flags |= BR_MODF_KEEP_ORIGINAL | BR_MODF_UPDATEABLE;
+    BrModelAdd(model);
+    MungeTrackModel(model);
+    for (i = 0; i < 12; i++) {
+        for (j = 0; j < 3; j++) {
+            count += (model->faces[i].flags & (1 << j)) == 0;
+        }
+    }
+    BrModelRemove(model);
+    BrModelFree(model);
+    return count;
+}
+
+/* Invariant: a thing with corners keeps each of its edges on one face, for cars to bump into. The original takes a corner
+ * for flat when a product of three lengths there is under 0.0001 (0x0058b198), so very small things have no edges, and a
+ * car goes through them. The collectibles of the test tracks have to mind this (Mesh.open_edges in
+ * scripts/testdata/brfile.py). */
+static void test_small_things_have_no_edges(void) {
+    ExpectInt("the edges of a cube", UnmarkedEdgesOfCube(.05f), 12);
+    ExpectInt("the edges of a small one", UnmarkedEdgesOfCube(.04f), 0);
+}
+
 /* Invariant: a mirror (AddFunkotronics, 0x00474ac0) shows the picture of a camera that is reflected in its plane, once over
  * its whole area. The port did not reflect the camera, and the picture had the texture coordinates of the model. */
 static void test_mirrors_reflect(void) {
@@ -1824,6 +1866,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(textures_flash_in_time),
     C2_TEST(highest_special_actor),
     C2_TEST(shared_edges_of_the_track),
+    C2_TEST(small_things_have_no_edges),
     C2_TEST(mirrors_reflect),
 };
 

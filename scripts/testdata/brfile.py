@@ -309,6 +309,44 @@ class Mesh:
         self.parts.append(("cylinder_x", (float(cx), float(cy), float(cz)),
                            float(radius), float(half_width), material))
 
+    def open_edges(self, two_sided=()):
+        """The edges that a car can bump into, as (face, edge) pairs.
+
+        When the game loads a track, it marks the edges that lie inside a flat
+        or hollow surface, so that nothing gets caught on them
+        (``MungeTrackModel``, world3.c). It takes a corner for flat when a
+        product of three lengths there is under 0.0001, so a small thing can
+        lose all its edges, and then cars mostly go through it.
+
+        ``two_sided`` names the materials that are seen from both sides."""
+        def sub(p, q):
+            return [p[k] - q[k] for k in range(3)]
+
+        at, first = [], []  # vertices in the same place count as one
+        for p in self.vertices:
+            same = [i for i in first if sum(d * d for d in sub(p, self.vertices[i])) < 1e-8]
+            at.append(same[0] if same else len(at))
+            first += [] if same else [at[-1]]
+        faces = [[at[v] for v in face] for face in self.faces]
+        two = [self.materials[m - 1] in two_sided for m in self.face_materials]
+        edges = {}
+        for f, face in enumerate(faces):
+            for e in range(3):
+                edges.setdefault(frozenset((face[e], face[(e + 1) % 3])), []).append((f, e))
+        shut = set()
+        for shared in edges.values():
+            for n, (f, e) in enumerate(shared):
+                for g, h in shared[n + 1:]:
+                    shut.add((g, h))
+                    a, b, c = (self.vertices[faces[g][(h + k) % 3]] for k in range(3))
+                    u, w = sub(c, a), sub(b, a)
+                    v = sub(self.vertices[faces[f][(e + 2) % 3]], c)
+                    corner = (v[0] * (u[1] * w[2] - u[2] * w[1]) + v[1] * (u[2] * w[0] - u[0] * w[2])
+                              + v[2] * (u[0] * w[1] - u[1] * w[0]))
+                    if corner < 1e-4 and (corner >= -1e-4 or not (two[f] or two[g])):
+                        shut.add((f, e))
+        return [(f, e) for f in range(len(faces)) for e in range(3) if (f, e) not in shut]
+
     def roof_x(self, mn, mx, peak, material):
         """A gable roof: triangular prism over the x0..x1, z0..z1 rectangle
         at height ``mn[1]``, ridge along x at height ``peak``."""

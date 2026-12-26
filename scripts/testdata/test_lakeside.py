@@ -286,6 +286,12 @@ class SceneTests(unittest.TestCase):
                 self.assertTrue(all(p[1] >= 0 for tri in tris for p, _ in tri))
         self.assertTrue(all(scene.mirrored(t).startswith(">") for t in ("ROAD", "TILES")), "a solid reflection")
 
+    def test_cars_can_touch_collectibles_and_breakables(self):
+        # The game shuts the edges of things that are too small (Mesh.open_edges): cars went through the coin.
+        two_sided = [scene.material(texture) for texture in scene.TWO_SIDED]
+        for model in list(props.COLLECTIBLES) + list(props.SMASHABLES):
+            self.assertGreaterEqual(len(scene.model_mesh(model).open_edges(two_sided)), 4, model)
+
     def test_non_cars_are_numbered_in_order(self):
         """FindNonCarsCB files them by the number in their name."""
         names = [c["name"] for group in self.cols.children.values() for c in group if re.match(r"&\d\dx", c["name"])]

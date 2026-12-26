@@ -1,4 +1,6 @@
 """Prop models and mesh bounds for track actors."""
+import math
+
 import brfile
 
 from track.constants import SHED_HALF, SHED_HEIGHT
@@ -36,7 +38,12 @@ def prop_mesh(kind):
         for y in (0.05, 0.12):
             m.box((-0.5, y, -0.006), (0.5, y + 0.02, 0.006), "FENCE.MAT")
     elif kind == "COIN":
-        m.cylinder_x((0, 0.1, 0), 0.05, 0.008, "COIN.MAT", sides=12)
+        # Both faces stand out over the edge by a hair. In a coin of one piece the game shuts every edge, and cars go
+        # through it (Mesh.open_edges).
+        m.cylinder_x((0, 0.1, 0), 0.0493, 0.0075, "COIN.MAT", sides=12)
+        for side in (-1, 1):
+            ring = [(side * 0.008, 0.1 + 0.05 * math.cos(math.pi * k / 6), 0.05 * math.sin(math.pi * k / 6)) for k in range(12)]
+            m.triangles(ring, [(0, k, k + 1)[::side] for k in range(1, 11)], "COIN.MAT")
     elif kind == "TOOLBOX":
         m.box((-0.05, 0.06, -0.03), (0.05, 0.11, 0.03), "TOOLBOX.MAT")
         m.box((-0.02, 0.11, -0.005), (0.02, 0.13, 0.005), "HANDLE.MAT")
