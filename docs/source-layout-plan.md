@@ -365,7 +365,7 @@ the test that pins it. `docs/deviations.md` is then generated from those files.
 
 ## Scoring the C that players run
 
-1,366 functions have two bodies: reccmp scores the assembly, players run the C. `scripts/score_c.py` compares the two, from the
+1,361 functions have two bodies: reccmp scores the assembly, players run the C. `scripts/score_c.py` compares the two, from the
 object files of `exact` and `exact-c`. It scores as reccmp does, and needs neither the original EXE nor reccmp:
 
 ```sh
@@ -381,7 +381,8 @@ CI does this in the job of the exact build. Pull requests show in its summary wh
 The first run had 1,442 functions and found 87 whose C gives the original's code. 76 of these dropped their assembly, so
 reccmp now scores their C. The other 11 are the original's code only as long as all the C around them is compiled: next to the
 assembly of a function, the compiler can no longer put that function into its callers, or puts others into them that the
-original did not. So after dropping an assembly body, compare the reccmp scores of the whole file.
+original did not. So after dropping an assembly body, compare the reccmp scores of the whole file. After the comparison of
+December 2026 five more dropped theirs, and `BrResSizeTotal` became the twelfth that keeps it.
 
 A score says how alike the code is, not whether it does the same. So each low score was read next to the assembly, and an
 emulator ran both bodies of every function on the same made-up memory. This found about a hundred mistakes in the C, which

@@ -781,10 +781,7 @@ int C2_HOOK_STDCALL FopWrite_MODEL(br_datafile* df, br_model* mp) {
     return 0;
 }
 
-#ifdef C2_USE_ASM
-#include "asm/brender/core/v1db/v1dbfile/00523860_FopRead_OLD_MODEL_1.c"
-#else
-// FUNCTION: CARMA2_C 0x00523860
+// FUNCTION: CARMA2_HW 0x00523860
 int C2_HOOK_STDCALL FopRead_OLD_MODEL_1(br_datafile* df, br_uint_32 id, br_uint_32 length, br_uint_32 count) {
     br_model* mp;
 
@@ -795,7 +792,6 @@ int C2_HOOK_STDCALL FopRead_OLD_MODEL_1(br_datafile* df, br_uint_32 id, br_uint_
     DfPush(DF_MODEL, mp, 1);
     return 0;
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x005238a0
 int C2_HOOK_STDCALL FopRead_OLD_MODEL(br_datafile* df, br_uint_32 id, br_uint_32 length, br_uint_32 count) {

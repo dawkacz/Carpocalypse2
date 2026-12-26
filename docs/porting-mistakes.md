@@ -1,6 +1,6 @@
 # Mistakes in the C that players run
 
-1,366 functions of the original have two bodies: the original assembly, which the exact build compiles and reccmp scores, and
+1,361 functions of the original (1,366 at the time) have two bodies: the original assembly, which the exact build compiles and reccmp scores, and
 the C that every other build compiles. For most of the project's life nothing compared the C with the assembly, so mistakes in
 it only showed when somebody noticed them in the game. This is what a systematic comparison found in December 2026, and how
 to go on with it. All of these are fixed.

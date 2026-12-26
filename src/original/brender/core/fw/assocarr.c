@@ -92,10 +92,7 @@ br_error C2_HOOK_STDCALL BrAssociativeArraySetEntry(br_associative_array* pArray
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/brender/core/fw/assocarr/00531750_BrAssociativeArrayRemoveEntry.c"
-#else
-// FUNCTION: CARMA2_C 0x00531750
+// FUNCTION: CARMA2_HW 0x00531750
 br_error C2_HOOK_STDCALL BrAssociativeArrayRemoveEntry(br_associative_array* pArray, br_token t) {
     br_uint_16 i;
     br_boolean bFound;
@@ -123,7 +120,6 @@ br_error C2_HOOK_STDCALL BrAssociativeArrayRemoveEntry(br_associative_array* pAr
     pArray->num_elements -= 1;
     return 0; // BRE_OK
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00531810
 br_error C2_HOOK_STDCALL BrAssociativeArrayQuery(br_associative_array* pArray, br_token t, br_value* pValue) {

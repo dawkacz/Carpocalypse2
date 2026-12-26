@@ -664,10 +664,7 @@ br_token C2_HOOK_CDECL BrTokenFind(const char* pattern) {
     return 0;
 }
 
-#ifdef C2_USE_ASM
-#include "asm/brender/core/fw/token/0052f2b0_BrTokenFindMany.c"
-#else
-// FUNCTION: CARMA2_C 0x0052f2b0
+// FUNCTION: CARMA2_HW 0x0052f2b0
 br_int_32 C2_HOOK_CDECL BrTokenFindMany(const char* pattern, br_token* tokens, br_int_32 max_tokens) {
     br_token_entry* te;
     int n;
@@ -684,7 +681,6 @@ br_int_32 C2_HOOK_CDECL BrTokenFindMany(const char* pattern, br_token* tokens, b
     }
     return n;
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/brender/core/fw/token/0052f300_BrTokenFindType.c"
