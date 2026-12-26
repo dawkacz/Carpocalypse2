@@ -1,0 +1,183 @@
+#ifndef C2_MODS_SHADOW_MATH_H
+#define C2_MODS_SHADOW_MATH_H
+
+/*
+ * Where the sun's shadow maps look (gpu_sun_shadows.c). Pure arithmetic with no GPU types, so the unit tests can check it.
+ *
+ * Everything is in BRender view space, where the camera looks down -z. The game hands the renderer model-to-view matrices
+ * and view-space lights, but never the camera itself, so the shadow box is placed relative to the camera: an orthographic
+ * box around a point ahead of it, seen along the sun.
+ */
+
+#include <math.h>
+
+/* Default box half-size as a share of the camera far plane (C2_SHADOW_RANGE overrides it). */
+#define C2_SHADOW_RANGE_OF_FAR 0.25f
+/* Distance ahead of the camera of the shadow box centre, in shadow ranges:
+ * the box then covers from a little behind the camera to ~1.75 ranges ahead. */
+#define C2_SHADOW_AHEAD 0.75f
+/* Sun elevation above the horizon, in degrees. The track light only shades cars and
+ * often points from below the horizon, so shadows take its heading but this height. */
+#define C2_SHADOW_SUN_ELEVATION 50.f
+/* How far toward the sun the box reaches, in ranges: tall casters between the
+ * sun and the visible ground (buildings, bridges) must still land in the map. */
+#define C2_SHADOW_TOWARD_SUN 3.f
+/* Second, coarser cascade: half-size as a share of the far plane. Placed C2_SHADOW_AHEAD of its own
+ * size ahead, it reaches a little past the far plane, so distant buildings still cast. */
+#define C2_SHADOW_FAR_RANGE_OF_FAR 0.6f
+/* Off-screen objects still drawn (for the shadow pass only) when their bounds come within this many
+ * near-cascade ranges of the near box centre: casters behind or above the camera whose shadows
+ * fall into view. */
+#define C2_SHADOW_CASTER_REACH 1.5f
+
+/*
+ * Builds the view-space -> shadow-clip matrix.
+ *   to_light: view-space direction toward the sun (any length; BRender bakes
+ *             the light intensity into it).
+ *   range:    half-width of the square shadow box, in view-space units.
+ *   out:      16 floats in GLSL column-major order (out[col * 4 + row]), the
+ *             layout of a std140 mat4 and of a br_matrix4 copied byte for byte.
+ * The result maps a view-space point to x, y in [-1, 1] across the box (NDC,
+ * +y up) and z in [0, 1] from the sun side to the far side, w = 1.
+ * Returns 0 (and leaves out untouched) for a zero direction or range.
+ */
+static inline int C2ShadowMatrixAhead(const float to_light[3], float range, float ahead, float out[16]);
+
+static inline int C2ShadowMatrix(const float to_light[3], float range, float out[16]) {
+    return C2ShadowMatrixAhead(to_light, range, C2_SHADOW_AHEAD, out);
+}
+
+/* C2ShadowMatrix with the box centre `ahead` ranges in front of the camera instead of C2_SHADOW_AHEAD. */
+static inline int C2ShadowMatrixAhead(const float to_light[3], float range, float ahead, float out[16]) {
+    float f[3], r[3], u[3], up[3] = { 0.f, 1.f, 0.f };
+    float c[3], len, depth;
+    int i;
+
+    len = sqrtf(to_light[0] * to_light[0] + to_light[1] * to_light[1] + to_light[2] * to_light[2]);
+    if (!(len > 0.f) || !(range > 0.f)) {
+        return 0;
+    }
+    /* f: the direction the sunlight travels, so depth grows away from the sun. */
+    for (i = 0; i < 3; i++) {
+        f[i] = -to_light[i] / len;
+    }
+    /* Any basis across the beam works; view up, unless the sun is straight above/below the view. */
+    if (fabsf(f[1]) > 0.99f) {
+        up[0] = 1.f;
+        up[1] = 0.f;
+    }
+    r[0] = up[1] * f[2] - up[2] * f[1];
+    r[1] = up[2] * f[0] - up[0] * f[2];
+    r[2] = up[0] * f[1] - up[1] * f[0];
+    len = sqrtf(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+    for (i = 0; i < 3; i++) {
+        r[i] /= len;
+    }
+    u[0] = f[1] * r[2] - f[2] * r[1];
+    u[1] = f[2] * r[0] - f[0] * r[2];
+    u[2] = f[0] * r[1] - f[1] * r[0];
+
+    c[0] = 0.f;
+    c[1] = 0.f;
+    c[2] = -ahead * range;
+    depth = (C2_SHADOW_TOWARD_SUN + 1.f) * range;
+
+    for (i = 0; i < 16; i++) {
+        out[i] = 0.f;
+    }
+    for (i = 0; i < 3; i++) {
+        out[i * 4 + 0] = r[i] / range;
+        out[i * 4 + 1] = u[i] / range;
+        out[i * 4 + 2] = f[i] / depth;
+    }
+    out[12] = -(r[0] * c[0] + r[1] * c[1] + r[2] * c[2]) / range;
+    out[13] = -(u[0] * c[0] + u[1] * c[1] + u[2] * c[2]) / range;
+    out[14] = (C2_SHADOW_TOWARD_SUN * range - (f[0] * c[0] + f[1] * c[1] + f[2] * c[2])) / depth;
+    out[15] = 1.f;
+    return 1;
+}
+
+/*
+ * The shadow-casting sun: the track light's compass heading, raised to
+ * C2_SHADOW_SUN_ELEVATION.
+ *   light_to: view-space direction toward the track light (any length).
+ *   up:       view-space world up (any length).
+ *   out:      unit view-space direction toward the sun.
+ * A light straight above or below keeps the sun straight overhead.
+ * Returns 0 for a zero up vector.
+ */
+static inline int C2ShadowSunDirection(const float light_to[3], const float up[3], float out[3]) {
+    float u[3], h[3], len, d;
+    float el = C2_SHADOW_SUN_ELEVATION * 3.14159265f / 180.f;
+    int i;
+
+    len = sqrtf(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+    if (!(len > 0.f)) {
+        return 0;
+    }
+    for (i = 0; i < 3; i++) {
+        u[i] = up[i] / len;
+    }
+    d = light_to[0] * u[0] + light_to[1] * u[1] + light_to[2] * u[2];
+    for (i = 0; i < 3; i++) {
+        h[i] = light_to[i] - d * u[i];
+    }
+    len = sqrtf(h[0] * h[0] + h[1] * h[1] + h[2] * h[2]);
+    if (!(len > 1e-6f)) {
+        for (i = 0; i < 3; i++) {
+            out[i] = u[i];
+        }
+        return 1;
+    }
+    for (i = 0; i < 3; i++) {
+        out[i] = h[i] / len * cosf(el) + u[i] * sinf(el);
+    }
+    return 1;
+}
+
+/*
+ * Whether an object the camera does not see may still cast into the near shadow cascade.
+ *   centre: view-space centre of its bounding sphere; radius: that sphere's radius.
+ *   range:  the near cascade's half-size (view units).
+ * True when the sphere comes within C2_SHADOW_CASTER_REACH ranges of the near box centre.
+ */
+static inline int C2ShadowCasterInReach(const float centre[3], float radius, float range) {
+    float dz = centre[2] + C2_SHADOW_AHEAD * range;
+    float reach = C2_SHADOW_CASTER_REACH * range + radius;
+
+    return range > 0.f && centre[0] * centre[0] + centre[1] * centre[1] + dz * dz <= reach * reach;
+}
+
+/* Applies a C2ShadowMatrix result to a view-space point (w = 1). */
+static inline void C2ShadowApply(const float m[16], const float p[3], float out[3]);
+
+/*
+ * Whether an object the camera does not see can still cast into a shadow box.
+ *   m:      that box's C2ShadowMatrix (the far cascade covers the whole view).
+ *   centre: view-space centre of the object's bounding sphere; radius: its radius.
+ *   range:  the box half-size used to build m (view units).
+ *   slack:  extra margin in box units, for a matrix from the previous frame (the camera moved since).
+ * True when the sphere overlaps the box across the beam and is not wholly beyond its far side
+ * (below the ground the box reaches); anything toward the sun inside the beam can cast into it.
+ */
+static inline int C2ShadowCasterInBox(const float m[16], const float centre[3], float radius, float range, float slack) {
+    float p[3], r;
+
+    if (!(range > 0.f)) {
+        return 0;
+    }
+    C2ShadowApply(m, centre, p);
+    r = radius / range + slack;
+    return fabsf(p[0]) <= 1.f + r && fabsf(p[1]) <= 1.f + r && p[2] <= 1.f + r;
+}
+
+/* Applies a C2ShadowMatrix result to a view-space point (w = 1). */
+static inline void C2ShadowApply(const float m[16], const float p[3], float out[3]) {
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        out[i] = m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i];
+    }
+}
+
+#endif

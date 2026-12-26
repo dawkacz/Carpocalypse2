@@ -6,6 +6,7 @@
 #include "smashing.h"
 
 #include "car.h"
+#include "drone.h"
 #include "errors.h"
 #include "globvars.h"
 #include "globvrpb.h"
@@ -38,15 +39,6 @@ extern br_matrix34* C2_HOOK_CDECL BrQuatToMatrix34(br_matrix34* mat, const br_qu
 extern const br_scalar gFLOAT_005899a0;
 extern const br_scalar gFLOAT_005899a4;
 
-#ifdef CARPOCALYPSE2_MATCHING
-#if defined(_MSC_VER)
-#define C2_MATCHING_INLINE __inline
-#else
-#define C2_MATCHING_INLINE inline
-#endif
-#else
-#define C2_MATCHING_INLINE
-#endif
 #include "c2_fn.h"
 #include "c2_stdlib.h"
 #include "c2_string.h"
@@ -79,6 +71,16 @@ const br_scalar gFLOAT_0058a414 = 39.2699089050293f; /* exact original value (wa
 
 // GLOBAL: CARMA2_HW 0x0058a420
 const br_scalar gFLOAT_0058a420 = 78.5398178100586f; /* exact original value (was 78.5398f) */
+
+/* The planes of a polyhedron follow its edges, which take two bytes each. The original has the planes start wherever that
+ * is, but 32-bit ARM processors cannot read a float from the middle of a word. */
+#ifdef CARPOCALYPSE2_FIX_BUGS
+#define PLANES_AT(EDGES_END) ((br_vector4*)(((uintptr_t)(EDGES_END) + 3) & ~(uintptr_t)3))
+#define PLANES_PADDING 2
+#else
+#define PLANES_AT(EDGES_END) ((br_vector4*)(EDGES_END))
+#define PLANES_PADDING 0
+#endif
 
 #define PHYSICS_BUFFER_PART_SIZE 40000
 #define PHYSICS_BUFFER_OTHER_SIZE 50000
@@ -888,7 +890,7 @@ tCollision_shape_polyhedron_data* gPolyhedron_to_sort;
 // GLOBAL: CARMA2_HW 0x006923f0
 tPHIL_queued_objects gPhil_queued_objects = { 0 };
 
-#ifdef CARPOCALYPSE2_MATCHING
+#ifndef CARPOCALYPSE2_FIX_BUGS
 #define gPHIL_queued_adds gPhil_queued_objects.objects
 #else
 /* The original keeps queued adds in a union with the header table, so queuing more than one
@@ -1064,7 +1066,7 @@ int gDAT_006940b8;
 int gINT_00692dc8;
 
 // GLOBAL: CARMA2_HW 0x006923ec
-#ifdef CARPOCALYPSE2_MATCHING
+#ifndef CARPOCALYPSE2_FIX_BUGS
 tPhysics_object* gPHIL_queued_objects_for_removal[1];
 #else
 /* the original has room for one; removals queued during a physics tick need more */
@@ -1885,7 +1887,7 @@ tCollision_shape_polyhedron* C2_HOOK_FASTCALL AllocateShapePolyhedron(int pCount
     C2_HOOK_BUG_ON(sizeof(tPolyhedron_edge_indexes) != 2);
     count_edges = (pCount_points - 2) * 3;
     result = BrMemAllocate(sizeof(tCollision_shape_polyhedron) + pCount_points * sizeof(br_vector3)
-        + count_edges * sizeof(tPolyhedron_edge_indexes) + (pCount_points - 2) * 2 * sizeof(br_vector4), (br_uint_8)pType);
+        + count_edges * sizeof(tPolyhedron_edge_indexes) + PLANES_PADDING + (pCount_points - 2) * 2 * sizeof(br_vector4), (br_uint_8)pType);
     raw_memory = (tU8*)result + sizeof(tCollision_shape_polyhedron);
 
     result->polyhedron.points = (br_vector3*)raw_memory;
@@ -1894,7 +1896,7 @@ tCollision_shape_polyhedron* C2_HOOK_FASTCALL AllocateShapePolyhedron(int pCount
     result->polyhedron.edges = (tPolyhedron_edge_indexes*)raw_memory;
     raw_memory += count_edges * sizeof(tPolyhedron_edge_indexes);
 
-    result->polyhedron.planes = (br_vector4*)raw_memory;
+    result->polyhedron.planes = PLANES_AT(raw_memory);
 
     result->polyhedron.count_points = 0;
     result->polyhedron.count_edges = 0;
@@ -2022,10 +2024,7 @@ void C2_HOOK_FASTCALL ReadMechanicsShapes(tPhysics_shape** pShape, FILE* pF) {
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/physics/004c60a0_UpdateCollisionObject.c"
-#else
-// FUNCTION: CARMA2_C 0x004c60a0
+// FUNCTION: CARMA2_HW 0x004c60a0
 void C2_HOOK_FASTCALL UpdateCollisionObject(tPhysics_object* pCollision_info) {
     tPhysics_shape* shape;
     tPhysics_shape* current;
@@ -2053,7 +2052,6 @@ void C2_HOOK_FASTCALL UpdateCollisionObject(tPhysics_object* pCollision_info) {
             + MAX(CARPOCALYPSE2_SQR(pCollision_info->bb2.min.v[2]), CARPOCALYPSE2_SQR(pCollision_info->bb2.max.v[2]));
     pCollision_info->radius = sqrtf(pCollision_info->radius_squared);
 }
-#endif
 
 // Collinear
 
@@ -2740,8 +2738,6 @@ int C2_HOOK_FASTCALL FUN_004222c0(int* pOut_point_count, int* pVertex_indices, b
     int edge_capacity;
     tCollision_shape_polyhedron_data* polyhedron;
     int count_minus_two;
-    int count_plus_two;
-    int plane_capacity;
 
     polyhedron = NULL;
     if (pModel == NULL) {
@@ -2759,18 +2755,10 @@ int C2_HOOK_FASTCALL FUN_004222c0(int* pOut_point_count, int* pVertex_indices, b
         pMin_point_count = pMax_point_count;
     }
 
-#ifdef __vita__
-    /* The retail compiler inlined the same packed allocation here. */
-    allocation_result = FUN_00421fd0(pMax_point_count);
-    polyhedron = allocation_result;
-#else
     count_minus_two = pMax_point_count - 2;
-    count_plus_two = pMax_point_count + 2;
     edge_capacity = count_minus_two * 3;
-    plane_capacity = count_plus_two * 3;
-    allocation_result = BrMemAllocate(
-            2 * (count_minus_two * 16 + edge_capacity + plane_capacity * 2),
-            0x80);
+    allocation_result = BrMemAllocate(sizeof(*allocation_result) + pMax_point_count * sizeof(br_vector3)
+        + edge_capacity * sizeof(tPolyhedron_edge_indexes) + PLANES_PADDING + count_minus_two * 2 * sizeof(br_vector4), 0x80);
     if (allocation_result != NULL) {
         polyhedron = allocation_result;
         polyhedron->points = (br_vector3*)(polyhedron + 1);
@@ -2778,9 +2766,8 @@ int C2_HOOK_FASTCALL FUN_004222c0(int* pOut_point_count, int* pVertex_indices, b
         polyhedron->edges = (tPolyhedron_edge_indexes*)(polyhedron->points + pMax_point_count);
         polyhedron->count_edges = 0;
         polyhedron->count_planes = 0;
-        polyhedron->planes = (br_vector4*)(polyhedron->edges + edge_capacity);
+        polyhedron->planes = PLANES_AT(polyhedron->edges + edge_capacity);
     }
-#endif
     if (polyhedron != NULL) {
         *pOut_point_count = pMax_point_count;
         point_count = pMax_point_count;
@@ -3296,41 +3283,12 @@ int C2_HOOK_FASTCALL CollectPlacementFaces(tPhysics_object* pObject, tCollision_
 #else
 // FUNCTION: CARMA2_C 0x004293c0
 int C2_HOOK_FASTCALL TestPairOverlap(tPhysics_object* pObj1, tPhysics_object* pObj2) {
-    tPhysics_shape* shape1;
-    tPhysics_shape* shape2;
     tPhysics_object* child;
 
-    if (pObj2 == pObj1) {
-        return 0;
+    if (pObj2 != pObj1 && pObj1->parent != pObj2 && pObj2->parent != pObj1 && TestObjectOverlap(pObj1, pObj2)) {
+        return 1;
     }
-    if (pObj1->parent == pObj2) {
-        return 0;
-    }
-    if (pObj2->parent == pObj1) {
-        return 0;
-    }
-    shape1 = pObj1->shape;
-    shape2 = pObj2->shape;
-    if (!FlagsAreGo(pObj1, pObj2)) {
-        return 0;
-    }
-    if (!BoundsOverlapTest__finteray(&pObj1->field_0xf4, &pObj2->field_0xf4)) {
-        return 0;
-    }
-    if (shape1 == NULL) {
-        return 0;
-    }
-    /* NOTE: same degenerate chain walk as TestObjectOverlap (see above). */
-    for (; shape1 != NULL; shape1 = shape1->common.next) {
-        for (; shape2 != NULL; shape2 = shape2->common.next) {
-            if (TestShapeEdgeIntersection(pObj1, pObj2, shape1, shape2)) {
-                return 1;
-            }
-            if (TestShapeEdgeIntersection(pObj2, pObj1, shape2, shape1)) {
-                return 1;
-            }
-        }
-    }
+    /* The children are tried even when the two objects themselves are apart. */
     for (child = pObj2->child; child != NULL; child = child->next) {
         if (TestPairOverlap(pObj1, child)) {
             return 1;
@@ -3435,16 +3393,10 @@ int C2_HOOK_FASTCALL TestForObjectInSensiblePlace(tPhysics_object* pCollision_in
     tCollision_contact contacts[0x28];
     tPhysics_object* p1;
     tPhysics_object* p2;
-    tPhysics_object* child;
-    tPhysics_shape* shape1;
-    tPhysics_shape* shape2;
-    tPhysics_shape* s1;
-    tPhysics_shape* s2;
     br_vector3 dir;
     float len;
     int count;
     int i;
-    int found;
 
     gSensible_place_blocker = NULL;
     p1 = pCollision_info_1;
@@ -3469,9 +3421,9 @@ int C2_HOOK_FASTCALL TestForObjectInSensiblePlace(tPhysics_object* pCollision_in
             len = sqrtf(x * x + y * y + z * z);
             if (len != 0.f) {
                 len = 1.0 / len;
-                x = x * len * pVec3->v[0];
-                y = y * len * pVec3->v[1];
-                z = z * len * pVec3->v[2];
+                x = x * len;
+                y = y * len;
+                z = z * len;
             } else {
                 x = 1.f;
                 y = 0.f;
@@ -3488,45 +3440,7 @@ int C2_HOOK_FASTCALL TestForObjectInSensiblePlace(tPhysics_object* pCollision_in
         return -1;
     } {
         do {
-            if (p2 == p1) {
-                continue;
-            }
-            if (p1->parent == p2) {
-                continue;
-            }
-            if (p2->parent == p1) {
-                continue;
-            }
-            if (!FlagsAreGo(p1, p2)) {
-                continue;
-            }
-            if (!BoundsOverlapTest__finteray(&p1->field_0xf4, &p2->field_0xf4)) {
-                continue;
-            }
-            shape1 = p1->shape;
-            shape2 = p2->shape;
-            found = 0;
-            for (s2 = shape2; s2 != NULL; s2 = s2->common.next) {
-                for (s1 = shape1; s1 != NULL; s1 = s1->common.next) {
-                    if (TestShapeEdgeIntersection(p1, p2, s1, s2)
-                        || TestShapeEdgeIntersection(p2, p1, s2, s1)) {
-                        found = 1;
-                        break;
-                    }
-                }
-                if (found) {
-                    break;
-                }
-            }
-            if (!found) {
-                for (child = p2->child; child != NULL; child = child->next) {
-                    if (TestPairOverlap(p1, child)) {
-                        found = 1;
-                        break;
-                    }
-                }
-            }
-            if (!found) {
+            if (!TestPairOverlap(p1, p2)) {
                 continue;
             }
             pVec3->v[0] = p1->field_0x10c.min.v[0] + p1->field_0x10c.max.v[0];
@@ -4403,7 +4317,7 @@ void C2_HOOK_FASTCALL MakeObjectDoSomething(tPhysics_object* pObject, tPhysics_o
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPhysics_object, parent, 0x228);
 
     if (pObject->disable_move_rotate) {
-        while (pObject->parent != NULL && pObject->parent->physics_joint1 != NULL && pObject->parent->physics_joint1->type != eJoint_none) {
+        while (pObject->parent != NULL && pObject->physics_joint1 != NULL && pObject->physics_joint1->type != eJoint_none) {
             pObject = pObject->parent;
         }
         pObject->box_face_ref = gFace_num__car - 2;
@@ -8796,18 +8710,18 @@ int C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU8* pBuffe
         if (*(float*)&pSize < -39.2699f) {
             *(float*)&pSize = -39.2699f;
         }
-        ((tU16*)pBuffer)[1] = (tU16)((*(float*)&pSize + 39.2699f) * 0.0127324f * 65534.f - 0.5f);
+        ((tU16*)pBuffer)[1] = (tU16)((*(float*)&pSize + 39.2699f) * 0.0127324f * 65534.f + 0.5f);
         /* x86 +0x8c is transform_matrix; raw offsets shift on x64 */
         BrMatrix34ToQuat(&quat, &pObject->transform_matrix);
         {
-            float q = quat.z;
+            float q = quat.x;
             if (q > 1.0f) {
                 q = 1.0f;
             }
             if (q < -1.0f) {
                 q = -1.0f;
             }
-            ((tU16*)pBuffer)[2] = (tU16)((q + 1.0f) * 0.5f * 65534.f - 0.5f);
+            ((tU16*)pBuffer)[2] = (tU16)((q + 1.0f) * 0.5f * 65534.f + 0.5f);
         }
         {
             float q = quat.y;
@@ -8817,7 +8731,7 @@ int C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU8* pBuffe
             if (q < -1.0f) {
                 q = -1.0f;
             }
-            ((tU16*)pBuffer)[3] = (tU16)((q + 1.0f) * 0.5f * 65534.f - 0.5f);
+            ((tU16*)pBuffer)[3] = (tU16)((q + 1.0f) * 0.5f * 65534.f + 0.5f);
         }
         ((tU16*)pBuffer)[4] = QuantizeFloatToInt(quat.z, -1.0f, 1.0f);
         ((tU16*)pBuffer)[5] = QuantizeFloatToInt(quat.w, -1.0f, 1.0f);
@@ -8841,21 +8755,21 @@ int C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU8* pBuffe
                 if (c < -39.2699f) {
                     c = -39.2699f;
                 }
-                *out++ = (tU16)((c + 39.2699f) * 0.0127324f * 65534.f - 0.5f);
+                *out++ = (tU16)((c + 39.2699f) * 0.0127324f * 65534.f + 0.5f);
                 v = (br_vector3*)((tU8*)v + 4);
             }
         }
         /* x86 +0x8c is transform_matrix; raw offsets shift on x64 */
         BrMatrix34ToQuat(&quat, &pObject->transform_matrix);
         {
-            float q = quat.z;
+            float q = quat.x;
             if (q > 1.0f) {
                 q = 1.0f;
             }
             if (q < -1.0f) {
                 q = -1.0f;
             }
-            ((tU16*)pBuffer)[4] = (tU16)((q + 1.0f) * 0.5f * 65534.f - 0.5f);
+            ((tU16*)pBuffer)[4] = (tU16)((q + 1.0f) * 0.5f * 65534.f + 0.5f);
         }
         {
             float q = quat.y;
@@ -8865,7 +8779,7 @@ int C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU8* pBuffe
             if (q < -1.0f) {
                 q = -1.0f;
             }
-            ((tU16*)pBuffer)[5] = (tU16)((q + 1.0f) * 0.5f * 65534.f - 0.5f);
+            ((tU16*)pBuffer)[5] = (tU16)((q + 1.0f) * 0.5f * 65534.f + 0.5f);
         }
         ((tU16*)pBuffer)[6] = QuantizeFloatToInt(quat.z, -1.0f, 1.0f);
         ((tU16*)pBuffer)[7] = QuantizeFloatToInt(quat.w, -1.0f, 1.0f);
@@ -8892,7 +8806,7 @@ check_big:
                 if (c < -39.2699f) {
                     c = -39.2699f;
                 }
-                *out++ = (tU16)((c + 39.2699f) * 0.0127324f * 65534.f - 0.5f);
+                *out++ = (tU16)((c + 39.2699f) * 0.0127324f * 65534.f + 0.5f);
                 v = (br_vector3*)((tU8*)v + 4);
             }
         }
@@ -8904,14 +8818,14 @@ check_big:
         }
         BrMatrix34ToQuat(&quat, &pObject->transform_matrix);
         {
-            float q = quat.z;
+            float q = quat.x;
             if (q > 1.0f) {
                 q = 1.0f;
             }
             if (q < -1.0f) {
                 q = -1.0f;
             }
-            ((tU16*)pBuffer)[10] = (tU16)((q + 1.0f) * 0.5f * 65534.f - 0.5f);
+            ((tU16*)pBuffer)[10] = (tU16)((q + 1.0f) * 0.5f * 65534.f + 0.5f);
         }
         {
             float q = quat.y;
@@ -8921,7 +8835,7 @@ check_big:
             if (q < -1.0f) {
                 q = -1.0f;
             }
-            ((tU16*)pBuffer)[11] = (tU16)((q + 1.0f) * 0.5f * 65534.f - 0.5f);
+            ((tU16*)pBuffer)[11] = (tU16)((q + 1.0f) * 0.5f * 65534.f + 0.5f);
         }
         ((tU16*)pBuffer)[12] = QuantizeFloatToInt(quat.z, -1.0f, 1.0f);
         ((tU16*)pBuffer)[13] = QuantizeFloatToInt(quat.w, -1.0f, 1.0f);
@@ -9915,18 +9829,12 @@ void C2_HOOK_FASTCALL FUN_0041e570(void) {
 tCollision_shape_polyhedron_data* C2_HOOK_FASTCALL FUN_00421fd0(int pCount_points) {
     tCollision_shape_polyhedron_data* result;
     int count_minus_two;
-    int count_plus_two;
     int count_edges;
 
     count_minus_two = pCount_points - 2;
-    count_plus_two = pCount_points + 2;
     count_edges = count_minus_two * 3;
-#ifdef __vita__
     result = BrMemAllocate(sizeof(*result) + pCount_points * sizeof(br_vector3)
-        + count_edges * sizeof(tPolyhedron_edge_indexes) + 2 * count_minus_two * sizeof(br_vector4) + 3, 0x80);
-#else
-    result = BrMemAllocate(2 * (count_edges + count_minus_two * 16 + count_plus_two * 6), 0x80);
-#endif
+        + count_edges * sizeof(tPolyhedron_edge_indexes) + PLANES_PADDING + count_minus_two * 2 * sizeof(br_vector4), 0x80);
     if (result == NULL) {
         return NULL;
     }
@@ -9935,10 +9843,7 @@ tCollision_shape_polyhedron_data* C2_HOOK_FASTCALL FUN_00421fd0(int pCount_point
     result->count_edges = 0;
     result->edges = (tPolyhedron_edge_indexes*)(result->points + pCount_points);
     result->count_planes = 0;
-    result->planes = (br_vector4*)(result->edges + count_edges);
-#ifdef __vita__
-    result->planes = (br_vector4*)(((uintptr_t)result->planes + 3) & ~(uintptr_t)3);
-#endif
+    result->planes = PLANES_AT(result->edges + count_edges);
     return result;
 }
 
@@ -10100,15 +10005,15 @@ void C2_HOOK_FASTCALL FUN_004bc190(tCollision_contact** pObject_list, float* pVe
             if (fVar4 <= *pfVar3 * fVar12 + *pfVar2 * fVar10 + *pfVar15 * fVar11) {
               tCollision_contact* r1 = *piVar19;
               tCollision_contact* r2 = *piVar17;
-              if (fVar4 <= (r2->normal.v[2] * fVar12 +
-                           r2->normal.v[0] * fVar10 + r2->normal.v[1] * fVar11) *
+              if (fVar4 <= (r2->field_0x38.v[2] * fVar12 +
+                           r2->field_0x38.v[0] * fVar10 + r2->field_0x38.v[1] * fVar11) *
                            *local_9c +
                            *pfVar16 *
-                           (r1->normal.v[2] * fVar12 +
-                           r1->normal.v[0] * fVar10 + r1->normal.v[1] * fVar11) +
+                           (r1->field_0x38.v[2] * fVar12 +
+                           r1->field_0x38.v[0] * fVar10 + r1->field_0x38.v[1] * fVar11) +
                            *pfVar18 *
-                           (row->normal.v[1] * fVar11 +
-                           row->normal.v[0] * fVar10 + row->normal.v[2] * fVar12))
+                           (row->field_0x38.v[1] * fVar11 +
+                           row->field_0x38.v[0] * fVar10 + row->field_0x38.v[2] * fVar12))
               {
                 local_20 = sqrt(o1->omega.v[2] * o1->omega.v[2] +
                                  o1->omega.v[1] * o1->omega.v[1] +
@@ -11018,11 +10923,12 @@ int C2_HOOK_FASTCALL FUN_004c6200(tPhysics_object* pObject, tPhysics_object* pBu
 tCollision_shape_polyhedron* C2_HOOK_FASTCALL AllocateShapeWireframePolyhedron(int pCount_points, int pType) {
     tCollision_shape_polyhedron* result;
 
-    result = BrMemAllocate(pCount_points * 30 + 0x70, pType);
+    result = BrMemAllocate(sizeof(*result) + pCount_points * sizeof(br_vector3)
+        + pCount_points * sizeof(tPolyhedron_edge_indexes) + PLANES_PADDING + (pCount_points + 2) * sizeof(br_vector4), pType);
     result->polyhedron.points = (br_vector3*)((tU8*)result + sizeof(tCollision_shape_polyhedron));
     result->polyhedron.count_points = pCount_points;
     result->polyhedron.edges = (tPolyhedron_edge_indexes*)(result->polyhedron.points + pCount_points);
-    result->polyhedron.planes = (br_vector4*)((tU8*)result->polyhedron.edges + pCount_points * sizeof(tPolyhedron_edge_indexes));
+    result->polyhedron.planes = PLANES_AT(result->polyhedron.edges + pCount_points);
     result->polyhedron.count_edges = 0;
     result->polyhedron.count_planes = 0;
     result->common.type = kCollisionShapeType_Wireframe_Polyhedron;

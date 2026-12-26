@@ -2084,6 +2084,103 @@ static void test_portable_load_font_needs_no_picture(void) {
     LeaveTestFolder(folder);
 }
 
+extern void C2_HOOK_FASTCALL FreeAllTintedPolyActor(void);
+
+/* The opacity that a renderer ends up with for a tint: it goes through the tokens up to the end mark, and the last
+ * opacity counts. -1 when there is no end mark where one has to be. */
+static int TintOpacity(int pTinted_index) {
+    const br_token_value* tokens = gTintedPolys[pTinted_index].material->extra_prim;
+    int opacity = -1;
+    int i;
+
+    for (i = 0; i < 7; i++) {
+        if (tokens[i].t == BR_NULL_TOKEN) {
+            return opacity;
+        }
+        if (tokens[i].t == BRT_OPACITY_X) {
+            opacity = (int)(tokens[i].v.x >> 16);
+        }
+    }
+    return -1;
+}
+/* The three token lists of the tints have no end mark in the original (0x0065e840, 0x0065e850, 0x0065e860). They lie one
+ * after the other, so each runs into the next, and what counts is the opacity that a single-coloured tint set last: 192,
+ * from the lines of the mouse cursor. Regression: our compilers laid the lists out in another order, which left the
+ * underwater tint at 128, and the lists were read past their end. */
+static void test_tints_share_the_last_opacity(void) {
+    static br_pixelmap screen;
+    br_pixelmap* old_screen = gScreen;
+    int water;
+    int cursor;
+
+    screen.width = 640;
+    screen.height = 480;
+    gScreen = &screen;
+    InitTintedPolyStuff();
+    water = CreateTintedPoly(0, 0, 640, 480, 2, 0, 0, 0);
+    ExpectInt("the water before there is a cursor", TintOpacity(water), 0x80);
+    cursor = CreateTintedPoly(0, 0, 2, 480, 1, 127, 192, 0);
+    ExpectInt("the cursor", TintOpacity(cursor), 192);
+    ExpectInt("the water in a race", TintOpacity(water), 192);
+    FreeAllTintedPolyActor();
+    gScreen = old_screen;
+}
+
+extern void C2_HOOK_FASTCALL DrawMapBlip(br_pixelmap* pScreen, tCar_spec* pCar, tU32 pTime, br_matrix34* pTrans, const br_vector3* pPos, br_uint_32 pColour);
+extern int gMini_map_visible;
+extern tU32 gMap_time;
+
+/* Counts the pixels of pColour on row or column pAt of the map between pFrom and pTo, both included. */
+static int CountOnMap(br_pixelmap* pMap, int pRow, int pAt, int pFrom, int pTo, int pColour) {
+    int i;
+    int count = 0;
+
+    for (i = pFrom; i <= pTo; i++) {
+        count += (int)BrPixelmapPixelGet(pMap, pRow ? i : pAt, pRow ? pAt : i) == pColour;
+    }
+    return count;
+}
+
+/* Invariant: when the map appears, a frame round the player's car closes in on it: four straight sides, in the colour
+ * of the car and its opposite by turns (DrawMapBlip, 0x00496270). The top side used to end at the bottom, and the
+ * second colour came from far up the stack, which it still does in the original. */
+static void test_frame_round_the_car_on_the_map(void) {
+    /* the car is at 100.25; half a pixel is added on every side, then the numbers are cut off */
+    enum { MIN = 99 - 35, MAX = 100 + 35, SIDE = MAX - MIN + 1, COLOUR = 0x21, OPPOSITE = 0xff };
+    static tCar_spec car;
+    br_pixelmap* map = BrPixelmapAllocate(BR_PMT_INDEX_8, 200, 200, NULL, 0);
+    br_pixelmap* saved_screen = gBack_screen;
+    br_matrix34 mat;
+    br_vector3 pos = { { 100.25f, 100.25f, 0.f } };
+    int turn;
+
+    memset(&car, 0, sizeof(car));
+    car.driver = eDriver_local_human;
+    BrMatrix34Identity(&mat);
+    BrMatrix34Identity(&gCurrent_race.map_transformation);
+    gBack_screen = map;
+    gNet_mode = eNet_mode_none;
+    gMini_map_visible = 1;
+    gMap_time = 0x1000 - 250; /* half way: 35 of 70 pixels */
+    for (turn = 0; turn < 2; turn++) {
+        int colour = turn ? OPPOSITE : COLOUR;
+
+        gMap_time += turn * 0x100;
+        BrPixelmapFill(map, 0);
+        DrawMapBlip(map, &car, 0x1000 + turn * 0x100, &mat, &pos, COLOUR);
+        ExpectInt("top", CountOnMap(map, 1, MIN, MIN, MAX, colour), SIDE);
+        ExpectInt("bottom", CountOnMap(map, 1, MAX, MIN, MAX, colour), SIDE);
+        ExpectInt("left", CountOnMap(map, 0, MIN, MIN, MAX, colour), SIDE);
+        ExpectInt("right", CountOnMap(map, 0, MAX, MIN, MAX, colour), SIDE);
+        ExpectInt("nothing across", CountOnMap(map, 0, MIN + SIDE / 4, MIN + 1, MAX - 1, colour), 0);
+    }
+
+    gBack_screen = saved_screen;
+    gMini_map_visible = 0;
+    gMap_time = 0;
+    BrPixelmapFree(map);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(asm_get_opponent_status),
     C2_TEST(asm_clear_queued_headups),
@@ -2122,6 +2219,8 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_map_pictures),
     C2_TEST(portable_fonts_from_pack_files),
     C2_TEST(portable_load_font_needs_no_picture),
+    C2_TEST(tints_share_the_last_opacity),
+    C2_TEST(frame_round_the_car_on_the_map),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

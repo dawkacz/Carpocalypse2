@@ -1,7 +1,8 @@
 /* Network subsystem tests (network.c, netgame.c, win95net.c): wire-message layouts and sizes, guaranteed-message
  * building and ack handling, score sorting, player-list bookkeeping and the network car-state unpack, plus (on
  * 32-bit x86) the C-vs-asm bench of the network leaves (asm_net_leaves.c).
- * Runs without game data, a window, a renderer or a socket. */
+ * Runs without game data, a window or a renderer. The tests of what is sent (C2_TEST_SOCKETS, not on Windows) use two
+ * sockets of this computer, and are skipped where there are none. */
 #include "car.h"
 #include "carpocalypse2_macros.h"
 #include "drmem.h"
@@ -10,9 +11,11 @@
 #include "netgame.h"
 #include "network.h"
 #include "opponent.h"
+#include "platform.h"
 #include "win95net.h"
 
 #include "test_harness.h"
+#include "test_net_pools.h"
 
 #include <brender/brender.h>
 
@@ -24,6 +27,23 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifdef C2_TEST_SOCKETS
+#include <SDL3/SDL.h>
+
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+extern int gSocket;                            /* sdl3_net.c */
+extern bool gPerformanceCounterInitialized;    /* sdl3.c: false, and the clock stands still */
+extern Uint64 gPerformanceCounterFrequency_ms; /* sdl3.c: ticks of the computer's clock in a millisecond of the game's */
+extern int gINT_0068d968;                      /* network.c: the host has gone */
+extern int gIn_net_service;
+extern char* gMisc_strings[300];
+#endif
 
 /* Invariant: the packed ID is the big-endian composition of the four address bytes (the
  * GameID/PlayerID layout) and the local player ID is non-zero, deterministic and separates
@@ -59,7 +79,6 @@ static void test_net_player_id(void) {
 
 extern int C2_HOOK_CDECL SortNetScoresAscending(const void* pFirst, const void* pSecond);
 extern int C2_HOOK_CDECL SortNetScoresDescending(const void* pFirst, const void* pSecond);
-extern int gMessage_header_size;
 
 typedef enum {
     NCS_CONST,       /* size is a constant */
@@ -167,34 +186,6 @@ static void test_net_get_contents_size_matches_jump_table(void) {
     }
     ExpectInt("NetGetContentsSize(0x34) default", NetGetContentsSize(0x34, 0), 4);
     ExpectInt("NetGetContentsSize(0xff) default", NetGetContentsSize(0xff, 99), 4);
-}
-
-/* Hands the message allocator small private pools (the game builds them in NetInitialise). */
-static void SetUpNetMessagePools(void) {
-    int i;
-
-    gMessage_header_size = 0;
-    gMin_messages = calloc(MIN_MESSAGES_CAPACITY, sizeof(tMin_message));
-    gMid_messages = calloc(MID_MESSAGES_CAPACITY, sizeof(tMid_message));
-    gMax_messages = calloc(MAX_MESSAGES_CAPACITY, sizeof(tMax_message));
-    for (i = 0; i < MIN_MESSAGES_CAPACITY; i++) {
-        ((tNet_message*)gMin_messages[i].buffer)->contents.raw.header.type = eNetMsg_none;
-    }
-    for (i = 0; i < MID_MESSAGES_CAPACITY; i++) {
-        ((tNet_message*)gMid_messages[i].buffer)->contents.raw.header.type = eNetMsg_none;
-    }
-    for (i = 0; i < MAX_MESSAGES_CAPACITY; i++) {
-        ((tNet_message*)gMax_messages[i].buffer)->contents.raw.header.type = eNetMsg_none;
-    }
-}
-
-static void TearDownNetMessagePools(void) {
-    free(gMin_messages);
-    free(gMid_messages);
-    free(gMax_messages);
-    gMin_messages = NULL;
-    gMid_messages = NULL;
-    gMax_messages = NULL;
 }
 
 /* Invariant: a guaranteed message is "contents, then a type-5 trailer": the allocation covers the
@@ -695,6 +686,60 @@ static void test_net_guaranteed_send_notify_fail(void) {
     gNumber_of_net_players = 0;
 }
 
+/* Puts one message for the player with pPlayer_id on the stack that waits to be sent. */
+static void NetTestStackMessage(tPlayer_ID pPlayer_id) {
+    ExpectTrue("a message can be stacked", NetGetToPlayerContents(eNet_message_chunk_type_5, 0, pPlayer_id) != NULL);
+}
+
+/* NetService sends the stacked messages five times a second in a race, as the original does: NetSendMessageStacks
+ * notes when it last did (0x0049fcf0). Invariant: a message that is stacked right after that waits for the next turn.
+ * Regression: the port did not note the time, so it sent a packet per frame. */
+static void test_net_stacks_wait_for_their_turn(void) {
+    tU32 before;
+    int i;
+
+    PDInitTimer();
+    NetTestInitMessagePools();
+    memset(gNet_players, 0, sizeof(gNet_players));
+    gNumber_of_net_players = 3;
+    gThis_net_player_index = 1;
+    gLocal_net_ID = 0x100;
+    before = PDGetTotalTime();
+    for (i = 0; i < 3; i++) {
+        gNet_players[i].ID = 0x200 + i;
+        gNet_players[i].last_heard_from_him = before;
+    }
+    gCurrent_net_game = &g_test_net_game;
+    gNet_mode = eNet_mode_client;
+    gNet_service_disable = 0;
+    gIn_net_service = 0;
+    gLast_status_broadcast = before;
+    gProgram_state.racing = 1;
+
+    NetTestStackMessage(0x200);
+    NetTestStackMessage(0x202);
+    gLast_flush_message = before - 201;
+    NetService(1);
+    ExpectPtr("the first player's stack is sent", gNet_players[0].field_0xcc, NULL);
+    ExpectPtr("the third player's stack is sent", gNet_players[2].field_0xcc, NULL);
+    ExpectTrue("the time of it is noted", gLast_flush_message - before <= PDGetTotalTime() - before);
+
+    NetTestStackMessage(0x200);
+    gLast_flush_message = PDGetTotalTime() + 1000;
+    NetService(1);
+    ExpectTrue("the next message waits for its turn", gNet_players[0].field_0xcc != NULL);
+
+    gProgram_state.racing = 0;
+    NetService(1);
+    ExpectPtr("nothing waits outside a race", gNet_players[0].field_0xcc, NULL);
+
+    NetTestFreeMessagePools();
+    memset(gNet_players, 0, sizeof(gNet_players));
+    gNumber_of_net_players = 0;
+    gNet_mode = eNet_mode_none;
+    gCurrent_net_game = NULL;
+}
+
 /* NetPlayersChanged with an unchanged roster: every record the host sends is matched to the known player by id,
  * the per-player state (including the car pointer) is carried over, and the table is replaced with a copy of the
  * whole array. Invariant: with sizeof(tNet_game_player_info) differing on x64, record N must still land at
@@ -901,6 +946,393 @@ static void test_net_message_chunk_offsets(void) {
         (int)(offsetof(tNet_message, guaranteed) + offsetof(tStored_smash, field_0x34)), 0x4c);
 }
 
+#ifdef C2_TEST_SOCKETS
+/* ---- What the game sends: tests with a socket on this computer ----
+ * The game sends from one socket to the other, and the test reads what arrives. */
+static int g_test_sockets[2];
+
+/* Opens the sockets, and makes a game of three players: the host (0), this player or another one (1), and one more (2),
+ * who all get their messages on the test's socket. pMode: the part that this computer plays. False without a network. */
+static int SetUpNetGame(tNet_mode pMode, tNet_game_details* pGame, tCar_spec* pCars) {
+    struct sockaddr_in address;
+    socklen_t length = sizeof(address);
+    int i;
+
+    memset(&address, 0, sizeof(address));
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    for (i = 0; i < 2; i++) {
+        g_test_sockets[i] = socket(AF_INET, SOCK_DGRAM, 0);
+        address.sin_port = 0;
+        if (g_test_sockets[i] < 0 || bind(g_test_sockets[i], (struct sockaddr*)&address, sizeof(address)) != 0) {
+            printf("skipped: no socket on this computer\n");
+            return 0;
+        }
+        fcntl(g_test_sockets[i], F_SETFL, O_NONBLOCK);
+    }
+    getsockname(g_test_sockets[1], (struct sockaddr*)&address, &length);
+    gSocket = g_test_sockets[0];
+
+    SetUpNetMessagePools();
+    memset(pGame, 0, sizeof(*pGame));
+    memset(pCars, 0, 3 * sizeof(*pCars));
+    memset(gNet_players, 0, 3 * sizeof(gNet_players[0]));
+    memcpy(&pGame->pd_net_info, &address, sizeof(struct sockaddr));
+    for (i = 0; i < 3; i++) {
+        memcpy(&gNet_players[i].pd_net_info, &address, sizeof(struct sockaddr));
+        gNet_players[i].ID = 100 + i;
+        gNet_players[i].car = &pCars[i];
+        sprintf(gNet_players[i].player_name, "PLAYER %d", i);
+    }
+    gNet_players[0].host = 1;
+    gCurrent_net_game = pGame;
+    gNet_mode = pMode;
+    gNumber_of_net_players = 3;
+    gThis_net_player_index = pMode == eNet_mode_host ? 0 : 1;
+    gLocal_net_ID = gNet_players[gThis_net_player_index].ID;
+    gNext_guarantee = 0;
+    gINT_0068d968 = 0;
+    gProgram_state.racing = 0;
+    gProgram_state.current_car.disabled = 0;
+    gProgram_state.current_car.driver_name[0] = '\0';
+    gMisc_strings[0x4a] = "HAS LEFT THE GAME";
+    gMisc_strings[0x5a] = "HAS DISAPPEARED";
+    return 1;
+}
+
+static void TearDownNetGame(void) {
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        if (g_test_sockets[i] >= 0) {
+            close(g_test_sockets[i]);
+        }
+    }
+    memset(gNet_players, 0, 3 * sizeof(gNet_players[0]));
+    gSocket = -1;
+    gCurrent_net_game = NULL;
+    gNet_mode = eNet_mode_none;
+    gNumber_of_net_players = 0;
+    gThis_net_player_index = 0;
+    gNext_guarantee = 0;
+    gINT_0068d968 = 0;
+    gProgram_state.prog_status = 0;
+    TearDownNetMessagePools();
+}
+
+/* The next message that the game has sent, or NULL. */
+static tNet_message* NextSentMessage(void) {
+    static union {
+        tNet_message message;
+        tU8 bytes[0x400];
+    } buffer;
+
+    memset(&buffer, 0, sizeof(buffer));
+    return recv(g_test_sockets[1], &buffer, sizeof(buffer), 0) > 0 ? &buffer.message : NULL;
+}
+
+/* The first chunk of a kind in everything that was sent, or NULL; pCount: how many there were. */
+static const tU8* SentChunk(int pType, int* pCount) {
+    static tU8 found[0x100];
+    const tNet_message* message;
+
+    *pCount = 0;
+    while ((message = NextSentMessage()) != NULL) {
+        const tU8* chunk = (const tU8*)&message->contents;
+        const tU8* end = (const tU8*)message + message->header.field_0x16;
+
+        while (chunk < end) {
+            if (chunk[1] == pType && ++*pCount == 1) {
+                memcpy(found, chunk, chunk[0]);
+            }
+            if (chunk[0] == 0) {
+                break; /* A message straight to the host has one chunk, without its size. */
+            }
+            chunk += chunk[0];
+        }
+    }
+    return *pCount != 0 ? found : NULL;
+}
+
+/* Invariant: a player tells the host the own status in a chunk of kind 0x0b, and the host tells all others everyone's in one
+ * of kind 0x2e (BroadcastStatus, 0x004a4ac0), and each side understands what the other one sends. They were sent as kind 5,
+ * which is only the end of a guaranteed message, so nobody heard of them. */
+static void test_statuses_are_told(void) {
+    static tNet_game_details game;
+    static tCar_spec cars[3];
+    tNet_message report;
+    tNet_message* message;
+    const tU8* chunk;
+    int count;
+    int sum;
+
+    if (SetUpNetGame(eNet_mode_client, &game, cars)) {
+        gNet_players[1].player_status = ePlayer_status_racing;
+        BroadcastStatus();
+        message = NextSentMessage();
+        ExpectTrue("the player tells the host", message != NULL);
+        if (message != NULL) {
+            memcpy(&report, message, sizeof(report) < 0x100 ? sizeof(report) : 0x100);
+            ExpectInt("kind", message->contents.raw.header.type, 0x0b);
+            ExpectInt("who", (int)message->header.field_0x8, 101);
+
+            /* the host reads it */
+            gNet_mode = eNet_mode_host;
+            gThis_net_player_index = 0;
+            gNet_players[1].player_status = ePlayer_status_loading;
+            ReceivedMessage(&report, &gNet_players[1].pd_net_info, 0);
+            ExpectInt("the host knows it", gNet_players[1].player_status, ePlayer_status_racing);
+        }
+        TearDownNetGame();
+    }
+    if (SetUpNetGame(eNet_mode_host, &game, cars)) {
+        gNet_players[0].player_status = ePlayer_status_racing;
+        gNet_players[1].player_status = ePlayer_status_recovering;
+        gNet_players[2].player_status = ePlayer_status_wrecks_gallery;
+        BroadcastStatus();
+        message = NextSentMessage();
+        ExpectTrue("the host tells the players", message != NULL);
+        if (message != NULL) {
+            chunk = (const tU8*)&message->contents;
+            memcpy(&sum, chunk + 4, sizeof(sum));
+            ExpectInt("kind", chunk[1], 0x2e);
+            ExpectInt("sum of the IDs", sum, 303);
+            ExpectInt("number of players", chunk[8], 3);
+
+            /* player 1 reads it */
+            gNet_mode = eNet_mode_client;
+            gThis_net_player_index = 1;
+            gNet_players[0].player_status = ePlayer_status_loading;
+            gNet_players[2].player_status = ePlayer_status_loading;
+            ReceivedMessage(message, &gNet_players[0].pd_net_info, 0);
+            ExpectInt("the host's status", gNet_players[0].player_status, ePlayer_status_racing);
+            ExpectInt("the own one stays", gNet_players[1].player_status, ePlayer_status_recovering);
+            ExpectInt("the third player's status", gNet_players[2].player_status, ePlayer_status_wrecks_gallery);
+        }
+        SentChunk(0x2e, &count);
+        ExpectInt("the other players get it as well", count, 1);
+        TearDownNetGame();
+    }
+}
+
+/* Invariant: a player whose status changes tells the others at once, and the car is out of the race while the player is not
+ * in it (NetPlayerStatusChanged, 0x004a57e0). */
+static void test_status_changes_the_car(void) {
+    static tNet_game_details game;
+    static tCar_spec cars[3];
+    static br_actor actor;
+    tCar_spec* car = &gProgram_state.current_car;
+    int count;
+
+    if (!SetUpNetGame(eNet_mode_client, &game, cars)) {
+        return;
+    }
+    memset(&actor, 0, sizeof(actor));
+    car->car_master_actor = &actor;
+    strcpy(car->driver_name, "MAX");
+    gNet_players[1].player_status = ePlayer_status_racing;
+
+    NetPlayerStatusChanged(ePlayer_status_wrecks_gallery);
+    ExpectInt("status", gNet_players[1].player_status, ePlayer_status_wrecks_gallery);
+    ExpectInt("the car is out of the race", car->disabled, 1);
+    SentChunk(0x0b, &count);
+    ExpectInt("the host hears of it", count, 1);
+
+    NetPlayerStatusChanged(ePlayer_status_wrecks_gallery);
+    SentChunk(0x0b, &count);
+    ExpectInt("the same status is no news", count, 0);
+
+    NetPlayerStatusChanged(ePlayer_status_recovering);
+    ExpectInt("still out while it is put back", car->disabled, 1);
+    NetPlayerStatusChanged(ePlayer_status_racing);
+    ExpectInt("back in the race", car->disabled, 0);
+
+    car->driver_name[0] = '\0';
+    car->car_master_actor = NULL;
+    TearDownNetGame();
+}
+
+/* The game's clock runs from the computer's, pFaster times as fast; 0 puts it back to standing still. */
+static void RunClock(int pFaster) {
+    if (pFaster == 0) {
+        gPerformanceCounterInitialized = false;
+        return;
+    }
+    gPerformanceCounterFrequency_ms = SDL_GetPerformanceFrequency() / 1000 / pFaster;
+    gPerformanceCounterInitialized = true;
+}
+
+/* Invariant: who leaves a game says so in a guaranteed message, the host with kind 9 to everyone and a player with kind 8 to
+ * the host, waits 5 seconds at most for the answer, and is in no game afterwards (NetLeaveGame, 0x0049dc90). Kind 0x0b,
+ * a player's status, was sent before, so that the others kept the player. */
+static void test_leaving_a_game(void) {
+    static tNet_game_details game;
+    static tCar_spec cars[3];
+    const tU8* chunk;
+    int count;
+    int host;
+
+    for (host = 0; host < 2; host++) {
+        if (!SetUpNetGame(host ? eNet_mode_host : eNet_mode_client, &game, cars)) {
+            continue;
+        }
+        gNet_players[0].car = gNet_players[1].car = gNet_players[2].car = NULL;
+        gProgram_state.prog_status = eProg_game_ongoing;
+        strcpy(gProgram_state.player_name, "MAX");
+        RunClock(1000);
+        NetLeaveGame(&game);
+        RunClock(0);
+        ExpectInt("no game", gNet_mode, eNet_mode_none);
+        ExpectPtr("no game details", gCurrent_net_game, NULL);
+        ExpectInt("no players", gNumber_of_net_players, 0);
+        ExpectInt("back to the menus", gProgram_state.prog_status, eProg_idling);
+        chunk = SentChunk(host ? 9 : 8, &count);
+        ExpectTrue(host ? "the host ends the game" : "the player leaves", chunk != NULL);
+        /* it is repeated while nobody answers */
+        ExpectTrue("sent to everyone it is for", count >= (host ? 2 : 1));
+        TearDownNetGame();
+    }
+}
+
+/* Invariant: the host takes a player out of the game who was silent for a minute, and a player leaves whose host was
+ * (CheckForDisappearees, 0x004a4da0). */
+static void test_silent_players_disappear(void) {
+    static tNet_game_details game;
+    static tCar_spec cars[3];
+    tU32 now;
+
+    RunClock(1);
+    now = PDGetTotalTime();
+    if (now > 61000 && SetUpNetGame(eNet_mode_host, &game, cars)) {
+        gNet_players[1].car = gNet_players[2].car = NULL;
+        gNet_players[1].last_heard_from_him = now - 59000;
+        gNet_players[2].last_heard_from_him = now - 61000;
+        CheckForDisappearees();
+        ExpectInt("one is gone", gNumber_of_net_players, 2);
+        ExpectInt("the other one stays", (int)gNet_players[1].ID, 101);
+        TearDownNetGame();
+    }
+    RunClock(0);
+}
+
+/* Invariant: a guaranteed message goes to its player again until it is confirmed, with the others in the player's next
+ * packet, and is dropped when that player is not in the game any more (ResendGuaranteedMessages, 0x004a6080). It went to
+ * the player before that one, and one for a player who had left stayed in the list for ever. */
+static void test_guaranteed_messages_are_repeated(void) {
+    static tNet_game_details game;
+    static tCar_spec cars[3];
+
+    RunClock(1);
+    if (PDGetTotalTime() > 100 && SetUpNetGame(eNet_mode_host, &game, cars)) {
+        tNet_message* message = NetBuildGuaranteedMessage(0x0e, 0);
+
+        NetGuaranteedSendMessageToPlayer(&game, message, 102, NULL);
+        ExpectInt("in the list", gNext_guarantee, 1);
+        gNet_players[0].field_0xcc = gNet_players[1].field_0xcc = gNet_players[2].field_0xcc = NULL;
+        gGuarantee_list[0].next_resend_time = 0;
+        ResendGuaranteedMessages();
+        ExpectTrue("again to its player", gNet_players[2].field_0xcc != NULL);
+        /* Without the count of two the player never sees the number, never confirms the message, and acts on it again
+         * and again. */
+        ExpectInt("the message and its number", gNet_players[2].field_0xcc->header.field_0x14, 2);
+        ExpectPtr("and to nobody else", gNet_players[1].field_0xcc, NULL);
+        ExpectInt("still in the list", gNext_guarantee, 1);
+
+        gGuarantee_list[0].next_resend_time = 0;
+        gNet_players[2].ID = 5;
+        ResendGuaranteedMessages();
+        ResendGuaranteedMessages();
+        ExpectInt("dropped without its player", gNext_guarantee, 0);
+        TearDownNetGame();
+    }
+    RunClock(0);
+}
+
+extern void C2_HOOK_FASTCALL CalcPlayerScores(void);
+
+/* Invariant: in a fight to the death a wasted player gets the points for the place that they came to (CalcPlayerScores,
+ * 0x0049abf0). The port put them where the next lines write the state of the car, and
+ * read them from whatever variable stood before the winner's points. */
+static void test_points_for_a_place(void) {
+    static tNet_game_details game;
+    static tCar_spec cars[3];
+
+    RunClock(1);
+    if (SetUpNetGame(eNet_mode_host, &game, cars)) {
+        int* points = &gScores_for_places[3];
+        int saved = *points;
+
+        *points = 30;
+        game.type = eNet_game_type_fight_to_death;
+        gNet_players[1].score = 5;
+        cars[0].driver = eDriver_local_human;
+        cars[1].driver = cars[2].driver = eDriver_net_human;
+        cars[1].knackered = 1;
+        CalcPlayerScores();
+        ExpectInt("wasted", gNet_players[1].wasted, 1);
+        ExpectInt("points for the third place", gNet_players[1].score, 35);
+        ExpectInt("behind all others", gNet_players[1].score2, -1000000);
+        ExpectInt("nothing for the others", gNet_players[0].score, 0);
+        CalcPlayerScores();
+        ExpectInt("only once", gNet_players[1].score, 35);
+        *points = saved;
+        TearDownNetGame();
+    }
+    RunClock(0);
+}
+#endif
+
+extern char* gMisc_strings[300];
+extern tHeadup gHeadups[37];
+extern int gNet_cash_headup;
+extern int gNet_ped_headup;
+extern int gHeadup_detail_level;
+extern int gINT_0068d920;
+
+/* What a network game shows at the top of the screen: the credits, and what the race is about. Each type of game has its
+ * own case of a switch in DoNetworkHeadups (0x00499360), with a jump table that reccmp's score of the C does not cover. */
+static void test_headups_of_network_games(void) {
+    static const struct {
+        int type;
+        const char* text;
+    } games[] = {
+        { 0, "" },
+        { 1, "TARGET \xf8" "25\xfa" },
+        { 2, "PEDS LEFT \xf8" "42\xfa" },
+        { 3, "" },
+        { 4, "" },
+        { 5, "\xf8" "25\xfa LAPS" },
+        { 6, "" },
+        { 7, "TARGET TIME \xf8" "0:25\xfa" },
+    };
+    size_t i;
+
+    memset(&g_test_net_game, 0, sizeof(g_test_net_game));
+    gCurrent_net_game = &g_test_net_game;
+    gMisc_strings[94] = "CREDITS";
+    gMisc_strings[180] = "PEDS LEFT";
+    gMisc_strings[181] = "TARGET";
+    gMisc_strings[182] = "TARGET TIME";
+    gMisc_strings[241] = "LAPS";
+    gNet_cash_headup = 30;
+    gNet_ped_headup = 31;
+    gHeadup_detail_level = 1;
+    gNot_shown_race_type_headup = 0;
+    gTime_for_punishment = 0;
+    gINT_0068d920 = 42;
+    g_test_net_game.options.starting_target = 25;
+    for (i = 0; i < sizeof(games) / sizeof(games[0]); i++) {
+        g_test_net_game.type = games[i].type;
+        g_test_net_game.options.starting_target = games[i].type == 7 ? 25000 : 25;
+        DoNetworkHeadups(1234);
+        ExpectStr("credits", gHeadups[30].data.text_info.text, "\xf8" "1234\xfa CREDITS");
+        ExpectStr("what it is about", gHeadups[31].data.text_info.text, games[i].text);
+        ExpectInt("where", gHeadups[31].original_x, 0x1e0);
+    }
+    gMisc_strings[94] = gMisc_strings[180] = gMisc_strings[181] = gMisc_strings[182] = gMisc_strings[241] = NULL;
+    gCurrent_net_game = NULL;
+}
+
 static const tC2_test g_tests[] = {
 
     C2_TEST(net_player_id),
@@ -914,12 +1346,22 @@ static const tC2_test g_tests[] = {
     C2_TEST(net_clear_car_references),
     C2_TEST(net_player_info_wire),
     C2_TEST(net_guaranteed_send_notify_fail),
+    C2_TEST(net_stacks_wait_for_their_turn),
     C2_TEST(net_players_changed_same_roster),
     C2_TEST(net_car_physics_state_unpack),
     C2_TEST(race_board_reads_net_players),
     C2_TEST(net_message_powerup_chunk_layout),
     C2_TEST(net_message_shrapnel_non_car_layout),
     C2_TEST(net_message_chunk_offsets),
+#ifdef C2_TEST_SOCKETS
+    C2_TEST(points_for_a_place),
+    C2_TEST(statuses_are_told),
+    C2_TEST(status_changes_the_car),
+    C2_TEST(leaving_a_game),
+    C2_TEST(silent_players_disappear),
+    C2_TEST(guaranteed_messages_are_repeated),
+#endif
+    C2_TEST(headups_of_network_games),
 };
 
 int main(int argc, char** argv) {

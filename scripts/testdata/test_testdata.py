@@ -490,6 +490,17 @@ class RegistryTests(unittest.TestCase):
             gen_registry(DataTree(tmp))
             self.assertEqual(len(os.listdir(os.path.join(tmp, "DATA", "REG", "LIGHTS"))), 1)
 
+    def test_the_sky_has_a_material(self):
+        """InitDepthEffects (depth.c) takes the material of the sky from
+        REG/MATERIAL and ends the game when it is missing."""
+        from datatree import DataTree
+        from generators.core import gen_registry
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gen_registry(DataTree(tmp))
+            with open(os.path.join(tmp, "DATA", "REG", "MATERIAL", "HORIZON.MAT"), "rb") as f:
+                self.assertIn(b"HORIZON.MAT", f.read())
+
 
 class PowerupsLayoutTests(unittest.TestCase):
     """LoadPowerups + disable-TIFF needs POWERUPS root .PIX for directory enum."""

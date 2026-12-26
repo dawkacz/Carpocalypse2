@@ -682,7 +682,7 @@ tRace_result C2_HOOK_FASTCALL MainGameLoop(void) {
             ClearHeadupSlot(3);
             MungeJoystickHeadups();
             net_credits = gProgram_state.credits;
-            if (fabsf((float)gProgram_state.credits - (float)gLast_credit_headup__mainloop) / (float)gFrame_rate > 1.2f) {
+            if (fabsf((float)gProgram_state.credits - (float)gLast_credit_headup__mainloop) / (float)gFrame_period > 1.2f) {
                 if (gProgram_state.credits - gLast_credit_headup__mainloop > 0) {
                     net_credits = (int)((float)gLast_credit_headup__mainloop + ((float)gProgram_state.credits - (float)gLast_credit_headup__mainloop + 1000.f) * (float)gFrame_period * 1.2f / 1000.f);
                 } else {
@@ -775,7 +775,7 @@ tRace_result C2_HOOK_FASTCALL MainGameLoop(void) {
                         if (Flash(150, &gWasted_last_flash, &gWasted_flash_state)) {
                             sprintf(the_text, "\xf9%s %s",
                                 gOpponents[gQueued_wasted_messages[0]].abbrev_name,
-                                GetMiscString(eMiscString_wasted));
+                                GetMiscString(46 /* "WASTED", without a name in eMiscString: that would change the exact build's code elsewhere */));
                         } else {
                             sprintf(the_text, " ");
                         }
@@ -809,7 +809,7 @@ tRace_result C2_HOOK_FASTCALL MainGameLoop(void) {
                     ChangeHeadupText(gLaps_headup, the_text);
                 }
 
-                the_time = GetTotalTime() - gTime_bonus_state;
+                the_time = GetTotalTime() - gTime_bonus_start;
 
                 switch (gTime_bonus_state) {
                 case eTime_bonus_initial_pause:
@@ -1255,10 +1255,7 @@ void C2_HOOK_FASTCALL LoseOldestWastedMessage(void) {
 
 // LoseOldestWastedMassage
 
-#ifdef C2_USE_ASM
-#include "asm/game/mainloop/00492620_QueueWastedMessage.c"
-#else
-// FUNCTION: CARMA2_C 0x00492620
+// FUNCTION: CARMA2_HW 0x00492620
 void C2_HOOK_FASTCALL QueueWastedMessage(int pIndex) {
 
     if (gQueued_wasted_messages_count == CARPOCALYPSE2_ASIZE(gQueued_wasted_messages)) {
@@ -1276,7 +1273,6 @@ void C2_HOOK_FASTCALL QueueWastedMessage(int pIndex) {
     gQueued_wasted_messages[gQueued_wasted_messages_count] = pIndex;
     gQueued_wasted_messages_count++;
 }
-#endif
 
 // MungeHeadups
 

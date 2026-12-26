@@ -44,18 +44,7 @@
 #include "input.h"
 #include <stdlib.h>
 
-#ifdef CARPOCALYPSE2_MATCHING
 #include "c2_hooks.h"
-
-// The retail compiler inlined these single-call-site helpers into DoProgram.
-#if defined(_MSC_VER)
-#define C2_MATCHING_INLINE __inline
-#else
-#define C2_MATCHING_INLINE inline
-#endif
-#else
-#define C2_MATCHING_INLINE
-#endif
 #include "font.h"
 #include "graphics2.h"
 // GLOBAL: CARMA2_HW 0x00660ce0

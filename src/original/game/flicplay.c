@@ -674,18 +674,18 @@ int C2_HOOK_FASTCALL StartFlic(char* pFile_name, int pIndex, tFlic_descriptor_pt
             FatalError(kFatalError_CouldNotOpenFlicFile_S, pFile_name);
         }
         total_size = GetFileLength(pFlic_info->f);
-        if (total_size >= 75000) {
-            pFlic_info->bytes_in_buffer = 75000;
-        } else {
+        if (total_size < 75000) {
             pFlic_info->bytes_in_buffer = total_size;
+        } else {
+            pFlic_info->bytes_in_buffer = 75000;
         }
         if (pFlic_info->data_start == NULL) {
             pFlic_info->data_start = BrMemAllocate(pFlic_info->bytes_in_buffer, kMem_misc);
         }
 
         pFlic_info->data = pFlic_info->data_start;
+        PFfread(pFlic_info->data_start, 1, pFlic_info->bytes_in_buffer, pFlic_info->f);
         strcpy(gLast_flic_name, pFile_name);
-        fread(pFlic_info->data_start, 1, pFlic_info->bytes_in_buffer, pFlic_info->f);
         pFlic_info->bytes_still_to_be_read = total_size - pFlic_info->bytes_in_buffer;
     } else {
         pFlic_info->f = NULL;
@@ -1404,10 +1404,7 @@ void C2_HOOK_FASTCALL SwapScreen(void) {
     PDScreenBufferSwap(0);
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/flicplay/00462a90_LoadFlicData.c"
-#else
-// FUNCTION: CARMA2_C 0x00462a90
+// FUNCTION: CARMA2_HW 0x00462a90
 int C2_HOOK_FASTCALL LoadFlicData(char* pName, tU8** pData, tU32* pData_length) {
     FILE* f;
     tPath_name the_path;
@@ -1435,7 +1432,6 @@ int C2_HOOK_FASTCALL LoadFlicData(char* pName, tU8** pData, tU32* pData_length) 
     }
     return 1;
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00462b80
 void C2_HOOK_FASTCALL FreeFlic(int pIndex) {

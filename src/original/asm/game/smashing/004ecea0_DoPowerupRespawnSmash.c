@@ -4,7 +4,7 @@
 void C2_NAKED C2_HOOK_FASTCALL DoPowerupRespawnSmash(br_actor *pActor) {
     __asm {
             push ecx
-            mov eax, dword ptr [gPowerup_respawn_sound_count]
+            mov eax, dword ptr [gPowerup_respawn_smashable + 0x18]
             push esi
             test eax, eax
             push edi
@@ -14,7 +14,7 @@ void C2_NAKED C2_HOOK_FASTCALL DoPowerupRespawnSmash(br_actor *pActor) {
             mov edx, 0x12000
             mov ecx, 0xe000
             call IRandomBetween
-            mov ecx, dword ptr [gPowerup_respawn_sound_count]
+            mov ecx, dword ptr [gPowerup_respawn_smashable + 0x18]
             push eax
             push 0xff
             push 1
@@ -24,7 +24,7 @@ void C2_NAKED C2_HOOK_FASTCALL DoPowerupRespawnSmash(br_actor *pActor) {
             push eax
             xor ecx, ecx
             call IRandomBetween
-            mov edx, dword ptr [eax*4 + gPowerup_respawn_sound_ids]
+            mov edx, dword ptr [eax*4 + gPowerup_respawn_smashable + 0x1c]
             mov ecx, dword ptr [gXXX_outlet]
             call DRS3StartSound3D
     L004ecef5:
@@ -42,38 +42,38 @@ void C2_NAKED C2_HOOK_FASTCALL DoPowerupRespawnSmash(br_actor *pActor) {
             test eax, eax
             jne L004ecf35
     L004ecf1d:
-            mov eax, dword ptr [gPowerup_respawn_explosion]
+            mov eax, dword ptr [gPowerup_respawn_smashable + 0x23c]
             test eax, eax
             je L004ecf35
             push 0
             push edi
             mov edx, esi
-            mov ecx, offset gPowerup_respawn_explosion
+            mov ecx, offset gPowerup_respawn_smashable + 0x23c
             call Explode
     L004ecf35:
-            mov eax, dword ptr [gPowerup_respawn_material]
+            mov eax, dword ptr [gPowerup_respawn_smashable + 0x26c]
             test eax, eax
             je L004ecf96
-            mov ecx, dword ptr [gPowerup_respawn_field_0x50]
-            mov edx, dword ptr [gPowerup_respawn_field_0x4c]
+            mov ecx, dword ptr [gPowerup_respawn_smashable + 0x270]
+            mov edx, dword ptr [gPowerup_respawn_smashable + 0x260]
             push ecx
-            mov ecx, dword ptr [gPowerup_respawn_field_0x44]
+            mov ecx, dword ptr [gPowerup_respawn_smashable + 0x268]
             push eax
-            mov eax, dword ptr [gPowerup_respawn_field_0x48]
+            mov eax, dword ptr [gPowerup_respawn_smashable + 0x25c]
             push edx
-            mov edx, dword ptr [gPowerup_respawn_field_0x40]
+            mov edx, dword ptr [gPowerup_respawn_smashable + 0x264]
             push eax
-            mov eax, dword ptr [gPowerup_respawn_size]
+            mov eax, dword ptr [gPowerup_respawn_smashable + 0x258]
             push ecx
-            mov ecx, dword ptr [gPowerup_respawn_grow_size_max]
+            mov ecx, dword ptr [gPowerup_respawn_smashable + 0x254]
             push edx
-            mov edx, dword ptr [gPowerup_respawn_grow_size_min]
+            mov edx, dword ptr [gPowerup_respawn_smashable + 0x250]
             push eax
-            mov eax, dword ptr [gPowerup_respawn_full_size_max]
+            mov eax, dword ptr [gPowerup_respawn_smashable + 0x24c]
             push ecx
-            mov ecx, dword ptr [gPowerup_respawn_full_size_min]
+            mov ecx, dword ptr [gPowerup_respawn_smashable + 0x248]
             push edx
-            mov edx, dword ptr [gPowerup_respawn_spill_time_offset]
+            mov edx, dword ptr [gPowerup_respawn_smashable + 0x244]
             push eax
             mov eax, dword ptr [esi + 0x18]
             push ecx

@@ -180,7 +180,7 @@ void C2_NAKED C2_HOOK_FASTCALL DoARenderPass(br_matrix34* pMat34, br_actor* pCam
     L004e5882:
             mov eax, dword ptr [gProgram_state+0x1bf8]
             test eax, eax
-            mov eax, dword ptr [gDAT_0079ec44]
+            mov eax, dword ptr [gLast_camera_special_volume]
             je L004e589e
             test eax, eax
             je L004e590b

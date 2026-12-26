@@ -102,7 +102,7 @@ int C2_HOOK_FASTCALL QuitVerifyDone(int pCurrent_choice, int pCurrent_mode, int 
     return pCurrent_choice == 0;
 }
 
-#ifndef CARPOCALYPSE2_MATCHING
+#ifndef C2_USE_ASM
 /* Quit-confirmation screen start_proc (0x004943f0 is a bare jmp to it). */
 static void C2_HOOK_FASTCALL QuitVerifyStart(void) {
     FadePaletteDown();

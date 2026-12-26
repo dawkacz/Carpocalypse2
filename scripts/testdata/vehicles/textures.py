@@ -165,7 +165,10 @@ def funk_lines(spec):
     (\"none\" → eMove_none), texture animation \"frames\", time mode,
     move mode \"texturebits\", bit string, frame count, then one pixelmap
     identifier per frame. \"BV\" matches SetTextureBits: brake bit B, reverse
-    bit V, so the four TAIL frames are selected as 0..3.
+    bit V, so the four TAIL frames are selected as 0..3. The time mode has to be
+    \"accurate\": in \"approximate\" mode the engine (FunkThoseTronics, 0x00477230)
+    goes to the next frame whenever a period has passed, and what it takes for
+    the period is the pointer to the bits, so the lamps cycled or stayed off.
     """
     lines = [
         spec["name"] + "TAIL.MAT",
@@ -173,7 +176,7 @@ def funk_lines(spec):
         "none\t// matrix modification",
         "none\t// lighting animation",
         "frames\t// texture animation",
-        "approximate\t// time mode",
+        "accurate\t// time mode: the other one takes the bits for a period",
         "texturebits\t// frame select from car texture bits",
         "BV\t// brake (B) + reverse (V)",
         "%d\t// frame count" % len(TAIL_FRAME_SUFFIXES),

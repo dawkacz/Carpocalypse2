@@ -19,15 +19,11 @@ int gPlayer_lookup_racesumm[14];
 #ifdef CARPOCALYPSE2_MATCHING
 extern tNet_game_player_info gNet_players[12];
 #endif
-#ifdef C2_USE_ASM
-#include "asm/game/racesumm/004e33a0_SortScores.c"
-#else
-// FUNCTION: CARMA2_C 0x004e33a0
+// FUNCTION: CARMA2_HW 0x004e33a0
 static int C2_HOOK_CDECL SortScores(const void* pArg1, const void* pArg2) {
 
     return gNet_players[*(int*)pArg2].score - gNet_players[*(int*)pArg1].score;
 }
-#endif
 
 // SortGameScores
 

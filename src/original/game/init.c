@@ -381,7 +381,7 @@ extern float gCop_speed_factor;
 extern int gCountdown;
 extern int gCredits_won_headup;
 extern tRace_info gCurrent_race;
-extern tSpecial_volume* gDAT_0079ec44;
+extern tSpecial_volume* gLast_camera_special_volume;
 extern float gDefault_gravity;
 extern int gDisable_sound;
 extern char gDouble_0058a068[];
@@ -766,7 +766,7 @@ void C2_HOOK_FASTCALL InitRace(void) {
 
     gDAT_0074c6d0 = 0;
     gINT_0074b780 = 0;
-    gDAT_0079ec44 = NULL;
+    gLast_camera_special_volume = NULL;
     if (!TranslationMode()) {
         LoadFont(1);
         LoadFont(2);
@@ -1707,9 +1707,6 @@ void C2_HOOK_FASTCALL AllocateCamera(void) {
     if (gRearview_camera == NULL) {
         FatalError(kFatalError_CannotAllocateCamera);
     }
-#ifndef CARPOCALYPSE2_MATCHING
-    BrActorAdd(gUniverse_actor, gRearview_camera);
-#endif
 
     gRearview_camera->t.t.mat.m[2][2] = -1.0f;
     camera_ptr = (br_camera*)gRearview_camera->type_data;

@@ -230,19 +230,19 @@ void C2_NAKED C2_HOOK_FASTCALL DoSpecialCameraEffect(br_actor* pCamera, br_matri
     L00446570:
             mov ecx, dword ptr [gHud_tinted2]
             call TurnTintedPolyOff
-            mov edx, dword ptr [gDAT_0079ec44]
+            mov edx, dword ptr [gLast_camera_special_volume]
             lea ecx, [edi + 0x24]
             push 0
             call FindSpecialVolume
             test eax, eax
-            mov dword ptr [gDAT_0079ec44], eax
+            mov dword ptr [gLast_camera_special_volume], eax
             je L004465aa
             mov ecx, dword ptr [eax + 0x98]
             test ecx, ecx
             jne L004465aa
             mov ecx, esi
             call DoWobbleCamera
-            mov eax, dword ptr [gDAT_0079ec44]
+            mov eax, dword ptr [gLast_camera_special_volume]
     L004465aa:
             mov ecx, dword ptr [gHas_sky_texture]
             test ecx, ecx

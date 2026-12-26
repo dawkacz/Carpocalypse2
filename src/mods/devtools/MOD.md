@@ -1,7 +1,10 @@
 # Developer tools
 
-Tools for tuning and testing the game. The test drive, the way into a race and the smash log are off unless their
-environment variables are set, the collision overlay until F12 is pressed.
+Tools for tuning and testing the game. The test drive, the way into a race, the smash log and the fixed clock are off
+unless their environment variables are set, the collision overlay until F12 is pressed.
+
+They are in every build with mods. The classic build can have them without the other mods
+(`-DCARPOCALYPSE2_DEVTOOLS=ON`), so that both can do the same test drive.
 
 ## Test drive
 
@@ -13,6 +16,30 @@ environment variables are set, the collision overlay until F12 is pressed.
 - **Why:** `scripts/testdata/tools/autotune_handling.py` and `playtest_damage.py` measure how cars handle and take
   damage with it.
 - **Pinned by:** `tests/mods/devtools_tests.c`.
+
+## Runs that repeat
+
+- **Where:** `fixed_clock.c`, `steady_order.c`. Seams `ClockRead` and `PictureShown` in the port's clock and screen
+  (`src/port/sdl3/sdl3.c`), `PedestrianSeed` in `PedScanForObjects` and `GibletSeed` in `DoGiblets`
+  (`src/original/game/pedestrn.c`), and `SmashSeed` in `FlushSmashQueue` (`src/original/game/smashing.c`). Wraps
+  `CreateStainlessClasses` (0x0044ca40, `src/original/game/drmem.c`), which the game calls once, right after it has set
+  its random numbers from the time of day, and `FacesCompare` (0x00520840), `TVCompare_MXYZUVN` (0x005208e0) and
+  `TVCompare_MVN` (0x005209f0) of BRender (`src/original/brender/core/v1db/prepmesh.c`).
+- **What differs:** with `C2_FRAME_TIME=<ms>` (1 to 1000) two runs of the game with the same input are the same, frame by
+  frame. Without it nothing changes. With it:
+  - the game's clock stands still during a picture and moves on by that many milliseconds when one is shown. A loop that
+    waits for time to pass still ends: after 20,000 looks at the clock in one picture it moves on by itself.
+  - random numbers start from the same seed.
+  - a pedestrian's seed is its place in the list, and broken glass and giblets fly by the clock. The original takes
+    addresses in memory for these, which differ from run to run.
+  - BRender sorts the faces of a model by the names of their materials. The original goes by their addresses, and that
+    order decides what a car hits first.
+  - there is no sound (`gSound_override`, the original's own switch). Sounds end in real time, and starting one takes a
+    random number, so all the game's later ones would be others.
+- **Why:** to compare how two builds play. `scripts/testdata/tools/compare_runs.py` does that for the classic and the
+  enhanced build, also in CI. The last column of the telemetry, `world`, is a checksum of everything that moves.
+- **Pinned by:** `fixed_clock`, `fixed_random_numbers`, `steady_order_of_faces` and `world_checksum` in
+  `tests/mods/devtools_tests.c`.
 
 ## Collision overlay
 

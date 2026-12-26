@@ -552,7 +552,7 @@ extern int gPHIL_munging_objects;
 
 extern int gPHIL_count_queued_objects_for_removal;
 
-#ifdef CARPOCALYPSE2_MATCHING
+#ifndef CARPOCALYPSE2_FIX_BUGS
 extern tPhysics_object* gPHIL_queued_objects_for_removal[1];
 #else
 extern tPhysics_object* gPHIL_queued_objects_for_removal[25];

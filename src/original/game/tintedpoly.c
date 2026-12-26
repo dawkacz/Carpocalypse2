@@ -45,6 +45,25 @@ br_colour* gTinted_poly_palette = NULL;
 
 #define TINTED_COUNT_TOKENS 2
 
+#ifdef CARPOCALYPSE2_FIX_BUGS
+/* The three lists below have no end mark. In the original they lie one after the other, so BRender reads on into the next
+ * list, and the opacity in the last one counts for all of them. Compilers are free to lay them out differently: one
+ * struct keeps the order, and `end` stops the reading, which went on into unrelated data. */
+static struct {
+    br_token_value material[TINTED_COUNT_TOKENS];
+    br_token_value zero_opacity[TINTED_COUNT_TOKENS];
+    br_token_value custom_opacity[TINTED_COUNT_TOKENS];
+    br_token_value end;
+} gTinted_poly_tokens = {
+    { { BRT_BLEND_B, { 1 } }, { BRT_OPACITY_X, { BR_FIXED_INT(0x80) } } },
+    { { BRT_BLEND_B, { 1 } }, { BRT_OPACITY_X, { BR_FIXED_INT(0x80) } } },
+    { { BRT_BLEND_B, { 1 } }, { BRT_OPACITY_X, { BR_FIXED_INT(0x80) } } },
+    { BR_NULL_TOKEN, { 0 } },
+};
+#define gTinted_poly_material_tokens gTinted_poly_tokens.material
+#define gTinted_poly_zero_opacity_tokens gTinted_poly_tokens.zero_opacity
+#define gTinted_poly_custom_opacity_tokens gTinted_poly_tokens.custom_opacity
+#else
 // GLOBAL: CARMA2_HW 0x0065e840
 br_token_value gTinted_poly_material_tokens[TINTED_COUNT_TOKENS] = {
   { BRT_BLEND_B, { 1 } },
@@ -62,6 +81,7 @@ br_token_value gTinted_poly_custom_opacity_tokens[TINTED_COUNT_TOKENS] = {
   { BRT_BLEND_B, { 1 } },
   { BRT_OPACITY_X, { BR_FIXED_INT(0x80) } },
 };
+#endif
 
 // GLOBAL: CARMA2_HW 0x006a0430
 br_actor* gTintedPolyCamera;
@@ -507,10 +527,7 @@ void C2_HOOK_FASTCALL FreeTintedPolyActor(int pTintedIndex) {
     gTintedPolys[pTintedIndex].used = 0;
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/tintedpoly/004d7d10_FreeAllTintedPolyActor.c"
-#else
-// FUNCTION: CARMA2_C 0x004d7d10
+// FUNCTION: CARMA2_HW 0x004d7d10
 void C2_HOOK_FASTCALL FreeAllTintedPolyActor(void) {
     int i;
 
@@ -535,7 +552,6 @@ void C2_HOOK_FASTCALL FreeAllTintedPolyActor(void) {
         gTintedPolys[i].used = 0;
     }
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/game/tintedpoly/004d7d80_UpdateTintedPolyByMaterial.c"
@@ -764,7 +780,7 @@ void C2_HOOK_FASTCALL UpdateTintedPolys(void) {
                 UpdateFirePoly(i);
             }
             if (PDKeyDown(35) || (gINT_006a0444 > 0 && gINT_006a0444 <= 200)) {
-                gINT_006a0440 = 1;
+                gINT_006a0448 = 1;
                 UpdateFirePoly(i);
             }
             break;
@@ -1068,6 +1084,7 @@ void C2_HOOK_FASTCALL UpdateFirePoly(int pIndex) {
                 sprintf(save_path, "%s", path);
                 break;
             }
+            fclose(f);
         }
         BrPixelmapSave(save_path, gTintedPolys[pIndex].pixelmap);
     }

@@ -10,6 +10,8 @@
 #include "smash.h"
 #include "spark.h"
 #include "lights/lights.h"
+#include "lights/fire_shadow_math.h"
+#include "sun_shadows/shadow_math.h"
 
 #include "test_harness.h"
 
@@ -258,6 +260,58 @@ static void test_the_original_still_runs(void) {
     ResetExplosions();
 }
 
+/* Fire shadow faces: each maps a point along its own axis to the face centre with w = the distance
+ * along it, right/up offsets to +x/+y over w, and depth 0 at the near plane and 1 at the far one,
+ * as fireVisibility in lights.frag.glsl reproduces. */
+static void test_fire_face_matrix(void) {
+    const float light[3] = { 1.f, -2.f, 3.f };
+    const float near_z = C2_FIRE_SHADOW_NEAR, far_z = 5.f;
+    float m[16];
+    int k;
+
+    ExpectInt("bad face rejected", C2FireFaceMatrix(6, light, near_z, far_z, m), 0);
+    ExpectInt("far must pass near", C2FireFaceMatrix(0, light, near_z, near_z, m), 0);
+    for (k = 0; k < 6; k++) {
+        const float(*b)[3] = C2_FIRE_FACES[k];
+        float p[3], clip[3], w;
+        int c;
+
+        ExpectInt("face builds", C2FireFaceMatrix(k, light, near_z, far_z, m), 1);
+        /* 2 along the face axis, 0.5 to its right. */
+        for (c = 0; c < 3; c++)
+            p[c] = light[c] + 2.f * b[2][c] + 0.5f * b[0][c];
+        C2ShadowApply(m, p, clip);
+        w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+        ExpectNear("w is the distance along the face", w, 2.f, 1e-5f);
+        ExpectNear("right offset over w", clip[0] / w, 0.25f, 1e-5f);
+        ExpectNear("no up offset", clip[1] / w, 0.f, 1e-5f);
+        ExpectNear("depth matches the shader", clip[2] / w, far_z / (far_z - near_z) * (1.f - near_z / 2.f), 1e-5f);
+        for (c = 0; c < 3; c++)
+            p[c] = light[c] + near_z * b[2][c] + 0.1f * b[1][c];
+        C2ShadowApply(m, p, clip);
+        ExpectNear("depth 0 at the near plane", clip[2], 0.f, 1e-5f);
+        ExpectNear("up offset is +y", clip[1], 0.1f, 1e-5f);
+    }
+}
+
+/* Fire caster culling: a sphere counts for a face only inside the light's reach and the face's
+ * 90-degree view (with its radius as slack); unknown bounds always count. */
+static void test_fire_caster_in_face(void) {
+    const float light[3] = { 0.f, 0.f, 0.f };
+    const float ahead_x[3] = { 3.f, 0.5f, 0.f };
+    const float behind_x[3] = { -3.f, 0.f, 0.f };
+    const float side[3] = { 1.f, 3.f, 0.f };
+    const float far_away[3] = { 20.f, 0.f, 0.f };
+
+    ExpectInt("in front of +x face", C2FireCasterInFace(0, light, 5.f, ahead_x, 0.2f), 1);
+    ExpectInt("behind +x face", C2FireCasterInFace(0, light, 5.f, behind_x, 0.2f), 0);
+    ExpectInt("behind but shown in -x face", C2FireCasterInFace(1, light, 5.f, behind_x, 0.2f), 1);
+    ExpectInt("outside the +x side plane", C2FireCasterInFace(0, light, 5.f, side, 0.2f), 0);
+    ExpectInt("a big sphere reaches over the side plane", C2FireCasterInFace(0, light, 5.f, side, 2.f), 1);
+    ExpectInt("beyond the reach", C2FireCasterInFace(0, light, 5.f, far_away, 1.f), 0);
+    ExpectInt("unknown bounds drawn", C2FireCasterInFace(0, light, 5.f, far_away, -1.f), 1);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(select_fire_lights_nearest_first),
     C2_TEST(car_light_placement),
@@ -267,6 +321,8 @@ static const tC2_test g_tests[] = {
     C2_TEST(explode_marks_sprites),
     C2_TEST(lights_follow_the_fires),
     C2_TEST(the_original_still_runs),
+    C2_TEST(fire_face_matrix),
+    C2_TEST(fire_caster_in_face),
 };
 
 int main(int argc, char** argv) {

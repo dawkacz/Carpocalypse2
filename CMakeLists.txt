@@ -57,7 +57,12 @@ if(CARPOCALYPSE2_MATCHING)
     add_compile_definitions(-DCARPOCALYPSE2_MATCHING)
     # Functions whose C does not match yet: compile their original assembly
     # (src/original/asm, one file per function) in place of the C body.
-    add_compile_definitions(C2_USE_ASM)
+    # Without it (the preset exact-c) the compiler gets the C that players run,
+    # and scripts/score_c.py says how close that comes to the original.
+    option(CARPOCALYPSE2_ORIGINAL_ASM "Compile the original assembly of functions whose C does not match yet" ON)
+    if(CARPOCALYPSE2_ORIGINAL_ASM)
+        add_compile_definitions(C2_USE_ASM)
+    endif()
     add_compile_options(-Gr) # __fastcall calling convention
 endif()
 
@@ -98,6 +103,10 @@ cmake_dependent_option(CARPOCALYPSE2_VENDORED "Use vendored dependencies" ON "NO
 option(CARPOCALYPSE2_WERROR "Treat warnings as errors" OFF)
 cmake_dependent_option(CARPOCALYPSE2_FIX_BUGS "Fix carpocalypse2 bugs" ON "NOT CARPOCALYPSE2_MATCHING" OFF)
 cmake_dependent_option(CARPOCALYPSE2_MODS "Build our changes to the game (src/mods); OFF is the classic build" ON "NOT CARPOCALYPSE2_MATCHING" OFF)
+# The developer tools are part of the mods. The classic build has them only when asked, to compare it with the enhanced one
+# (scripts/testdata/tools/compare_runs.py).
+cmake_dependent_option(CARPOCALYPSE2_DEVTOOLS "Build the developer tools (src/mods/devtools) into the classic build" OFF
+    "NOT CARPOCALYPSE2_MODS;NOT CARPOCALYPSE2_MATCHING" "${CARPOCALYPSE2_MODS}")
 
 if(NOT MSVC)
     add_compile_options(-Wno-format-overflow)

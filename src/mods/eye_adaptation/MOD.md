@@ -20,17 +20,16 @@ on the way out. The original has no exposure control.
 
 ## Brightening the view
 
-- **Where:** the renderer does this. The mod asks for it through `tGpu_options` (`src/port/sdl3/gpu_options.h`), at the
-  seams `GpuRendererOpens` (on or off) and `GpuFrameShown` (the cover, for the next frame) in
-  `src/port/sdl3/sdl3_hwrend.c`. The step is in `SDL3GPUREND_Present` (`src/port/render/sdl3gpurend/video.c`), with
-  `C2EyeTargetBoost`, `C2EyeAdaptStep` and the `C2_EYE_*` constants from `src/port/render/commonrend/shadowmath.h`, and
-  `exposure_boost` in `brender.frag.glsl` (set in `modelrender.c`).
+- **Where:** the renderer. `eye_adaptation.c` asks for it through `tGpu_options`
+  (`src/port/render/sdl3gpurend/gpu_options.h`), at the seams `GpuRendererOpens` (on or off) and `GpuFrameShown` (the
+  cover, for the next frame) in `src/port/sdl3/sdl3_hwrend.c`. The part in the renderer is `gpu_eye_adaptation.c`, called
+  by `src/mods/gpu_effects.c`, with the numbers in `eye_math.h` and the shader in `eye_adaptation.frag.glsl`.
 - **What differs:** the cover sets the main view's brightening, up to 1.6x in a tunnel. The eye opens up over about
   1.2 s and closes again over about 0.7 s. Open sky gives no boost, shade or not: an earlier version metered the
   picture's brightness, which pumped in shady streets and could not tell a tunnel with lamps from daylight. The HUD and
   2D screens are never touched, and the eye starts fresh after any screen without a 3D view.
-- **Pinned by:** `sdl3gpu_eye_adaptation` in `tests/brender_v1db_tests.c` (open sky untouched, proportional to cover,
-  cap, open-slow/close-fast, no overshoot).
+- **Pinned by:** `eye_opens_and_closes` in `tests/mods/eye_adaptation_tests.c` (open sky untouched, proportional to
+  cover, cap, open-slow/close-fast, no overshoot), and `the_eye_takes_its_time` in `tests/mods/gpu_effects_tests.c`.
 
 ## Switches
 

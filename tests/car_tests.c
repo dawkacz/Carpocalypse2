@@ -444,6 +444,313 @@ static void test_camera_push_out_of_coplanar_faces(void) {
     ExpectNear("no faces: not moved", cam.v[1], 0.25, 1e-6);
 }
 
+/* Leaves the stack full of something that is not zero, for the next function to find. */
+static int DirtyStack(void) {
+    volatile unsigned char stack[32768];
+    size_t i;
+
+    for (i = 0; i < sizeof(stack); i++) {
+        stack[i] = 0xff;
+    }
+    return stack[sizeof(stack) / 2];
+}
+
+/* Invariant: a car in the air has no force from its engine on the road. The original makes acc_force from a vector that it
+ * only sets for a car with a wheel on the ground, so it was whatever the stack had there. */
+static void test_no_road_force_in_the_air(void) {
+    extern void C2_HOOK_FASTCALL CalcForce(tCar_spec * pCar, br_scalar pDt);
+    static tCar_spec car;
+    static tPhysics_object physics;
+    int i;
+
+    car.driver = eDriver_net_human;
+    car.car_master_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    BrMatrix34Identity(&car.car_master_actor->t.t.mat);
+    car.car_master_actor->t.t.translate.t.v[1] = 100.f;
+    car.collision_info = &physics;
+    physics.M = 1.f;
+    physics.I.v[0] = physics.I.v[1] = physics.I.v[2] = 1.f;
+    for (i = 0; i < 4; i++) {
+        car.wpos[i].v[0] = i & 1 ? .5f : -.5f;
+        car.wpos[i].v[2] = i & 2 ? -1.f : 1.f;
+    }
+    car.susp_height[0] = car.susp_height[1] = .3f;
+    car.maxcurve = 1.f;
+    ExpectInt("dirty", DirtyStack(), 0xff);
+    CalcForce(&car, .04f);
+    ExpectInt("no wheel on the ground", car.number_of_wheels_on_ground, 0);
+    ExpectTrue("no force", car.acc_force == 0.f);
+    BrActorFree(car.car_master_actor);
+}
+
+extern void C2_HOOK_FASTCALL PangToCamera(br_vector3* pPos, br_matrix34* pMat);
+
+/* Invariant: PangToCamera (0x004121b0), the replay's camera for incidents, leaves a plain rotation that looks at
+ * the place: it is straight ahead, and as far below the middle of the picture as a fifth of the angle of view,
+ * whatever direction it lies in and also when the camera is higher. */
+static void test_incident_camera_looks_at_the_place(void) {
+    static const br_vector3 places[] = {
+        { { 14.f, 2.f, -5.f } }, { { 10.f, 2.f, -15.f } }, { { 3.f, 2.f, -5.f } }, { { 10.f, 2.f, 9.f } }, { { 13.f, -1.f, -9.f } },
+    };
+    br_actor* saved_camera = gCamera;
+    br_camera camera;
+    br_actor actor;
+    int i;
+
+    memset(&camera, 0, sizeof(camera));
+    memset(&actor, 0, sizeof(actor));
+    camera.field_of_view = BR_ANGLE_DEG(50);
+    actor.type_data = &camera;
+    gCamera = &actor;
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(places); i++) {
+        br_matrix34 mat;
+        br_vector3 place = places[i];
+        br_vector3 to_place;
+        br_vector3 seen;
+        int j;
+
+        memset(&mat, 0, sizeof(mat));
+        BrVector3Set((br_vector3*)mat.m[3], 10.f, 2.f, -5.f);
+        PangToCamera(&place, &mat);
+        for (j = 0; j < 3; j++) {
+            ExpectNear("unit length", BrVector3Length((br_vector3*)mat.m[j]), 1.0, 1e-4);
+            ExpectNear("right angles", BrVector3Dot((br_vector3*)mat.m[j], (br_vector3*)mat.m[(j + 1) % 3]), 0.0, 1e-4);
+        }
+        ExpectNear("the camera stays where it is", mat.m[3][0], 10.0, 0.0);
+        BrVector3Sub(&to_place, &place, (br_vector3*)mat.m[3]);
+        BrMatrix34TApplyV(&seen, &to_place, &mat);
+        ExpectNear("in the middle from left to right", seen.v[0], 0.0, 1e-3);
+        ExpectTrue("in front of the camera", seen.v[2] < 0.f);
+        ExpectNear("below the middle", atan2(-seen.v[1], -seen.v[2]) * 57.29578, 10.0, 0.1);
+    }
+    gCamera = saved_camera;
+}
+
+typedef void C2_HOOK_FAKE_THISCALL tControl_car(tCar_spec* pCar, undefined4 pArg2, br_scalar pDt);
+extern tControl_car* ControlCar[6];
+extern int gControl__car;
+
+/* Stands in for the driving code: the test is only about the key that rights the car. */
+static void C2_HOOK_FAKE_THISCALL ControlNothing(tCar_spec* pCar, undefined4 pArg2, br_scalar pDt) {
+    CARPOCALYPSE2_THISCALL_UNUSED(pArg2);
+    (void)pCar;
+    (void)pDt;
+}
+
+/* Turn that the key for the lower gear gives a car that lies still in the air, with its wheels hanging at pHang. */
+static float TurnFromKey(float pHang) {
+    static tPhysics_object body;
+    tCar_spec* car = &gProgram_state.current_car;
+    tControl_car* saved_control = ControlCar[gControl__car];
+    float result;
+
+    memset(car, 0, sizeof(*car));
+    memset(&body, 0, sizeof(body));
+    car->collision_info = &body;
+    /* on its side: its own upward axis lies along the ground */
+    BrMatrix34Identity(&body.transform_matrix);
+    BrMatrix34PreRotateZ(&body.transform_matrix, BR_ANGLE_DEG(90));
+    car->frame_collision_flag = 1;
+    car->susp_height[0] = .3f;
+    car->susp_height[1] = .5f;
+    car->oldd[0] = car->oldd[1] = pHang;
+    ControlCar[gControl__car] = ControlNothing;
+    ControlOurCar(10); /* the key is up */
+    car->keys.change_down = 1;
+    ControlOurCar(10);
+    ControlCar[gControl__car] = saved_control;
+    result = BrVector3Length(&body.omega);
+    memset(car, 0, sizeof(*car));
+    return result;
+}
+
+/* Invariant: ControlOurCar (0x00414cb0) rights a car whose first two wheels hang as far down as the suspension of
+ * the first axle lets them. The height of the second axle does not count. */
+static void test_key_rights_the_car(void) {
+    ExpectNear("both wheels hang", TurnFromKey(.3f), 1.0, 1e-4);
+    ExpectNear("wheels pushed in", TurnFromKey(.2f), 0.0, 0.0);
+}
+
+extern int gCamera_sign;
+extern int gCar_flying;
+extern br_angle gCamera_yaw;
+extern br_vector3 gView_direction;
+extern void C2_HOOK_FASTCALL SwingCamera(br_matrix34* pM1, br_matrix34* pM2, br_vector3* pVn, br_vector3* pOmega, float pSpeed, float pSpeedo_speed, tU32 pTime_difference, tCar_spec* pCar);
+
+/* Drives along pSpeed * -z for pMilliseconds, and returns the camera's sign: 1 when it looks at the car's front. */
+static int DriveAndLook(float pSpeed, int pMilliseconds) {
+    static tCar_spec car;
+    br_matrix34 mat;
+    br_vector3 still = { { 0.f, 0.f, 0.f } };
+    int t;
+
+    BrMatrix34Identity(&mat);
+    for (t = 0; t < pMilliseconds; t += 50) {
+        br_vector3 direction;
+
+        BrVector3Set(&direction, 0.f, 0.f, pSpeed > 0.f ? -1.f : 1.f);
+        SwingCamera(&mat, &mat, &direction, &still, pSpeed, pSpeed, 50, &car);
+    }
+    return gCamera_sign;
+}
+
+/* Invariant: in a race the camera stays behind a car that backs up, however long it does. In an action replay it swings
+ * round to its front after half a second, and back when the car drives on (SwingCamera, 0x00411980). In the port it swung
+ * round in the race as well. */
+static void test_camera_stays_behind_a_reversing_car(void) {
+    tActionReplayCameraMode mode = gAction_replay_camera_mode;
+
+    gCar_flying = 0;
+    gCamera_yaw = 0;
+    BrVector3Set(&gView_direction, 0.f, 0.f, -1.f);
+
+    gCamera_sign = 0;
+    gAction_replay_camera_mode = kActionReplayCameraMode_Standard;
+    ExpectInt("forwards", DriveAndLook(0.01f, 1000), 0);
+    ExpectInt("backwards", DriveAndLook(-0.01f, 5000), 0);
+    ExpectInt("forwards again", DriveAndLook(0.01f, 1000), 0);
+
+    gAction_replay_camera_mode = kActionReplayCameraMode_Internal;
+    ExpectInt("a replay: a moment backwards", DriveAndLook(-0.01f, 200), 0);
+    ExpectInt("longer", DriveAndLook(-0.01f, 1000), 1);
+    gCamera_sign = 0;
+    gAction_replay_camera_mode = mode;
+}
+
+/* Invariant: in a corner the camera ends up hither in front of both faces: the second push goes along the second face's
+ * normal. In the port it went along the first one's again, so the camera stayed in the wall. */
+static void test_camera_push_out_of_a_corner(void) {
+    br_material material;
+    tFace_ref faces[6];
+    br_vector3 floor_normal = { { 0.f, 1.f, 0.f } };
+    br_vector3 wall_normal = { { 1.f, 0.f, 0.f } };
+    br_vector3 corner = { { 0.f, 0.f, 0.f } };
+    br_vector3 delta = { { 0.f, .3f, 4.f } };
+    br_vector3 cam = { { .3f, .1f, 2.f } };
+
+    memset(&material, 0, sizeof(material));
+    make_camera_face(&faces[0], &material, corner, floor_normal);
+    make_camera_face(&faces[1], &material, corner, wall_normal);
+    PushCameraOutOfNearbyFaces(&cam, &delta, faces, 2, .6f);
+    ExpectNear("in front of the wall", cam.v[0], .6, 1e-5);
+    ExpectNear("above the floor", cam.v[1], .6, 1e-5);
+    ExpectNear("along both", cam.v[2], 2., 1e-5);
+}
+
+extern tPhysics_object* gDrivable_on_list[];
+extern tU32 gDrivable_on_count;
+extern void C2_HOOK_FASTCALL CalcForce(tCar_spec* pCar, br_scalar pDt);
+
+/* Puts a car of 1 by 2 (world scale) in the air, with its wheels at height 0, and calculates its forces for a frame of
+ * 40 ms while pObject is the only thing near it. */
+static void ForcesAbove(tCar_spec* pCar, tPhysics_object* pObject, float pFront_suspension, float pRear_suspension) {
+    static tPhysics_object physics;
+    int i;
+
+    memset(pCar, 0, sizeof(*pCar));
+    memset(&physics, 0, sizeof(physics));
+    pCar->driver = eDriver_net_human;
+    pCar->car_master_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    BrMatrix34Identity(&pCar->car_master_actor->t.t.mat);
+    pCar->collision_info = &physics;
+    physics.M = 1.f;
+    physics.I.v[0] = physics.I.v[1] = physics.I.v[2] = 1.f;
+    BrMatrix34Identity(&physics.transform_matrix);
+    for (i = 0; i < 4; i++) {
+        pCar->wpos[i].v[0] = i & 1 ? .5f : -.5f;
+        pCar->wpos[i].v[2] = i & 2 ? -1.f : 1.f;
+        pCar->oldd[i] = i & 2 ? pRear_suspension : pFront_suspension;
+    }
+    pCar->susp_height[0] = pFront_suspension;
+    pCar->susp_height[1] = pRear_suspension;
+    pCar->sk[0] = pCar->sk[1] = 10.f;
+    pCar->maxcurve = 1.f;
+    pCar->curvature = 0.f;
+    gDrivable_on_list[0] = pObject;
+    gDrivable_on_count = 1;
+    CalcForce(pCar, .04f);
+    gDrivable_on_count = 0;
+    BrActorFree(pCar->car_master_actor);
+}
+
+/* A movable object that weighs 2, with one box as its shape. In the world it is as high as pTop, and lies on its side:
+ * its own z axis points down. */
+static void LayDown(tPhysics_object* pObject, tPhysics_shape* pShape, float pHalf_size, float pTop) {
+    memset(pObject, 0, sizeof(*pObject));
+    memset(pShape, 0, sizeof(*pShape));
+    pObject->M = 2.f;
+    pObject->I.v[0] = pObject->I.v[1] = pObject->I.v[2] = 1.f;
+    BrMatrix34RotateX(&pObject->transform_matrix, BR_ANGLE_DEG(90));
+    BrVector3Set(&pObject->field_0xf4.min, -1.f, -1.f, -1.f);
+    BrVector3Set(&pObject->field_0xf4.max, 1.f, pTop, 1.f);
+    pObject->shape = pShape;
+    pShape->common.type = kCollisionShapeType_Box;
+    BrVector3Set(&pShape->box.common.bb.min, -pHalf_size, -pHalf_size, -pTop);
+    BrVector3Set(&pShape->box.common.bb.max, pHalf_size, pHalf_size, 1.f);
+}
+
+/* Invariant: a car stands on a movable object like on the ground, and presses it down (CalcForce, 0x00418850). The
+ * direction of the surface follows from how the object lies, all of its shapes count, and the impulse is the force times
+ * the time. In the port the car took the normal as if the object stood upright, looked at its first shape only, and threw
+ * it away too hard. */
+static void test_car_stands_on_a_movable_object(void) {
+    static tCar_spec car;
+    static tPhysics_object object;
+    static tPhysics_shape shapes[2];
+    int i;
+
+    LayDown(&object, &shapes[1], 1.f, -.02f);
+    ForcesAbove(&car, &object, .3f, .3f);
+    ExpectInt("four wheels on it", car.number_of_wheels_on_ground, 4);
+    ExpectTrue("the car knows what it stands on", car.field_0x195c == &object);
+    for (i = 0; i < 4; i++) {
+        ExpectNear("the surface looks up", car.nor[i].v[1], 1., 1e-5);
+        ExpectNear("distance of the wheel", car.oldd[i], .02 * 6.9, 1e-3);
+    }
+    /* four springs of 10, each pressed (.3 - .138) */
+    ExpectNear("pressed down", object.v.v[1], -4 * 10 * (.3 - .138) * .04 / 6.9 / 2, 1e-5);
+    ExpectNear("not sideways", object.v.v[0], 0., 1e-6);
+    ExpectNear("not turned", object.omega.v[0], 0., 1e-4);
+
+    /* the same with another shape first, that is not under the car */
+    LayDown(&object, &shapes[1], 1.f, -.02f);
+    shapes[0] = shapes[1];
+    shapes[0].box.common.bb.min.v[0] = 5.f;
+    shapes[0].box.common.bb.max.v[0] = 6.f;
+    shapes[0].common.next = &shapes[1];
+    object.shape = &shapes[0];
+    ForcesAbove(&car, &object, .3f, .3f);
+    ExpectInt("the second shape carries the car", car.number_of_wheels_on_ground, 4);
+}
+
+/* Invariant: an object that the car straddles, close to the wheels but under none of them, does not carry it. The
+ * original takes the distance that was left on the stack for a hit when a ray misses a box (docs/deviations.md). */
+static void test_car_straddles_a_box(void) {
+    static tCar_spec car;
+    static tPhysics_object object;
+    static tPhysics_shape shape;
+
+    LayDown(&object, &shape, .01f, -.02f);
+    ForcesAbove(&car, &object, .3f, .3f);
+    ExpectInt("no wheel on it", car.number_of_wheels_on_ground, 0);
+    ExpectTrue("not on anything", car.field_0x195c == NULL);
+    ExpectNear("not pressed", object.v.v[1], 0., 0.);
+}
+
+/* Invariant: the wheels feel for the ground as far down as the longer of the two suspensions reaches. In the port it was the
+ * shorter one, so the long front suspension of this car did not find the ground that it stands on. */
+static void test_long_front_suspension_reaches_the_ground(void) {
+    static tCar_spec car;
+    static tPhysics_object object;
+    static tPhysics_shape shape;
+
+    LayDown(&object, &shape, 1.f, -.9f / 6.9f);
+    ForcesAbove(&car, &object, 1.f, .3f);
+    ExpectInt("the front wheels stand on it", car.number_of_wheels_on_ground, 2);
+    ExpectNear("front", car.oldd[0], .9, 1e-3);
+    ExpectNear("rear", car.oldd[2], .3, 1e-4);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(damage_unit_clamping),
     C2_TEST(car_bounds_and_suspension),
@@ -455,6 +762,14 @@ static const tC2_test g_tests[] = {
     C2_TEST(traction_control_drive_cut),
     C2_TEST(calc_engine_force_rev_match_launch),
     C2_TEST(camera_push_out_of_coplanar_faces),
+    C2_TEST(no_road_force_in_the_air),
+    C2_TEST(incident_camera_looks_at_the_place),
+    C2_TEST(key_rights_the_car),
+    C2_TEST(camera_stays_behind_a_reversing_car),
+    C2_TEST(camera_push_out_of_a_corner),
+    C2_TEST(car_stands_on_a_movable_object),
+    C2_TEST(car_straddles_a_box),
+    C2_TEST(long_front_suspension_reaches_the_ground),
 };
 
 int main(int argc, char** argv) {

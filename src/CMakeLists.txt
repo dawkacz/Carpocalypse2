@@ -46,9 +46,10 @@ if(NOT CARPOCALYPSE2_MATCHING)
     add_subdirectory(port/files)
     add_subdirectory(port/fonts)
     add_subdirectory(port/movie)
+    add_subdirectory(port/network)
     add_subdirectory(port/winapi)
 endif()
-if(CARPOCALYPSE2_MODS)
+if(CARPOCALYPSE2_MODS OR CARPOCALYPSE2_DEVTOOLS)
     add_subdirectory(mods)
 endif()
 
@@ -113,7 +114,6 @@ elseif(CARPOCALYPSE2_PLATFORM_SDL3)
         port/sdl3/sdl3.c
         port/sdl3/sdl3.h
         port/sdl3/display_settings.h
-        port/sdl3/gpu_options.h
         port/sdl3/force_feedback.c
         port/sdl3/host.h
         port/sdl3/joysticks.c

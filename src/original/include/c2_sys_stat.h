@@ -7,15 +7,9 @@
 #include <sys/stat.h>
 
 #ifdef _WIN32
-#ifdef CARPOCALYPSE2_MATCHING
 #define struct_c2_stat32 struct _stat
 #define c2_fstat32 _fstat
 #define c2_stat32 _stat
-#else
-#define struct_c2_stat32 struct _stat
-#define c2_fstat32 _fstat
-#define c2_stat32 _stat
-#endif
 #else
 #define struct_c2_stat32 struct stat
 #define c2_fstat32 fstat

@@ -1,7 +1,8 @@
 # Source layout plan: original, port, mods, Android
 
-**Status:** steps 0 to 2 are done: the directories exist, but our code is not yet out of the original files.
-Numbers were measured on `main` at `6df0f44`.
+**Status:** all steps are done (December 2026). What remains is ongoing work, not reorganization: making the C bodies match
+([Scoring the C that players run](#scoring-the-c-that-players-run)). Numbers in the text were measured on `main` at `6df0f44`,
+before step 1, unless it says otherwise.
 
 ## Goal
 
@@ -85,8 +86,8 @@ This one is real: it is the function moved in step 1. `C2_USE_ASM` is set by the
 The assembly has to stay in the same translation unit. In a separate one, Visual C++ 5 would see the C body
 and could inline it into callers that match today.
 
-The assembly file keeps `// FUNCTION: CARMA2_HW`. The C body gets a second reccmp target, `CARMA2_C`, so it
-can be scored on its own.
+The assembly file keeps `// FUNCTION: CARMA2_HW`. The C body has `// FUNCTION: CARMA2_C`, which reccmp ignores:
+`scripts/score_c.py` scores it.
 
 ### Mods: wrap, replace, or seam
 
@@ -141,15 +142,19 @@ and what BRender has to tell the hardware renderers in `port/render/scene/` toda
 A function has one wrapper. When several mods need the same one (lights and eye adaptation both follow
 `MungeExplosions`), the wrapper lives in `src/mods/attach.c` and calls each mod in a fixed order.
 
-A mod asks the SDL3 GPU renderer for something through `tGpu_options` (`src/port/sdl3/gpu_options.h`), which the port
-offers at the seams `GpuRendererOpens` and `GpuFrameShown`. All zero is the original look.
+A mod asks the SDL3 GPU renderer for something through `tGpu_options` (`src/port/render/sdl3gpurend/gpu_options.h`),
+which the port offers at the seams `GpuRendererOpens` and `GpuFrameShown`. All zero is the original look.
+
+What the mods do inside that renderer works the same way. The renderer has seams where a scene begins and ends, where a
+draw is made, and so on. They lead to `src/mods/gpu_effects.c`, which calls the mods' own parts (`gpu_*.c`) in a fixed
+order. Those files are compiled into the renderer's library, because they use its private headers. The renderer's two
+main shaders have the same split: between `##ifdef MODS` and `##endif` they take in `gpu_effects.vert.glsl` and
+`gpu_effects.frag.glsl`, which put the mods' `*.glsl` files together. The classic build has shaders without them.
 
 ## Directory layout
 
-This is the goal. `original/`, `port/sdl3/`, `port/render/`, `port/files/`, `port/fonts/`, `port/movie/`, `port/winapi/`, `mods/devtools/`,
-`mods/lights/`, `mods/eye_adaptation/`, `mods/widescreen/`, `mods/draw_distance/`, `mods/sun_shadows/`,
-`mods/smooth_fonts/`, `android/`, `tests/port/`, `tests/mods/` and `tests/android/` exist. The other suites are still
-directly in `tests/` because they mix the layers. The other directories come with the steps that fill them.
+All of this exists, but for `tests/original/` and `port/fixes/`. The suites of the game's code are directly in `tests/`,
+because some mix the layers. The fixes are single lines inside original functions, so they stay there (step 6).
 
 ```
 src/
@@ -175,6 +180,7 @@ src/
     lights/  eye_adaptation/  texture_filtering/  grading/  smooth_fonts/
     devtools/            testdrive, collision_debug, race_start
     attach.c             wrappers shared by several mods
+    gpu_effects.c        the mods' part of the SDL3 GPU renderer, with gpu_effects.*.glsl for its shaders
   android/             touch controls, first-run data, the window
   overrides.h          the one table that joins the layers
 tests/
@@ -196,11 +202,12 @@ the same for the few names of the joystick code in `win32/` that the game uses i
 | `enhanced` | classic + mods | default desktop release |
 | `android` | enhanced + android | APK |
 
-`exact`, `classic` and `enhanced` are CMake presets; the option behind the last two is `CARPOCALYPSE2_MODS`. For now
-classic leaves out only what has moved to `mods/`. `enhanced` and `android` also get one master switch that turns
-every mod off at runtime: `C2_CLASSIC=1` on desktop (done, `src/mods/mods.h`), a setting in the app on Android (step 5).
-Like the classic build, it only covers what has moved to `mods/` so far. A mod's own variable still wins, so
-`C2_CLASSIC=1 C2_FIRE_LIGHT=1` runs just that one mod.
+`exact`, `exact-c`, `classic` and `enhanced` are CMake presets. The option behind the last two is `CARPOCALYPSE2_MODS`, and
+`exact-c` is `exact` with `CARPOCALYPSE2_ORIGINAL_ASM=OFF`.
+`CARPOCALYPSE2_DEVTOOLS` adds the tools in `mods/devtools/` to classic, without the other mods. `enhanced` also has one
+master switch that turns every mod off at runtime: `C2_CLASSIC=1` (`src/mods/mods.h`). It draws the same pictures as the
+classic build, pixel by pixel. A mod's own variable still wins, so `C2_CLASSIC=1 C2_FIRE_LIGHT=1` runs just that one mod.
+Android has no such switch: a phone has no environment variables, and a setting in the app was not wanted.
 
 ## Where today's changes go
 
@@ -220,10 +227,12 @@ These are the changes to original functions found so far.
 | Smooth fonts: clear texels (done) | `CreatePolyFont` 0x004643f0 | wrap |
 | Letters' quads, in the port: MSAA needs them in classic too (done) | `CreatePolyFont` 0x004643f0 | wrap `CreateFontCharacterModel` |
 | Test drive (done) | `PollCarControls` 0x00443e80 | wrap |
+| Texture filtering, ambient occlusion, grading (done) | none: only our renderers | seams in `port/render/` and `port/sdl3/` |
 | Collision debug: start of a physics step (done) | `DoCollisions` 0x004ba6b0 | wrap |
 | Collision debug: drawing (done) | `DoARenderPass` 0x004e5680 | seam |
 | Starting in a race: skip the films and the first menu (done) | `DoProgram` 0x00503c50 | wrap `DoOpeningAnimation`, `DoMainScreen` |
 | Starting in a race: which file (done) | `FillInRaceInfo` 0x0048d0e0 | wrap |
+| Runs that repeat: clock, seeds, order of faces (done) | `CreateStainlessClasses` 0x0044ca40, `FacesCompare` 0x00520840 and others | wraps and seams |
 
 **Bug fixes** (`CARPOCALYPSE2_FIX_BUGS`) split by effect. Crash and leak fixes go to `port/fixes/`, so
 classic has them. A fix the player could notice is a mod.
@@ -235,8 +244,8 @@ header.
 **Android** had 16 `#if` blocks across `main.c`, `sdl3_hwrend.c`, `sdl3.c`, `sdl3_touch.c` and
 `sdl3_casefix.c`. They became a small table and three functions in `port/sdl3/host.h` (done). A computer's answers are
 in `port/sdl3/host_desktop.c`, Android's in `android/host.c`, and CMake builds one of the two. Our code in `port/` has
-no `#if` for Android left. The display settings that were in `sdl3_android_display.h`, such as MSAA and anisotropy, are
-in `port/sdl3/display_settings.h`. The touch controls are part of every SDL3 build, because `C2_TOUCH_CONTROLS=1` turns
+no `#if` for Android left. The display settings that were in `sdl3_android_display.h` are in
+`port/sdl3/display_settings.h`, and those for multisampling and anisotropy in `mods/texture_filtering/`. The touch controls are part of every SDL3 build, because `C2_TOUCH_CONTROLS=1` turns
 them on on a computer too. The packaging scripts stay in `packaging/`, next to those of the other platforms.
 
 ## Steps
@@ -250,21 +259,24 @@ Each step is its own pull request and must pass its check before the next starts
 | 2 | Move directories (done). Inside C files, only `#include` paths and paths in comments change. Update CMake, `reccmp-project.yml`, scripts, skills. | same scores, tests pass |
 | 3 | Extract the assembly with a script (done: `scripts/extract_asm.py`). | same scores, identical port object files |
 | 4 | Add `C2_FN`, `overrides.h` and the profiles (done). Move out devtools (done: test drive, collision debug, starting in a race), the movie writer (done) and the mods in the table above (done: lights, eye adaptation, widescreen, draw distance, sun shadows, smooth fonts), with their tests, one pull request each. | same scores, classic has no mod symbols |
-| 5 | Move Android code to `android/`, with its tests (done). A setting in the app that turns every mod off. | APK builds, sideload checklist passes |
-| 6 | Check that nothing new gets in (done: `tests/original_only_tests.py`). Move out what is ours and still in the original's files, one pull request per group in the table below (done: the smash log, the HUD texts, the font pack reader, the placeholders for missing pictures of the map, file names in any letter case, what the hardware renderers need of BRender, Windows calls and their stand-ins, joysticks and sound without DirectX, checks of struct sizes, the way through the program from the films to the menu). | same scores; the list gets shorter |
-| 7 | Split mods out of the GPU renderer and shaders. | screenshots match with every mod off |
-| 8 | Turn on `exact-c` and the fidelity test. | see below |
+| 5 (done) | Move Android code to `android/`, with its tests. | APK builds, sideload checklist passes |
+| 6 (done) | Check that nothing new gets in (`tests/original_only_tests.py`). Move out what was ours and still in the original's files. | same scores; the list gets shorter |
+| 7 (done) | Split mods out of the GPU renderer and shaders: shadows of the sun and of fires, ambient occlusion, eye adaptation, grading, texture filtering. | the pictures are the same as before pixel by pixel; those of classic and of `C2_CLASSIC=1` too |
+| 8 (done) | Turn on `exact-c` (`scripts/score_c.py`) and the fidelity test (`compare_runs.py`). | see below |
 
-**What step 6 has left.** `tests/original_only_list.txt` has every spot, by function. In December 2026 there were 150 with
-port code, 90 bug fixes and 79 that depend on the platform; once joysticks and sound were done, 101, 73 and 33; once no `#if` was left around checks of struct sizes, 77, 73 and 33:
+**What step 6 left.** `tests/original_only_list.txt` has every spot, by function. In December 2026 the list started with 150 spots
+with port code, 90 bug fixes and 79 that depend on the platform. 21, 79 and 26 are left, and they stay (five of the bug
+fixes are new, from step 8):
 
-| Group | Examples | Where it goes |
+| Group | Examples | Why it stays |
 |---|---|---|
-| Features of ours | a material that no data has (`InitShadow` in `graphics1.c`) | `src/port/`, through `C2_BY_PORT` or `C2_IN_PORT` |
-| Pointers of 64 bits | conversions in `tokenval.c`, alignment in `piping.c` | stays: the same game on another machine |
-| Bug fixes | mostly one line in the middle of a function | stays, unless a player could notice it: then a mod |
+| Pointers of 64 bits (`port`) | conversions in `tokenval.c`, alignment in `piping.c` | the same game on another machine |
+| Macros (`port`) | `c2_fn.h`, `c2_hooks.h` | they are how the port and the mods get in |
+| Bug fixes (`fix`) | mostly one line in the middle of a function | only crashes; one that a player could notice would be a mod |
+| Compilers and systems (`platform`) | `strcasecmp` for `_stricmp` | the same thing by another name |
+| Functions without an address (`helper`) | `GetFourFloats` | nearly all are pieces that the original compiler put into their callers |
 
-Two things to know when taking something out:
+Things to know when taking something out:
 
 - Try the game without it first. The HUD texts were drawn a second time because they were plain pixels once. They had long
   become letter shapes in the same scene as the panels, so the second time only did harm: darker edges, and the race's
@@ -276,7 +288,9 @@ Two things to know when taking something out:
 - Where the C has the original's lines for the exact build and others for the rest, ask why. In `DoProgram` and
   `DoMainScreen` there was no reason: the port had left out the opening films, the menu's music, the saved volumes and
   the last saved game, and films could not play at all, because the player took libsmacker's 0, "no error", for a
-  failure.
+  failure. `InitDepthEffects` had a home-made body that left out `GenerateSmokeShades`: all smoke and dust was black.
+- Look for the cause behind a workaround. Three functions of `loading.c` had been rewritten because `strtok` lost its
+  place in a line. The culprit was our own file opener, which used `strtok` too.
 - A declaration that goes from a header can change the code of other functions, because Visual C++ 5 depends on the names
   it has seen, and on the folder that it compiles in. So compare the whole exact build, and let the scoring run
   (`reccmp-report.yaml`) have the last word. Taking two false declarations out of `displays.h` cost
@@ -315,8 +329,8 @@ Tools that read the assembly (`asm_extract.py`, `naked_status.py`, and through t
 bodies in place, through `joined_source()` in `scripts/extract_asm.py`. Step 4 rewrites the boundary rules in
 `AGENTS.md`, which name today's directories.
 
-Step 7 comes late because it is separating our code from our code. It does not affect how pure
-`original/` is.
+Step 7 came late because it separated our code from our code. It does not affect how pure `original/` is. Until then the
+classic build still had multisampling, anisotropy, mipmaps, ambient occlusion and grading; now it looks like the original.
 
 ## Keeping it separated
 
@@ -325,7 +339,7 @@ Two tests in ctest, and so in CI, fail when `src/original/`:
 - includes a header from `port/`, `mods/` or `android/`;
 - uses SDL, tests for Android or calls `getenv`;
 - has an `#if` for port code, a bug fix or a platform that is not in `tests/original_only_list.txt`;
-- defines a function with no original address that is not in that list (1,198 are: pieces that the original compiler
+- defines a function with no original address that is not in that list (1,156 are: pieces that the original compiler
   inlined, functions nobody has found in the original yet, and ours. They need sorting);
 - has a `C2_FN` or seam that is missing from `overrides.h`.
 
@@ -337,15 +351,42 @@ the test that pins it. `docs/deviations.md` is then generated from those files.
 
 ## Protecting how the game plays
 
-1. **Score the real C.** `exact-c` gives each of the 1,493 C bodies its own reccmp score. A low score means
-   an inaccurate port or a hidden mod. Work through them worst first, using the existing benches where C
-   cannot match.
+1. **Score the real C.** `exact-c` gives the C bodies a score of their own, see below. A low score can mean an
+   inaccurate port or a hidden mod.
 2. **Compare classic with enhanced.** Run the test-drive manoeuvres (launch, circle, crash, ram, bumps) in
    both and compare telemetry frame by frame. They must be identical unless a mod says it changes gameplay.
-   This needs a fixed time step and random seed, which do not exist yet: the game reads the real clock.
+   Done: `scripts/testdata/tools/compare_runs.py`, also in CI on Linux. The game read the real clock and seeded its
+   random numbers with it and with addresses, so `C2_FRAME_TIME` gives it a fixed frame time and seed
+   ([`src/mods/devtools/MOD.md`](../src/mods/devtools/MOD.md), "Runs that repeat"). Classic has the test drive with
+   `-DCARPOCALYPSE2_DEVTOOLS=ON`.
 3. **Two rules for mods.** Do not call the game's random functions, because one extra call changes
    everything after it. Do not store data in original structs. One known exception: `Explode` tags a spare
    byte so that replays keep the light type.
+
+## Scoring the C that players run
+
+1,366 functions have two bodies: reccmp scores the assembly, players run the C. `scripts/score_c.py` compares the two, from the
+object files of `exact` and `exact-c`. It scores as reccmp does, and needs neither the original EXE nor reccmp:
+
+```sh
+cmake --preset exact && cmake --build --preset exact
+cmake --preset exact-c && cmake --build --preset exact-c
+python3 scripts/score_c.py build-exact build-exact-c                      # summary, lowest scores
+python3 scripts/score_c.py build-exact build-exact-c --show ApplySound    # the differences in one function
+```
+
+CI does this in the job of the exact build. Pull requests show in its summary which scores they change against
+`reccmp-report/c-bodies.json`, which every push to `main` updates.
+
+The first run had 1,442 functions and found 87 whose C gives the original's code. 76 of these dropped their assembly, so
+reccmp now scores their C. The other 11 are the original's code only as long as all the C around them is compiled: next to the
+assembly of a function, the compiler can no longer put that function into its callers, or puts others into them that the
+original did not. So after dropping an assembly body, compare the reccmp scores of the whole file.
+
+A score says how alike the code is, not whether it does the same. So each low score was read next to the assembly, and an
+emulator ran both bodies of every function on the same made-up memory. This found about a hundred mistakes in the C, which
+only the port had: traffic stood still, for one. [`porting-mistakes.md`](porting-mistakes.md) lists them, says how they
+were found, and names the big functions that nobody has compared yet.
 
 ## What has been tested
 

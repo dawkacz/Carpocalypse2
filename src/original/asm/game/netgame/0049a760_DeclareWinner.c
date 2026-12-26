@@ -41,7 +41,7 @@ void C2_NAKED C2_HOOK_FASTCALL DeclareWinner(int pWinner_index) {
             test eax, eax
             jne L0049a7f2
     L0049a7df:
-            mov eax, dword ptr [gScore_winner]
+            mov eax, dword ptr [gScores_for_places+0x14]
             mov ecx, dword ptr [esi + gNet_players+0x90]
             add ecx, eax
             mov dword ptr [esi + gNet_players+0x90], ecx
@@ -90,7 +90,7 @@ void C2_NAKED C2_HOOK_FASTCALL DeclareWinner(int pWinner_index) {
             mov ebx, dword ptr [esp + 0x14]
     L0049a86e:
             lea ecx, [edx*4]
-            mov edx, offset gScore_winner
+            mov edx, offset gScores_for_places+0x14
             sub edx, ecx
             mov ecx, dword ptr [esi]
             mov eax, dword ptr [edx]

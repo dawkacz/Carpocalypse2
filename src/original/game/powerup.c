@@ -647,10 +647,7 @@ void C2_HOOK_FASTCALL GotPowerupEarwig(tCar_spec* pCar, int pIndex, int pMessage
 extern tCar_spec* gActive_car_list[139];
 extern int gNum_active_cars;
 
-#ifdef C2_USE_ASM
-#include "asm/game/powerup/004dd1b0_MinePreCollisionStuff.c"
-#else
-// FUNCTION: CARMA2_C 0x004dd1b0
+// FUNCTION: CARMA2_HW 0x004dd1b0
 void C2_HOOK_FASTCALL MinePreCollisionStuff(void) {
     int i;
 
@@ -669,7 +666,6 @@ void C2_HOOK_FASTCALL MinePreCollisionStuff(void) {
         obj->field_0x261 = 0;
     }
 }
-#endif
 
 // ActivateMine
 

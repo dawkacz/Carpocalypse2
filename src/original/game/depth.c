@@ -31,10 +31,6 @@ extern br_scalar gCamera_yon;
 
 #define ACTOR_CAMERA(ACTOR) ((br_camera*)((ACTOR)->type_data))
 static void C2_HOOK_FASTCALL FrobFog(void);
-// GLOBAL: CARMA2_HW 0x0079ec44
-tSpecial_volume* gDAT_0079ec44;
-
-
 // GLOBAL: CARMA2_HW 0x0059118c
 extern int gDepth_cueing_on;
 // GLOBAL: CARMA2_HW 0x0067c4bc
@@ -981,10 +977,7 @@ void C2_HOOK_FASTCALL MungeSkyVs(br_model* pModel, br_material* pMaterial) {
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/depth/00445340_InstantDepthChange.c"
-#else
-// FUNCTION: CARMA2_C 0x00445340
+// FUNCTION: CARMA2_HW 0x00445340
 void C2_HOOK_FASTCALL InstantDepthChange(tDepth_effect_type pType, br_pixelmap* pSky_texture, int pStart, int pEnd, int pRed, int pGreen, int pBlue, int pParam_8) {
 
     if (pType == eDepth_effect_none) {
@@ -1014,7 +1007,6 @@ void C2_HOOK_FASTCALL InstantDepthChange(tDepth_effect_type pType, br_pixelmap* 
         FrobFog();
     }
 }
-#endif
 
 // Tan
 
@@ -1030,57 +1022,9 @@ void C2_HOOK_FASTCALL InstantDepthChange(tDepth_effect_type pType, br_pixelmap* 
 #include "asm/game/depth/00445620_InitDepthEffects.c"
 #else
 // FUNCTION: CARMA2_C 0x00445620
-void C2_HOOK_FASTCALL InitDepthEffects(void) {
-#ifdef CARPOCALYPSE2_FIX_BUGS
-    /* The original function was stubbed out ("no-op for Linux boot"), which left
-     * gForward_sky_model, gHorizon_material and the sky actors all NULL. Downstream
-     * code (MungeSkyModel via LoadCar->AdjustRenderScreenSize->MungeForwardSky,
-     * InstantDepthChange, DepthEffectSky) dereferences these unconditionally, so
-     * the game would crash on the first race. Build the horizon geometry, material
-     * and sky actors for real. Shade tables are loaded from DATA/SHADETAB. */
-    br_material* horizon_material;
-    br_actor* forward_actor;
-    br_actor* rearview_actor;
-
-    LoadDepthTable("DEPTHCUE.TAB", &gDepth_shade_table, &gDepth_shade_table_power);
-    LoadDepthTable("FOG.TAB", &gFog_shade_table, &gFog_shade_table_power);
-    LoadDepthTable("ACIDFOG.TAB", &gAcid_shade_table, &gAcid_shade_table_power);
-
-    horizon_material = BrMaterialAllocate("Horizon");
-    horizon_material->flags |= BR_MATF_MAP_INTERPOLATION;
-    /* The sky is a self-illuminated backdrop: BRender's default material (which
-     * BrMaterialAllocate copies) is lit, and the vertex shader would modulate
-     * the sky texture by the material colour, which the game keeps at 0 (the
-     * net-game SetSkyColour path). The original HORIZON.MAT is unlit, so drop
-     * BR_MATF_LIGHT or the whole sky renders black. */
-    horizon_material->flags &= ~BR_MATF_LIGHT;
-    horizon_material->colour = 0;
-    BrMaterialAdd(horizon_material);
-    gHorizon_material = horizon_material;
-
-    gForward_sky_model = CreateHorizonModel(gCamera);
-    BrModelAdd(gForward_sky_model);
-
-    forward_actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
-    forward_actor->model = gForward_sky_model;
-    forward_actor->material = horizon_material;
-    gForward_sky_actor = forward_actor;
-
-    rearview_actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
-    rearview_actor->model = gForward_sky_model;
-    rearview_actor->material = horizon_material;
-    gRearview_sky_actor = rearview_actor;
-
-    gSky_image_width = BR_ANGLE_DEG(360);
-    gSky_image_height = BR_ANGLE_DEG(90);
-    gSky_image_underground = BR_ANGLE_DEG(90);
-#else
-    br_model* sky_model;
+void C2_HOOK_FASTCALL C2_FN(InitDepthEffects)(void) {
     int row;
     int col;
-    int u_base;
-    int v_base;
-    tU8 band;
 
     LoadDepthTable("DEPTHCUE.TAB", &gDepth_shade_table, &gDepth_shade_table_power);
     LoadDepthTable("FOG.TAB", &gFog_shade_table, &gFog_shade_table_power);
@@ -1106,38 +1050,7 @@ void C2_HOOK_FASTCALL InitDepthEffects(void) {
 
     gHorizon_material->flags |= BR_MATF_MAP_INTERPOLATION;
 
-    sky_model = BrModelAllocate(NULL, 0x58, 0x7e);
-    sky_model->flags |= BR_MODF_KEEP_ORIGINAL;
-
-    band = 0;
-    {
-        int vtxidx;
-        int cur;
-        tU8 stripe;
-
-        vtxidx = 0;
-        for (band = 0; band < 0x15; band++) {
-            u_base = 4 * band;
-            v_base = u_base + 4;
-            cur = vtxidx;
-            for (stripe = 0; stripe < 3; stripe++) {
-                *((tU16*)((tU8*)sky_model->faces + cur)) = (tU16)(u_base + stripe);
-                *((tU16*)((tU8*)sky_model->faces + cur + 2)) = (tU16)(u_base + stripe + 1);
-                *((tU16*)((tU8*)sky_model->faces + cur + 4)) = (tU16)(u_base + stripe + 5);
-                *((tU16*)((tU8*)sky_model->faces + cur + 0x28)) = (tU16)(u_base + stripe);
-                *((tU16*)((tU8*)sky_model->faces + cur + 0x2a)) = (tU16)(u_base + stripe + 1);
-                *((tU16*)((tU8*)sky_model->faces + cur + 0x2c)) = (tU16)(v_base + stripe);
-                *((tU16*)((tU8*)sky_model->faces + cur + 6)) = 1;
-                *((tU16*)((tU8*)sky_model->faces + cur + 0x2e)) = 1;
-                *((tU32*)((tU8*)sky_model->faces + cur + 8)) = 0;
-                *((tU32*)((tU8*)sky_model->faces + cur + 0x30)) = 0;
-                cur += 0x50;
-            }
-            vtxidx = cur;
-        }
-    }
-
-    gForward_sky_model = sky_model;
+    gForward_sky_model = CreateHorizonModel(gCamera);
     BrModelAdd(gForward_sky_model);
 
     gForward_sky_actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
@@ -1145,7 +1058,6 @@ void C2_HOOK_FASTCALL InitDepthEffects(void) {
     gForward_sky_actor->material = gHorizon_material;
     gForward_sky_actor->render_style = BR_RSTYLE_NONE;
     BrActorAdd(gUniverse_actor, gForward_sky_actor);
-#endif
 }
 #endif
 

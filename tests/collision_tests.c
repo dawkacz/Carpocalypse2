@@ -1928,6 +1928,35 @@ static void test_asm_contact_builders(void) {
 }
 #endif
 
+/* Invariant: two things overlap when a part on one of them does, even when the things themselves are apart
+ * (TestPairOverlap, 0x004293c0): a car with its door open does not fit where only the door is in the way. */
+static void test_overlap_of_a_part(void) {
+    br_model* model;
+    br_actor* actors[3];
+    tPhysics_object* objects[3]; /* one thing, another one, and a part on that */
+    static const float x[3] = { 0.f, 9.f, 1.5f };
+    int i;
+
+    PHILInit();
+    model = BrModelAllocate("box", 8, 12);
+    BrVector3Set(&model->bounds.min, -1.f, -1.f, -1.f);
+    BrVector3Set(&model->bounds.max, 1.f, 1.f, 1.f);
+    for (i = 0; i < 3; i++) {
+        objects[i] = MungeBoxObject(model, 0, 10.f);
+        actors[i] = BrActorAllocate(BR_ACTOR_NONE, NULL);
+        BrMatrix34Translate(&actors[i]->t.t.mat, x[i], 0.f, 0.f);
+        objects[i]->actor = actors[i];
+        objects[i]->transform_matrix = actors[i]->t.t.mat;
+        BrVector3Set(&objects[i]->field_0xf4.min, x[i] - 1.f, -1.f, -1.f); /* where it is in the world */
+        BrVector3Set(&objects[i]->field_0xf4.max, x[i] + 1.f, 1.f, 1.f);
+    }
+    ExpectInt("apart", TestPairOverlap(objects[0], objects[1]), 0);
+    objects[1]->child = objects[2];
+    objects[2]->parent = objects[1];
+    ExpectInt("but not from the part", TestPairOverlap(objects[0], objects[1]), 1);
+    PHILDisable();
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(collinear),
     C2_TEST(bounds_overlap),
@@ -1957,6 +1986,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(asm_hull),
     C2_TEST(asm_contact_builders),
 #endif
+    C2_TEST(overlap_of_a_part),
 };
 
 int main(int argc, char** argv) {

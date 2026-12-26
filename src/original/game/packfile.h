@@ -12,10 +12,10 @@ extern int gDisableTiffConversion;
  * PackFileRerevertTiffLoading touch entry [gDisableTiffConversionStackPos], which is [2] while a car pack is
  * open on top of the application DATA.TWT (LoadCar). In the exe that slot is gTwatVfsFiles[0].start, which
  * nothing uses; in a native build it would be whatever the linker placed next, so give it a real slot. */
-#ifdef CARPOCALYPSE2_MATCHING
-#define C2_TIFF_CONVERSION_STACK_SIZE 2
-#else
+#ifdef CARPOCALYPSE2_FIX_BUGS
 #define C2_TIFF_CONVERSION_STACK_SIZE 3
+#else
+#define C2_TIFF_CONVERSION_STACK_SIZE 2
 #endif
 
 /* Pack-file (.TWT) mount table and virtual file table. A FILE* below CARPOCALYPSE2_ASIZE(gTwatVfsFiles) is an

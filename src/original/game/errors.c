@@ -15,6 +15,7 @@
 
 #include "loading1.h"
 #include "platform.h"
+#include "c2_fn.h"
 #include "carpocalypse2_types.h"
 
 #include <stdarg.h>
@@ -25,9 +26,6 @@
 extern const char* gError_messages[184];
 // GLOBAL: CARMA2_HW 0x006b2e00
 int gError_code;
-
-extern FILE* gDiagnostic_file;
-FILE* gDiagnostic_file;
 
 // GLOBAL: CARMA2_HW 0x00591708
 const char* gError_messages[184] = {
@@ -320,42 +318,13 @@ void C2_HOOK_FASTCALL CloseDiagnostics(void) {
 }
 
 // FUNCTION: CARMA2_HW 0x0044c580
-void C2_HOOK_FASTCALL OpenDiagnostics(void) {
-#ifndef CARPOCALYPSE2_MATCHING
-    // FIXME: use c2_stdio functions
-    //    gDiagnostic_file = fopen("DIAGNOST.TXT", "w");
-    gDiagnostic_file = fopen("DIAGNOST.TXT", "w");
-    if (gDiagnostic_file == NULL) {
-        return;
-    }
-    fputs("DIAGNOSTIC OUTPUT\n", gDiagnostic_file);
-    // todo: generate a real date
-    fprintf(gDiagnostic_file, "Date / time : %s\n\n\n", __DATE__ " : " __TIME__);
-#endif
+void C2_HOOK_FASTCALL C2_FN(OpenDiagnostics)(void) {
 }
 
 // Renamed from dprintf to avoid collisions to stdio
-// This function is stripped from the retail binary, we've guessed at the implementation
+// Empty in the retail binary; the port writes DIAGNOST.TXT instead (port/files/diagnostics.c)
 // FUNCTION: CARMA2_HW 0x0044c590
-void C2_HOOK_CDECL dr_dprintf(const char* fmt_string, ...) {
-    va_list args;
-    tU32 the_time;
-
-#ifndef CARPOCALYPSE2_MATCHING
-    if (gDiagnostic_file == NULL) {
-        OpenDiagnostics();
-    }
-    the_time = PDGetTotalTime();
-    fprintf(gDiagnostic_file, "%7d.%03d: ", the_time / 1000, the_time % 1000);
-
-    va_start(args, fmt_string);
-    vfprintf(gDiagnostic_file, fmt_string, args);
-    va_end(args);
-
-    fputs("\n", gDiagnostic_file);
-
-    fflush(gDiagnostic_file);
-#endif
+void C2_HOOK_CDECL C2_FN(dr_dprintf)(const char* fmt_string, ...) {
 }
 
 // FUNCTION: CARMA2_HW 0x0044c5a0

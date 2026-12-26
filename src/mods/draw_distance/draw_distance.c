@@ -3,7 +3,7 @@
 
 #include "mods.h"
 
-#include "sdl3/gpu_options.h"
+#include "render/sdl3gpurend/gpu_options.h"
 
 #include <stdlib.h>
 

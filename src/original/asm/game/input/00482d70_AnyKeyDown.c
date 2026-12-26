@@ -82,7 +82,7 @@ int C2_NAKED C2_HOOK_FASTCALL AnyKeyDown(void) {
             jne L00482ee5
     L00482e74:
             mov esi, dword ptr [gCurrent_mouse_position]
-            mov edi, dword ptr [gLast_mouse_y_coord]
+            mov edi, dword ptr [gCurrent_mouse_position + 4]
             lea edx, [esp + 0x14]
             lea ecx, [esp + 0x10]
             call GetMousePosition

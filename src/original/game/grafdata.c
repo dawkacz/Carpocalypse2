@@ -696,10 +696,7 @@ extern char gData_0065699c[];
 #ifdef CARPOCALYPSE2_MATCHING
 extern char gMatchData_0065699c[];
 #endif
-#ifdef C2_USE_ASM
-#include "asm/game/grafdata/0047b3e0_CalcGrafDataIndex.c"
-#else
-// FUNCTION: CARMA2_C 0x0047b3e0
+// FUNCTION: CARMA2_HW 0x0047b3e0
 void C2_HOOK_FASTCALL CalcGrafDataIndex(void) {
     int i;
 
@@ -713,4 +710,3 @@ void C2_HOOK_FASTCALL CalcGrafDataIndex(void) {
     }
     FatalError(kFatalError_ScreenWidthHeightDoesNotMatchGrafData);
 }
-#endif

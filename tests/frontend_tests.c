@@ -3,6 +3,7 @@
  * these tables; INTRFACE/<name>.TXT only lays the items out, and
  * LoadMenuSettings rejects a file whose item count differs from count_items.
  * Runs without game data, a window, a renderer or an input device. */
+#include "frontend.h"
 #include "frontend_network.h"
 #include "interface.h"
 #include "interface-main.h"
@@ -168,6 +169,128 @@ static void test_text_item_plate_is_transparent(void) {
     ExpectInt("texels with any alpha", visible, 0);
 }
 
+/* Invariant: going down a menu skips the items that belong to the slider which is selected, one that is switched off, and
+ * the ones that do not show, and starts again at the top; the selection itself does not change
+ * (Generic_FindNextActiveItem, 0x00471dd0). */
+static void test_going_down_a_menu(void) {
+    static tFrontend_spec spec;
+    static tFrontend_slider sliders[2];
+    int i;
+
+    memset(&spec, 0, sizeof(spec));
+    memset(sliders, 0, sizeof(sliders));
+    spec.count_items = 10;
+    for (i = 0; i < 10; i++) {
+        spec.items[i].enabled = 1;
+        spec.items[i].visible = 1;
+    }
+    spec.items[8].visible = 0;
+    spec.items[9].enabled = 0;
+    /* items 1 to 3 are a slider, 5 to 7 another one, switched off */
+    sliders[0].itemid_left_reference = sliders[0].itemid_start = 1;
+    sliders[0].next = &sliders[1];
+    sliders[1].itemid_left_reference = sliders[1].itemid_start = 5;
+    sliders[1].flags = 0x1;
+    gCurrent_frontend_scrollbars = sliders;
+    gFrontend_selected_item_index = 4;
+
+    ExpectInt("to the slider", Generic_FindNextActiveItem(&spec, 0), 1);
+    ExpectInt("past its other items", Generic_FindNextActiveItem(&spec, 1), 4);
+    ExpectInt("past the one that is off, the hidden and the disabled item", Generic_FindNextActiveItem(&spec, 4), 0);
+    ExpectInt("the selection stays", gFrontend_selected_item_index, 4);
+    gCurrent_frontend_scrollbars = NULL;
+    gFrontend_selected_item_index = 0;
+}
+
+extern int gCursor_tinted_top;
+extern int gKey_array[151];
+extern int gMouse_in_use;
+
+/* Press or let go of a key of the game's own numbering. The mark is not one that the next look at the keyboard uses, so
+ * that this leaves the key as it is. */
+static void SetKey(int pKey, int pDown) {
+    gKey_array[pKey] = pDown ? -1 : 0;
+}
+
+/* Invariant: Esc in a menu goes back to the one before it, on the item that the player left it by, with its lists scrolled
+ * to where they were (FRONTEND_GenericMenuHandler, 0x0046c0d0). The port selected the first item. */
+static void test_back_to_where_the_player_was(void) {
+    static tFrontend_spec first;
+    static tFrontend_spec second;
+    int i;
+
+    memset(&first, 0, sizeof(first));
+    memset(&second, 0, sizeof(second));
+    first.count_items = second.count_items = 4;
+    for (i = 0; i < 4; i++) {
+        first.items[i].enabled = second.items[i].enabled = 1;
+        first.items[i].visible = second.items[i].visible = 1;
+    }
+    first.items[2].menuInfo = &second;
+    first.count_scrollers = 1;
+    first.scrollers[0].indexFirstScrollableItem = first.scrollers[0].indexLastScrollableItem = -1;
+    second.scrollers[0].indexFirstScrollableItem = second.scrollers[0].indexLastScrollableItem = -1;
+    first.scrollers[0].indexTopItem = 7;
+    second.default_item = 1;
+    gFrontend_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    gCursor_tinted_top = 0; /* the pointer has its pictures */
+    gCurrent_frontend_spec = &first;
+    FRONTEND_CreateMenu(&first);
+    gMouse_in_use = 0;
+    gFrontend_selected_item_index = 2;
+
+    SetKey(51, 1);
+    FRONTEND_GenericMenuHandler(&first);
+    SetKey(51, 0);
+    ExpectPtr("return opens the second menu", gCurrent_frontend_spec, &second);
+    ExpectInt("on its own item", gFrontend_selected_item_index, 1);
+    ExpectPtr("which knows where it came from", second.previous, &first);
+
+    first.scrollers[0].indexTopItem = 0;
+    gFrontend_selected_item_index = 3;
+    SetKey(63, 1);
+    ExpectInt("Esc stays in the menus", FRONTEND_GenericMenuHandler(&second), 0);
+    SetKey(63, 0);
+    ExpectPtr("back in the first menu", gCurrent_frontend_spec, &first);
+    ExpectInt("on the item that opened the second", gFrontend_selected_item_index, 2);
+    ExpectInt("the list as it was", first.scrollers[0].indexTopItem, 7);
+    ExpectInt("the second menu remembers its item", second.default_item, 3);
+    FRONTEND_DestroyMenu(&first);
+    gFrontend_selected_item_index = 0;
+    gCurrent_frontend_spec = NULL;
+    gCursor_tinted_top = -1;
+}
+
+extern char* gMisc_strings[300];
+extern int gNumber_of_races;
+
+/* Invariant: the list of kinds of network game shows the names of the lines that it is scrolled to, without the kind that was
+ * left out of the game (UpdateNetGameTypeScroller). The port showed the wrong ones as soon as it was scrolled. */
+static void test_names_of_network_games(void) {
+    static tFrontend_spec spec;
+    static char* names[8] = { "ZERO", "ONE", "LEFT OUT", "THREE", "FOUR", "FIVE", "SIX", "SEVEN" };
+    int i;
+
+    memset(&spec, 0, sizeof(spec));
+    for (i = 0; i < 8; i++) {
+        gMisc_strings[eMiscString_network_type_start + i] = names[i];
+    }
+    spec.scrollers[0].indexFirstScrollableItem = 4;
+    spec.scrollers[0].nbDisplayedAtOnce = 3;
+    spec.scrollers[0].indexTopItem = 4;
+    UpdateNetGameTypeScroller(&spec);
+    ExpectStr("first line", spec.items[4].text, "ZERO");
+    ExpectStr("second line", spec.items[5].text, "ONE");
+    ExpectStr("third line", spec.items[6].text, "THREE");
+    spec.scrollers[0].indexTopItem = 7;
+    UpdateNetGameTypeScroller(&spec);
+    ExpectStr("scrolled, first line", spec.items[4].text, "FOUR");
+    ExpectStr("scrolled, last line", spec.items[6].text, "SIX");
+    for (i = 0; i < 8; i++) {
+        gMisc_strings[eMiscString_network_type_start + i] = NULL;
+    }
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(formerly_disabled_specs_are_defined),
     C2_TEST(network_menu_links),
@@ -175,6 +298,9 @@ static const tC2_test g_tests[] = {
     C2_TEST(every_reachable_menu_is_defined),
     C2_TEST(key_ends_mouse_mode),
     C2_TEST(text_item_plate_is_transparent),
+    C2_TEST(going_down_a_menu),
+    C2_TEST(back_to_where_the_player_was),
+    C2_TEST(names_of_network_games),
 };
 
 int main(int argc, char** argv) {

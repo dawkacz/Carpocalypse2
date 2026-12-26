@@ -58,18 +58,7 @@
 #include "loading1.h"
 #include "input.h"
 
-#ifdef CARPOCALYPSE2_MATCHING
 #include "c2_hooks.h"
-
-/* The retail compiler inlined this single-call-site helper into PollCarControls. */
-#if defined(_MSC_VER)
-#define C2_MATCHING_INLINE __inline
-#else
-#define C2_MATCHING_INLINE inline
-#endif
-#else
-#define C2_MATCHING_INLINE
-#endif
 extern tU32* C2_HOOK_FASTCALL KevKeyService(void);
 /* VC5 float-to-int runtime helper, called directly from transcribed asm. */
 // GLOBAL: CARMA2_HW 0x0067c474
@@ -1211,14 +1200,14 @@ int C2_HOOK_FASTCALL CheckRecoverCost(void) {
     }
 
     gINT_0067c470 = 0;
-    recovery_cost = (int)(gNet_mode == eNet_mode_none ? gRecovery_cost.initial[gProgram_state.skill_level] : gRecovery_cost.initial[gCurrent_net_game->type]);
+    recovery_cost = (int)(gNet_mode == eNet_mode_none ? gRecovery_cost.initial[gProgram_state.skill_level] : gRecovery_cost.initial_network[gCurrent_net_game->type]);
 
     if (recovery_cost > gProgram_state.credits) {
         int remaining_cost = recovery_cost;
         while (remaining_cost > 0
-                && gProgram_state.current_car.power_up_levels[0] != 0
-                && gProgram_state.current_car.power_up_levels[1] != 0
-                && gProgram_state.current_car.power_up_levels[2] != 0) {
+                && (gProgram_state.current_car.power_up_levels[0] != 0
+                    || gProgram_state.current_car.power_up_levels[1] != 0
+                    || gProgram_state.current_car.power_up_levels[2] != 0)) {
             int which;
 
             which = IRandomBetween(0, 2);
@@ -1226,7 +1215,7 @@ int C2_HOOK_FASTCALL CheckRecoverCost(void) {
                 int part_value;
 
                 gProgram_state.current_car.power_up_levels[which] -= 1;
-                part_value = (gNet_mode == eNet_mode_none ? gTrade_in_value_APO.initial[gProgram_state.skill_level] : gTrade_in_value_APO.initial[gCurrent_net_game->type]);
+                part_value = (gNet_mode == eNet_mode_none ? gTrade_in_value_APO.initial[gProgram_state.skill_level] : gTrade_in_value_APO.initial_network[gCurrent_net_game->type]);
                 remaining_cost -= part_value;
                 gProgram_state.credits += part_value;
             }
@@ -1294,7 +1283,7 @@ void C2_HOOK_FASTCALL SetFlag2(int pArg) {
 // FUNCTION: CARMA2_C 0x004414b0
 void C2_HOOK_FASTCALL F4Key(void) {
 
-    if (gI_am_cheating == 0xa11ee75d || (gI_am_cheating != 0x564e78b9 && gNet_mode != eNet_mode_none)) {
+    if (gI_am_cheating == 0xa11ee75d || (gI_am_cheating == 0x564e78b9 && gNet_mode == eNet_mode_none)) {
         char s[256];
 
         if (gINT_0068b8e4 == 1) {
@@ -2468,6 +2457,9 @@ void C2_HOOK_FASTCALL FlipUpCar(tCar_spec* pCar_spec) {
             BrVector3Copy((br_vector3*)pCar_spec->collision_info->transform_matrix.m[3], &pCar_spec->car_master_actor->t.t.translate.t);
             BrVector3Copy((br_vector3*)pCar_spec->old_frame_mat.m[3], &pCar_spec->car_master_actor->t.t.translate.t);
         }
+        if (j != 10) {
+            break; /* a good place: only another try goes back further */
+        }
     }
     BrVector3Copy((br_vector3*)pCar_spec->collision_info->transform_matrix.m[3],
         &pCar_spec->car_master_actor->t.t.translate.t);
@@ -2698,7 +2690,7 @@ void C2_HOOK_FASTCALL CheckRecoveryOfCars(tU32 pEndFrameTime) {
                 time,
                 GetMiscString(time > 1 ? eMiscString_seconds : eMiscString_second));
             if (!gToo_late && gCancel_recover) {
-                NewTextHeadupSlot2(4, 0, 2000, -1, str, 0);
+                NewTextHeadupSlot2(4, 0, 2000, -4, str, 0);
             }
             if (pEndFrameTime >= gProgram_state.current_car.time_to_recover) {
                 RecoverCar();
@@ -3392,10 +3384,7 @@ void C2_HOOK_FASTCALL FUN_0045c240(void) {
     }
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/controls/00511240_ToggleJoystickHeadup.c"
-#else
-// FUNCTION: CARMA2_C 0x00511240
+// FUNCTION: CARMA2_HW 0x00511240
 void C2_HOOK_FASTCALL ToggleJoystickHeadup(void) {
 
     if (gINT_0068b8e8) {
@@ -3406,7 +3395,6 @@ void C2_HOOK_FASTCALL ToggleJoystickHeadup(void) {
         LoadJoystickPreferences();
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00511280
 void C2_HOOK_FASTCALL ToggleJoystickYAxis(void) {

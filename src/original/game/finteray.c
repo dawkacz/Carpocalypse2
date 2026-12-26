@@ -460,10 +460,7 @@ void C2_HOOK_FASTCALL GetNewBoundingBox(br_bounds* b2, br_bounds* b1, br_matrix3
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/finteray/0045cd90_PickBoundsTestRay__finteray.c"
-#else
-// FUNCTION: CARMA2_C 0x0045cd90
+// FUNCTION: CARMA2_HW 0x0045cd90
 int C2_HOOK_FASTCALL PickBoundsTestRay__finteray(br_bounds* b, br_vector3* rp, br_vector3* rd, br_scalar t_near, br_scalar t_far, br_scalar* new_t_near, br_scalar* new_t_far) {
     int i;
     br_scalar inverse;
@@ -512,7 +509,6 @@ int C2_HOOK_FASTCALL PickBoundsTestRay__finteray(br_bounds* b, br_vector3* rp, b
         return 0;
     }
 }
-#endif
 
 void C2_HOOK_FASTCALL DRVector2AccumulateScale__finteray(br_vector2* a, const br_vector2* b, br_scalar s) {
 
@@ -1743,10 +1739,7 @@ void C2_HOOK_FASTCALL SphereFaceCollide(tFace_ref* pFace, br_vector3* pStart, br
 #endif
 
 
-#ifdef C2_USE_ASM
-#include "asm/game/finteray/00460da0_SphereBoxIntersection.c"
-#else
-// FUNCTION: CARMA2_C  0x00460da0
+// FUNCTION: CARMA2_HW 0x00460da0
 int C2_HOOK_FASTCALL SphereBoxIntersection(br_bounds* pBounds, br_vector3* pPoint, br_scalar pRadius_squared, br_vector3* pClosest) {
     int axis;
     br_scalar closest;
@@ -1766,7 +1759,6 @@ int C2_HOOK_FASTCALL SphereBoxIntersection(br_bounds* pBounds, br_vector3* pPoin
     }
     return distance <= pRadius_squared;
 }
-#endif
 
 
 #ifdef C2_USE_ASM
@@ -2146,7 +2138,7 @@ tFace_ref* C2_HOOK_FASTCALL CastRayDownThruFaces(br_vector3* pPosition, tFace_re
     return face;
 }
 
-// FUNCTION: CARMA2_HW  0x00461850
+// FUNCTION: CARMA2_HW 0x00461850
 int C2_HOOK_FASTCALL ShapeRayCastWithSphere(br_vector3* pStart, br_vector3* pEnd, tPhysics_shape* pShape, br_vector3* pPoint, br_vector3* pNormal, br_scalar* pT) {
     switch (pShape->common.type) {
     case kCollisionShapeType_Box:

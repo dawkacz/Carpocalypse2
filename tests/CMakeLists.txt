@@ -14,6 +14,10 @@ if(Python3_Interpreter_FOUND)
     # its own C file, with the same signature as the C body.
     add_test(NAME extract_asm_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/extract_asm_tests.py")
+    # The scores of the C bodies of those functions (scripts/score_c.py), on object files that the test writes. The part that
+    # disassembles is skipped where Python has no capstone.
+    add_test(NAME score_c_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/score_c_tests.py")
     # The synthetic test map's perimeter woods, cliff and mountains (scripts/testdata/make_boot_data.py):
     # a gap-free wall, gameplay objects and the checkpoint gate inside it. Pure geometry, no game data.
     add_test(NAME testdata_boundary_tests
@@ -52,6 +56,10 @@ if(Python3_Interpreter_FOUND)
     # telemetry summaries and the crash-grid rewrite. The live crash/ram/bumps runs need the game.
     add_test(NAME vehicle_playtest_damage_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_playtest_damage.py")
+    # What the comparison of two builds of the game says (scripts/testdata/tools/compare_runs.py), with a script in place
+    # of the game. CI runs the comparison itself.
+    add_test(NAME compare_runs_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_compare_runs.py")
     # Android APK gameplay asset contract (LOADSCRN, manifest DATA/-only paths, host extract
     # simulation). No device/emulator/retail data; packaging/android/host-assets-smoke.sh covers
     # the slower full prepare-android-assets path.
@@ -66,6 +74,9 @@ if(Python3_Interpreter_FOUND)
     # src/overrides.h, the table of original functions that we wrap or replace, against both sides of it.
     add_test(NAME overrides_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/overrides_tests.py")
+    # How the renderers' shaders are put together, with the mods' parts and without, and the C side of their data.
+    add_test(NAME shaders_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/shaders_tests.py" "${CMAKE_COMMAND}")
     # What is in src/original but not from the original game, against tests/original_only_list.txt.
     add_test(NAME original_only_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/original_only_tests.py")
@@ -152,6 +163,7 @@ target_link_libraries(c2_files_tests PRIVATE BRender::DDI)
 c2_add_test_suite(port/fonts)
 c2_add_test_suite(port/movie)
 target_link_libraries(c2_movie_tests PRIVATE c2_movie)
+c2_add_test_suite(port/network)
 c2_add_test_suite(port/scene)
 target_link_libraries(c2_scene_tests PRIVATE BRender::DDI)
 c2_add_test_suite(port/winapi)
@@ -159,6 +171,11 @@ target_link_libraries(c2_winapi_tests PRIVATE BRender::DDI)
 
 if(CARPOCALYPSE2_PLATFORM_SDL3)
     find_package(SDL3 REQUIRED CONFIG)
+    if(UNIX)
+        # What the game sends to the other computers, read from a socket.
+        target_link_libraries(c2_net_tests PRIVATE c2_platform SDL3::SDL3)
+        target_compile_definitions(c2_net_tests PRIVATE C2_TEST_SOCKETS)
+    endif()
     c2_add_test_suite(port/display)
     target_link_libraries(c2_display_tests PRIVATE c2_platform SDL3::SDL3)
     c2_add_test_suite(port/directx)
@@ -182,9 +199,13 @@ if(CARPOCALYPSE2_PLATFORM_SDL3)
     endif()
 endif()
 
-# The mods' own suites, in tests/mods. The classic build has neither the mods nor these.
+# The mods' own suites, in tests/mods. The classic build has neither the mods nor these, unless it has the developer tools.
+if(CARPOCALYPSE2_DEVTOOLS)
+    c2_add_test_suite(mods/devtools)
+    target_include_directories(c2_devtools_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/mods")
+endif()
 if(CARPOCALYPSE2_MODS)
-    foreach(mod devtools draw_distance eye_adaptation lights smooth_fonts sun_shadows widescreen)
+    foreach(mod ambient_occlusion draw_distance eye_adaptation grading lights smooth_fonts sun_shadows texture_filtering widescreen)
         c2_add_test_suite(mods/${mod})
         target_include_directories(c2_${mod}_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/mods")
     endforeach()
@@ -192,4 +213,12 @@ if(CARPOCALYPSE2_MODS)
     target_link_libraries(c2_smooth_fonts_tests PRIVATE BRender::DDI)
     target_link_libraries(c2_sun_shadows_tests PRIVATE BRender::DDI)
     target_link_libraries(c2_widescreen_tests PRIVATE BRender::DDI)
+    # The mods' part of the SDL3 GPU renderer, which sees that library's private headers.
+    if(TARGET sdl3gpurend)
+        c2_add_test_suite(mods/gpu_effects)
+        target_compile_definitions(c2_gpu_effects_tests PRIVATE $<TARGET_PROPERTY:sdl3gpurend,COMPILE_DEFINITIONS>)
+        target_include_directories(c2_gpu_effects_tests PRIVATE $<TARGET_PROPERTY:sdl3gpurend,INCLUDE_DIRECTORIES>)
+        target_link_libraries(c2_gpu_effects_tests PRIVATE sdl3gpurend BRender::DDI SDL3::SDL3)
+        set_target_properties(c2_gpu_effects_tests PROPERTIES C_STANDARD 11)
+    endif()
 endif()

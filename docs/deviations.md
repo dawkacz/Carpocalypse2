@@ -16,8 +16,9 @@ Changes that have moved out of the original source are described by a `MOD.md` n
 fields:
 
 - [Developer tools](../src/mods/devtools/MOD.md): the test-drive autopilot, around `PollCarControls` (0x00443e80),
-  the F12 collision overlay, in `DoARenderPass` (0x004e5680) and around `DoCollisions` (0x004ba6b0), and starting in a
-  race, around `DoOpeningAnimation` (0x0043f330), `DoMainScreen` (0x00494540) and `FillInRaceInfo` (0x0048d0e0).
+  the F12 collision overlay, in `DoARenderPass` (0x004e5680) and around `DoCollisions` (0x004ba6b0), starting in a
+  race, around `DoOpeningAnimation` (0x0043f330), `DoMainScreen` (0x00494540) and `FillInRaceInfo` (0x0048d0e0), and
+  runs that repeat, around `CreateStainlessClasses` (0x0044ca40) and BRender's order of faces (0x00520840).
 - [Fire and car lights](../src/mods/lights/MOD.md): around `MungeExplosions` (0x004eaaf0) and in `Explode`
   (0x004ead00).
 - [Eye adaptation](../src/mods/eye_adaptation/MOD.md): around `MungeExplosions` (0x004eaaf0).
@@ -28,20 +29,19 @@ fields:
 - [Smooth fonts](../src/mods/smooth_fonts/MOD.md): around `CreatePolyMaterial` (0x00464cf0) and `CreatePolyFont`
   (0x004643f0).
 
+These change no original function, only the pictures of our renderers for graphics cards:
+
+- [Texture filtering](../src/mods/texture_filtering/MOD.md): mipmaps, anisotropic filtering, multisampling.
+- [Ambient occlusion](../src/mods/ambient_occlusion/MOD.md)
+- [Grading](../src/mods/grading/MOD.md): less ambient light, more sun, more contrast.
+
 ## Entries
-
-### SDL3 GPU texture mipmaps, anisotropic filtering and MSAA
-
-- **Where:** not game code. The port's SDL3 GPU renderer: `uploadRGBA` / `uploadLevels` in `src/port/render/sdl3gpurend/sbuffer.c`, the mip builder in `src/port/render/commonrend/mipgen.h`, `CreateSamplers` / `ChooseSampleCount` / `SetPassColourTarget` in `src/port/render/sdl3gpurend/video.c`, switched in `open_sdl3gpu_screen` (`src/port/sdl3/sdl3_hwrend.c`). The original's hardware path is the 3Dfx/Direct3D driver of `CARMA2_HW.EXE`, which samples one texture level with no anti-aliasing.
-- **What differs:** by default static textures get a full mip chain built on the CPU (colour-key texels stay discardable and never darken their neighbours), the linear sampler uses 8x anisotropic filtering, and the 3D/2D target uses 4x MSAA (stepped down to what the GPU supports). Distant textures stop shimmering and polygon edges are smoothed. `C2_MIPMAPS=0`, `C2_ANISOTROPY=0` and `C2_MSAA=0` each restore the original look; all three together give the original single-level, bilinear, aliased output.
-- **Why:** a presentation upgrade for modern displays and resolutions. It changes no game state or logic, only how textures and edges are sampled.
-- **Pinned by:** `sdl3gpu_mipgen_colour_key` in `brender_v1db_tests.c` (colour key never bleeds, mostly-key blocks stay discardable), and the `C2ParseAnisotropy` / `C2ParseMSAA` / `C2_MIPMAPS` default checks in `controls_tests.c`.
 
 ### Polygon-font quads cut to the letter
 
 - **Where:** around `CreateFontCharacterModel` (part of `CreatePolyFont`, 0x004643f0, `src/original/game/font.c`), in `src/port/fonts/glyph_quads.c`.
 - **What differs:** the original draws every letter as a quad the size of its whole texture cell. The port's quad is only as wide as the letter's own pixels, leaves out an empty last row, and maps just that part of the cell, so the visible texels are the same.
-- **Why:** with MSAA (see above), pixels on the quad's right and bottom edges sample slightly past it. Past a full cell lies the next letter in the page, which showed as thin stray lines beside and below HUD text.
+- **Why:** on a window larger than 640 x 480 and with multisampling ([texture filtering](../src/mods/texture_filtering/MOD.md)), pixels on the quad's right and bottom edges sample slightly past it. Past a full cell lies the next letter in the page, which showed as thin stray lines beside and below HUD text.
 - **Pinned by:** `quad_fits_the_letter` in `tests/port/fonts_tests.c`.
 
 ### Files in any mix of upper and lower case
@@ -57,6 +57,34 @@ fields:
 - **What differs:** when a binary material file asks for the picture `ROAD1.PIX` and none is loaded under that name, the material gets the one that is loaded as `ROAD1`. The original looks for the name as it is and leaves the material without a picture.
 - **Why:** the note that came with the change says that data packs name pictures that way. No file of the synthesised test data does, and it has not been checked with the retail game's.
 - **Pinned by:** `map_names_with_an_extension` in `tests/port/files_tests.c`.
+
+### Packs in the folder that they are named after
+
+- **Where:** around `OpenPackFile` (0x004b45b0, `src/original/game/packfile.c`), in `src/port/files/pack_in_folder.c`.
+- **What differs:** a pack that is not next to its folder (`DATA.TWT`) is also looked for inside (`DATA/DATA.TWT`).
+- **Why:** some copies of the game have it there. The original does not find it.
+- **Pinned by:** `pack_in_its_folder` in `tests/port/files_tests.c`.
+
+### Encoded text files
+
+- **Where:** around `GetALineWithNoPossibleService` (0x00490f30, `src/original/game/loading1.c`), in `src/port/files/encoded_text.c`.
+- **What differs:** lines that `EncodeFile` (0x00490840) has written, `@` and the encoded text, are decoded. The original passes over them like over comments, although it asks for encoded files as long as `DATA/ACTORS/PROG.ACT` is missing.
+- **Why:** the function that did this was still in the first Carmageddon, and is gone from the retail game. The game's own data is plain text, with that file.
+- **Pinned by:** `encoded_text_is_read` and `plain_lines_in_encoded_text` in `tests/port/files_tests.c`.
+
+### The game's log
+
+- **Where:** `OpenDiagnostics` (0x0044c580) and `dr_dprintf` (0x0044c590, `src/original/game/errors.c`), in `src/port/files/diagnostics.c`.
+- **What differs:** the game writes `DIAGNOST.TXT` into the folder it runs in. In the original both functions are empty.
+- **Why:** it is the first thing to look at when something goes wrong. The calls were left in the retail game, only the writing was not.
+- **Pinned by:** `log_of_the_game` in `tests/port/files_tests.c`.
+
+### A sky without a material
+
+- **Where:** around `InitDepthEffects` (0x00445620, `src/original/game/depth.c`), in `src/port/files/sky_material.c`.
+- **What differs:** data without `HORIZON.MAT` gets one, a material without lighting. The original ends with an error.
+- **Why:** the data that we generate did not have it until December 2026, and a phone keeps its data when the app is updated.
+- **Pinned by:** `init_depth_effects` in `tests/world_fx_tests.c`.
 
 ### Where the game's data is
 
@@ -114,20 +142,6 @@ fields:
 - **Why:** both come from BRender 1.4, whose core told a renderer these things. The one of 1998 does not.
 - **Pinned by:** `a_scene_starts`, `other_renderers`, `one_flush_ends_a_scene`, `default_state_of_a_model` and `palette_of_a_texture` in `tests/port/scene_tests.c`.
 
-### SDL3 GPU ambient occlusion
-
-- **Where:** not game code. The port's SDL3 GPU renderer: the AO camera-depth pass in `SDL3GPUREND_FlushShadowed` (`src/port/render/sdl3gpurend/video.c`, sharing the sun shadows' recording of solid draws), the AO targets in `CreateOffscreenTargets` / `CreateShadowResources`, `C2AoRect` and the `C2_AO_*` constants in `src/port/render/commonrend/shadowmath.h`, `ambientOcclusion()` and `shadow_mode` 3 in `brender.frag.glsl`, switched in `open_sdl3gpu_screen` (`src/port/sdl3/sdl3_hwrend.c`). The original has no ambient occlusion.
-- **What differs:** by default (`C2_SSAO=0` turns it off) the main 3D view's solid draws also write their linear camera depth into a half-size texture (single-sampled, so it works with MSAA), and when replayed each fragment tests 16 points in the hemisphere over its triangle's true facing (from screen derivatives; smoothed vertex normals flipped toward the camera made road triangles bury themselves in camera-following wedges) (radius 0.25 view units) against it, darkening up to 50% where they are buried: creases, wall bases, kerbs and the ground under cars, the unlit track included. A sample only counts as buried when the surface in front of it is less than four radii in front, fading out as that surface lies one to four radii from the fragment in 3D (its view position is rebuilt from the depth texture). Screen-space lineups otherwise darkened open road: a bridge's far edge at nearly the road's depth, or the player's car, whose pixels the samples of ground well beside it landed on, in bands and wedges that followed the camera. A sample also has to lie deeper than its own surface can reach within one texel of that texture (`C2AoMargin`), which grows with distance and at low angles: without it, distant hillsides and lawns were striped. Blended and later draws (glass, water, effects, HUD) get none. Unblurred: the samples spin per pixel on interleaved gradient noise.
-- **Why:** a presentation upgrade requested for the port, alongside the sun shadows. It changes no game state or logic, only how the frame is shaded.
-- **Pinned by:** `sdl3gpu_ao_rect` (viewport to AO texture mapping) and `sdl3gpu_ao_margin` (a slope does not occlude itself) in `brender_v1db_tests.c` and the `C2_SSAO` default checks in `controls_tests.c`.
-
-### SDL3 GPU main-view grading (less ambient, more sun, more contrast)
-
-- **Where:** not game code. `scene_grade` (set in `modelrender.c` on the main 3D view's depth-tested draws), `PORT_AMBIENT_SCALE` / `PORT_SUN_SCALE` / `PORT_LIT_MAX` in `brender.vert.glsl`, `PORT_CONTRAST` in `brender.frag.glsl` (`src/port/render/commonrend/`).
-- **What differs:** the game's white sun plus each material's ambient saturate most lit faces to flat full brightness. On the main view, everything but the directional (sun) light is scaled to 0.85 and the sun to 1.35, and a sunlit face may lift its texture up to 1.2x, so faces turned from the sun read darker and sunlit ones brighter. The final colour then gets a contrast curve around mid grey (each side raised to the power 1.15, so dark walls keep their detail instead of crushing to black). Mirrors, 2D screens and the HUD are drawn as before.
-- **Why:** requested for the port: the original looks flat under modern displays; the frame stays as bright overall (measured on City race 1: average 83 before, 89 after).
-- **Pinned by:** seen in game (shader constants; no unit test reaches the shaders).
-
 ### Action Replay movies without QuickTime
 
 - **Where:** `InitQuickTimeStuff` (0x004e1700), `InitMovie` (0x004e0f20), `CreateMovie` (0x004e0fe0), `GenerateOneMovieFrame` (0x004e1c70), `FreeOffQTshite` (part of 0x004e1da0) and the end of `MovieStopRecordingIfNecessary` (0x004e1a20). The recorder is `src/port/movie/recorder.c`, the file writer `sdlmovie.c` next to it. Also part of the classic build.
@@ -146,6 +160,49 @@ fields:
 - **Why:** the DLL is closed, for 32-bit Windows, and draws and plays through DirectX.
 - **Pinned by:** `tests/port/films_tests.c`, and `film_on_the_screen` in `tests/port/software_tests.c`.
 
-Candidates to document when they are decided:
+### Where network messages begin
 
-- Original game bugs that are fixed rather than reproduced: record the original bug and the fixed behaviour.
+- **Where:** around `NetGetToPlayerContentsSize` (0x004a5140), `NetSendMessageToPlayer` (0x0049ef20) and `NetGuaranteedSendMessageToPlayer` (0x004a5e20) (`src/original/game/network.c`), in `src/port/network/aligned_messages.c`.
+- **What differs:** the messages in a packet begin at multiples of 4. The original begins them at any even address. When one ends in between, it now says that it is two bytes longer.
+- **Why:** the game reads and writes whole numbers and floats in these messages. An x86 processor takes them from any address. The 32-bit processors of phones end the program at a float that is not at a multiple of 4, which happened after every text on the screen and every loose object that was sent. Whoever receives a packet goes by the length of each message, so nothing else changes. A phone still needs the others in the game to have this version too, as it reads what they send.
+- **Pinned by:** `tests/port/network_tests.c`.
+
+### Points for the second to the sixth place
+
+- **Where:** `gScores_for_places` (0x00659c18, `src/original/game/network.c`), read by `DeclareWinner` (0x0049a760) and `CalcPlayerScores` (0x0049abf0).
+- **What differs:** in a network game only the winner gets points (20). The original also has five numbers for the other places in front of that one. Our sources did not have them, and the port added whatever variable the compiler had put there.
+- **Why:** nobody has read the five numbers from the original yet, so they are 0. This prints all six, from the sixth place to the winner; put them into `network.c` and delete this entry:
+
+  ```sh
+  python3 - CARMA2_HW.EXE 0x00659c18 6 <<'EOF'
+  import struct, sys
+  exe, address, count = open(sys.argv[1], 'rb').read(), int(sys.argv[2], 16), int(sys.argv[3])
+  pe, = struct.unpack_from('<I', exe, 0x3c)
+  sections, optional = struct.unpack_from('<H', exe, pe + 6)[0], struct.unpack_from('<H', exe, pe + 20)[0]
+  address -= struct.unpack_from('<I', exe, pe + 52)[0]
+  for i in range(sections):
+      size, start, raw_size, raw = struct.unpack_from('<4I', exe, pe + 24 + optional + 40 * i + 8)
+      if start <= address < start + raw_size:
+          print(struct.unpack_from('<%di' % count, exe, raw + address - start))
+  EOF
+  ```
+- **Pinned by:** `points_for_a_place` in `tests/net_tests.c` pins that the points come from this table.
+
+### Bugs of the original that are fixed
+
+All of these are behind `CARPOCALYPSE2_FIX_BUGS`, which is on in every build but the exact one. `tests/original_only_list.txt`
+names each spot (kind `fix`). Nearly all are one line that keeps the game from reading or writing outside of its memory,
+where the original got away with it because of what lay next to it. Players see no difference, except in
+the last two of this list. These are more than one line, or have a test of their own:
+
+| Where | What the original does | What ours does | Pinned by |
+|---|---|---|---|
+| `gTinted_poly_material_tokens` and the two lists after it (0x0065e840, `tintedpoly.c`) | the lists have no end, so BRender reads each on into the next, and then into other data. The opacity in the last one counts | the three are one struct, in the same order, with an end | `tints_share_the_last_opacity` in `tests/hud_tests.c` |
+| `ProcessShadow` (0x004e7650, `graphics.c`) | leaves the smoothing groups and flags of the shadow's faces as the stack has them, and BRender reads them | sets them to 0 | `faces_of_a_shadow` in `tests/port/software_tests.c` |
+| `AllocateShapePolyhedron` and the other functions that take memory for crash shapes (`physics.c`) | the size and the place of the planes are for pointers of 32 bits; with an odd number of points the planes start in the middle of 8 bytes | sizes for this machine, planes at a multiple of 8 | `polyhedron_blocks_have_room`, `hull_of_eight_points_has_room` in `tests/physics_tests.c` |
+| `CalcForce` (0x00418850, `car.c`) | for a car in the air it makes `acc_force` from a vector that it has not set | the vector starts with 0 | `no_road_force_in_the_air` in `tests/car_tests.c` |
+| `CalcForce` (0x00418850, `car.c`) | when a wheel's ray misses the box or ball of a movable thing, it takes the distance that it has not set for a hit | a miss is a miss | `car_straddles_a_box` in `tests/car_tests.c` |
+| `TopUpRandomRoute` (0x004a93c0, `opponent.c`) | a route without any section goes on from section 0 of the track, wherever the car is; more than 8 sections at a crossing overwrite its own variables | such a route stays empty; only 8 count | `portable_top_up_random_route` in `tests/ai_tests.c` |
+| `MungeSoundGenerators` (0x00456ea0, `sound.c`) | writes past the list of sounds near the camera when more than 20 are | stops at 20 | `sounds_of_places` in `tests/s3_tests.c` |
+| `MungePedestrians` (0x004d3740) and others, `PutOutNapalmedPed` in `pedestrn.c` | when a burning pedestrian goes out, it always puts out the second flame, because it forgets which one it was before it looks | puts out its own flame | `the_right_flame_goes_out` in `tests/pedestrn_tests.c` |
+| `DrawMapBlip` (0x00496270, `graphics.c`) | the frame round the player's car on the map changes between a colour and one that it has not set | changes between the car's colour and the opposite one | `frame_round_the_car_on_the_map` in `tests/hud_tests.c` |

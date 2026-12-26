@@ -763,7 +763,9 @@ void C2_HOOK_FASTCALL ApplySound(tPipe_chunk** pChunk) {
             + chunk->field_0xc * chunk->field_0xc
             + chunk->field_0x10 * chunk->field_0x10;
 
-        if (dot >= 0.0f) {
+        /* A sound without a place was recorded with the position 0, 0, 0: then field_0x16 has its volumes on the
+         * left and on the right. */
+        if (dot == 0.0f) {
             DRS3StartSound2(
                 GetOutletFromIndex(((tPipe_chunk_sound*)*pChunk)->field_0x14),
                 ((tPipe_chunk_sound*)*pChunk)->field_0x0,
@@ -922,10 +924,7 @@ void C2_HOOK_FASTCALL ApplyDamage(tPipe_chunk** pChunk) {
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/replay_callbacks/004c9dd0_UndoDamage.c"
-#else
-// FUNCTION: CARMA2_C 0x004c9dd0
+// FUNCTION: CARMA2_HW 0x004c9dd0
 void C2_HOOK_FASTCALL UndoDamage(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk) {
     tCar_spec* car;
     tU32 code = ((tPipe_chunk_damage*)*pChunk)->field_0x0;
@@ -944,7 +943,6 @@ void C2_HOOK_FASTCALL UndoDamage(tPipe_chunk** pChunk, tPipe_chunk* pPrev_chunk)
         car->damage_units[i].damage_level -= ((tPipe_chunk_damage*)*pChunk)->field_0x4[i];
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004c97c0
 void C2_HOOK_FASTCALL ApplySpecial(tPipe_chunk** pChunk) {
@@ -988,10 +986,7 @@ void C2_HOOK_FASTCALL ApplySpark(tPipe_chunk** pChunk) {
     return CreateSingleSpark((int)chunk->field_0x0, (br_vector3*)&chunk->field_0x4[0], (br_vector3*)&chunk->field_0x4[0xc]);
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/replay_callbacks/004f87b0_ResetShrapnel.c"
-#else
-// FUNCTION: CARMA2_C 0x004f87b0
+// FUNCTION: CARMA2_HW 0x004f87b0
 void C2_HOOK_FASTCALL ResetShrapnel(void) {
     int i;
 
@@ -1005,7 +1000,6 @@ void C2_HOOK_FASTCALL ResetShrapnel(void) {
     }
     gShrapnel_flags = 0;
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004c9160
 void C2_HOOK_FASTCALL ApplyShrapnel(tPipe_chunk** pChunk) {
@@ -1168,7 +1162,7 @@ void C2_HOOK_FASTCALL AdjustProxRay(int pRay_index, tU16 pCar_ID, tU16 pPed_inde
 void C2_HOOK_FASTCALL ResetProxRay(void) {
     tProximity_ray* ray = gProximity_rays;
     do {
-        ray->car = NULL;
+        ray->start_time = 0;
         ray++;
     } while (ray < &gProximity_rays[CARPOCALYPSE2_ASIZE(gProximity_rays)]);
 }

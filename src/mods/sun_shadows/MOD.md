@@ -31,15 +31,16 @@ draws flat shadows under cars.
 
 ## Drawing the shadows
 
-- **Where:** the renderer. The mod asks for it through `tGpu_options` (`src/port/sdl3/gpu_options.h`), at the seam
-  `GpuRendererOpens` in `src/port/sdl3/sdl3_hwrend.c`.
-  - `src/port/render/sdl3gpurend/video.c`: `SDL3GPUREND_ShadowSceneBegin`, `SDL3GPUREND_QueueShadowed`,
-    `SDL3GPUREND_FlushShadowed` and `CreateShadowResources`.
-  - `src/port/render/commonrend/`: the recording of draws in `StoredSDL3GPURENDRenderGroup` (`modelrender.c`), the
-    projection in `shadowmath.h`, `boundsTest` in `renderer.c`, and `shadow_mode` in `brender.vert.glsl` and
-    `brender.frag.glsl`.
-- **What differs:** the solid draws of the main 3D view are recorded, drawn once more into a depth map as seen from the
-  sun, and then replayed. Every depth-tested surface, the unlit track included, keeps about 60% of its colour where the
+- **Where:** the renderer. `sun_shadows.c` asks for it through `tGpu_options`
+  (`src/port/render/sdl3gpurend/gpu_options.h`), at the seam `GpuRendererOpens` in `src/port/sdl3/sdl3_hwrend.c`. The
+  part in the renderer:
+  - `gpu_sun_shadows.c`: the map, where it looks (`shadow_math.h`), and which models out of view cast into it.
+  - `src/mods/gpu_effects.c`: keeps the draws of the scene until its end, and calls the effects in their order. The seams
+    that lead there are in `src/overrides.h`.
+  - `sun_shadows.frag.glsl`: looking into the map. What the shaders know about each draw is in
+    `src/mods/gpu_model_data.glsl`.
+- **What differs:** the solid draws of the main 3D view are kept, drawn into a depth map as seen from the sun, and then
+  into the picture. Every depth-tested surface, the unlit track included, keeps about 60% of its colour where the
   sun is blocked. The mirror and 2D views are untouched.
 - **The sun:** it has the compass heading of the track's directional light, raised to 50 degrees. The track's light only
   shades cars and often points from below the horizon. World up comes from BRender's view-to-environment matrix, because
@@ -52,18 +53,19 @@ draws flat shadows under cars.
   foot of a wall) is darker, about a third of the colour. A second shadow test, with a bias that skips close occluders,
   finds it. Lookups move 1.5 texels off the surface along the triangle's facing. A large depth bias instead left a gap
   that made shadows look shifted.
-- **What casts:** all draws of the scene are recorded in the game's order and the solid ones cast, so a blended or 2D draw
+- **What casts:** all draws of the scene are kept in the game's order and the solid ones cast, so a blended or 2D draw
   in the middle does not cut the shadows short. Cut-out textures (fences, trees) cast shaped shadows, see-through
   materials none. Casters nearer to the sun than the box are flattened onto its sun side, so they still shade all of it.
-- **Out of view:** `boundsTest` (behind `BrOnScreenCheck`) keeps models that are out of view when their shadow can land in
+- **Out of view:** `GpuEffects_OutOfView`, at the seam `GpuOutOfView` in `boundsTest` (behind `BrOnScreenCheck`), keeps models that are out of view when their shadow can land in
   the far box. It tests against the previous scene's box, with 10% slack for the camera's motion, and before the first
   box within 1.5 near widths of its centre. The GPU clips the models themselves out of the picture.
 - **The sky:** its curtain (`DepthEffectSky`) moves onto the camera every frame, so it is the draw whose view-space origin
   is the camera. It neither casts nor receives sun shadows, and takes no ambient occlusion or fire light. It is a picture
   of distant buildings, and shading it like a wall put shadows on the skyline.
-- **Pinned by:** in `tests/brender_v1db_tests.c`, `sdl3gpu_shadow_matrix` and `sdl3gpu_shadow_sun_direction` (placement of
-  the box, depth direction, extents, height of the sun) and `sdl3gpu_shadow_cascade_and_reach` (the far map and what
-  casts from out of view).
+- **Pinned by:** in `tests/mods/sun_shadows_tests.c`, `shadow_matrix` and `sun_direction` (placement of the box, depth
+  direction, extents, height of the sun) and `far_part_and_reach` (the far map and what casts from out of view). In
+  `tests/mods/gpu_effects_tests.c`, `passes_of_the_view_ahead`, `marks_of_the_view_ahead`, `casters_out_of_view`,
+  `other_scenes` and `what_the_card_cannot_do`.
 
 ## Switches
 

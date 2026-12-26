@@ -12,9 +12,8 @@ flames are unlit sprites, and cars have no lights.
 ## Fire lights
 
 - **Where:** wraps `MungeExplosions` (0x004eaaf0, `src/original/game/explosions.c`), which runs once per race frame.
-  The wrapper is in `src/mods/attach.c`; `UpdateFireLights` and `SelectFireLights` are in `lights.c`. The drawing is part of the renderer: `fireGlow()` and
-  `fire_glow` in `brender.frag.glsl`, set in `StoredSDL3GPURENDRenderGroup` (`modelrender.c`, both in
-  `src/port/render/commonrend/`).
+  The wrapper is in `src/mods/attach.c`; `UpdateFireLights` and `SelectFireLights` are in `lights.c`. The drawing is part
+  of the renderer: `fireGlow()` in `lights.frag.glsl`, on the draws that `src/mods/gpu_effects.c` marks (`fire_glow`).
 - **What differs:** a pool of 6 point lights moves each frame onto the visible explosions and burning-car flames
   nearest the camera.
   - Explosions are warm orange, at full brightness for the first third of their animation, then fading. They reach 10
@@ -30,12 +29,13 @@ flames are unlit sprites, and cars have no lights.
   lit, and their triangles are far larger than a light's reach.
 - **Fire shadows:** with sun shadows on, the fire light that reaches furthest past its distance from the camera (point
   lights reaching at least 2 units, so not brake lights) also casts shadows. The solid draws are drawn a third time,
-  into six 90-degree faces around it (the bottom half of the shadow texture, `C2FireFaceMatrix` in
-  `commonrend/shadowmath.h`), and `fireGlow()` dims that light where a face shows something nearer to it. Casters
+  into six 90-degree faces around it (`gpu_fire_shadows.c`; the bottom half of the shadow texture, `C2FireFaceMatrix` in
+  `fire_shadow_math.h`), and `fireGlow()` dims that light where a face shows something nearer to it. Casters
   within 0.35 units of the light are clipped, so the burning car around its own flames does not black everything out.
   Surfaces lit per vertex (cars) still take the fire unshadowed.
-- **Pinned by:** `select_fire_lights_nearest_first` and `lights_follow_the_fires` in `tests/mods/lights_tests.c`, and
-  `sdl3gpu_fire_face_matrix` in `tests/brender_v1db_tests.c`.
+- **Pinned by:** `select_fire_lights_nearest_first`, `lights_follow_the_fires`, `fire_face_matrix` and
+  `fire_caster_in_face` in `tests/mods/lights_tests.c`, and `the_fire_that_casts_shadows`, `passes_of_the_view_ahead` and
+  `marks_of_the_view_ahead` in `tests/mods/gpu_effects_tests.c`.
 
 ## Light kind of an explosion
 
@@ -52,7 +52,7 @@ flames are unlit sprites, and cars have no lights.
 
 - **Where:** the same wrapper around `MungeExplosions`, after the fire lights: `UpdateCarLights`,
   `IsCarLightMaterialName`, `CarLightSpotsFromPoints` and `CarHeadlightFrame` in `lights.c`. In the renderer: the spot
-  lights in `brender.vert.glsl` (`spotCone`, `lightingColourSpot*`) and `fireGlow()` in `brender.frag.glsl`.
+  lights in `brender.vert.glsl` (`spotCone`, `lightingColourSpot*`) and `fireGlow()` in `lights.frag.glsl`.
   `ProcessSceneLights` (`commonrend/cache.c`) passes the spot cone as the cosines that `BrSetupLights` supplies.
 - **What differs:** the 3 intact cars nearest the camera get lights on their own lamp polygons. These are the faces of
   every part of the car whose material name holds `lit`, `light`, `tail` or `brake` (EALITR, 37backlit, SKFLITL,

@@ -183,10 +183,7 @@ static __inline void C2_HOOK_FASTCALL Encryptificate(tSave_game* pSave_games, in
 
 // MakeSavedGame
 
-#ifdef C2_USE_ASM
-#include "asm/game/loadsave/00491ac0_DoSaveGame.c"
-#else
-// FUNCTION: CARMA2_C 0x00491ac0
+// FUNCTION: CARMA2_HW 0x00491ac0
 void C2_HOOK_FASTCALL DoSaveGame(void) {
     tPath_name the_path;
     tSave_game save_game;
@@ -217,7 +214,6 @@ void C2_HOOK_FASTCALL DoSaveGame(void) {
     PFfclose(f);
     gSave_game_out_of_sync = 0;
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/game/loadsave/00491bb0_StartSavedGamesList.c"

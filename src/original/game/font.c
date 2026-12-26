@@ -703,10 +703,7 @@ br_model* C2_HOOK_FASTCALL C2_FN(CreateFontCharacterModel)(int pIndex, int pAsci
     return model;
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/font/00464a70_GetThisFuckingPixelmap.c"
-#else
-// FUNCTION: CARMA2_C 0x00464a70
+// FUNCTION: CARMA2_HW 0x00464a70
 br_pixelmap* C2_HOOK_FASTCALL GetThisFuckingPixelmap(const char* path, const char* glyph_name, int loadFromDisk) {
     tPath_name pathBuffer;
     FILE* f;
@@ -736,7 +733,6 @@ br_pixelmap* C2_HOOK_FASTCALL GetThisFuckingPixelmap(const char* path, const cha
         return DRImageLoad(pathBuffer);
     }
 }
-#endif
 
 void C2_HOOK_FASTCALL KillThePixies(void) {
     size_t i;

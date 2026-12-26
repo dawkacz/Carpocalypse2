@@ -13,10 +13,6 @@ br_material* gMaterials_to_adapt[200];
 
 // GLOBAL: CARMA2_HW 0x006a8298
 extern int gAllow_material_adapt;
-#ifndef CARPOCALYPSE2_MATCHING
-extern tBrender_storage gTrack_storage_space;
-extern tBrender_storage gMisc_storage_space;
-#endif
 br_material* C2_HOOK_FASTCALL LoadTemporaryMaterial(const char* pName) {
     br_material* material;
 
@@ -66,11 +62,6 @@ void C2_HOOK_FASTCALL FogificateMaterials(tRendererShadingType pShading_type) {
 
     for (i = 0; i < gMaterials_to_adapt_count; i++) {
         if (gMaterials_to_adapt[i] != NULL) {
-#ifndef CARPOCALYPSE2_MATCHING
-            if (gMaterials_to_adapt[i] == (br_material*)&gTrack_storage_space || gMaterials_to_adapt[i] == (br_material*)&gMisc_storage_space) {
-                continue;
-            }
-#endif
             GlorifyMaterial(&gMaterials_to_adapt[i], 1, pShading_type);
             FogAccordingToGPSCDE(gMaterials_to_adapt[i]);
         }

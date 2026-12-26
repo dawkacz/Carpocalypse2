@@ -92,6 +92,13 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/sdl3gpurend_shader_formats.h"
 # source can be compiled for GL and SDL3 GPU. Filter for the SDL3GPU binding
 # layout, then compile to SPIR-V.
 set(SHADER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../commonrend")
+# The mods add to the brender shaders (src/mods/gpu_effects.*.glsl). The classic build has them without.
+set(SHADER_MODS)
+set(SHADER_MOD_FILES)
+if(CARPOCALYPSE2_MODS)
+    set(SHADER_MODS "${CMAKE_SOURCE_DIR}/src/mods")
+    file(GLOB_RECURSE SHADER_MOD_FILES CONFIGURE_DEPENDS "${SHADER_MODS}/*.glsl")
+endif()
 set(SPV_GENERATED)
 set(MSL_GENERATED)
 set(DXIL_GENERATED)
@@ -120,8 +127,8 @@ foreach(spv_file
 
     add_custom_command(
         OUTPUT ${glsl_filtered}
-        COMMAND ${CMAKE_COMMAND} "-DINPUT=${glsl_src}" "-DOUTPUT=${glsl_filtered}" "-DKEEP=SDL3GPU" -P "${CMAKE_SOURCE_DIR}/cmake/FilterShader.cmake"
-        DEPENDS ${glsl_src}
+        COMMAND ${CMAKE_COMMAND} "-DINPUT=${glsl_src}" "-DOUTPUT=${glsl_filtered}" "-DKEEP=SDL3GPU" "-DMODS=${SHADER_MODS}" -P "${CMAKE_SOURCE_DIR}/cmake/FilterShader.cmake"
+        DEPENDS ${glsl_src} ${SHADER_MOD_FILES} "${CMAKE_SOURCE_DIR}/cmake/FilterShader.cmake"
         COMMENT "Filtering ${glsl_file} for SPIR-V"
     )
     if(GLSL_COMPILER_NAME STREQUAL "glslangValidator" OR GLSL_COMPILER_NAME STREQUAL "glslang")
@@ -286,6 +293,7 @@ set(SDL3GPUREND_FILES
 
 set(INC_FILES
         brsdl3gpurend.h
+        gpu_options.h
         )
 
 add_library(sdl3gpurend-headers INTERFACE)
@@ -321,6 +329,10 @@ brender_common_target_setup(sdl3gpurend BREND_DRIVER_SDL3GPUREND SDL3GPUREND sdl
 
 target_link_libraries(sdl3gpurend PUBLIC sdl3gpurend-headers PRIVATE SDL3::SDL3 c2_hooks)
 target_compile_definitions(sdl3gpurend PRIVATE BASED_FLOAT=1 BASED_FIXED=0)
+if(CARPOCALYPSE2_MODS)
+    # src/mods/CMakeLists.txt adds the sources.
+    target_compile_definitions(sdl3gpurend PRIVATE C2_MODS)
+endif()
 target_include_directories(sdl3gpurend PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../glrend/compat"
         "${BRENDER_DIR}/drivers/ddi"

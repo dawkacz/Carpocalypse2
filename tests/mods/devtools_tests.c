@@ -1,6 +1,7 @@
 /* Developer tools tests (src/mods/devtools), and how the tools attach to the game (src/overrides.h): the C2_TESTDRIVE
- * autopilot's steering helpers and its wrapper around PollCarControls, the F12 collision overlay, the smash log, and
- * starting in a race with C2_RACE and in a car with C2_CAR. Runs without game data, a window, a renderer or an input device.
+ * autopilot's steering helpers and its wrapper around PollCarControls, the F12 collision overlay, the smash log,
+ * starting in a race with C2_RACE and in a car with C2_CAR, and runs that repeat with C2_FRAME_TIME. Runs without game
+ * data, a window, a renderer or an input device.
  *
  * main sets C2_TESTDRIVE=launch for the whole run, because the autopilot reads it once. The autopilot only acts once
  * the race clock runs, so the tests choose with gCountdown and the frame clock whether it does. */
@@ -9,6 +10,7 @@
 #include "c2_fn.h"
 #include "controls.h"
 #include "cutscene.h"
+#include "drmem.h"
 #include "globvars.h"
 #include "globvrbm.h"
 #include "globvrpb.h"
@@ -19,6 +21,7 @@
 #include "physics.h"
 #include "polyfont.h"
 #include "devtools/collision_debug.h"
+#include "devtools/fixed_clock.h"
 #include "devtools/object_log.h"
 #include "devtools/race_start.h"
 #include "devtools/testdrive.h"
@@ -585,6 +588,173 @@ static void test_race_instead_of_the_films(void) {
     LeaveTestFolder(folder);
 }
 
+/* The game's clock with C2_FRAME_TIME. Invariant: it stands still during a picture and moves on by that many milliseconds
+ * when one is shown, but for a loop that only waits for time to pass; without the variable it is the real clock. */
+static void test_fixed_clock(void) {
+    static const char* const off[] = { "", "0", "-5", "1001", "fast" };
+    tU32 start;
+    tU32 now;
+    size_t i;
+    long reads;
+
+    SetVariable("C2_FRAME_TIME", "40");
+    start = PDGetTotalTime();
+    for (i = 0; i < 500; i++) {
+        PDGetTotalTime();
+    }
+    ExpectInt("still during a picture", (int)(PDGetTotalTime() - start), 0);
+    FixedClock_PictureShown();
+    ExpectInt("one picture later", (int)(PDGetTotalTime() - start), 40);
+    FixedClock_PictureShown();
+    FixedClock_PictureShown();
+    ExpectInt("three pictures later", (int)(PDGetTotalTime() - start), 120);
+    for (reads = 0; PDGetTotalTime() - start < 200 && reads < 1000000; reads++) {
+    }
+    ExpectTrue("a loop that waits comes to its end", reads < 1000000);
+    FixedClock_PictureShown();
+    now = PDGetTotalTime();
+    ExpectInt("still again with the next picture", (int)(PDGetTotalTime() - now), 0);
+    for (i = 0; i < CARPOCALYPSE2_ASIZE(off); i++) {
+        tU32 real = 12345;
+
+        SetVariable("C2_FRAME_TIME", off[i]);
+        FixedClock_Read(&real);
+        ExpectInt(off[i], (int)real, 12345);
+    }
+}
+
+/* The random numbers with C2_FRAME_TIME. Invariant: the same from every start of the game, a pedestrian's seed is its
+ * place in the list, and that of broken glass the time, rather than an address; without the variable all stay as the game
+ * has them. */
+static void test_fixed_random_numbers(void) {
+    extern tPedestrian* gPedestrian_array;
+    static tPedestrian pedestrians[4];
+    tPedestrian* kept = gPedestrian_array;
+    int kept_sound = gSound_override;
+    tU32 seed;
+    int first;
+
+    gSound_override = 0;
+    gPedestrian_array = pedestrians;
+    SetVariable("C2_FRAME_TIME", "33");
+    srand(77);
+    CreateStainlessClasses();
+    first = rand();
+    srand(78);
+    CreateStainlessClasses();
+    ExpectInt("the same number after another seed", rand(), first);
+    ExpectInt("no sound", gSound_override, 1);
+    gSound_override = 0;
+    seed = 99;
+    FixedClock_PedestrianSeed(&seed, &pedestrians[3]);
+    ExpectInt("a pedestrian's seed", (int)seed, 3);
+    FixedClock_SeedFromClock(&seed);
+    ExpectInt("the seed of broken glass", (int)seed, (int)PDGetTotalTime());
+    SetVariable("C2_FRAME_TIME", "");
+    srand(77);
+    first = rand();
+    srand(77);
+    CreateStainlessClasses();
+    ExpectInt("the game's own seed", rand(), first);
+    ExpectInt("sound", gSound_override, 0);
+    seed = 99;
+    FixedClock_PedestrianSeed(&seed, &pedestrians[3]);
+    ExpectInt("the pedestrian's own seed", (int)seed, 99);
+    FixedClock_SeedFromClock(&seed);
+    ExpectInt("the glass's own seed", (int)seed, 99);
+    gPedestrian_array = kept;
+    gSound_override = kept_sound;
+}
+
+/* The order that BRender puts a model's faces in: "2130" is face 2 of the model first. pMaterials has the faces' materials. */
+static const char* FaceOrder(br_material* const* pMaterials, int pCount) {
+    static char order[16];
+    br_model* model = BrModelAllocate("ordered", 3 * pCount, pCount);
+    const struct v11model* prepared;
+    int count = 0;
+    int i;
+    int j;
+
+    for (i = 0; i < pCount; i++) {
+        for (j = 0; j < 3; j++) {
+            model->faces[i].vertices[j] = (br_uint_16)(3 * i + j);
+            BrVector3Set(&model->vertices[3 * i + j].p, j == 1 ? 1.f : 0.f, j == 2 ? 1.f : 0.f, (float)i);
+        }
+        model->faces[i].material = pMaterials[i];
+    }
+    model->flags = BR_MODF_KEEP_ORIGINAL;
+    BrModelAdd(model);
+    prepared = model->prepared;
+    for (i = 0; i < prepared->ngroups; i++) {
+        for (j = 0; j < prepared->groups[i].nfaces; j++) {
+            order[count++] = (char)('0' + prepared->groups[i].face_user[j]);
+        }
+    }
+    order[count] = '\0';
+    BrModelRemove(model);
+    BrModelFree(model);
+    return order;
+}
+
+/* The order of faces with C2_FRAME_TIME. Invariant: it goes by the names of the materials, and of two with the same name by
+ * the first one in the model, wherever they are in memory; without the variable it is the original's, by address. */
+static void test_steady_order_of_faces(void) {
+    static br_material materials[4]; /* in the order of their addresses */
+    br_material* one_way[4];
+    br_material* another_way[4];
+    int kept_sound = gSound_override;
+    int i;
+
+    /* faces 0 to 3 have the materials c, b, a and another b */
+    one_way[0] = &materials[0], one_way[1] = &materials[1], one_way[2] = &materials[3], one_way[3] = &materials[2];
+    another_way[0] = &materials[2], another_way[1] = &materials[3], another_way[2] = &materials[1], another_way[3] = &materials[0];
+    SetVariable("C2_FRAME_TIME", "");
+    CreateStainlessClasses();
+    ExpectStr("by address", FaceOrder(one_way, 4), "0132");
+    ExpectStr("by other addresses", FaceOrder(another_way, 4), "3201");
+    SetVariable("C2_FRAME_TIME", "33");
+    CreateStainlessClasses();
+    for (i = 0; i < 4; i++) {
+        one_way[i]->identifier = (char*)(i == 0 ? "c" : i == 2 ? "a" : "b");
+    }
+    ExpectStr("by name", FaceOrder(one_way, 4), "2130");
+    for (i = 0; i < 4; i++) {
+        another_way[i]->identifier = (char*)(i == 0 ? "c" : i == 2 ? "a" : "b");
+    }
+    ExpectStr("by name at other addresses", FaceOrder(another_way, 4), "2130");
+    another_way[1]->identifier = NULL;
+    another_way[3] = NULL;
+    ExpectStr("no material, then no name", FaceOrder(another_way, 4), "3120");
+    SetVariable("C2_FRAME_TIME", "");
+    CreateStainlessClasses();
+    gSound_override = kept_sound;
+}
+
+/* The checksum in the telemetry. Invariant: it changes with whatever moves, a pedestrian or one more loose object, and is
+ * the same for the same world. */
+static void test_world_checksum(void) {
+    extern tPedestrian* gPedestrian_array;
+    extern int gPed_count;
+    static tPedestrian pedestrians[2];
+    tPedestrian* kept = gPedestrian_array;
+    int kept_count = gPed_count;
+    tU32 still;
+
+    gPedestrian_array = pedestrians;
+    gPed_count = 2;
+    still = TestDrive_WorldChecksum();
+    ExpectTrue("the same world", TestDrive_WorldChecksum() == still);
+    pedestrians[1].pos.v[2] = .001f;
+    ExpectTrue("a pedestrian moved", TestDrive_WorldChecksum() != still);
+    pedestrians[1].pos.v[2] = 0.f;
+    pedestrians[0].hit_points = 1;
+    ExpectTrue("a pedestrian was hurt", TestDrive_WorldChecksum() != still);
+    pedestrians[0].hit_points = 0;
+    ExpectTrue("back as it was", TestDrive_WorldChecksum() == still);
+    gPedestrian_array = kept;
+    gPed_count = kept_count;
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(testdrive_steering_helpers),
     C2_TEST(testdrive_idle_keeps_player_controls), /* before the one that starts the autopilot */
@@ -596,6 +766,10 @@ static const tC2_test g_tests[] = {
     C2_TEST(race_file),
     C2_TEST(race_car),
     C2_TEST(race_instead_of_the_films),
+    C2_TEST(fixed_clock),
+    C2_TEST(fixed_random_numbers),
+    C2_TEST(steady_order_of_faces),
+    C2_TEST(world_checksum),
 };
 
 int main(int argc, char** argv) {

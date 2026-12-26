@@ -1,81 +1,27 @@
 # What is in src/original but not from the original game, or not known to be. Written by
 # tests/original_only_tests.py --update; that file says what the kinds mean.
-port brender/core/fw/brprintf.c BrSScanf 1
-port brender/core/fw/brprintf.c BrSprintfN 1
 port brender/core/fw/resource.c UserToRes 1
-port brender/core/fw/tokenval.c BrTokenValueDump 1
 port brender/core/fw/tokenval.c BrTokenValueQuery 1
 port brender/core/fw/tokenval.c BrTokenValueSet 1
 port brender/core/fw/tokenval.c ValueQuery 1
 port brender/core/fw/tokenval.c ValueSet 1
-port brender/core/std/brmath.c BrFloatSqrt 1
-port brender/core/std/brstddiag.c BrStdioFailure 1
 port brender/core/std/brstdlib.c BrVSScanf 1
 port brender/drivers/ddi/tokenmap.h - 1
 port brender/drivers/softrend/rendfcty.c _M_br_renderer_facility_soft_rendererNew 1
 port brender/drivers/softrend/state.c - 1
-port brender/include/brender/br_defs.h - 1
-port game/aiworld.c InitPanGameAIWorld 1
-port game/car.c - 1
-port game/car.c InitialiseCar2 1
-port game/car.c SwitchCarModels 1
-port game/controls.c - 1
-port game/crush.c PredicateSpamPanel 1
-port game/crush1.c DisposeMasterCrushData 1
-port game/errors.c OpenDiagnostics 1
-port game/errors.c dr_dprintf 1
-port game/flap.c - 2
-port game/flap.c DoFlapping 1
-port game/graphics1.c DisposeSavedShadeTables 1
-port game/graphics1.c FUN_0044b980 1
-port game/graphics1.c InitShadow 1
-port game/init.c AllocateCamera 1
-port game/loading1.c - 1
-port game/loading1.c GetALineWithNoPossibleService 2
-port game/loading2.c FinishLoadingGeneral 1
-port game/mainmenu.c - 1
-port game/network.c - 1
-port game/network.c NetSendMessageStacks 1
-port game/opponent.c - 1
-port game/opponent.c GetCarSpec 1
-port game/opponent.c NearestSectionInStraight 1
-port game/opponent.c NewCalcGetNearPlayerRoute 1
-port game/opponent.c ProcessFollowPath 1
-port game/opponent.h - 1
-port game/packfile.c PFfclose 1
-port game/packfile.h - 1
-port game/pedestrn.c MungeCharacterAnimation 2
-port game/pedestrn.c ScalePedForm 1
-port game/pedestrn.h - 1
-port game/physics.c - 3
-port game/physics.h - 1
 port game/piping.c - 1
 port game/piping.c ARAddDataToSession 1
 port game/piping.c ARAddVariedDataToSession 1
 port game/piping.c ARAdvanceChunkPtr 1
+port game/piping.c ARDoSingleVariedSession 1
 port game/piping.c ARGetStartTime 1
 port game/piping.c LengthOfChunk 1
 port game/piping.h - 2
-port game/racemem.c AccumulateRuntimeVariable 1
-port game/racemem.c GetRuntimeVariable 1
-port game/racemem.c ToggleRuntimeVariable 1
-port game/raycast.c InitRayCasting 1
-port game/replay.c DisposeActionReplay 1
-port game/smashing.c MungeGlassFragments 1
-port game/spark.c - 1
-port game/structur.c - 1
-port game/temp.c - 1
-port game/temp.c FogificateMaterials 1
-port game/timer.c - 1
-port game/utility.c FRONTEND_Redraw 1
-port game/video.c InitMovie 1
-port game/world3.c - 1
 port game/world3.c DodgyModelUpdate 1
 port include/c2_fn.h - 1
-port include/c2_hooks.h - 5
-port include/c2_sys_stat.h - 1
+port include/c2_hooks.h - 6
 port include/carpocalypse2_macros.h - 1
-port win32/win32.c PDEnterDebugger 1
+fix brender/core/fw/brprintf.c BrSprintfN 1
 fix brender/core/fw/datafile.c - 2
 fix brender/core/fw/diag.c BrFailure 1
 fix brender/core/fw/image.c BrImageDereference 1
@@ -93,7 +39,7 @@ fix brender/core/v1db/otable.c BrZsPrimitiveBucketSelect 1
 fix brender/core/v1db/render.c actorRender 1
 fix brender/core/v1db/v1dbfile.c BrMaterialSaveMany 1
 fix brender/include/brender/br_types.h - 1
-fix game/depth.c InitDepthEffects 1
+fix game/car.c CalcForce 2
 fix game/drone.c InitDroneCollisionObject 1
 fix game/errors.c FatalError 2
 fix game/finteray.c - 1
@@ -103,7 +49,8 @@ fix game/finteray.c ModelPickBox 1
 fix game/font.c InitPolyFonts 2
 fix game/font.c PolyFontText 1
 fix game/font.c TransparentPolyFontText 1
-fix game/graphics.c ProcessShadow 1
+fix game/graphics.c DrawMapBlip 1
+fix game/graphics.c ProcessShadow 2
 fix game/interface.c CreditsScreenInfunc 4
 fix game/interface.c FRONTEND_CreateMenuButton 1
 fix game/interface.c FuckWithWidths 1
@@ -112,32 +59,36 @@ fix game/interface.c LoadMenuModels 1
 fix game/interface.c LoadMenuSettings 2
 fix game/loading.c DRfsetpos 1
 fix game/loading.c GetDamageProgram 1
-fix game/loading.c LoadCar 2
-fix game/loading.c LoadSpeedo 1
-fix game/loading.c LoadTacho 1
 fix game/loading.c ReadMechanics 1
 fix game/loading1.c GetALineWithNoPossibleService 1
-fix game/loading2.c LoadGeneralParameters 1
 fix game/mainmenu.c DoOptionsMenu 1
+fix game/opponent.c NearestSectionInStraight 1
+fix game/opponent.c ProcessFollowPath 1
+fix game/opponent.c TopUpRandomRoute 2
 fix game/opponent.c WeightedFindNearestNodeAndSection 1
 fix game/options.c StripControls 2
-fix game/packfile.c OpenPackFile 1
 fix game/packfile.c PFfread 1
+fix game/packfile.h - 1
+fix game/pedestrn.c PutOutNapalmedPed 1
 fix game/pedestrn.c ReadMove 1
-fix game/pedestrn.c SetRandomOmega 1
+fix game/pedestrn.c ScalePedForm 1
+fix game/pedestrn.c SetPedMove 1
 fix game/pedestrn.c SpawnPedsOnFace 1
+fix game/physics.c - 3
 fix game/physics.c PHILMungeObjects 1
+fix game/physics.h - 1
 fix game/powerup.c RemoveFromCloakingList 1
 fix game/raycast.c - 1
 fix game/raycast.c DRModelPick2D_raycast 1
-fix game/replay.c PositionExternalCamera 1
 fix game/smashing.c DoDelayedNonCar 1
 fix game/sound.c BuggerModelName 1
+fix game/sound.c MungeSoundGenerators 1
 fix game/sound.c ReadSoundSpec 1
 fix game/sound.c UsePathFileToDetermineIfFullInstallation 1
 fix game/sound.c WriteOutSoundSpec 1
 fix game/spark.c RecordReplaySplash 1
 fix game/timer.c Timers_Init 1
+fix game/tintedpoly.c - 1
 fix game/tintedpoly.c TurnTintedPolyOff 1
 fix game/utility.c PathCat 1
 fix game/world.c FindSpecialVolume 1
@@ -152,21 +103,14 @@ fix win32/winmain.c WinMain 2
 platform brender/core/host/cpuid.c - 1
 platform brender/dll/dllmain.c - 3
 platform brender/drivers/d3d/backend.c DetectD3DDevices 1
-platform game/controls.c - 1
 platform game/crush.c - 1
 platform game/finteray.c - 2
 platform game/interface.c LoadGameUpdateFunc 2
 platform game/interface.c PrintAPO 2
-platform game/loading1.c - 1
-platform game/physics.c - 1
-platform game/physics.c FUN_00421fd0 2
-platform game/physics.c FUN_004222c0 1
 platform game/piping.c ARAddVariedDataToSession 1
 platform game/piping.c ARDoSingleVariedSession 1
 platform game/spark.c ReplaySparks 2
-platform game/structur.c - 1
 platform game/timers.h - 1
-platform game/world3.c - 1
 platform include/c2_dinput.h - 1
 platform include/c2_hooks.c - 1
 platform include/c2_hooks.c carpocalypse2_error 1
@@ -199,10 +143,6 @@ helper brender/core/fw/tokenval.c BrTokenValueDup
 helper brender/core/fw/tokenval.c ConvertFixedToFloat
 helper brender/core/fw/tokenval.c ConvertFloatToFixed
 helper brender/core/fw/tokenval.c ConvertLongCopy
-helper brender/core/fw/tokenval.c DumpMatrixFixed
-helper brender/core/fw/tokenval.c DumpMatrixFloat
-helper brender/core/fw/tokenval.c DumpMatrixInteger
-helper brender/core/fw/tokenval.c DumpObject
 helper brender/core/fw/tokenval.c parseTokenValue
 helper brender/core/fw/tokenval.c templateResolveNames
 helper brender/core/host/cpuid.c CPUInfo
@@ -762,12 +702,16 @@ helper game/drone.c AddDroneToPHIL
 helper game/drone.c AllocateAndInitDrones
 helper game/drone.c CrappyLittleDrivingStateInfoDprintf
 helper game/drone.c DoDroneDistanceChecks
+helper game/drone.c DroneAngleOnCorner
 helper game/drone.c DroneHasCollided
 helper game/drone.c DroneOrientationChanged
 helper game/drone.c InitDroneDrivingInfo
+helper game/drone.c MoveDroneAlongStraight
+helper game/drone.c MoveDroneRoundCorner
 helper game/drone.c NewDroneState
 helper game/drone.c PauseDroneState
 helper game/drone.c PossiblyPipeDroneMovement
+helper game/drone.c PutDroneOnSection
 helper game/drone.c ReallyRemoveDroneFromPHIL
 helper game/drone.c RemoveDroneFromPHIL
 helper game/drone.c ResetDroneModel
@@ -940,7 +884,6 @@ helper game/loading1.c DecodeLine2
 helper game/loading1.c EncodeLine2
 helper game/loading1.c OldDRfopen
 helper game/loading1.c StripCRNLPrefix
-helper game/loading2.c FinishLoadingGeneral
 helper game/loading2.c GetHithers
 helper game/loading2.c ImplicitOpponentClass
 helper game/loading2.c LoadBunchOFloatParameters
@@ -1078,7 +1021,6 @@ helper game/options.c BackupKeyMappings
 helper game/options.c DisposeKeyNames
 helper game/options.c LoadKeyNames
 helper game/pedestrn.c AcceleratePed
-helper game/pedestrn.c AnimationDrivenPedestrian
 helper game/pedestrn.c AreaOfTriangle
 helper game/pedestrn.c BonerCloneModel
 helper game/pedestrn.c BuildPedestrian
@@ -1086,7 +1028,6 @@ helper game/pedestrn.c CalcBoundsRadius
 helper game/pedestrn.c CheckForAvoidingAction
 helper game/pedestrn.c CheckPowerupMoveSubstitution
 helper game/pedestrn.c Flip3DStoBRaxes
-helper game/pedestrn.c GetPedestrianMovementVelocity
 helper game/pedestrn.c GetRootObjectInline
 helper game/pedestrn.c InitFaceCaches
 helper game/pedestrn.c InitOtherPedStuff
@@ -1097,14 +1038,12 @@ helper game/pedestrn.c MakePedVanish
 helper game/pedestrn.c MakeRandomPointInTriangle
 helper game/pedestrn.c MungePedHeadAnim
 helper game/pedestrn.c PedAnimCausesMovement
-helper game/pedestrn.c PedAnimationVelocityState
 helper game/pedestrn.c PedFallingForever
-helper game/pedestrn.c PedestrianOwnsPassiveRoot
 helper game/pedestrn.c PossiblePedSmear
+helper game/pedestrn.c PutOutNapalmedPed
 helper game/pedestrn.c RandomWander
 helper game/pedestrn.c ReadSettingsFile
 helper game/pedestrn.c ReadSmashableInitialModel
-helper game/pedestrn.c RefreshPedestrianAfterInterpolation
 helper game/pedestrn.c RemapModelAxis
 helper game/pedestrn.c RemapVector
 helper game/pedestrn.c ResetAnimation

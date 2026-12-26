@@ -291,10 +291,7 @@ extern void* C2_HOOK_CDECL BrResAllocate();
 extern br_resource_class* C2_HOOK_CDECL BrResClassAdd();
 extern pm_type_info pmTypeInfo[32];
 #endif
-#ifdef C2_USE_ASM
-#include "asm/brender/core/pixelmap/pmsetup/005395a0_BrPixelmapBegin.c"
-#else
-// FUNCTION: CARMA2_C 0x005395a0
+// FUNCTION: CARMA2_HW 0x005395a0
 void C2_HOOK_CDECL BrPixelmapBegin(void) {
     int i;
 
@@ -308,7 +305,6 @@ void C2_HOOK_CDECL BrPixelmapBegin(void) {
 
     BrImageAdd(&Image_BRMAP1);
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x005395f0
 void C2_HOOK_CDECL BrPixelmapEnd(void) {

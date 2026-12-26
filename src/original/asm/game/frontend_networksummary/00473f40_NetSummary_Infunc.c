@@ -254,7 +254,7 @@ int C2_NAKED C2_HOOK_FASTCALL NetSummary_Infunc(tFrontend_spec* pFrontend) {
             fild dword ptr [ebx + 0x7c]
             add esp, 0xc
             fdivp st(1), st(0)
-            fidiv dword ptr [gScore_winner]
+            fidiv dword ptr [gScores_for_places+0x14]
             _emit 0xdc
         _emit 0x0d
         _emit 0xf8

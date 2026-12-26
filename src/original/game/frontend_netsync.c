@@ -292,6 +292,8 @@ int C2_HOOK_FASTCALL NetSync_MenuHandler(tFrontend_spec* pFrontend) {
         if (pFrontend->items[gFrontend_selected_item_index].menuInfo != NULL) {
             int i;
 
+            /* Coming back to this menu starts here again */
+            gCurrent_frontend_spec->default_item = gFrontend_selected_item_index;
             for (i = 0; i < gCurrent_frontend_spec->count_scrollers; i++) {
                 gCurrent_frontend_spec->scrollers[i].indexOfItemAtTop = gCurrent_frontend_spec->scrollers[i].indexTopItem;
             }
@@ -308,7 +310,7 @@ int C2_HOOK_FASTCALL NetSync_MenuHandler(tFrontend_spec* pFrontend) {
                 gFrontend_selected_item_index = gCurrent_frontend_spec->default_item;
             }
             for (i = 0; i < gCurrent_frontend_spec->count_scrollers; i++) {
-                gCurrent_frontend_spec->scrollers[i].indexOfItemAtTop = gCurrent_frontend_spec->scrollers[i].indexTopItem;
+                gCurrent_frontend_spec->scrollers[i].indexTopItem = gCurrent_frontend_spec->scrollers[i].indexOfItemAtTop;
             }
             UpdateScrollPositions(gCurrent_frontend_spec);
         }

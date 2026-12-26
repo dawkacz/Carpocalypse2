@@ -33,15 +33,11 @@ br_uint_32 C2_HOOK_CDECL ZlibFsGetAttributes(void) {
     return BR_FS_ATTR_READABLE | BR_FS_ATTR_WRITEABLE | BR_FS_ATTR_HAS_BINARY;
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/loadtif_zlib/0051dc10_ZlibFsOpenRead.c"
-#else
-// FUNCTION: CARMA2_C 0x0051dc10
+// FUNCTION: CARMA2_HW 0x0051dc10
 void* C2_HOOK_CDECL ZlibFsOpenRead(const char* buffer, br_size_t capacity, br_mode_test_cbfn* cbfn, int* type) {
 
     return gzopen(buffer, "rb");
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x0051dc20
 void* C2_HOOK_CDECL ZlibFsOpenWrite(const char* path, int type) {

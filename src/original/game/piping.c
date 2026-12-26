@@ -383,25 +383,18 @@ void C2_HOOK_FASTCALL StartPipingSession2(tPipe_chunk_type pType, int pMunge_ree
     gMr_chunky = gLocal_buffer + 2 * sizeof(int);
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/piping/004025e0_ARStartPipingSession.c"
-#else
-// FUNCTION: CARMA2_C 0x004025e0
+// FUNCTION: CARMA2_HW 0x004025e0
 void C2_HOOK_FASTCALL ARStartPipingSession(tPipe_chunk_type pType) {
 
     StartPipingSession2(pType, 1);
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00402890
 void C2_HOOK_FASTCALL AREndPipingSession(void) {
     EndPipingSession2(1);
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/piping/004030f0_FindNextChunk.c"
-#else
-// FUNCTION: CARMA2_C 0x004030f0
+// FUNCTION: CARMA2_HW 0x004030f0
 tPipe_chunk_data* C2_HOOK_FASTCALL FindNextChunk(tPipe_chunk_type pType, uintptr_t pOwner) {
     tPipe_chunk* cur;
     tU32 i;
@@ -442,7 +435,6 @@ tPipe_chunk_data* C2_HOOK_FASTCALL FindNextChunk(tPipe_chunk_type pType, uintptr
         }
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00403750
 tU32 C2_HOOK_FASTCALL LengthOfSession(tPipe_chunk* pSession) {
@@ -586,10 +578,7 @@ int C2_HOOK_FASTCALL LengthOfChunkData(void* pChunk, int pType) {
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/piping/00402ab0_ARDoSingleSession.c"
-#else
-// FUNCTION: CARMA2_C 0x00402ab0
+// FUNCTION: CARMA2_HW 0x00402ab0
 void C2_HOOK_FASTCALL ARDoSingleSession(int pType, uintptr_t pOwner, void* pData, tU32 pSize) {
 
     if (gPipe_buffer_start == NULL || gPed_676914 || !gProgram_state.racing) {
@@ -599,7 +588,6 @@ void C2_HOOK_FASTCALL ARDoSingleSession(int pType, uintptr_t pOwner, void* pData
     ARAddDataToSession(pType, pOwner, pData, pSize);
     EndPipingSession2(1);
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/game/piping/00402bd0_ARDoSingleVariedSession.c"
@@ -650,7 +638,11 @@ void C2_HOOK_CDECL ARDoSingleVariedSession(int pType, uintptr_t pOwner, int pCou
 
         /* ARAddDataToSession writes the owner itself: pass only the data after it (as ARAddVariedDataToSession
          * does). Passing the whole buffer stored the owner twice and shifted every PipeSingle* chunk. */
+#ifndef CARPOCALYPSE2_MATCHING
         ARAddDataToSession(pType, pOwner, buffer + sizeof(uintptr_t), LengthOfChunkData(buffer, pType));
+#else
+        ARAddDataToSession(pType, pOwner, buffer + sizeof(uintptr_t), LengthOfChunk(buffer, pType) - sizeof(uintptr_t));
+#endif
     }
     AREndPipingSession();
 }
@@ -1158,10 +1150,9 @@ int C2_HOOK_FASTCALL ARScanBuffer(tU8** pPtr, tPipe_chunk_type pType, tU32 pDefa
             }
         }
 
-        if (pTime_check != NULL && pTime_check(pDefault_time)) {
-            continue;
+        if (pTime_check != NULL && !pTime_check(pDefault_time)) {
+            return 0;
         }
-        return 0;
     }
 }
 #endif
@@ -1221,7 +1212,7 @@ void C2_HOOK_FASTCALL PipeSingleOilSpill(int pIndex, br_matrix34* pMat, br_scala
 #include "asm/game/piping/004c8b30_PipeSinglePedMove.c"
 #else
 // FUNCTION: CARMA2_C 0x004c8b30
-void C2_HOOK_FASTCALL PipeSinglePedMove(tPedestrian* pPed, tS16 pArg2, tS16 pOriginal_move_id, tS16 pMove_id, undefined4 pArg5,undefined4 pArg6, int pArg7, undefined4 pArg8, br_vector3* pOriginal_pos, br_vector3* pPos, int pOriginal_action, int pAction, br_matrix34* pArg13) {
+void C2_HOOK_FASTCALL PipeSinglePedMove(tPedestrian* pPed, tS16 pArg2, tS16 pOriginal_move_id, tS16 pMove_id, float pArg5, float pArg6, int pArg7, undefined4 pArg8, br_vector3* pOriginal_pos, br_vector3* pPos, int pOriginal_action, int pAction, br_matrix34* pArg13) {
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPipe_ped_move_data, move_id, 0x0);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPipe_ped_move_data, original_move_id, 0x2);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPipe_ped_move_data, field_0x4, 0x4);
@@ -1247,13 +1238,13 @@ void C2_HOOK_FASTCALL PipeSinglePedMove(tPedestrian* pPed, tS16 pArg2, tS16 pOri
     C2_HOOK_STATIC_ASSERT_STRUCT_MEMBER_SIZE(tPipe_ped_move_data, action, 4);
     C2_HOOK_STATIC_ASSERT_STRUCT_MEMBER_SIZE(tPipe_ped_move_data, field_0x34, 48);
 
-    gUNK_0069410c_u32 = pArg5;
+    gUNK_0069410c_u32 = *(tU32*)&pArg5;
     ARDoSingleVariedSession(ePipe_chunk_ped_move, (uintptr_t)pPed, 12,
         SIZE_OFFSET_PIPING(tPipe_ped_move_data, original_move_id), pOriginal_move_id,
         SIZE_OFFSET_PIPING(tPipe_ped_move_data, move_id),          pMove_id,
         SIZE_OFFSET_PIPING(tPipe_ped_move_data, field_0x6),        pArg2,
-        SIZE_OFFSET_PIPING(tPipe_ped_move_data, field_0xc),        pArg5,
-        SIZE_OFFSET_PIPING(tPipe_ped_move_data, field_0x8),        pArg5,
+        SIZE_OFFSET_PIPING(tPipe_ped_move_data, field_0xc),        gUNK_0069410c_u32,
+        SIZE_OFFSET_PIPING(tPipe_ped_move_data, field_0x8),        gUNK_0069410c_u32,
         SIZE_OFFSET_PIPING(tPipe_ped_move_data, field_0x4),        pArg7 != 0,
         SIZE_OFFSET_PIPING(tPipe_ped_move_data, field_0x10),       pArg8,
         SIZE_OFFSET_PIPING(tPipe_ped_move_data, original_pos),     pOriginal_pos,

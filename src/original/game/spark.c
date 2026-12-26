@@ -269,7 +269,7 @@ int gSmoke_flags;
 // GLOBAL: CARMA2_HW 0x006aa594
 int gSmoke_num;
 
-#ifndef CARPOCALYPSE2_MATCHING
+#ifndef C2_USE_ASM
 // The original keeps the smoke prim's token list as a raw blob at 0x660148
 // (BRT_BLEND_B = 1, BRT_OPACITY_X = 0x4b0000, BR_NULL_TOKEN) and points every
 // smoke material at it; RenderRecordedSmokeCircles rewrites the opacity entry
@@ -782,7 +782,7 @@ void C2_HOOK_FASTCALL InitSplash(FILE* pF) {
 #else
             strcpy(the_path, s);
 #endif
-            num_files = LoadTextureTryAllLocations(the_path, &splash_maps[gNum_splash_types], CARPOCALYPSE2_ASIZE(splash_maps));
+            num_files = LoadTextureTryAllLocations(the_path, &splash_maps[gNum_splash_types], CARPOCALYPSE2_ASIZE(splash_maps) - gNum_splash_types);
             if (num_files == 0) {
                 FatalError(kFatalError_CantLoadPixelmapFile_S, the_path);
             }
@@ -2152,7 +2152,8 @@ void C2_HOOK_FASTCALL ReplayShrapnel(tU32 pTime) {
     for (i = 0; i < CARPOCALYPSE2_ASIZE(gShrapnel); i++) {
         mat = &gShrapnel[i].actor->t.t.mat;
         if (gShrapnel_flags & (1 << i)) {
-            gShrapnel[i].age += (tU32)(ARGetReplayRate() * (float)pTime);
+            /* summed as signed numbers: a replay that runs backwards takes from the age */
+            gShrapnel[i].age = (tU32)(int)(ARGetReplayRate() * (float)pTime + (float)(int)gShrapnel[i].age);
             DrMatrix34Rotate(mat, gShrapnel[i].age * BR_ANGLE_DEG(1), &gShrapnel[i].axis);
             BrMatrix34PreShearX(mat, gShrapnel[i].shear1, gShrapnel[i].shear2);
         }
@@ -2370,7 +2371,7 @@ void C2_HOOK_FASTCALL PipeInstantUnSmudge(tCar_spec* pCar_spec) {
     int group;
     tSmudged_vertex data[1000];
 
-    if (!gAction_replay_mode) {
+    if (gAction_replay_mode) {
         return;
     }
     actor = pCar_spec->car_actor;
@@ -3064,7 +3065,7 @@ void C2_HOOK_FASTCALL MungeSmokeColumn(tU32 pTime) {
                 }
             }
             gSmoke_column[i].time += pTime;
-            if (gSmoke_column[i].time > 200) {
+            if ((tU32)gSmoke_column[i].time > 200) {
                 br_vector3 pos;
                 br_vector3 v;
                 br_scalar decay_factor;
@@ -3078,7 +3079,8 @@ void C2_HOOK_FASTCALL MungeSmokeColumn(tU32 pTime) {
                     if (gSmoke_column[i].whiter > 0) {
                         gSmoke_column[i].whiter = 2;
                     } else {
-                        gSmoke_column[i].whiter = -2;
+                        /* Odd, so that the "&= 1" below turns it into 1: the column gets denser again */
+                        gSmoke_column[i].whiter = -1;
                     }
                 } else {
                     gSmoke_column[i].whiter &= 0x1;
@@ -3093,7 +3095,8 @@ void C2_HOOK_FASTCALL MungeSmokeColumn(tU32 pTime) {
                     BrVector3Cross(&v, &object->omega, &car_pos);
                     BrMatrix34ApplyV(&car_pos, &v, &object->actor->t.t.mat);
                     v.v[0] = car_pos.v[0] + WORLD_SCALE * object->v.v[0];
-                    v.v[1] = car_pos.v[1] + WORLD_SCALE * object->v.v[1];
+                    /* On top of the car's own speed, smoke rises as fast as from something that stands still */
+                    v.v[1] = car_pos.v[1] + WORLD_SCALE * object->v.v[1] + 2.8985507f;
                     v.v[2] = car_pos.v[2] + WORLD_SCALE * object->v.v[2];
                 }
                 CreatePuffOfSmoke(&pos, &v, decay_factor, decay_factor, gSmoke_column[i].colour + 16);
@@ -3834,8 +3837,6 @@ void C2_HOOK_FASTCALL FlameAnimate(int pColumn, const br_vector3* pPos, tU32 pTi
     br_scalar sy;
     double speed_squared;
     int can_start;
-    typedef void (C2_HOOK_FASTCALL* raw_flame_fn)(int, int, tU32, tU32, tU32, tU32);
-    volatile uintptr_t record_address;
 
     column = &gSmoke_column[pColumn];
     actor = column->flame_actor;
@@ -3867,12 +3868,12 @@ void C2_HOOK_FASTCALL FlameAnimate(int pColumn, const br_vector3* pPos, tU32 pTi
         }
         return;
     }
-    record_address = (uintptr_t)AddFlameToPipingSession;
     for (i = 0; i < 3; i++) {
         column->frame_count[i] = (tS32)((tU32)column->frame_count[i] + 1u);
         if (column->frame_count[i] >= 20) {
             ARStartPipingSession((tPipe_chunk_type)18);
-            ((raw_flame_fn)record_address)((pColumn << 4) + i, (tS32)((tU32)column->frame_count[i] + 1u), SmokeScalarBits(&column->scale_x[i]), SmokeScalarBits(&column->scale_y[i]), SmokeScalarBits(&column->offset_x[i]), SmokeScalarBits(&column->offset_z[i]));
+            AddFlameToPipingSession((pColumn << 4) + i, column->frame_count[i] + 1,
+                column->scale_x[i], column->scale_y[i], column->offset_x[i], column->offset_z[i]);
             AREndPipingSession();
             column->frame_count[i] = IRandomBetween(-5, -1);
             scale = SmokeScalarRound(SRandomBetween(1.0f, 1.5f) * .003000000026077032f);
@@ -3894,7 +3895,8 @@ void C2_HOOK_FASTCALL FlameAnimate(int pColumn, const br_vector3* pPos, tU32 pTi
             if (can_start && pTime * 30u < column->lifetime) {
                 flame->type = 1;
                 ARStartPipingSession((tPipe_chunk_type)18);
-                ((raw_flame_fn)record_address)((pColumn << 4) + i, (tS32)((tU32)column->frame_count[i] - 1u), SmokeScalarBits(&column->scale_x[i]), SmokeScalarBits(&column->scale_y[i]), SmokeScalarBits(&column->offset_x[i]), SmokeScalarBits(&column->offset_z[i]));
+                AddFlameToPipingSession((pColumn << 4) + i, column->frame_count[i] - 1,
+                    column->scale_x[i], column->scale_y[i], column->offset_x[i], column->offset_z[i]);
                 AREndPipingSession();
             } else {
                 column->frame_count[i] = -5;
@@ -4463,7 +4465,8 @@ void C2_HOOK_FASTCALL RenderSparks(br_pixelmap* pRender_screen, br_pixelmap* pDe
             ts /= 2.0;
         }
         BrVector3Scale(&gSparks[i].length, &gSparks[i].v, ts);
-        ts = pTime * 10.f / (WORLD_SCALE * 100.f);
+        /* Gravity (10 m/s^2) over pTime milliseconds, in physics units */
+        ts = pTime * 10.f / (WORLD_SCALE * 1000.f);
         if (gSparks[i].car != NULL) {
             BrMatrix34ApplyV(&tv, &gSparks[i].length, &gSparks[i].car->car_master_actor->t.t.mat);
             BrVector3Copy(&gSparks[i].length, &tv);
@@ -5896,10 +5899,7 @@ intptr_t C2_HOOK_CDECL StopCarBeingItActorCallback(br_actor* pActor, tStopCarBei
     pCallback(pActor->model);
     return 0;
 }
-#ifdef C2_USE_ASM
-#include "asm/game/spark/004fe2c0_RemoveCarFromEffects.c"
-#else
-// FUNCTION: CARMA2_C 0x004fe2c0
+// FUNCTION: CARMA2_HW 0x004fe2c0
 void C2_HOOK_FASTCALL RemoveCarFromEffects(tCar_spec* pCar) {
     int i;
 
@@ -5924,7 +5924,6 @@ void C2_HOOK_FASTCALL RemoveCarFromEffects(tCar_spec* pCar) {
         gCar_to_view = &gProgram_state.current_car;
     }
 }
-#endif
 
 typedef int C2_HOOK_FASTCALL tStopCarBeingItModel_cbfn(br_model* pModel);
 

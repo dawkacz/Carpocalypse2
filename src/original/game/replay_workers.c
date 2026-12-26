@@ -200,10 +200,7 @@ void C2_HOOK_FASTCALL WorkerSmashTextureChange(br_material* pMaterial, tCar_spec
     }
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/replay_workers/004ca900_WorkerPedDismember.c"
-#else
-// FUNCTION: CARMA2_C 0x004ca900
+// FUNCTION: CARMA2_HW 0x004ca900
 /* field_0x0 is the chunk owner, the tPedestrian* (pointer-sized). */
 void C2_HOOK_FASTCALL WorkerPedDismember(uintptr_t field_0x0, int field_0x4, int field_0x7) {
     tPedestrian* ped;
@@ -220,7 +217,6 @@ void C2_HOOK_FASTCALL WorkerPedDismember(uintptr_t field_0x0, int field_0x4, int
         BrActorAdd(gNon_track_actor, actor);
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004ca980
 void C2_HOOK_FASTCALL WorkerPedDismemberUndo(tPedestrian* pPed, int pBone, tS8 pField_0x6) {

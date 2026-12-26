@@ -11,6 +11,7 @@
 #include "touch.h"
 
 #include "grafdata.h"
+#include "c2_fn.h"
 #include "drmem.h"
 #include "errors.h"
 #include "globvars.h"
@@ -165,7 +166,12 @@ void SDL3ServiceMessages(void) {
     }
 }
 
+/* The memory that Action Replay records a race in, 8 MB. It serves every race, as in the original
+ * (Win32AllocateActionReplayBuffer, 0x0051b810), which took less on a computer with less than 48 MB. */
 void PDReallyAllocateActionReplayBuffer(void) {
+    if (gPDActionReplayBuffer != NULL) {
+        return;
+    }
     gPDActionReplayBufferSize = 8000000;
     gPDActionReplayBuffer = SDL_malloc(gPDActionReplayBufferSize);
     if (gPDActionReplayBuffer == NULL) {
@@ -408,6 +414,7 @@ void PDScreenBufferSwap(int pRendering_area_only) {
     extern void carpocalypse2_PresentFrame(void);
     (void)pRendering_area_only;
 
+    C2_SEAM(PictureShown);
     if (carpocalypse2_UseHardwareRenderer()) {
         /* Hardware drivers composite the 3D scene (+ the CPU overlay) and call
          * back into the platform swap once the frame has been presented. */
@@ -439,11 +446,15 @@ void PDInitTimer(void) {
     gPerformanceCounterInitialized = true;
 }
 
+/* The game's clock, in milliseconds. */
 tU32 PDGetTotalTime(void) {
+    tU32 now = 0;
+
     if (gPerformanceCounterInitialized) {
-        /* SDL3 perf counter is in nanoseconds; the game expects milliseconds */
-        return (tU32) (SDL_GetPerformanceCounter() / gPerformanceCounterFrequency_ms);
-    } return 0;
+        now = (tU32)(SDL_GetPerformanceCounter() / gPerformanceCounterFrequency_ms);
+    }
+    C2_SEAM(ClockRead);
+    return now;
 }
 
 int PDGetMicroseconds(void) {

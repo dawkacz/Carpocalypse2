@@ -44,7 +44,7 @@
 
 extern const br_scalar gFloat_0058aec0;
 extern int gCount_shrapnel_shower_calls;
-extern int gUnknown_006b9c60[100];
+extern tSmashable_item_spec* gSmashable_track_indexable_triggers[100];
 extern const double gDouble_0058af28;
 extern const br_scalar gFloat_0058af30;
 extern const br_scalar gFloat_0058af34;
@@ -182,7 +182,6 @@ extern int C2_HOOK_FASTCALL IRandomBetween(int pA, int pB);
 extern void C2_HOOK_FASTCALL MayQueuePowerupRespawn(int pPowerup_index, br_actor* actor);
 extern int C2_HOOK_FASTCALL NewTextHeadupSlot2(int pSlot_index, int pFlash_rate, int pLifetime, int pFont_index, const char* pText, int pQueue_it);
 extern int C2_HOOK_FASTCALL PointOutOfSight(const br_vector3* pPoint, undefined4 pArg2, br_scalar pMax_distance);
-extern void QueueOilSpill2();
 extern void C2_HOOK_FASTCALL RaceCompleted(tRace_over_reason pReason);
 extern int C2_HOOK_FASTCALL ToggleRuntimeVariable(int pAddress);
 extern void C2_HOOK_FASTCALL WorkerShrapnelShower(uintptr_t pOwner, int* pShrapnel_spec, tU32 pSeed, br_vector3* pArg4, br_vector3* pArg5, br_vector3* pArg6, br_actor* pArg7, int pTime, undefined4 pArg9, br_matrix34* pTransform, void* pFragment_owner, br_vector3* pPosition, float pDistance, br_vector3* pArg14, undefined4 pArg15);
@@ -215,7 +214,6 @@ extern int gNumber_of_powerups;
 extern void C2_HOOK_CDECL BrMatrix34ApplyP();
 #endif
 #ifdef CARPOCALYPSE2_MATCHING
-extern int gPowerup_respawn_sound_ids[16];
 extern void C2_HOOK_FASTCALL ApplyInitialMovement(undefined4* pArg1, br_vector3* pArg2, br_vector3* pArg3, br_vector3* pArg4, float pArg5, br_vector3* pArg6, br_vector3* pArg7, br_vector3* pArg8);
 extern float C2_HOOK_FASTCALL BashObject(tPhysics_object* pObject, br_actor* pActor, float pArg3, br_vector3 *pArg4, br_vector3* pArg5, br_vector3* pArg6, int pArg7, int pArg8);
 extern void C2_HOOK_CDECL BrMaterialUpdate();
@@ -238,7 +236,6 @@ extern char gSmashable_triggers_by_identifier[];
 extern br_actor* gTrack_actor;
 #endif
 #ifdef CARPOCALYPSE2_MATCHING
-extern br_material* gPowerup_respawn_field_0x50;
 extern float C2_HOOK_FASTCALL ARGetReplayRate(void);
 extern br_actor* C2_HOOK_CDECL BrActorRemove();
 extern void C2_HOOK_CDECL BrResFree();
@@ -513,30 +510,8 @@ void C2_HOOK_FASTCALL MungeAnimationRepairs(void) {
 #else
 // FUNCTION: CARMA2_C 0x004f00f0
 void C2_HOOK_FASTCALL MungeGlassFragments(void) {
-#ifdef CARPOCALYPSE2_MATCHING
-    tU32 the_time;
-    tRepair_animation* animation;
-    int i;
-
-    MungeGlassFragments2(0);
-    the_time = GetTotalTime();
-    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gRepair_animations); i++) {
-        animation = &gRepair_animations[i];
-        if (animation->field_0x0 != NULL && the_time - animation->field_0x4 >= 150) {
-            tCar_crush_smashable_part* smashable = (tCar_crush_smashable_part*)animation->field_0x0;
-            if (smashable->field_0x4c != 0) {
-                ActuallyRepairSmash(animation->field_0x8, smashable, smashable->field_0x4c - 1);
-                animation->field_0x4 += 150;
-            }
-            if (smashable->field_0x4c == 0) {
-                animation->field_0x0 = NULL;
-            }
-        }
-    }
-#else
     MungeGlassFragments2(0);
     MungeAnimationRepairs();
-#endif
 }
 #endif
 
@@ -785,7 +760,7 @@ void C2_HOOK_FASTCALL FUN_004edbe0(tSmashable_item_spec* param_1, tPhysics_objec
           if (id != NULL) {
             if ((strlen((const char*)id) == 11 && id[5] == '|') || id[1] == 0xa3) {
               matched_noncar = 1;
-            } else if (id[0] == '&' && gUnknown_006b9c60[(int)(char)id[2] + (char)id[1] * 10] != 0) {
+            } else if (id[0] == '&' && gSmashable_track_indexable_triggers[(id[1] - '0') * 10 + (id[2] - '0')] != NULL) {
               matched_noncar = 1;
             }
           }
@@ -1149,6 +1124,7 @@ void C2_HOOK_FASTCALL FlushSmashQueue(int pFlush_powerups) {
                     target_level = smashable->count_smashable_levels - 1;
                 }
                 seed = (tU32)(uintptr_t)smashable ^ time;
+                C2_SEAM(SmashSeed);
                 BrActorToActorMatrix34(&actor_to_world, actor, gUniverse_actor);
                 ActuallySmashCarPart(queued_smash->car, smashable, target_level);
                 count_shrapnel_calls = gCount_shrapnel_shower_calls;
@@ -1242,10 +1218,10 @@ void C2_HOOK_FASTCALL ActuallySmashCarPart(tCar_spec* pCar_spec, tCar_crush_smas
     flags = pSmashable->levels[pLevel].flags;
     if (pCar_spec == NULL || (flags & 0x1c) != 0) {
         if ((flags & 4) != 0 && PercentageChance(0x32)) {
-            pSmashable->funk_material->map_transform.m[0][0] *= 0.8f;
+            pSmashable->funk_material->map_transform.m[0][0] *= -1.0f;
         }
         if ((flags & 8) != 0 && PercentageChance(0x32)) {
-            pSmashable->funk_material->map_transform.m[1][1] *= 0.8f;
+            pSmashable->funk_material->map_transform.m[1][1] *= -1.0f;
         }
         if ((flags & 0x10) != 0) {
             i = IRandomBetween(0, 3);
@@ -1275,8 +1251,8 @@ random_rotate_1:
             fVar1 = -fVar1;
             goto set_m11;
 random_scale:
-            pSmashable->funk_material->map_transform.m[0][0] *= 0.8f;
-            fVar1 = pSmashable->funk_material->map_transform.m[1][1] * 0.8f;
+            pSmashable->funk_material->map_transform.m[0][0] *= -1.0f;
+            fVar1 = pSmashable->funk_material->map_transform.m[1][1] * -1.0f;
 set_m11:
             pSmashable->funk_material->map_transform.m[1][1] = fVar1;
         }
@@ -1308,10 +1284,14 @@ void C2_HOOK_FASTCALL DoDelayedNonCar(tU32 pTime, tDelayed_non_car* pDelayed_non
     for (i = 0; i < pDelayed_non_car->count_actions; read_action++, i++) {
         if (pTime < read_action->time) {
             *write_action++ = *read_action;
-        } else if (read_action->actor->type_data == NULL) {
+        } else {
             tNon_car_spec *non_car;
 
-            non_car = DoPullActorFromWorld(read_action->actor);
+            /* An actor that is loose already needs no pulling, but it is done with as well */
+            non_car = NULL;
+            if (read_action->actor->type_data == NULL) {
+                non_car = DoPullActorFromWorld(read_action->actor);
+            }
             if (non_car != NULL) {
                 if (non_car->flags & 0x10000) {
                     MakeLiftGoUp(non_car);
@@ -1385,7 +1365,7 @@ void C2_HOOK_FASTCALL MungeDelayedSideEffects(void) {
     C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tSmash_explosion, what.non_car, 0x8);
     C2_HOOK_STATIC_ASSERT_NESTED_OFFSET(tSmash_explosion, what.non_car.count_actions, 0x24);
 
-    the_time = PDGetTotalTime();
+    the_time = GetTotalTime();
     for (i = 0; i < CARPOCALYPSE2_ASIZE(gSmash_explosions); i++) {
         tSmash_explosion* delayed_effect = &gSmash_explosions[i];
 
@@ -1410,87 +1390,36 @@ void C2_HOOK_FASTCALL MungeDelayedSideEffects(void) {
 }
 #endif
 
-// GLOBAL: CARMA2_HW 0x006a7cf8
-int gPowerup_respawn_sound_count;
-
-// GLOBAL: CARMA2_HW 0x006a7cfc
-int gPowerup_respawn_sound_ids[16];
-
-// GLOBAL: CARMA2_HW 0x006a7f1c
-tExplosion_animation gPowerup_respawn_explosion;
-
-// GLOBAL: CARMA2_HW 0x006a7f24
-int gPowerup_respawn_spill_time_offset;
-
-// GLOBAL: CARMA2_HW 0x006a7f28
-br_scalar gPowerup_respawn_full_size_min;
-
-// GLOBAL: CARMA2_HW 0x006a7f2c
-br_scalar gPowerup_respawn_full_size_max;
-
-// GLOBAL: CARMA2_HW 0x006a7f30
-br_scalar gPowerup_respawn_grow_size_min;
-
-// GLOBAL: CARMA2_HW 0x006a7f34
-br_scalar gPowerup_respawn_grow_size_max;
-
-// GLOBAL: CARMA2_HW 0x006a7f38
-br_scalar gPowerup_respawn_size;
-
-// GLOBAL: CARMA2_HW 0x006a7f3c
-br_scalar gPowerup_respawn_field_0x48;
-
-// GLOBAL: CARMA2_HW 0x006a7f40
-br_scalar gPowerup_respawn_field_0x4c;
-
-// GLOBAL: CARMA2_HW 0x006a7f44
-br_scalar gPowerup_respawn_field_0x40;
-
-// GLOBAL: CARMA2_HW 0x006a7f48
-br_scalar gPowerup_respawn_field_0x44;
-
-// GLOBAL: CARMA2_HW 0x006a7f4c
-br_material* gPowerup_respawn_material;
-
-// GLOBAL: CARMA2_HW 0x006a7f50
-br_material* gPowerup_respawn_field_0x50;
-
 #ifdef C2_USE_ASM
 #include "asm/game/smashing/004ecea0_DoPowerupRespawnSmash.c"
 #else
 // FUNCTION: CARMA2_C 0x004ecea0
+/* The sound, the explosion and the puddle of a powerup that comes back, as POWERUP.TXT gives them for the smash
+ * gPowerup_respawn_smashable. pActor: the powerup's actor. */
 void C2_HOOK_FASTCALL DoPowerupRespawnSmash(br_actor *pActor) {
+    tConnotations* effects;
+    tSlick_spec* slick;
     br_bounds3* pBounds;
 
-    if (gPowerup_respawn_sound_count != 0) {
-        DRS3StartSound3D(gXXX_outlet, gPowerup_respawn_sound_ids[IRandomBetween(0, gPowerup_respawn_sound_count - 1)],
+    effects = &gPowerup_respawn_smashable.mode_data.shrapnel.connotations;
+    slick = &effects->special_effects.slick;
+    if (effects->count_sounds != 0) {
+        DRS3StartSound3D(gXXX_outlet, effects->sounds[IRandomBetween(0, effects->count_sounds - 1)],
             &pActor->t.t.translate.t, &gZero_v__car, /* x86 actor+0x50 */
             1, 0xff, IRandomBetween(0xe000, 0x12000), 0x10000);
     }
     pBounds = &pActor->model->bounds;
-    if (gPed_676914 == 0) {
-        if (PointOutOfSight(&pActor->t.t.translate.t, *(undefined4*)&gYon_squared, gYon_squared) != 0) {
-            goto check_spill;
+    if (gPed_676914 != 0 || !PointOutOfSight(&pActor->t.t.translate.t, *(undefined4*)&gYon_squared, gYon_squared)) {
+        if (effects->special_effects.explosion_animation.count_groups != 0) {
+            Explode(&effects->special_effects.explosion_animation, pActor, pBounds, NULL);
         }
     }
-    if (*(int*)&gPowerup_respawn_explosion != 0) {
-        Explode(&gPowerup_respawn_explosion, pActor, pBounds, NULL);
-    }
-check_spill:
-    if (gPowerup_respawn_material != NULL) {
-        QueueOilSpill2(NULL, pActor, pActor->model,
-            gPowerup_respawn_spill_time_offset,
-            gPowerup_respawn_full_size_min,
-            gPowerup_respawn_full_size_max,
-            gPowerup_respawn_grow_size_min,
-            gPowerup_respawn_grow_size_max,
-            gPowerup_respawn_size,
-            gPowerup_respawn_field_0x48,
-            gPowerup_respawn_field_0x4c,
-            gPowerup_respawn_field_0x40,
-            gPowerup_respawn_field_0x44,
-            gPowerup_respawn_material,
-            gPowerup_respawn_field_0x50);
+    if (slick->material != NULL) {
+        /* The same order as in DoSpillage. */
+        QueueOilSpill2(NULL, pActor, pActor->model, slick->field_0x0,
+            slick->field_0x4, slick->field_0x8, slick->field_0xc, slick->field_0x10,
+            slick->field_0x14, slick->field_0x20, slick->field_0x24, slick->field_0x18,
+            slick->field_0x1c, slick->material, slick->material2);
     }
 }
 #endif
@@ -1566,22 +1495,22 @@ void C2_HOOK_FASTCALL TotallyRepairSmash(tCar_spec *pCar_Spec, tCar_crush_buffer
 #else
 // FUNCTION: CARMA2_C 0x004eb180
 void C2_HOOK_FASTCALL ApplyInitialMovement(undefined4* pArg1, br_vector3* pArg2, br_vector3* pArg3, br_vector3* pArg4, float pArg5, br_vector3* pArg6, br_vector3* pArg7, br_vector3* pArg8) {
-    float* f = (float*)pArg1;
+    const tSmashable_initial_speed_spec* spec = (tSmashable_initial_speed_spec*)pArg1;
     br_vector3 unit;
-    float w = pArg5;
     float len;
     int i;
 
-    pArg3->v[0] = f[2] * pArg2->v[0];
-    pArg3->v[1] = f[2] * pArg2->v[1];
-    pArg3->v[2] = f[2] * pArg2->v[2];
+    pArg3->v[0] = spec->impactee_velocity_factor * pArg2->v[0];
+    pArg3->v[1] = spec->impactee_velocity_factor * pArg2->v[1];
+    pArg3->v[2] = spec->impactee_velocity_factor * pArg2->v[2];
 
     if (pArg7 != NULL && pArg8 != NULL) {
-        if (!f[0] && !f[4]) {
-            w = (float)sqrt((pArg7->v[0] - pArg8->v[0]) * (pArg7->v[0] - pArg8->v[0]) + (pArg7->v[1] - pArg8->v[1]) * (pArg7->v[1] - pArg8->v[1]) + (pArg7->v[2] - pArg8->v[2]) * (pArg7->v[2] - pArg8->v[2]));
-            unit.v[0] = FRandomBetween(f[0], f[4]) / f[4] * unit.v[0];
-            unit.v[1] = FRandomBetween(f[0], f[4]) / f[4] * unit.v[1];
-            unit.v[2] = FRandomBetween(f[0], f[4]) / f[4] * unit.v[2];
+        if (spec->min_speed != 0.0f && spec->max_speed != 0.0f) {
+            BrVector3Sub(&unit, pArg7, pArg8);
+            len = (float)sqrt(unit.v[0] * unit.v[0] + unit.v[1] * unit.v[1] + unit.v[2] * unit.v[2]);
+            unit.v[0] = FRandomBetween(spec->min_speed, spec->max_speed) / len * unit.v[0];
+            unit.v[1] = FRandomBetween(spec->min_speed, spec->max_speed) / len * unit.v[1];
+            unit.v[2] = FRandomBetween(spec->min_speed, spec->max_speed) / len * unit.v[2];
             pArg3->v[0] += unit.v[0];
             pArg3->v[1] += unit.v[1];
             pArg3->v[2] += unit.v[2];
@@ -1589,11 +1518,11 @@ void C2_HOOK_FASTCALL ApplyInitialMovement(undefined4* pArg1, br_vector3* pArg2,
     }
 
     for (i = 0; i < 3; i++) {
-        pArg3->v[i] = (FRandomPosNeg(f[0xc]) + pArg3->v[i]) * w;
+        pArg3->v[i] = (FRandomPosNeg(spec->random_velocity_max) + pArg3->v[i]) * pArg5;
         pArg4->v[i] = FRandomBetween(0.0f, 1.0f);
     }
 
-    pArg3->v[1] += FRandomBetween(0.0f, f[0x10]);
+    pArg3->v[1] += FRandomBetween(0.0f, spec->random_up_velocity_max);
 
     len = (float)sqrt(pArg6->v[0] * pArg6->v[0] + pArg6->v[1] * pArg6->v[1] + pArg6->v[2] * pArg6->v[2]);
     if (len > 2.3841858e-07f) {
@@ -1606,9 +1535,9 @@ void C2_HOOK_FASTCALL ApplyInitialMovement(undefined4* pArg1, br_vector3* pArg2,
         unit.v[1] = 0.0f;
         unit.v[2] = 0.0f;
     }
-    unit.v[0] = FRandomBetween(0.0f, f[0x14]) * unit.v[0];
-    unit.v[1] = FRandomBetween(0.0f, f[0x14]) * unit.v[1];
-    unit.v[2] = FRandomBetween(0.0f, f[0x14]) * unit.v[2];
+    unit.v[0] = FRandomBetween(0.0f, spec->random_normal_velocity_max) * unit.v[0];
+    unit.v[1] = FRandomBetween(0.0f, spec->random_normal_velocity_max) * unit.v[1];
+    unit.v[2] = FRandomBetween(0.0f, spec->random_normal_velocity_max) * unit.v[2];
     pArg3->v[0] += unit.v[0];
     pArg3->v[1] += unit.v[1];
     pArg3->v[2] += unit.v[2];
@@ -1625,9 +1554,9 @@ void C2_HOOK_FASTCALL ApplyInitialMovement(undefined4* pArg1, br_vector3* pArg2,
         pArg4->v[2] = 0.0f;
     }
 
-    pArg4->v[0] *= FRandomPosNeg(w * f[0x18]);
-    pArg4->v[1] *= FRandomPosNeg(w * f[0x18]);
-    pArg4->v[2] *= FRandomPosNeg(w * f[0x18]);
+    pArg4->v[0] *= FRandomPosNeg(pArg5 * spec->random_spin_rate_max);
+    pArg4->v[1] *= FRandomPosNeg(pArg5 * spec->random_spin_rate_max);
+    pArg4->v[2] *= FRandomPosNeg(pArg5 * spec->random_spin_rate_max);
 }
 #endif
 

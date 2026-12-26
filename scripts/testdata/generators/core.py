@@ -300,7 +300,7 @@ MISC_STRINGS = {
     18: "KILLS", 19: "WASTED", 20: "LAP", 21: "CP",
     22: "FINISH BONUS:", 23: "TIME BONUS:", 37: "NO REPLAY HERE",
     41: "INSTANT REPAIR", 42: "FINAL LAP", 43: "WRONG CHECKPOINT", 44: "BAD BOY",
-    45: "FINE", 47: "CR", 48: "FREE RECOVERY",
+    45: "FINE", 46: "WASTED", 47: "CR", 48: "FREE RECOVERY",
     58: "HAS JOINED", 59: "DRIVEN TO DESTRUCTION", 60: "CAR CRUSHER",
     61: "SMASHY THINGS", 62: "CHECKPOINT STAMPEDE", 63: "SUDDEN DEATH",
     64: "LAP ME", 65: "CURSE OF THE VAMPIRE", 66: "FOX AND HOUNDS",
@@ -565,7 +565,7 @@ def gen_poly_fonts(t):
 def gen_registry(t):
     """DATA/REG/...: LoadInRegistees -> LoadInRegisteeDir (loading2.c) loads
     every file in REG/PALETTES and REG/SHADETAB into the BRender table
-    registry, then InitializePalettes requires the tables named
+    registry, and those in REG/MATERIAL into the material registry, then InitializePalettes requires the tables named
     DRRENDER.PAL (3D/2D render palette) and DRACEFLC.PAL (FLIC palette).
     Palettes are 1x256 BR_PMT_RGBX_888 pixelmaps; BrTableFind looks them up
     by identifier, not file name."""
@@ -581,6 +581,9 @@ def gen_registry(t):
     t.text("REG/LIGHTS/SUN.TXT", ["// One directional light. The game counts this file; it does not read it."])
     t.binary("REG/SHADETAB/IDENTITY.TAB",
              brfile.pixelmap_file([("IDENTITY.TAB", 256, 1, bytes(range(256)))]))
+    # The sky: InitDepthEffects (depth.c) looks this material up and gives it the
+    # picture of each track. It is not lit, as the picture is bright enough.
+    t.binary("REG/MATERIAL/HORIZON.MAT", brfile.material_file([dict(name="HORIZON.MAT", flags=0)]))
 
 
 def gen_status_messages(t):

@@ -782,7 +782,7 @@ class BodyTextureTests(unittest.TestCase):
         lines = [re.split(r"\s*//", ln)[0].strip() for ln in funk_lines(spec)]
         self.assertEqual(lines[0], spec["name"] + "TAIL.MAT")
         self.assertEqual(lines[1:8], [
-            "constant", "none", "none", "frames", "approximate", "texturebits", "BV"])
+            "constant", "none", "none", "frames", "accurate", "texturebits", "BV"])
         self.assertEqual(int(lines[8]), len(TAIL_FRAME_SUFFIXES))
         self.assertEqual(lines[9:], [tail_map_name(spec, f) for f in TAIL_FRAME_SUFFIXES])
         mats = {m["name"]: m for m in vehicle_paint_materials(spec)}

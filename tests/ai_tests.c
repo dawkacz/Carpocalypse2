@@ -2081,6 +2081,343 @@ static void test_navigation_compare_and_truncate(void) {
     ExpectInt("Truncate(NaN) is indefinite", NavigationTruncate(nan_value), 0);
 }
 
+extern void C2_HOOK_FASTCALL DoDroneFunkyGroovyThings(tDrone_spec* pDrone);
+
+/* Turn of a drone's front wheel, in parts of a full turn, halfway through a corner of radius pRadius. */
+static float WheelInCorner(float pRadius, int pReplay) {
+    static tDrone_spec drone;
+    tFunk_grooves grooves;
+    br_actor wheel;
+    float result;
+
+    memset(&drone, 0, sizeof(drone));
+    memset(&grooves, 0, sizeof(grooves));
+    memset(&wheel, 0, sizeof(wheel));
+    grooves.count = 1;
+    grooves.items[0].type = 1;
+    grooves.items[0].actor = &wheel;
+    drone.funk_grooves = &grooves;
+    drone.field_0xdc = 2; /* in a corner */
+    drone.h_radius = pReplay ? 5.f : pRadius;
+    drone.field_0xe8 = pReplay ? pRadius : 5.f;
+    drone.field_0x74 = drone.field_0xe0 = .5f;
+    drone.field_0xe4 = -1.f; /* in a replay: negative for a corner to the right */
+    gAction_replay_mode = pReplay;
+    DoDroneFunkyGroovyThings(&drone);
+    gAction_replay_mode = 0;
+    result = (float)(atan2(fabs(wheel.t.t.mat.m[0][2]), wheel.t.t.mat.m[0][0]) / 6.283185307179586);
+    return result;
+}
+
+/* Invariant: DoDroneFunkyGroovyThings (0x00451e70) turns the front wheels of a drone by up to
+ * (10 - radius) / 70 of a turn: 51 degrees in the tightest corner, straight ahead from a radius of 10. The same in
+ * a replay, from the radius that was recorded. */
+static void test_drone_wheels_in_a_corner(void) {
+    int replay;
+
+    for (replay = 0; replay < 2; replay++) {
+        ExpectNear("radius 3", WheelInCorner(3.f, replay), 7.0 / 70.0, 1e-4);
+        ExpectNear("radius 0", WheelInCorner(0.f, replay), 10.0 / 70.0, 1e-4);
+        ExpectNear("negative radius", WheelInCorner(-2.f, replay), 10.0 / 70.0, 1e-4);
+        ExpectNear("radius 10", WheelInCorner(10.f, replay), 0.0, 1e-4);
+        ExpectNear("radius 20", WheelInCorner(20.f, replay), 0.0, 1e-4);
+    }
+}
+
+/* ---- Traffic ---- */
+
+extern float gDrone_delta_time; /* seconds */
+extern void C2_HOOK_FASTCALL MoveThisDroneCar(tDrone_spec* pDrone);
+extern void C2_HOOK_FASTCALL MoveThisDronePlane(tDrone_spec* pDrone);
+
+#define CIRCUIT_SIDE 60.f
+
+/* Puts a drone of the form at node 0 of a square circuit, each side CIRCUIT_SIDE long. */
+static void PutDroneOnCircuit(tAIWorld* w, tDrone_form* pForm, br_actor* pActor) {
+    int i;
+
+    memset(w->dnodes, 0, sizeof(w->dnodes));
+    memset(&w->drone, 0, sizeof(w->drone));
+    memset(pActor, 0, sizeof(*pActor));
+    BrMatrix34Identity(&pActor->t.t.mat);
+    for (i = 0; i < 4; i++) {
+        BrVector3Set(&w->dnodes[i].position, i == 1 || i == 2 ? CIRCUIT_SIDE : 0.f, 0.f, i >= 2 ? CIRCUIT_SIDE : 0.f);
+        w->dnodes[i].count_sections = 1;
+        w->dnodes[i].sections[0].node1 = (tS16)((i + 1) % 4);
+    }
+    w->count_dnodes = 4;
+    LoadGlobals(w);
+    PreprocessDronePaths();
+    w->drone.form = pForm;
+    w->drone.actor = pActor;
+    w->drone.field_0xc = -1;
+    w->drone.field_0xe = -1;
+}
+
+/* How far a point is from the circuit's lines, from above. */
+static float DistanceFromCircuit(const br_vector3* pPos) {
+    float x = fabsf(pPos->v[0] - CIRCUIT_SIDE / 2);
+    float z = fabsf(pPos->v[2] - CIRCUIT_SIDE / 2);
+
+    return fabsf((x > z ? x : z) - CIRCUIT_SIDE / 2);
+}
+
+/* Invariant: traffic drives along its path at the speed of its form, slows down for corners, cuts them by half a metre or so,
+ * faces where it goes, and goes round for ever (MoveThisDroneCar, 0x0044e540; MoveThisDronePlane, 0x0044d2a0;
+ * CalculateDrivingInfo, 0x0044dac0). The three had never been written: all traffic stood still. */
+static void test_traffic_drives_round_a_circuit(void) {
+    tAIWorld* w = NewHandWorld();
+    tDrone_form form;
+    br_actor actor;
+    int plane;
+
+    for (plane = 0; plane < 2; plane++) {
+        br_vector3 before;
+        float furthest = 0.f;
+        float slowest_in_corner = 1000.f;
+        float fastest = 0.f;
+        float biggest_step = 0.f;
+        float worst_heading = 1.f;
+        float travelled = 0.f;
+        int visited = 0;
+        int i;
+
+        memset(&form, 0, sizeof(form));
+        form.type = plane ? kDroneType_plane : kDroneType_car;
+        form.flags = 0x1; /* round corners */
+        form.speed = -1.f;
+        form.min_speed = 3.f;
+        form.max_speed = 12.f;
+        form.max_acceleration = 2.f;
+        PutDroneOnCircuit(w, &form, &actor);
+        gDrone_delta_time = 0.04f;
+
+        for (i = 0; i < 1500; i++) {
+            const br_vector3* pos = &actor.t.t.translate.t;
+            br_vector3 step;
+            float length;
+
+            before = *pos;
+            if (plane) {
+                MoveThisDronePlane(&w->drone);
+            } else {
+                MoveThisDroneCar(&w->drone);
+            }
+            BrVector3Sub(&step, pos, &before);
+            length = BrVector3Length(&step);
+            travelled += length;
+            biggest_step = length > biggest_step ? length : biggest_step;
+            furthest = DistanceFromCircuit(pos) > furthest ? DistanceFromCircuit(pos) : furthest;
+            fastest = w->drone.field_0x48 > fastest ? w->drone.field_0x48 : fastest;
+            if (w->drone.field_0xdc == 2 && w->drone.field_0x48 < slowest_in_corner) {
+                slowest_in_corner = w->drone.field_0x48;
+            }
+            if (length > 0.05f) {
+                /* a drone looks along its -z axis */
+                float heading = -BrVector3Dot(&step, (br_vector3*)actor.t.t.mat.m[2]) / length;
+
+                worst_heading = heading < worst_heading ? heading : worst_heading;
+            }
+            visited |= 1 << w->drone.field_0xa_pathnode_id;
+        }
+        ExpectInt(plane ? "plane: past every node" : "car: past every node", visited, 0xf);
+        ExpectTrue("faces where it goes", worst_heading > 0.98f);
+        ExpectNear("no jumps", biggest_step, fastest * gDrone_delta_time * 1.5, fastest * gDrone_delta_time * 0.6);
+        if (plane) {
+            ExpectNear("as fast as its form", fastest, 12.0, 1e-4);
+            ExpectTrue("cuts corners by 3 at most", furthest > 1.5f && furthest <= 3.f);
+        } else {
+            ExpectTrue("fast on the straight", fastest > 9.f && fastest <= 12.f);
+            ExpectNear("slow in the corner", slowest_in_corner, 3.0, 1e-3);
+            ExpectTrue("cuts corners by 0.5 at most", furthest > 0.2f && furthest <= 0.5f);
+        }
+    }
+}
+
+extern float gCop_speed_factor;
+extern int gFirst_frame;
+extern int gMap_view;
+extern int gShow_opponents;
+extern char* gMisc_strings[300];
+extern void C2_HOOK_FASTCALL ProcessThisOpponent(tOpponent_spec* pOpponent_spec);
+
+/* Invariant: an opponent out of sight has the car repaired after its repair interval, and one whose objective took too long
+ * gets a new one (ProcessThisOpponent, 0x004aa570). Neither call was in the port: damaged opponents stayed damaged. */
+static void test_opponents_repair_and_think_again(void) {
+    float cop_speed_factor = gCop_speed_factor;
+    float speed_factor = gOpponent_speed_factor;
+    tU32 time = gTime_stamp_for_this_munging;
+    tAIWorld* w = NewStraightRoute();
+
+    PlaceDriver(w, 0.f, 5.f, 0.f, 2.f);
+    gTime_stamp_for_this_munging = 100000;
+    gFirst_frame = 1; /* the player gives no reason for an objective */
+    gMap_view = 0;
+    gMisc_strings[0x111] = "REPAIRED";
+    w->opp.car_spec->car_ID = 0x200;
+    w->opp.car_spec->use_shell_model = 1;
+    w->opp.car_spec->damage_units[eDamage_engine].damage_level = 70;
+    w->opp.car_spec->field_0x1548 = 0;
+    w->opp.finished_for_this_race = 1;
+    w->opp.physics_me = 1; /* it is in the world: no floor to look for */
+    w->opp.next_out_of_world_check = 200000;
+    w->opp.current_objective = eOOT_return_to_start;
+    w->opp.time_for_this_objective_to_finish = 100001;
+    w->opp.next_repair_check = 0;
+    w->opp.repair_interval = 50000;
+
+    w->opp.last_in_view = 99000;
+    w->opp.cheating = 0;
+    ProcessThisOpponent(&w->opp);
+    ExpectInt("no repair in sight", w->opp.car_spec->damage_units[eDamage_engine].damage_level, 70);
+    ExpectInt("keeps its objective", w->opp.current_objective, eOOT_return_to_start);
+
+    w->opp.last_in_view = 0;
+    w->opp.cheating = 1;
+    ProcessThisOpponent(&w->opp);
+    ExpectInt("repaired out of sight", w->opp.car_spec->damage_units[eDamage_engine].damage_level, 0);
+    ExpectInt("at this time", (int)w->opp.last_repair_time, 100000);
+    ExpectInt("still the same objective", w->opp.current_objective, eOOT_return_to_start);
+
+    w->opp.car_spec->car_ID = 0x300; /* the police wait, or go back to their place */
+    w->opp.time_for_this_objective_to_finish = 99999;
+    w->opp.last_in_view = 99000;
+    w->opp.cheating = 0;
+    w->opp.has_moved_at_some_point = 0;
+    gCop_speed_factor = 1.f; /* 0 freezes them */
+    ProcessThisOpponent(&w->opp);
+    ExpectInt("a new objective in time", w->opp.current_objective, eOOT_wait_for_some_hapless_sod);
+    ExpectInt("since now", (int)w->opp.time_this_objective_started, 100000);
+
+    gCop_speed_factor = cop_speed_factor;
+    gFirst_frame = 0;
+    gMisc_strings[0x111] = NULL;
+    gOpponent_speed_factor = speed_factor;
+    gTime_stamp_for_this_munging = time;
+}
+
+extern void C2_HOOK_FASTCALL DoDroneDistanceChecks(tDrone_spec* pDrone);
+extern int gFirst_drone_processing;
+extern float gTrack_drone_min_y;
+extern int gShow_drone_paths;
+extern int gCount_active_drones;
+extern int gPHIL_enabled;
+extern tPhysics_object* gList_collision_infos;
+
+/* Invariant: traffic far from the camera stands still, but for the forms whose file says "always" (trains, for one): they
+ * keep going wherever the camera is (DoDronePerGameFrameStuff, 0x004512f0). In our C these did not start until the camera
+ * was near. */
+static void test_traffic_that_never_waits(void) {
+    tAIWorld* w = NewHandWorld();
+    tPhysics_object* objects = gList_collision_infos;
+    int phil = gPHIL_enabled;
+    tDrone_form form;
+    br_actor actor;
+    int always;
+
+    gList_collision_infos = NULL;
+    gPHIL_enabled = 1; /* the lists of the physics stay as they are */
+    gTrack_drone_min_y = -100.f;
+    gShow_drone_paths = 0;
+    gCount_active_drones = 0;
+    gFirst_drone_processing = 0;
+    for (always = 0; always < 2; always++) {
+        memset(&form, 0, sizeof(form));
+        form.type = kDroneType_train;
+        form.M = 1.f;
+        form.flags = always ? 0x4 : 0;
+        PutDroneOnCircuit(w, &form, &actor);
+        w->drone.current_state = 1;
+        BrMatrix34Identity(&gCamera_to_world);
+        gCamera_to_world.m[3][0] = 500.f;
+        gTime_stamp_for_this_munging = 5000;
+        DoDroneDistanceChecks(&w->drone);
+        ExpectInt("out of view", w->drone.field_0x45, 0);
+        ExpectInt(always ? "always: keeps going" : "distance: waits", w->drone.field_0x44, always);
+    }
+    gList_collision_infos = objects;
+    gPHIL_enabled = phil;
+    BrMatrix34Identity(&gCamera_to_world);
+}
+
+extern void C2_HOOK_FASTCALL MungeOpponents(void);
+extern int gNumber_of_cops_before_faffage;
+extern int gActive_car_list_rebuild_required;
+extern int gNum_active_cars;
+
+/* Invariant: how far a police car is from the place it started at is worked out in every frame, since the police give up a
+ * chase that takes them out of their precinct (MungeOpponents, 0x004a9e10, calls CalcDistanceFromHome). The port left
+ * the call out: they chased the player all over the map. */
+static void test_police_know_the_way_home(void) {
+    float cop_speed_factor = gCop_speed_factor;
+    tU32 time = gTime_stamp_for_this_munging;
+    int cops_before = gNumber_of_cops_before_faffage;
+    tAIWorld* w = NewStraightRoute();
+    tOpponent_spec* cop = &gProgram_state.AI_vehicles.cops[0];
+    tOpponent_spec saved = *cop;
+    br_actor* player = gProgram_state.current_car.car_master_actor;
+
+    PlaceDriver(w, 0.f, 5.f, 0.f, 2.f);
+    gTime_stamp_for_this_munging = 100000;
+    gCop_speed_factor = 1.f;
+    gMap_view = 0;
+    *cop = w->opp;
+    cop->car_spec->car_ID = 0x300;
+    cop->car_spec->damage_units[eDamage_engine].damage_level = 0;
+    cop->finished_for_this_race = 0;
+    cop->stun_time_ends = 200000; /* stands still */
+    cop->physics_me = 1;
+    cop->next_out_of_world_check = 200000;
+    cop->next_player_visibility_check = 200000;
+    cop->current_objective = eOOT_wait_for_some_hapless_sod;
+    cop->last_in_view = 99000;
+    cop->cheating = 0;
+    BrVector3Set(&cop->start_pos, 30.f, 0.f, 45.f);
+    if (player == NULL) {
+        gProgram_state.current_car.car_master_actor = cop->car_spec->car_master_actor;
+    }
+    gProgram_state.AI_vehicles.number_of_opponents = 0;
+    gNumber_of_cops_before_faffage = 1;
+    gActive_car_list_rebuild_required = 0;
+    MungeOpponents();
+    ExpectNear("away from home", cop->distance_from_home, 50.0, 1e-4);
+
+    gProgram_state.current_car.car_master_actor = player;
+    *cop = saved;
+    gNumber_of_cops_before_faffage = cops_before;
+    gCop_speed_factor = cop_speed_factor;
+    gTime_stamp_for_this_munging = time;
+}
+
+/* Invariant: an opponent far away is not active, but a police car always is, as in the original (RebuildActiveCarList
+ * 0x004a7a80). Without that it has no shadow and is not in the replay. */
+static void test_police_cars_stay_active(void) {
+    static tCar_spec opponent;
+    static tCar_spec police;
+    int own_disabled = gProgram_state.current_car.disabled;
+
+    (void)NewHandWorld();
+    gProgram_state.current_car.disabled = 1; /* not in the list */
+    gProgram_state.AI_vehicles.number_of_opponents = 1;
+    gProgram_state.AI_vehicles.opponents[0].car_spec = &opponent;
+    gProgram_state.AI_vehicles.opponents[0].physics_me = 0;
+    gNumber_of_cops_before_faffage = 1;
+    gProgram_state.AI_vehicles.cops[0].car_spec = &police;
+    gProgram_state.AI_vehicles.cops[0].physics_me = 0;
+    opponent.active = police.active = 1;
+    gActive_car_list_rebuild_required = 1;
+    gNum_active_cars = 5;
+
+    RebuildActiveCarList();
+    ExpectInt("neither moves", gNum_active_cars, 0);
+    ExpectInt("the opponent is not active", opponent.active, 0);
+    ExpectInt("the police car is", police.active, 1);
+
+    gProgram_state.current_car.disabled = own_disabled;
+    gProgram_state.AI_vehicles.number_of_opponents = 0;
+    gNumber_of_cops_before_faffage = 0;
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(asm_calc_negative_x_vector),
     C2_TEST(asm_section_node_points),
@@ -2130,6 +2467,12 @@ static const tC2_test g_tests[] = {
 #endif
     C2_TEST(navigation_arithmetic),
     C2_TEST(navigation_compare_and_truncate),
+    C2_TEST(drone_wheels_in_a_corner),
+    C2_TEST(traffic_drives_round_a_circuit),
+    C2_TEST(opponents_repair_and_think_again),
+    C2_TEST(traffic_that_never_waits),
+    C2_TEST(police_know_the_way_home),
+    C2_TEST(police_cars_stay_active),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

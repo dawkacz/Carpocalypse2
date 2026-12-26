@@ -33,6 +33,12 @@ struct br_font;
 #define SDL3GPUREND_SCENE_UNIFORM_SLOT     1
 #define SDL3GPUREND_TEXT_UNIFORM_SLOT      2
 #define SDL3GPUREND_FRAGMENT_SAMPLER_SLOT  0
+/* How many textures brender.frag.glsl looks at: main_texture, and those of the mods (src/mods/gpu_effects.frag.glsl). */
+#ifdef C2_MODS
+#define SDL3GPUREND_BRENDER_SAMPLERS 3
+#else
+#define SDL3GPUREND_BRENDER_SAMPLERS 1
+#endif
 
 /* Maximum number of font atlases cached in the VIDEO instance. */
 #define TEXT_ATLAS_CACHE_MAX 8
@@ -66,6 +72,28 @@ typedef struct {
  * buffer, so pushes done outside a render pass persist for the whole frame.
  */
 
+/* One draw of a group of faces with the brender shaders, but for its uniforms (shader_data_model). The buffers stay valid
+ * until the frame's fence is waited, so a draw can be kept for later in the frame. */
+typedef struct sdl3_draw {
+    SDL_GPUGraphicsPipeline* pipeline;
+    SDL_GPUBuffer* vbo;
+    size_t vboOffset;
+    SDL_GPUBuffer* ibo;
+    size_t iboOffset;
+    SDL_GPUTexture* texture; /* NULL: the shader does not look at it */
+    SDL_GPUSampler* sampler;
+    uint32_t indexCount;
+    uint32_t firstIndex;
+} sdl3_draw;
+
+/* A draw that waits for its turn. */
+typedef struct sdl3_deferred_draw {
+    sdl3_draw draw;
+    shader_data_model model;
+    float view_z; /* view-space depth of the group's centre (more negative = farther) */
+    int seq;      /* queue order: keeps equal depths in game order */
+} sdl3_deferred_draw;
+
 typedef struct _VIDEO {
     void* res;
 
@@ -85,13 +113,13 @@ typedef struct _VIDEO {
      * swapchain lifecycle entirely. */
     SDL_GPUTexture* transferTexture;
     SDL_GPUTexture* depthTexture;
-    /* C2_MSAA: multisampled colour target that every pass draws into and
+    /* With multisampling: multisampled colour target that every pass draws into and
      * resolves into transferTexture at pass end (depthTexture then shares its
      * sample count). NULL and SDL_GPU_SAMPLECOUNT_1 when MSAA is off. */
     SDL_GPUTexture* msaaColorTexture;
     SDL_GPUSampleCount sampleCount;
 
-    /* Shaders (per-format sources from render/commonrend/*.glsl, embedded via
+    /* Shaders (per-format sources from the GLSL in render/commonrend, embedded via
      * sdl3_shaders.c and selected by the device's shader format — SPIR-V /
      * MSL / DXIL) and pipelines. Pipelines render into transferTexture's
      * format, so they never need rebuilding on swapchain recreation. */
@@ -273,56 +301,19 @@ typedef struct _VIDEO {
 
     /* Blended draws deferred to the end of the scene, sorted back to front
      * (see SDL3GPUREND_QueueTransparent). */
-    struct sdl3_transparent_draw* transparent;
+    sdl3_deferred_draw* transparent;
     int transparentCount;
     int transparentCap;
 
-    /* Sun shadows (C2_SHADOWS, SDL3GPUREND_ShadowSceneBegin). In the main 3D scene the solid draws
-     * are recorded in `opaque`; at the first point the scene must be drawn (its end, or a draw that
-     * has to stay after them) they are drawn into shadowTexture as seen from the sun, then replayed
-     * into the frame sampling it. */
-    SDL_GPUTexture* shadowTexture;      /* shadowSize^2 depth from the sun; NULL when shadows are off */
-    SDL_GPUTexture* shadowDummy;        /* 1x1 depth bound to the shadow slot when the map is not sampled */
-    SDL_GPUSampler* shadowSampler;      /* depth-compare sampler for both */
-    SDL_GPUGraphicsPipeline* shadowPipe;
-    int shadowSize;
-    int shadowScene;                    /* the current scene records its solid draws (sun shadows and/or AO) */
-    int mainScene;                      /* the current scene is the main 3D view (fire glow on its draws) */
-    /* Eye adaptation (C2_EYE_ADAPT): each Present with a main view moves eyeBoost toward the boost for
-     * the roof over the camera (SDL3GPUREND_SetEyeCover; commonrend/shadowmath.h C2EyeAdaptStep). */
-    float eyeBoost;
-    int eyeMainDrawn;                   /* this frame drew a main 3D view */
-    Uint64 eyeTicks;                    /* SDL_GetTicks of the last adaptation step */
-    int shadowSun;                      /* ... and receives sun shadows (a directional light and a map) */
-    float shadowDir[3]; /* view-space vector toward the sun, set at scene begin */
-    int fireLight;          /* 1 + scene light index of the fire with a shadow map this scene; 0 = none */
-    float fireLightPos[3];  /* its view-space position */
-    float fireLightRadius;  /* its reach (attenuation_q), the far plane of its shadow faces */
-    int shadowRendered;                 /* its map is drawn: later draws go straight to the frame */
-    br_matrix4 shadowMatrix;            /* view space -> near-cascade clip for this scene */
-    br_matrix4 shadowMatrixFar;         /* view space -> far-cascade clip (right half of shadowTexture) */
-    int shadowFarValid;                 /* shadowMatrixFar holds a past main scene's box (culling uses it) */
-    float shadowUp[3];                  /* view-space world up from BRender's view-to-environment matrix */
-    int shadowUpValid;                  /* ... when the scene has one (the game's environment is the world) */
-    /* Ambient occlusion (C2_SSAO): before the replay, the recorded solid draws also write their linear
-     * camera depth into aoTexture (half the window size; aoDepth is its depth buffer), which the
-     * replayed draws sample around themselves. NULL when AO is off. */
-    SDL_GPUTexture* aoTexture;
-    SDL_GPUTexture* aoDepth;
-    SDL_GPUTexture* aoDummy;            /* 1x1 bound to the AO slot when aoTexture is not sampled */
-    SDL_GPUSampler* aoSampler;          /* nearest, clamp */
-    SDL_GPUGraphicsPipeline* aoPipe;
-    int aoWidth;
-    int aoHeight;
-    struct sdl3_transparent_draw* opaque;
-    int opaqueCount;
-    int opaqueCap;
+    /* Set by a mod that pauses the frame's render pass in the middle of a scene (SDL3GPUREND_PausePass): the depth so far is
+     * then kept when a pass ends. */
+    int keepDepth;
 
     /* Draws made while postOverlayMode is set are recorded here and replayed after the 2D overlay
      * composite at present (SDL3GPUREND_SetDrawAbove2D), with the scene uniforms, viewport and
      * scissor they were issued with. */
     int postOverlayMode;
-    struct sdl3_transparent_draw* postOverlay;
+    sdl3_deferred_draw* postOverlay;
     int postOverlayCount;
     int postOverlayCap;
     shader_data_scene postOverlayScene;
@@ -392,57 +383,28 @@ void SDL3GPUREND_SceneBegin(HVIDEO hVideo);
  * by modelrender.c immediately before the draw. */
 void SDL3GPUREND_PushModel(HVIDEO hVideo, const void* data, size_t size);
 
+/* Makes a draw in the current pass, with the bind cache, and with a pipeline of the caller's: draw->pipeline, unless the pass
+ * draws something else than the picture. */
+void SDL3GPUREND_Draw(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline, const sdl3_draw* draw, const shader_data_model* model);
+
 /* Defers one blended draw until the opaque geometry of the scene is down.
  * Blended pipelines do not write depth, so drawing them in game order let
  * anything behind them that the game drew later paint over them (the
  * chain-link fence MESH on the Beaver City rooftop was overwritten by the
  * concrete and cars behind it). glrend defers the same draws
- * (glrend/transparency.c). The buffers stay valid until the frame's fence
- * is waited, so only the binding and the model uniforms are recorded.
+ * (glrend/transparency.c).
  * view_z: view-space depth of the group centre (more negative = farther).
  * Returns false if the queue could not grow; draw immediately then. */
-bool SDL3GPUREND_QueueTransparent(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
-    SDL_GPUBuffer* vbo, size_t vboOffset, SDL_GPUBuffer* ibo, size_t iboOffset,
-    SDL_GPUTexture* texture, SDL_GPUSampler* sampler, uint32_t indexCount, uint32_t firstIndex,
-    const shader_data_model* model, float view_z);
-
-/*
- * Sun shadows for a scene that has just begun (after SDL3GPUREND_SceneBegin). main_view: the scene
- * draws the full-size 3D view with a depth buffer (not the mirror or a 2D dim quad). Picks the
- * scene's first directional light and builds hVideo->shadowMatrix around the camera; when it does,
- * the scene's solid draws are deferred with SDL3GPUREND_QueueShadowed. No-op when C2_SHADOWS is off.
- */
-void SDL3GPUREND_ShadowSceneBegin(HVIDEO hVideo, int main_view);
-
-/* Near shadow cascade half-size (view units) for a perspective with the given far plane: C2_SHADOW_RANGE
- * when set, else C2_SHADOW_RANGE_OF_FAR of it. 0 when far_z is not positive. */
-float SDL3GPUREND_ShadowRange(float far_z);
-
-/* Records one draw of a shadowed scene, in game order (same arguments as SDL3GPUREND_QueuePostOverlay).
- * caster: a solid draw that goes into the sun and AO depth passes; other draws made mid-scene (blended,
- * depth-off) are only replayed in order, so they no longer cut the shadow map short.
- * Returns false if the queue could not grow; draw immediately then. */
-bool SDL3GPUREND_QueueShadowed(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
-    SDL_GPUBuffer* vbo, size_t vboOffset, SDL_GPUBuffer* ibo, size_t iboOffset,
-    SDL_GPUTexture* texture, SDL_GPUSampler* sampler, uint32_t indexCount, uint32_t firstIndex,
-    const shader_data_model* model, int caster, const float* bound);
-
-/* Draws the shadow map from the recorded solid draws (and the cut-out blended ones queued so far),
- * then replays the solid draws into the frame. Once per scene; later calls do nothing. Ends and
- * restarts the frame's render pass, which keeps its colour and depth. */
-void SDL3GPUREND_FlushShadowed(HVIDEO hVideo);
+bool SDL3GPUREND_QueueTransparent(HVIDEO hVideo, const sdl3_draw* draw, const shader_data_model* model, float view_z);
 
 /* Draws the queued blended draws farthest first and empties the queue. Runs
  * at scene begin/end and before a render pass ends, while the scene's
  * uniforms, viewport and depth are still those the draws were queued with. */
 void SDL3GPUREND_FlushTransparent(HVIDEO hVideo);
 
-/* Records a draw for after the 2D overlay composite (postOverlayMode). Same arguments as
- * SDL3GPUREND_QueueTransparent; returns false if the queue could not grow (draw immediately then). */
-bool SDL3GPUREND_QueuePostOverlay(HVIDEO hVideo, SDL_GPUGraphicsPipeline* pipeline,
-    SDL_GPUBuffer* vbo, size_t vboOffset, SDL_GPUBuffer* ibo, size_t iboOffset,
-    SDL_GPUTexture* texture, SDL_GPUSampler* sampler, uint32_t indexCount, uint32_t firstIndex,
-    const shader_data_model* model);
+/* Records a draw for after the 2D overlay composite (postOverlayMode). Returns false if the queue could not grow; draw
+ * immediately then. */
+bool SDL3GPUREND_QueuePostOverlay(HVIDEO hVideo, const sdl3_draw* draw, const shader_data_model* model);
 
 /* Replays the draws recorded by SDL3GPUREND_QueuePostOverlay in order and empties the queue. Called
  * at present, right after SDL3GPUREND_OverlayDraw, inside the frame's render pass. */
@@ -451,6 +413,21 @@ void SDL3GPUREND_FlushPostOverlay(HVIDEO hVideo);
 void SDL3GPUREND_BeginRenderPass(HVIDEO hVideo);
 
 void SDL3GPUREND_EndRenderPass(HVIDEO hVideo);
+
+/* For a mod that draws into targets of its own in the middle of a scene: ends the frame's pass, and later goes on with it, with
+ * the scene's viewport and scissor. Its colour is kept, and its depth if keepDepth is set. In between currentPass is the
+ * mod's own, and NULL at the end. ResumePass returns 0 when it fails. */
+void SDL3GPUREND_PausePass(HVIDEO hVideo);
+int SDL3GPUREND_ResumePass(HVIDEO hVideo);
+
+/* Forgets what is bound: SDL3 GPU resets all state at every pass start. */
+void SDL3GPUREND_ResetBindCache(HVIDEO hVideo);
+
+/* The vertices that the brender shaders take, for a mod's pipelines. */
+const SDL_GPUVertexInputState* SDL3GPUREND_BrenderVertexInput(void);
+
+/* What was asked of the renderer (SDL3GPUREND_SetOptions), never NULL. */
+const struct tGpu_options* SDL3GPUREND_Options(void);
 
 /* Clears the frame's shared depth attachment to 1.0 mid-frame. SDL3 GPU has no
  * in-pass clear (unlike VK's vkCmdClearAttachments), so this ends the current
@@ -514,10 +491,6 @@ int SDL3GPUREND_UploadBufferToImage(HVIDEO hVideo, SDL_GPUTexture* texture,
  * at 0,0 of level mipLevel). */
 int SDL3GPUREND_UploadBufferToImageLevel(HVIDEO hVideo, SDL_GPUTexture* texture,
     uint32_t width, uint32_t height, uint32_t mipLevel, const void* hostData, size_t hostDataSize);
-
-/* Non-zero when C2_MIPMAPS asked for mip chains on static textures (see
- * SDL3GPUREND_SetMipmaps in brsdl3gpurend.h). */
-int SDL3GPUREND_MipmapsEnabled(void);
 
 /* Uploads host memory into a GPU-local buffer (vertex/index/any) through the
  * current frame slot's staging transfer buffer. Same lifecycle as

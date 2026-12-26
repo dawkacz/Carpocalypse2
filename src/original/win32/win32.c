@@ -41,7 +41,6 @@
 #define GET_SC_WPARAM(wParam) ((int)wParam &0xfff0)
 #define INVALID_FILE_ATTRIBUTES ((DWORD)-1)
 typedef LONG LSTATUS;
-#define __debugbreak() __asm int 3
 #endif
 
 // GLOBAL: CARMA2_HW 0x00662200
@@ -866,9 +865,6 @@ tU32 C2_HOOK_FASTCALL PDGetElapsedMilliseconds(void) {
 void C2_HOOK_FASTCALL PDEnterDebugger(const char *pStr) {
     dr_dprintf("PDEnterDebugger(): %s", pStr);
     ShowCursor(TRUE);
-#ifndef CARPOCALYPSE2_MATCHING
-    __debugbreak();
-#endif
     ShowCursor(FALSE);
 }
 

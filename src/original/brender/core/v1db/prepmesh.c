@@ -14,6 +14,8 @@
 #include "core/std/brmath.h"
 #include "core/std/brstdlib.h"
 
+#include "c2_fn.h"
+
 #include <assert.h>
 
 #define MODU_FACE_COPY_FLAGS ( 0 \
@@ -162,7 +164,7 @@ void C2_HOOK_STDCALL BrPrepareEdges(br_model* model) {
 }
 
 // FUNCTION: CARMA2_HW 0x00520840
-int C2_HOOK_CDECL FacesCompare(const void* p1, const void* p2) {
+int C2_HOOK_CDECL C2_FN(FacesCompare)(const void* p1, const void* p2) {
     br_face* f1;
     br_face* f2;
 
@@ -211,7 +213,7 @@ int C2_HOOK_CDECL TVCompare_XYZ(const void* p1, const void* p2) {
 }
 
 // FUNCTION: CARMA2_HW 0x005208e0
-int C2_HOOK_CDECL TVCompare_MXYZUVN(const void* p1, const void* p2) {
+int C2_HOOK_CDECL C2_FN(TVCompare_MXYZUVN)(const void* p1, const void* p2) {
     prep_vertex* tv1;
     prep_vertex* tv2;
     br_vertex* v1;
@@ -266,7 +268,7 @@ int C2_HOOK_CDECL TVCompare_MXYZUVN(const void* p1, const void* p2) {
 }
 
 // FUNCTION: CARMA2_HW 0x005209f0
-int C2_HOOK_CDECL TVCompare_MVN(const void* p1, const void* p2) {
+int C2_HOOK_CDECL C2_FN(TVCompare_MVN)(const void* p1, const void* p2) {
     prep_vertex* tv1;
     prep_vertex* tv2;
     int i;

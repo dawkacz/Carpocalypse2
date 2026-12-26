@@ -31,7 +31,7 @@ void C2_NAKED C2_HOOK_FASTCALL InitRace(void) {
             xor ebx, ebx
             mov dword ptr [gDAT_0074c6d0], ebx
             mov dword ptr [gINT_0074b780], ebx
-            mov dword ptr [gDAT_0079ec44], ebx
+            mov dword ptr [gLast_camera_special_volume], ebx
             call TranslationMode
             test eax, eax
             jne L004818d5

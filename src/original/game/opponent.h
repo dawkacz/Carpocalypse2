@@ -13,7 +13,7 @@ extern int gMaxTimeOpponentRepair;
 
 void C2_HOOK_FASTCALL BuildDronePathNodeMesh(br_model* pModel, int pVert_index, int pFace_index, const br_vector3* pPosition, br_material* pMaterial1, br_material* pMaterial2, br_material* pMaterial3);
 
-#ifndef CARPOCALYPSE2_MATCHING
+#ifndef C2_USE_ASM
 /* Pass 1 of SetInitialCopPositions: resets cop pIndex's AI/car state for race start (see opponent.c). */
 void C2_HOOK_FASTCALL ResetCopForRaceStart(int pIndex);
 /* Pass 2 of SetInitialCopPositions: places cop pIndex's car actor at its start point/vector and clears physics_me. */

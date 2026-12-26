@@ -541,11 +541,7 @@ void C2_HOOK_FASTCALL LoadGeneralParameters(void) {
     /* Starting money in network mode */
     GetALineAndDontArgue(gTempFile, s);
     str = strtok(s, "\t ,/");
-#if defined(CARPOCALYPSE2_FIX_BUGS)
-    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gNet_starting_money); i++) {
-#else
     for (i = 0; i < 5; i++) {
-#endif
         sscanf(str, "%d", &gNet_starting_money[i]);
         str = strtok(NULL, "\t ,/");
     }
@@ -633,14 +629,6 @@ void C2_HOOK_FASTCALL LoadGeneralParameters(void) {
     gMass_mine = GetAFloat(gTempFile);
 }
 #endif
-
-void C2_HOOK_FASTCALL FinishLoadingGeneral(void) {
-#ifndef CARPOCALYPSE2_MATCHING
-    FinishLoadGeneralParameters();
-#else
-    NOT_IMPLEMENTED();
-#endif
-}
 
 // FUNCTION: CARMA2_HW 0x00487ea0
 void C2_HOOK_FASTCALL LoadInterfaceStuff(int pWithin_race) {

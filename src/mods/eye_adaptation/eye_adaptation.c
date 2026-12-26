@@ -6,7 +6,7 @@
 #include "c2_fn.h"
 #include "finteray.h"
 #include "globvars.h"
-#include "sdl3/gpu_options.h"
+#include "render/sdl3gpurend/gpu_options.h"
 
 #include "brender/brender.h"
 

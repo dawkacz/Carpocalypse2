@@ -5,7 +5,7 @@
 | Directory | Holds |
 |---|---|
 | `src/original/` | the reimplemented 1998 game: `game/`, `s3/`, `brender/`, `win32/`, `include/`, `asm/` |
-| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers, and in `scene/` what BRender has to tell them), `files/` (files and pictures by name), `fonts/` (text on large and multisampled screens), `movie/` (replay movies without QuickTime, films without RAD's DLL), `winapi/` (the Windows calls of the original code, for other systems) |
+| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers, and in `scene/` what BRender has to tell them), `files/` (files and pictures by name), `fonts/` (text on large and multisampled screens), `movie/` (replay movies without QuickTime, films without RAD's DLL), `network/` (where messages begin in a packet), `winapi/` (the Windows calls of the original code, for other systems) |
 | `src/mods/` | what we changed on purpose, one directory each with a `MOD.md` |
 | `src/android/` | what makes it an Android app: touch controls, first-run data, the window. The port asks for these through `src/port/sdl3/host.h` and `touch.h` |
 | `src/overrides.h` | the list of original functions that a mod or the port wraps, replaces or adds to |
@@ -13,16 +13,24 @@
 
 A function whose C does not match the original yet has a second body, the original assembly, in
 `src/original/asm/<source without .c>/<address>_<name>.c`. The exact build compiles that one
-(`C2_USE_ASM`); every other build compiles the C. Keep both signatures the same. Add new assembly
+(`C2_USE_ASM`); every other build compiles the C, the preset `exact-c` with the same compiler: `scripts/score_c.py` compares
+the two bodies (`--show <name>` for one function). Keep both signatures the same. Add new assembly
 in the usual two-body form and run `scripts/extract_asm.py` on the file. When the C matches,
 delete the assembly file and its `#ifdef C2_USE_ASM`, and mark the C `// FUNCTION: CARMA2_HW`.
+A mistake in such a C body is fixed in place, with a line in [`docs/porting-mistakes.md`](docs/porting-mistakes.md).
+
+What a mod does inside the SDL3 GPU renderer is in its own directory too (`gpu_*.c` and `*.glsl`), compiled into that library and called by
+`src/mods/gpu_effects.c`. The renderer in `src/port/render/` draws the original's look, and does not know the mods: it has seams for them,
+and `##ifdef MODS` in two shaders.
 
 To change what an original function does, do not edit it. Mark its definition `C2_FN(<name>)`
 (`src/original/include/c2_fn.h`), add it to `src/overrides.h`, and define `<name>` in a mod, which can
 call `<name>__original`. Prefer calling the original over copying it. `src/mods/devtools/testdrive.c`
 is an example. When the change has to act in the middle of the function, put `C2_SEAM(<name>);` there and
 name the mod's function in `src/overrides.h`, as for the collision overlay. The classic build
-(`cmake --preset classic`) leaves the mods out, so it has to keep working.
+(`cmake --preset classic`) leaves the mods out, so it has to keep working. A mod may change how the game looks, not how
+it plays: `scripts/testdata/tools/compare_runs.py` drives both builds and compares them frame by frame, also in CI. So a
+mod does not call the game's random functions, and does not store data in the original's structs.
 
 When the original cannot work on today's machines, the replacement goes to `src/port/`, with `C2_BY_PORT` or
 `C2_IN_PORT` in `src/overrides.h` (`C2_BY_SDL3` when it is in `src/port/sdl3/`, which a build for the original platform
@@ -86,43 +94,51 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `physics_tests.c`: PHIL rigid-body simulation, forces, gravity, friction, and differential tests for `physics.c`.
    - `collision_tests.c`: raycasts, AABB/sphere/polyhedron/face intersections, bounds, and hull helpers (`finteray.c`, `raycast.c`, `hull.c`, `physics_collision.c`).
    - `damage_tests.c`: car crush, dent, detach, flap, and bend differential and portable tests (`crush.c`, `crush1.c`, `flap.c`).
-   - `car_tests.c`: car damage units, suspension, bounds, skids, and APO upgrades (`car.c`, `apo.c`).
-   - `ai_tests.c`: opponent pursuit/respawn/routes, drone paths, cops, and navigation arithmetic (`opponent.c`, `oppoproc.c`, `drone.c`).
+   - `car_tests.c`: car damage units, suspension, the forces on the wheels, bounds, skids, the cameras, and APO upgrades (`car.c`, `apo.c`).
+   - `ai_tests.c`: opponent pursuit/respawn/routes, traffic on its paths, cops, and navigation arithmetic (`opponent.c`, `oppoproc.c`, `drone.c`).
    - `pedestrn_tests.c`: pedestrian bones, movement, tables, and callbacks (`pedestrn.c`).
    - `powerup_spark_tests.c`: powerups, repulse links, sparks, flames, smoke, and splashes (`powerups.c`, `powerup.c`, `spark.c`).
    - `smash_tests.c`: smash targets, glass, repair animations, and collectibles (`smashing.c`, `smash.c`).
    - `world_fx_tests.c`: world/actor helpers, oil, depth/sky, explosions, skid marks, lighting, graphics, and frame timing (`world*.c`, `oil.c`, `depth.c`, `explosions.c`, `skidmark.c`, `lighting.c`, `graphics.c`, `mainloop.c`).
-   - `net_tests.c`: network message layouts, guaranteed messages, scores, and player bookkeeping (`network.c`, `netgame.c`, `win95net.c`).
+   - `net_tests.c`: network message layouts, what is sent to whom (through sockets of this computer, not on Windows), guaranteed messages, scores, headups, and player bookkeeping (`network.c`, `netgame.c`, `win95net.c`).
    - `replay_tests.c`: action-replay pipe chunks, sessions, and replay workers (`piping.c`, `replay*.c`).
    - `controls_tests.c`: controls, key polling, and joystick helpers (`controls.c`, `input.c`, `joystick.c`).
    - `hud_tests.c`: headups, cockpit hands, fonts, graf data, 2D pixelmap copies/fades, shadow clip planes, and frame timers (`displays.c`, `font.c`, `grafdata.c`, `graphics.c`/`graphics2.c` 2D leaves, `timer.c`).
-   - `frontend_tests.c`: front-end menu specs, links between menus, and menu handler helpers (`interface-*.c`, `frontend_*.c`).
+   - `frontend_tests.c`: front-end menu specs, links between menus, going through a menu and back to one, and menu handler helpers (`interface-*.c`, `frontend_*.c`).
    - `port/directx_tests.c`: what the original did through DirectX, but for joysticks: force feedback (there is none), and playing a sound (`src/port/sdl3/force_feedback.c`, `sdl3_audio.c`).
    - `port/joysticks_tests.c`: gamepads: the table of them, the stick and the buttons as the game reads them, and their settings in `JOYSTICK.TXT` (`src/original/include/c2_dinput.h`, `src/port/sdl3/joysticks.c`).
    - `port/display_tests.c`: what the display settings in environment variables stand for, which part of the window menus and races fill, and a computer's answers to `host.h` (`src/port/sdl3`, `src/port/render/glrend/display_layout.c`).
    - `port/films_tests.c`: the film player in place of RAD's DLL, on small Smacker films that the tests write (`tests/test_film.h`): pictures, palettes, time and sound (`src/port/movie/smackw32.c`).
-   - `port/files_tests.c`: the game's files in any mix of upper and lower case, and the pictures that material files name with their extension (`src/port/files`).
+   - `port/files_tests.c`: the game's files in any mix of upper and lower case, the pictures that material files name with their extension, packs in a folder of their own, encoded text, and the game's log (`src/port/files`).
    - `port/fonts_tests.c`: the quads that letters are drawn on, for a font that `CreatePolyFont` loads (`src/port/fonts`).
    - `port/movie_tests.c`: Action Replay movie export, i.e. the SDL3 QuickTime `.MOV` writer (Animation/raw codec, container, sample tables) the recorder on top of it (`src/port/movie`), and the game's state machine around both (`video.c`, `movie.c`).
+   - `port/network_tests.c`: where the messages in a packet of a network game begin (`src/port/network`).
    - `port/winapi_tests.c`: what the original code asks Windows for: memory, the registry, ini files and DLLs, the same on every system, and where the game's data is (`src/original/include/c2_windows.h`, `src/port/winapi`, `src/port/files/source_location.c`).
    - `port/scene_tests.c`: what BRender tells the hardware renderers about a scene and its models, the rule for the palette of a texture, and the numbers of our BRender tokens (`src/port/render/scene`, `src/port/render/commonrend/port_tokens.h`).
-   - `port/software_tests.c`: the software renderer, drawing into memory: which faces and texels it draws, a film as the game shows it (`cutscene.c`), and the end of the game after it has drawn (BRender's `softrend`, `src/port/sdl3/sdl3_plib.c`, `sdl3_rend.c`).
+   - `port/software_tests.c`: the software renderer, drawing into memory: which faces and texels it draws, a film as the game shows it (`cutscene.c`), the faces of a car's shadow, and the end of the game after it has drawn (BRender's `softrend`, `src/port/sdl3/sdl3_plib.c`, `sdl3_rend.c`).
    - `s3_tests.c`: S3 audio engine and sound dispatch (`s3/src/*.c`, `sound.c`).
    - `math_util_tests.c`: fast trig, matrix rotations, BRender math, and string/path/random helpers (`trig.c`, `utility.c`, BRender core math).
    - `brender_v1db_tests.c`: BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`).
    - `layout_tests.c`: cross-module struct layout and callback-signature (ABI) checks; a check that belongs to one subsystem goes in that subsystem's suite.
    - `android/touch_tests.c`: the on-screen controls: layout, hit-test, the keys they press, a finger as the mouse (`src/android/touch.c`, `touch_layout.h`).
    - `android/startup_tests.c`: how the app starts, with Android's own files running on a pretend phone: storage folders, first-run data, the window (`src/android/host.c`, `first_run_data.c`, `apk_manifest.h`, `launch_window.h`).
-   - `mods/devtools_tests.c`: the test-drive autopilot, the F12 collision overlay, the smash log (`C2_OBJLOG`), starting in a race with `C2_RACE`, without films and menu, and in a car with `C2_CAR`, and how they attach to the game (`src/mods/devtools`).
+   - `mods/devtools_tests.c`: the test-drive autopilot, the F12 collision overlay, the smash log (`C2_OBJLOG`), starting in a race with `C2_RACE`, without films and menu, and in a car with `C2_CAR`, runs that repeat with `C2_FRAME_TIME`, and how they attach to the game (`src/mods/devtools`).
+   - `mods/ambient_occlusion_tests.c`: its switches, what the GPU renderer is told, and the numbers of its shader (`src/mods/ambient_occlusion`).
    - `mods/draw_distance_tests.c`: what `C2_DRAW_DISTANCE` stands for, its switches, and what the GPU renderer is told (`src/mods/draw_distance`).
-   - `mods/eye_adaptation_tests.c`: the roof test over the camera, its switches, and what the GPU renderer is told (`src/mods/eye_adaptation`, `src/mods/attach.c`).
-   - `mods/lights_tests.c`: the fire and car lights, how they attach to the game, and the switches that turn mods off (`src/mods/lights`, `src/mods/mods.c`).
+   - `mods/eye_adaptation_tests.c`: the roof test over the camera, how fast the eye gets used to it, its switches, and what the GPU renderer is told (`src/mods/eye_adaptation`, `src/mods/attach.c`).
+   - `mods/gpu_effects_tests.c`: the mods' part of the SDL3 GPU renderer, without a graphics card: which draws an effect applies to, the passes of a scene, and the original's look when nothing is asked for (`src/mods/gpu_effects.c`, `src/mods/*/gpu_*.c`).
+   - `mods/grading_tests.c`: its switches, and what the GPU renderer is told (`src/mods/grading`).
+   - `mods/lights_tests.c`: the fire and car lights, how they attach to the game, where the shadow maps of a fire look, and the switches that turn mods off (`src/mods/lights`, `src/mods/mods.c`).
    - `mods/smooth_fonts_tests.c`: the switches, the filtering of letters, and the clear texels of font pages (`src/mods/smooth_fonts`).
-   - `mods/sun_shadows_tests.c`: what `C2_SHADOWS` stands for, its switches, the flat car shadows that give way, and the track around the camera (`src/mods/sun_shadows`).
+   - `mods/sun_shadows_tests.c`: what `C2_SHADOWS` stands for, its switches, the flat car shadows that give way, the track around the camera, and where the shadow map looks (`src/mods/sun_shadows`).
+   - `mods/texture_filtering_tests.c`: what the switches for mipmaps, anisotropy and multisampling stand for, and what the two renderers for graphics cards are told (`src/mods/texture_filtering`).
    - `mods/widescreen_tests.c`: which race views get wider and reach further, how the sky and the screen-wide tints follow, and the widescreen switches (`src/mods/widescreen`, `src/mods/attach.c`).
+   - `shaders_tests.py`: how the renderers' shaders are put together, with the mods' parts and without, and the C side of their data (`cmake/FilterShader.cmake`, `src/mods/gpu_model_data.h`).
    - `overrides_tests.py`: `src/overrides.h` against the original functions it lists and the mods that define them.
    - `original_only_tests.py`: our code stays out of `src/original`; `original_only_list.txt` has what is still there.
    - `extract_asm_tests.py`: the original assembly in `src/original/asm` and the script that moves it there (`scripts/extract_asm.py`).
+   - `score_c_tests.py`: the scores of the C bodies against that assembly (`scripts/score_c.py`).
+   - `scripts/testdata/test_compare_runs.py`: what the comparison of two builds of the game says (`scripts/testdata/tools/compare_runs.py`).
    - `appimage_icon_tests.py`: the Linux AppImage's icon against the size limit of the packaging tool (`packaging/make-appimage.sh`).
    - `loading_tests.c`: pack files and VFS streams, text-line readers, file encoding, save records, and gzip skipping (`packfile.c`, `loading.c`, `loading1.c`, `loadsave.c`, `loadtif_zlib.c`, `drfile.c`, `options.c`).
    Write tests with the shared `test_harness.h` (`C2_TEST`, `Expect*`, `C2_RUN_TESTS`). A new subsystem gets its own suite: one `c2_add_test_suite(<name>)` line in `tests/CMakeLists.txt`.

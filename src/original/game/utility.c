@@ -630,10 +630,7 @@ int C2_HOOK_FASTCALL IRandomPosNeg(int pN) {
     return IRandomBetween(-pN, pN);
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/utility/005135b0_FRandomBetween.c"
-#else
-// FUNCTION: CARMA2_C 0x005135b0
+// FUNCTION: CARMA2_HW 0x005135b0
 /* Returns a random float between pA and pB (pA + u * (pB - pA), u in [0, 1)). */
 float C2_HOOK_STDCALL FRandomBetween(float pA, float pB) {
 
@@ -642,37 +639,24 @@ float C2_HOOK_STDCALL FRandomBetween(float pA, float pB) {
      * before float rounding. Rand15() makes that hold for any RAND_MAX. */
     return (float)Rand15() * (pB - pA) / 32768.f + pA;
 }
-#endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/utility/005135e0_FRandomPosNeg.c"
-#else
-// FUNCTION: CARMA2_C 0x005135e0
+// FUNCTION: CARMA2_HW 0x005135e0
 float C2_HOOK_STDCALL FRandomPosNeg(float pN) {
 
     return FRandomBetween(-pN, pN);
 }
-#endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/utility/00513620_SRandomBetween.c"
-#else
-// FUNCTION: CARMA2_C 0x00513620
+// FUNCTION: CARMA2_HW 0x00513620
 br_scalar C2_HOOK_STDCALL SRandomBetween(br_scalar pA, br_scalar pB) {
 
     return FRandomBetween(pA, pB);
 }
-#endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/utility/00513650_SRandomPosNeg.c"
-#else
-// FUNCTION: CARMA2_C 0x00513650
+// FUNCTION: CARMA2_HW 0x00513650
 br_scalar C2_HOOK_STDCALL SRandomPosNeg(br_scalar pN) {
 
     return SRandomBetween(-pN, pN);
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00513690
 void C2_HOOK_FASTCALL PathCat(char* pDestn_str, const char* pStr_1, const char* pStr_2) {
@@ -906,10 +890,7 @@ FILE* C2_HOOK_FASTCALL OpenUniqueFileB(char* pPrefix, char* pExtension) {
     return NULL;
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/utility/00514ab0_PrintScreenFile.c"
-#else
-// FUNCTION: CARMA2_C 0x00514ab0
+// FUNCTION: CARMA2_HW 0x00514ab0
 void C2_HOOK_FASTCALL PrintScreenFile(FILE* pF) {
     int i;
     int j;
@@ -974,7 +955,6 @@ void C2_HOOK_FASTCALL PrintScreenFile(FILE* pF) {
     }
     WriteU16L(pF, 0);
 }
-#endif
 
 void C2_HOOK_FASTCALL PrintScreenFile16(FILE* pF) {
     int i;
@@ -2541,9 +2521,7 @@ void C2_HOOK_FASTCALL DrPixelmapRectangleCopyPossibleLock(br_pixelmap* dst, br_i
 // FUNCTION: CARMA2_HW 0x005191b0
 int C2_HOOK_FASTCALL FRONTEND_Redraw(br_pixelmap* dst, br_int_16 dx, br_int_16 dy, br_pixelmap* src, br_int_16 sx, br_int_16 sy, br_int_16 w, br_int_16 h) {
     BrPixelmapRectangleCopy(dst, dx, dy, src, sx, sy, w, h);
-#ifndef CARPOCALYPSE2_MATCHING
-    return 0;
-#endif
+    C2_MISSING_RETURN(0);
 }
 
 // FUNCTION: CARMA2_HW 0x005191f0

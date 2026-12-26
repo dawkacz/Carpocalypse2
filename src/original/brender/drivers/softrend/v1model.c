@@ -666,10 +666,7 @@ static void C2_HOOK_STDCALL V1Faces_GeometryFnsUpdate(br_geometry_v1_model_soft*
     renderer->state.cache.format = self;
 }
 
-#ifdef C2_USE_ASM
-#include "asm/brender/drivers/softrend/v1model/00542960_V1Model_Render.c"
-#else
-// FUNCTION: CARMA2_C 0x00542960
+// FUNCTION: CARMA2_HW 0x00542960
 br_error C2_HOOK_STDCALL V1Model_Render(br_geometry_v1_model_soft* self, br_soft_renderer* renderer, v11model* model, br_renderer_state_stored* default_state, br_token type, br_boolean on_screen) {
     int i, g;
     br_renderer_state_stored_soft* state;
@@ -766,7 +763,6 @@ br_error C2_HOOK_STDCALL V1Model_Render(br_geometry_v1_model_soft* self, br_soft
 
     return 0;
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00542930
 br_error C2_HOOK_CDECL _M_br_geometry_v1_model_soft_render(br_geometry_v1_model_soft* self, br_renderer* renderer, v11model* model, br_renderer_state_stored* default_state, br_token type) {

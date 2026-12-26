@@ -308,7 +308,7 @@ int C2_HOOK_FASTCALL SkidSection(tS16* pSkid_id, br_vector3* pSkid_start, br_vec
     if (*pSkid_id < CARPOCALYPSE2_ASIZE(gSkids) && gSkids[*pSkid_id].actor->material == pMaterial) {
         br_scalar tmp = BrVector3LengthSquared((br_vector3*)gSkids[*pSkid_id].actor->t.t.mat.m[2]);
         if (tmp < 2 * (pTexture_step * pTexture_step) && pTexture_step * pTexture_step <= 2 * tmp) {
-            if (BrVector3LengthSquared((br_vector3*)gSkids[*pSkid_id].actor->t.t.mat.m[0]) <= 0.5f) {
+            if (BrVector3Length((br_vector3*)gSkids[*pSkid_id].actor->t.t.mat.m[0]) <= 0.5f) {
                 br_vector3 t1, t2, t3;
                 br_vector3 t4, t5;
 

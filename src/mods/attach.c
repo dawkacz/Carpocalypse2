@@ -1,8 +1,11 @@
 /* Where several mods attach to the same place (src/overrides.h): each place calls them in a fixed order. */
+#include "ambient_occlusion/ambient_occlusion.h"
 #include "draw_distance/draw_distance.h"
 #include "eye_adaptation/eye_adaptation.h"
+#include "grading/grading.h"
 #include "lights/lights.h"
 #include "sun_shadows/sun_shadows.h"
+#include "texture_filtering/texture_filtering.h"
 #include "widescreen/widescreen.h"
 
 #include "c2_fn.h"
@@ -48,4 +51,7 @@ void C2_HOOK_FASTCALL Mods_GpuRendererOpens(struct tGpu_options* pOptions) {
     EyeAdaptation_RendererOpens(pOptions);
     DrawDistance_RendererOpens(pOptions);
     SunShadows_RendererOpens(pOptions);
+    AmbientOcclusion_RendererOpens(pOptions);
+    Grading_RendererOpens(pOptions);
+    TextureFiltering_RendererOpens(pOptions);
 }

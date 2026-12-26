@@ -19,7 +19,8 @@
  *
  * The arguments are variables that the function with the point can see.
  *
- * What the port replaces uses C2_BY_PORT and C2_IN_PORT instead, or C2_BY_SDL3 when only its SDL3 platform does. */
+ * The developer tools use C2_BY_DEVTOOLS and C2_IN_DEVTOOLS. What the port replaces uses C2_BY_PORT and C2_IN_PORT, or
+ * C2_BY_SDL3 when only its SDL3 platform does. */
 
 #include "carpocalypse2_types.h"
 
@@ -38,6 +39,16 @@
 #define C2_IN_MODS(call) ((void)0)
 #endif
 
+/* The same for the developer tools (mods/devtools). They come with the mods, but the classic build can have them on their
+ * own (CARPOCALYPSE2_DEVTOOLS), so that a drive in it can be compared with one in the enhanced build. */
+#ifdef C2_DEVTOOLS
+#define C2_BY_DEVTOOLS(name) name##__original
+#define C2_IN_DEVTOOLS(call) call
+#else
+#define C2_BY_DEVTOOLS(name) name
+#define C2_IN_DEVTOOLS(call) ((void)0)
+#endif
+
 /* The same for what the port replaces because the original cannot work on today's machines: also part of the classic
  * build. */
 #define C2_BY_PORT(name) name##__original
@@ -53,21 +64,45 @@
 
 /* controls.c, 0x00443e80: the test-drive autopilot replaces the controls that were just read
  * (mods/devtools/testdrive.c). */
-#define C2_FN_PollCarControls C2_BY_MODS(PollCarControls)
-void C2_HOOK_FASTCALL C2_BY_MODS(PollCarControls)(tU32 pTime_difference);
+#define C2_FN_PollCarControls C2_BY_DEVTOOLS(PollCarControls)
+void C2_HOOK_FASTCALL C2_BY_DEVTOOLS(PollCarControls)(tU32 pTime_difference);
+
+/* port/sdl3/sdl3.c, the game's clock and the end of a picture; pedestrn.c, in PedScanForObjects (0x004cef80), the seed of
+ * a pedestrian's random numbers; drmem.c, 0x0044ca40, just after those of the game are seeded: with C2_FRAME_TIME a run
+ * repeats exactly (mods/devtools/fixed_clock.c). */
+#define C2_SEAM_ClockRead C2_IN_DEVTOOLS(FixedClock_Read(&now))
+void C2_HOOK_FASTCALL FixedClock_Read(tU32* pTime);
+#define C2_SEAM_PictureShown C2_IN_DEVTOOLS(FixedClock_PictureShown())
+void C2_HOOK_FASTCALL FixedClock_PictureShown(void);
+#define C2_SEAM_PedestrianSeed C2_IN_DEVTOOLS(FixedClock_PedestrianSeed(&seed, pPed))
+void C2_HOOK_FASTCALL FixedClock_PedestrianSeed(tU32* pSeed, const tPedestrian* pPed);
+#define C2_SEAM_SmashSeed C2_IN_DEVTOOLS(FixedClock_SeedFromClock(&seed))
+#define C2_SEAM_GibletSeed C2_IN_DEVTOOLS(FixedClock_SeedFromClock((tU32*)&seed))
+void C2_HOOK_FASTCALL FixedClock_SeedFromClock(tU32* pSeed);
+#define C2_FN_CreateStainlessClasses C2_BY_DEVTOOLS(CreateStainlessClasses)
+void C2_HOOK_FASTCALL C2_BY_DEVTOOLS(CreateStainlessClasses)(void);
+
+/* BRender's prepmesh.c, 0x00520840, 0x005208e0 and 0x005209f0: the order of a model's faces and vertices, also for runs that
+ * repeat (mods/devtools/steady_order.c). */
+#define C2_FN_FacesCompare C2_BY_DEVTOOLS(FacesCompare)
+int C2_HOOK_CDECL C2_BY_DEVTOOLS(FacesCompare)(const void* p1, const void* p2);
+#define C2_FN_TVCompare_MXYZUVN C2_BY_DEVTOOLS(TVCompare_MXYZUVN)
+int C2_HOOK_CDECL C2_BY_DEVTOOLS(TVCompare_MXYZUVN)(const void* p1, const void* p2);
+#define C2_FN_TVCompare_MVN C2_BY_DEVTOOLS(TVCompare_MVN)
+int C2_HOOK_CDECL C2_BY_DEVTOOLS(TVCompare_MVN)(const void* p1, const void* p2);
 
 /* cutscene.c, 0x0043f330, and mainmenu.c, 0x00494540: the films and the main menu, which C2_RACE skips when the game
  * starts. loading.c, 0x0048d0e0: which file a race loads (mods/devtools/race_start.c). */
-#define C2_FN_DoOpeningAnimation C2_BY_MODS(DoOpeningAnimation)
-void C2_HOOK_FASTCALL C2_BY_MODS(DoOpeningAnimation)(void);
-#define C2_FN_DoMainScreen C2_BY_MODS(DoMainScreen)
-void C2_HOOK_FASTCALL C2_BY_MODS(DoMainScreen)(void);
-#define C2_FN_FillInRaceInfo C2_BY_MODS(FillInRaceInfo)
-void C2_HOOK_FASTCALL C2_BY_MODS(FillInRaceInfo)(tRace_info* pThe_race);
+#define C2_FN_DoOpeningAnimation C2_BY_DEVTOOLS(DoOpeningAnimation)
+void C2_HOOK_FASTCALL C2_BY_DEVTOOLS(DoOpeningAnimation)(void);
+#define C2_FN_DoMainScreen C2_BY_DEVTOOLS(DoMainScreen)
+void C2_HOOK_FASTCALL C2_BY_DEVTOOLS(DoMainScreen)(void);
+#define C2_FN_FillInRaceInfo C2_BY_DEVTOOLS(FillInRaceInfo)
+void C2_HOOK_FASTCALL C2_BY_DEVTOOLS(FillInRaceInfo)(tRace_info* pThe_race);
 
 /* physics.c, 0x004ba6b0: the collision overlay starts a new list of contacts (mods/devtools/collision_debug.c). */
-#define C2_FN_DoCollisions C2_BY_MODS(DoCollisions)
-void C2_HOOK_FASTCALL C2_BY_MODS(DoCollisions)(tPhysics_object** pObject_list, tWorld_callbacks* pWorld_callbacks);
+#define C2_FN_DoCollisions C2_BY_DEVTOOLS(DoCollisions)
+void C2_HOOK_FASTCALL C2_BY_DEVTOOLS(DoCollisions)(tPhysics_object** pObject_list, tWorld_callbacks* pWorld_callbacks);
 
 /* graphics.c, 0x004e5680: each view of the race. The view ahead fills a wide window, and it and the mirror reach
  * further (mods/attach.c). */
@@ -107,19 +142,19 @@ void C2_HOOK_FASTCALL Widescreen_ScreenOpened(float (C2_HOOK_FASTCALL* pSet_wide
 
 /* graphics.c, in DoARenderPass (0x004e5680): the collision overlay. Its lines are the last thing in the scene, its text
  * goes on top of the finished scene. */
-#define C2_SEAM_RenderPassScene C2_IN_MODS(CollisionDebug_Draw())
+#define C2_SEAM_RenderPassScene C2_IN_DEVTOOLS(CollisionDebug_Draw())
 void C2_HOOK_FASTCALL CollisionDebug_Draw(void);
-#define C2_SEAM_RenderPassText C2_IN_MODS(CollisionDebug_DrawText())
+#define C2_SEAM_RenderPassText C2_IN_DEVTOOLS(CollisionDebug_DrawText())
 void C2_HOOK_FASTCALL CollisionDebug_DrawText(void);
 
 /* The log of what gets smashed (mods/devtools/object_log.c): crush.c, in FUN_004ee290 (0x004ee290), a hit on a part of a
  * model; smashing.c, in FlushSmashQueue (0x004ecfb0), a part that went to another level, and in
  * CreateSmashedGlassFragments (0x004ec370), what glass is made from. */
-#define C2_SEAM_SmashInput C2_IN_MODS(ObjectLog_SmashInput(pSmashable, pActor, pArg8, lower_level))
+#define C2_SEAM_SmashInput C2_IN_DEVTOOLS(ObjectLog_SmashInput(pSmashable, pActor, pArg8, lower_level))
 void C2_HOOK_FASTCALL ObjectLog_SmashInput(const tCar_crush_smashable_part* pSmashable, const br_actor* pActor, float pImpulse, int pLevel);
-#define C2_SEAM_SmashApplied C2_IN_MODS(ObjectLog_SmashApplied(queued_smash, smashable, actor, level))
+#define C2_SEAM_SmashApplied C2_IN_DEVTOOLS(ObjectLog_SmashApplied(queued_smash, smashable, actor, level))
 void C2_HOOK_FASTCALL ObjectLog_SmashApplied(const tQueued_smash* pSmash, const tCar_crush_smashable_part* pSmashable, const br_actor* pActor, int pOld_level);
-#define C2_SEAM_GlassFragments C2_IN_MODS(ObjectLog_GlassFragments(pSource_actor, pFace_count, pVertex_count, pSource_vertices))
+#define C2_SEAM_GlassFragments C2_IN_DEVTOOLS(ObjectLog_GlassFragments(pSource_actor, pFace_count, pVertex_count, pSource_vertices))
 void C2_HOOK_FASTCALL ObjectLog_GlassFragments(const br_actor* pActor, int pFace_count, int pVertex_count, const tU16* pIndices);
 
 /* explosions.c, 0x004eaaf0: once per race frame, the fire and car lights and the roof test of the eye adaptation
@@ -131,6 +166,11 @@ void C2_HOOK_FASTCALL C2_BY_MODS(MungeExplosions)(void);
 #define C2_SEAM_ExplosionSprite C2_IN_MODS(Lights_MarkExplosion(slot, pExplosion_animation))
 void C2_HOOK_FASTCALL Lights_MarkExplosion(tExplosion* pSlot, const tExplosion_animation* pAnimation);
 
+/* port/sdl3/sdl3_hwrend.c: before the OpenGL renderer opens, how sharp it keeps textures at a low angle
+ * (mods/texture_filtering/texture_filtering.c). */
+#define C2_SEAM_GlRendererOpens C2_IN_MODS(TextureFiltering_GlRendererOpens(&gAnisotropy_level))
+void C2_HOOK_FASTCALL TextureFiltering_GlRendererOpens(int* pLevel);
+
 /* port/sdl3/sdl3_hwrend.c: before the SDL3 GPU renderer opens, mods say what they ask of it (mods/attach.c), and after
  * each frame it shows, how much roof is over the camera (mods/eye_adaptation/eye_adaptation.c). */
 struct tGpu_options;
@@ -138,6 +178,42 @@ struct tGpu_options;
 void C2_HOOK_FASTCALL Mods_GpuRendererOpens(struct tGpu_options* pOptions);
 #define C2_SEAM_GpuFrameShown C2_IN_MODS(EyeAdaptation_FrameShown(&g_gpu_options))
 void C2_HOOK_FASTCALL EyeAdaptation_FrameShown(struct tGpu_options* pOptions);
+
+/* The mods' part of the SDL3 GPU renderer (mods/gpu_effects.c): shadows, ambient occlusion, eye adaptation, grading. In
+ * port/render/sdl3gpurend/video.c: once the shaders are there and before the device goes, the same for what is as large as the
+ * picture, the start of a pass on the frame, the moment when solid draws that were kept have to be drawn, and the end of a
+ * frame. In port/render/commonrend/renderer.c: a scene starts and ends, and a model is out of view. In
+ * port/render/commonrend/modelrender.c: what the shaders have to know about a draw, and whether it is kept for later. */
+struct _VIDEO;
+struct br_renderer;
+struct br_device_pixelmap;
+struct shader_data_model;
+struct sdl3_draw;
+struct sdl3_groupinfo;
+#define C2_SEAM_GpuEffectsOpen C2_IN_MODS(GpuEffects_Open(hVideo, &opened))
+void C2_HOOK_FASTCALL GpuEffects_Open(struct _VIDEO* hVideo, int* pOpened);
+#define C2_SEAM_GpuEffectsClose C2_IN_MODS(GpuEffects_Close(hVideo))
+void C2_HOOK_FASTCALL GpuEffects_Close(struct _VIDEO* hVideo);
+#define C2_SEAM_GpuTargetsOpened C2_IN_MODS(GpuEffects_OpenTargets(hVideo))
+void C2_HOOK_FASTCALL GpuEffects_OpenTargets(struct _VIDEO* hVideo);
+#define C2_SEAM_GpuTargetsClose C2_IN_MODS(GpuEffects_CloseTargets(hVideo))
+void C2_HOOK_FASTCALL GpuEffects_CloseTargets(struct _VIDEO* hVideo);
+#define C2_SEAM_GpuPassBegins C2_IN_MODS(GpuEffects_PassBegins(hVideo))
+void C2_HOOK_FASTCALL GpuEffects_PassBegins(struct _VIDEO* hVideo);
+#define C2_SEAM_GpuSolidDraws C2_IN_MODS(GpuEffects_DrawKept(hVideo))
+void C2_HOOK_FASTCALL GpuEffects_DrawKept(struct _VIDEO* hVideo);
+#define C2_SEAM_GpuFrameEnds C2_IN_MODS(GpuEffects_FrameEnds())
+void C2_HOOK_FASTCALL GpuEffects_FrameEnds(void);
+#define C2_SEAM_GpuSceneBegins C2_IN_MODS(GpuEffects_SceneBegins(hVideo, self, colour_target))
+void C2_HOOK_FASTCALL GpuEffects_SceneBegins(struct _VIDEO* hVideo, struct br_renderer* pRenderer, struct br_device_pixelmap* pTarget);
+#define C2_SEAM_GpuSceneEnds C2_IN_MODS(GpuEffects_SceneEnds())
+void C2_HOOK_FASTCALL GpuEffects_SceneEnds(void);
+#define C2_SEAM_GpuOutOfView C2_IN_MODS(GpuEffects_OutOfView(self, bounds, r))
+void C2_HOOK_FASTCALL GpuEffects_OutOfView(struct br_renderer* pRenderer, const br_bounds3_f* pBounds, br_token* pAnswer);
+#define C2_SEAM_GpuModelData C2_IN_MODS(GpuEffects_ModelData(&model, blending_on, depth_off))
+void C2_HOOK_FASTCALL GpuEffects_ModelData(struct shader_data_model* pModel, int pBlended, int pDepth_off);
+#define C2_SEAM_GpuDraw C2_IN_MODS(GpuEffects_KeepDraw(&draw, &model, groupinfo, blending_on, depth_off, &queued))
+void C2_HOOK_FASTCALL GpuEffects_KeepDraw(const struct sdl3_draw* pDraw, const struct shader_data_model* pModel, const struct sdl3_groupinfo* pGroup, int pBlended, int pDepth_off, int* pKept);
 
 /* BRender (core/v1db): what the port's renderers for graphics cards have to know, because they come from a later BRender
  * (port/render/scene/scene.c). render.c, 0x00521c10: a scene starts. modrend.c, 0x00525fc0: the material of the model
@@ -156,6 +232,24 @@ int C2_HOOK_FASTCALL C2_BY_PORT(GetLastModificationTime)(const char* path);
 #define C2_FN_PFfopen C2_BY_PORT(PFfopen)
 FILE* C2_HOOK_FASTCALL C2_BY_PORT(PFfopen)(const char* pPath, const char* mode);
 
+/* depth.c, 0x00445620: data without a material for the sky gets one (port/files/sky_material.c). */
+#define C2_FN_InitDepthEffects C2_BY_PORT(InitDepthEffects)
+void C2_HOOK_FASTCALL C2_BY_PORT(InitDepthEffects)(void);
+
+/* packfile.c, 0x004b45b0: a pack may also be in the folder that it is named after (port/files/pack_in_folder.c). */
+#define C2_FN_OpenPackFile C2_BY_PORT(OpenPackFile)
+tTWTVFS C2_HOOK_FASTCALL C2_BY_PORT(OpenPackFile)(const char* path);
+
+/* loading1.c, 0x00490f30: the lines of encoded text files are decoded (port/files/encoded_text.c). */
+#define C2_FN_GetALineWithNoPossibleService C2_BY_PORT(GetALineWithNoPossibleService)
+char* C2_HOOK_FASTCALL C2_BY_PORT(GetALineWithNoPossibleService)(FILE* pF, char* pS);
+
+/* errors.c, 0x0044c580 and 0x0044c590: the game's log is written (port/files/diagnostics.c). */
+#define C2_FN_OpenDiagnostics C2_BY_PORT(OpenDiagnostics)
+void C2_HOOK_FASTCALL C2_BY_PORT(OpenDiagnostics)(void);
+#define C2_FN_dr_dprintf C2_BY_PORT(dr_dprintf)
+void C2_HOOK_CDECL C2_BY_PORT(dr_dprintf)(const char* fmt_string, ...);
+
 /* loading1.c, 0x004910d0: the folder with the game's data is not in the registry (port/files/source_location.c). */
 #define C2_FN_GetRegisterSourceLocation C2_BY_PORT(GetRegisterSourceLocation)
 int C2_BY_PORT(GetRegisterSourceLocation)(char* pSource_location);
@@ -163,6 +257,15 @@ int C2_BY_PORT(GetRegisterSourceLocation)(char* pSource_location);
 /* drmem.c, 0x0044c990: giving back no memory does not end the game (port/winapi/memory.c). */
 #define C2_FN_DRStdlibFree C2_BY_PORT(DRStdlibFree)
 void C2_HOOK_CDECL C2_BY_PORT(DRStdlibFree)(void* mem);
+
+/* network.c, 0x004a5140, 0x0049ef20 and 0x004a5e20: messages begin at a multiple of 4 in the packet that waits for a player
+ * (port/network/aligned_messages.c). */
+#define C2_FN_NetGetToPlayerContentsSize C2_BY_PORT(NetGetToPlayerContentsSize)
+tNet_message_chunk* C2_HOOK_FASTCALL C2_BY_PORT(NetGetToPlayerContentsSize)(tNet_game_player_info* pPlayer, int pContents_size);
+#define C2_FN_NetSendMessageToPlayer C2_BY_PORT(NetSendMessageToPlayer)
+int C2_HOOK_FASTCALL C2_BY_PORT(NetSendMessageToPlayer)(tNet_game_details* pNet_game, tNet_message* pMessage, tPlayer_ID pPlayer_id);
+#define C2_FN_NetGuaranteedSendMessageToPlayer C2_BY_PORT(NetGuaranteedSendMessageToPlayer)
+int C2_HOOK_FASTCALL C2_BY_PORT(NetGuaranteedSendMessageToPlayer)(tNet_game_details* pNet_game, tNet_message* pMessage, undefined4 pPlayer, void* pNotifyFail);
 
 /* The sound engine's sample.c, 0x00569865: sounds are played without DirectSound (port/sdl3/sdl3_audio.c). */
 #define C2_FN_S3PlaySample C2_BY_SDL3(S3PlaySample)

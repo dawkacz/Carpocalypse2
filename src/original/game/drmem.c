@@ -429,11 +429,8 @@ void C2_HOOK_FASTCALL InstallDRMemCalls(void) {
 
 // MAMSLock (see plaform)
 
-#ifdef C2_USE_ASM
-#include "asm/game/drmem/0044ca40_CreateStainlessClasses.c"
-#else
-// FUNCTION: CARMA2_C 0x0044ca40
-void C2_HOOK_FASTCALL CreateStainlessClasses(void) {
+// FUNCTION: CARMA2_HW 0x0044ca40
+void C2_HOOK_FASTCALL C2_FN(CreateStainlessClasses)(void) {
     int i;
 
     for (i = 129; i < 129 + (int)CARPOCALYPSE2_ASIZE(gStainless_classes); i++) {
@@ -443,7 +440,6 @@ void C2_HOOK_FASTCALL CreateStainlessClasses(void) {
         }
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x0044ca80
 void C2_HOOK_FASTCALL CheckMemory(void) {

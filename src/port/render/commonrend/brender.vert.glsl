@@ -87,16 +87,9 @@ layout(std140) uniform br_model_state
     float fog_max;
     float alpha;
     uint prelit;
-    mat4 shadow_matrix; /* view space -> shadow-map clip (SDL3 GPU sun shadows) */
-    uint shadow_mode;   /* 0 off, 1 receive shadows, 2 shadow-map depth pass, 3 AO depth pass */
-    vec4 ao_rect;       /* scene viewport inside the AO depth texture (u0, v0, du, dv) */
-    float ao_radius;    /* AO sample radius, view units */
-    float ao_strength;  /* AO darkening at full occlusion; 0 = none */
-    uint fire_glow;     /* point and spot lights light this surface per pixel (fire and car lights) */
-    float exposure_boost; /* eye adaptation: colour scaled by 1 + this; 0 = as drawn */
-    float scene_grade;    /* main 3D view: less ambient, more sun, more contrast (PORT_*); 0 = as drawn */
-    uint fire_shadow;     /* 1 + index of the light with a fire shadow map (bottom half of shadow_map); 0 = none */
-    mat4 shadow_matrix_far; /* view space -> far shadow cascade clip (right half of shadow_map) */
+##ifdef MODS
+##include "gpu_model_data.glsl"
+##endif
 };
 
 ##ifdef SDL3GPU
@@ -134,8 +127,6 @@ out vec3 rawNormal;
 ##ifdef SDL3GPU
 layout(location = 6) out vec3 v_frag_pos;
 layout(location = 7) out float v_view_z;
-layout(location = 8) out vec3 v_shadow; /* shadow-map clip position (shadow_mode 1) */
-layout(location = 9) out vec3 v_shadow_far; /* far-cascade clip position (shadow_mode 1) */
 ##else
 out vec3 v_frag_pos;
 out float v_view_z;
@@ -154,14 +145,16 @@ bool directLightExists;
 
 #define SPECULAR_POWER(l) (_dot * (l)) / (power - (power * _dot) + _dot)
 
-/* Brightness of the port's point and spot lights relative to their 0..255 colour (see below). */
-#define PORT_LIGHT_GAIN 1.5
-/* Main-view grading (scene_grade): the game's white sun plus its material ambient saturate most faces to
- * flat full brightness. Ambient keeps PORT_AMBIENT_SCALE of itself and the sun gets PORT_SUN_SCALE, so faces
- * turned away from the sun read darker and sunlit ones may lift their texture up to PORT_LIT_MAX. */
-#define PORT_AMBIENT_SCALE 0.85
-#define PORT_SUN_SCALE 1.35
-#define PORT_LIT_MAX 1.2
+/* The places where the mods of the SDL3 GPU renderer act (src/mods/gpu_effects.vert.glsl). Without them: */
+##ifdef MODS
+##include "gpu_effects.vert.glsl"
+##else
+#define POINT_LIGHT_GAIN 1.0      /* brightness of point and spot lights */
+#define LIT_PER_PIXEL false       /* the fragment shader adds those lights */
+/* The light on a vertex. ambient: everything but the sun; surface: the colour that it falls on. */
+#define LIT_COLOUR(ambient, sun, surface) clamp((ambient + sun) * surface, 0.0, 1.0)
+#define MOVED_POSITION(pos) pos   /* where the vertex goes */
+##endif
 
 float calculateAttenuation(in br_light alp, in float dist)
 {
@@ -282,9 +275,7 @@ vec3 lightingColourPointAtten(in vec4 p, in vec4 n, in br_light alp)
             outColour += SPECULAR_POWER(ks);
     }
 #endif
-    /* The game's own lights are all directional; point and spot lights are the port's (fire, car
-     * lights, C2_FIRE_LIGHT / C2_CAR_LIGHTS), whose colour tops out at 255: PORT_LIGHT_GAIN lifts them. */
-    return outColour * atten * PORT_LIGHT_GAIN;
+    return outColour * atten * POINT_LIGHT_GAIN;
 }
 
 /* Spot cone: 1 inside the inner cone, fading to 0 at the outer one. The beam runs along -direction
@@ -342,7 +333,7 @@ vec4 fragmain()
             directLightExists = true;
             directLightColour += lightingColourDirect(position, normal, lights[i]);
 #endif
-        } else if (fire_glow == 0u) { /* else lit per pixel by fireGlow (brender.frag) */
+        } else if (!LIT_PER_PIXEL) {
             if (lights[i].spot_angles == vec2(0.0, 0.0)) {
                 if (lights[i].iclq.zw == vec2(0)) {
 #if !DEBUG_DISABLE_LIGHT_POINT
@@ -364,13 +355,7 @@ vec4 fragmain()
         }
     }
 
-    if (scene_grade != 0.0) /* everything but the sun scales as ambient */
-        lightColour = lightColour * PORT_AMBIENT_SCALE + directLightColour * PORT_SUN_SCALE;
-    else
-        lightColour += directLightColour;
-    lightColour *= _colour;
-
-    lightColour = clamp(lightColour, 0.0, scene_grade != 0.0 ? PORT_LIT_MAX : 1.0);
+    lightColour = LIT_COLOUR(lightColour, directLightColour, _colour);
     return vec4(lightColour, surface_colour.a);
 #endif
 }
@@ -425,18 +410,7 @@ void main()
     // SDL3 GPU NDC has Z in [0, 1] (near=0) like D3D/Vulkan, but BRender's
     // projection is GL-style (NDC z [-1,1]). Replicate the GL depthRange remap:
     pos.z = (pos.z + pos.w) * 0.5;
-
-    v_shadow = (shadow_matrix * position).xyz;
-    v_shadow_far = (shadow_matrix_far * position).xyz;
-    if (shadow_mode == 2u) {
-        // Shadow-map pass: the same geometry seen along the sun (orthographic, z already 0..1). Casters
-        // nearer the sun than the box (tall buildings, a high deck over the camera) are flattened onto
-        // its sun side instead of clipped away: they still block the sun for everything in the box.
-        pos = vec4(v_shadow.xy, max(v_shadow.z, 0.0), 1.0);
-    } else if (shadow_mode == 4u) {
-        // Fire shadow face: perspective from the light (shadowmath.h C2FireFaceMatrix), depth 0..1.
-        pos = shadow_matrix * position;
-    }
+    pos = MOVED_POSITION(pos);
 ##endif
 
     gl_Position = pos;

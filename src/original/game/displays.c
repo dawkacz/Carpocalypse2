@@ -407,7 +407,6 @@ extern const char* C2_HOOK_FASTCALL GetDriverName(tVehicle_type pCategory, int p
 extern int C2_HOOK_FASTCALL IRandomBetween(int pA, int pB);
 extern br_pixelmap* C2_HOOK_FASTCALL LoadPixelmap(const char* pPath_name);
 extern void C2_HOOK_FASTCALL RenderThisHeadup(br_actor* pActor);
-extern char gUNK_00768f68[];
 #endif
 #ifdef CARPOCALYPSE2_MATCHING
 #endif

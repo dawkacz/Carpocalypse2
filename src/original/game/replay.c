@@ -369,10 +369,6 @@ void C2_HOOK_FASTCALL PositionExternalCamera(tCar_spec* pCar_spec, tU32 pTime) {
                 camera->hither_z = gCamera_cockpit_hither;
                 PositionCarMountedCamera(c, pTime);
                 break;
-#ifdef CARPOCALYPSE2_FIX_BUGS
-            default:
-                abort();
-#endif
             }
             old_camera_mode = gAction_replay_camera_mode;
         }
@@ -499,25 +495,11 @@ void C2_HOOK_FASTCALL InitialiseActionReplay(void) {
 
 // FUNCTION: CARMA2_HW 0x004c6c60
 void C2_HOOK_FASTCALL DisposeActionReplay(void) {
-#ifndef CARPOCALYPSE2_MATCHING
-    if (gLocal_buffer != NULL) {
-        BrMemFree(gLocal_buffer);
-        gLocal_buffer = NULL;
-    }
-    PDDisposeActionReplayBuffer();
-    gPipe_buffer_start = NULL;
-    gPipe_buffer_phys_end = NULL;
-    gPipe_buffer_working_end = NULL;
-    gPipe_buffer_oldest = NULL;
-    gPipe_record_ptr = NULL;
-    gPipe_buffer_size = 0;
-#else
     DisposePiping();
     if (gCrush_space != NULL) {
         BrMemFree(gCrush_space);
         gCrush_space = NULL;
     }
-#endif
 }
 
 // FUNCTION: CARMA2_HW 0x004e6ff0
@@ -726,7 +708,7 @@ int C2_HOOK_FASTCALL ARReplayIsReallyPaused(void) {
 // FUNCTION: CARMA2_C 0x004c80b0
 void C2_HOOK_FASTCALL PipeSingleGrooveStop(int pGroove_index, br_matrix34* pMatrix, int pPath_interrupt, int pObject_interrupt, float pPath_resumption, float pObject_resumption) {
 
-    gUNK_0069410c = *(tU32*)&pPath_resumption;
+    gUNK_0069410c = pPath_resumption;
     ARDoSingleVariedSession(0xd, pGroove_index, 5,
         4, 0, pObject_interrupt,
         4, 4, pObject_interrupt,
@@ -817,10 +799,7 @@ void C2_HOOK_FASTCALL ARSetPause(int pPause) {
     gReplay_pause_state = pPause;
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/replay/004e7090_InitializeActionReplayPix.c"
-#else
-// FUNCTION: CARMA2_C 0x004e7090
+// FUNCTION: CARMA2_HW 0x004e7090
 void C2_HOOK_FASTCALL InitializeActionReplayPix(void) {
     int i;
 
@@ -830,12 +809,8 @@ void C2_HOOK_FASTCALL InitializeActionReplayPix(void) {
         BrMapAdd(gReplay_pixelmaps[i]);
     }
 }
-#endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/replay/004e70d0_DisposeReplayPixelmaps.c"
-#else
-// FUNCTION: CARMA2_C 0x004e70d0
+// FUNCTION: CARMA2_HW 0x004e70d0
 void C2_HOOK_FASTCALL DisposeReplayPixelmaps(void) {
     int i;
 
@@ -847,7 +822,6 @@ void C2_HOOK_FASTCALL DisposeReplayPixelmaps(void) {
         }
     }
 }
-#endif
 
 #pragma auto_inline(off)
 // FUNCTION: CARMA2_HW 0x00403cc0

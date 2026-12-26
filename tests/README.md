@@ -50,9 +50,10 @@ Code of the port has its suites in `tests/port`, built with every build that can
 | `port/joysticks` | gamepads, on SDL's pretend ones: the table of them while they come and go, the stick as steering, gas and brake, the buttons as keys, and the settings that `JOYSTICK.TXT` keeps (`joysticks.c`) |
 | `port/display` | what the display settings in environment variables stand for (`display_settings.h`), which part of the window menus and races fill (`display_layout.c`), and a computer's answers to `host.h` |
 | `port/films` | the film player that stands in for RAD's DLL (`smackw32.c`), on small Smacker films that the tests write (`test_film.h`): the pictures and palettes frame by frame, parts of a picture, when the next one is due, and the sound, which SDL writes to a file |
-| `port/files` | the game's files in any mix of upper and lower case: whether they are there, their dates and their contents, and the exact name first (`any_case.c`); the pictures that material files name with their extension (`map_names.c`) |
+| `port/files` | the game's files in any mix of upper and lower case: whether they are there, their dates and their contents, and the exact name first (`any_case.c`); the pictures that material files name with their extension (`map_names.c`); packs in a folder of their own (`pack_in_folder.c`); encoded text (`encoded_text.c`); the game's log (`diagnostics.c`) |
 | `port/fonts` | the quads that the letters of the game's fonts are drawn on (`glyph_quads.c`), for a small font (`test_font.h`) that the game's own `CreatePolyFont` loads |
 | `port/movie` | Action Replay movie export: QuickTime Animation codec, `.MOV` container written through SDL3's `SDL_IOStream` (`sdlmovie.c`), the recorder (`recorder.c`), and the game's state machine and frame pacing around it (`video.c`, `movie.c`) |
+| `port/network` | where the messages in a packet of a network game begin: at a multiple of 4, whatever the lengths of those before them (`aligned_messages.c`) |
 | `port/scene` | what BRender tells the hardware renderers about a scene: its start, its one flush at the end, the depth buffer, the material of each model, the palette that a texture brings along (`scene.c`), and the numbers of our BRender tokens (`port_tokens.h`) |
 | `port/software` | the software renderer (BRender's `softrend` with the triangles of `sdl3_plib.c`), drawing into memory: which faces and texels it draws, a film as the game shows it (`PlaySmackerFile`), and that the game can end after it has drawn |
 | `port/winapi` | what the original code asks Windows for (`c2_windows.h`): memory, BRender's settings in the registry and in ini files, DLLs. On Windows against Windows itself, elsewhere against our stand-ins (`winapi.c`), with the same results. Also giving back no memory (`memory.c`) and the folder of the game's data (`source_location.c`) |
@@ -68,12 +69,16 @@ Each mod in `src/mods` has its own suite in `tests/mods`, built only when the mo
 
 | Suite | Covers |
 | --- | --- |
-| `mods/devtools` | the test-drive autopilot (`testdrive.c`): steering helpers, and how it wraps `PollCarControls`; the F12 collision overlay (`collision_debug.c`): what it draws, and how it wraps `DoCollisions`; the smash log (`object_log.c`): what it writes, and that the game's own functions reach it; starting in a race with `C2_RACE` and in a car with `C2_CAR` (`race_start.c`): the films and the first menu it skips, which file a race loads, and which car the player gets |
+| `mods/devtools` | the test-drive autopilot (`testdrive.c`): steering helpers, and how it wraps `PollCarControls`; the F12 collision overlay (`collision_debug.c`): what it draws, and how it wraps `DoCollisions`; the smash log (`object_log.c`): what it writes, and that the game's own functions reach it; starting in a race with `C2_RACE` and in a car with `C2_CAR` (`race_start.c`): the films and the first menu it skips, which file a race loads, and which car the player gets; runs that repeat with `C2_FRAME_TIME` (`fixed_clock.c`, `steady_order.c`): the clock, the random numbers, the order of a model's faces, and the checksum of the world in the telemetry. Also built for the classic game when it has the tools (`CARPOCALYPSE2_DEVTOOLS`) |
+| `mods/ambient_occlusion` | ambient occlusion (`ambient_occlusion.c`): its switches, what the GPU renderer is told, and the numbers that its shader works with (`ao_math.h`) |
 | `mods/draw_distance` | the draw distance (`draw_distance.c`): what `C2_DRAW_DISTANCE` stands for, its switches, and what the GPU renderer is told |
-| `mods/eye_adaptation` | eye adaptation (`eye_adaptation.c`): how much roof is over the camera, its switches, how it attaches to `MungeExplosions` and what the GPU renderer is told (`attach.c`) |
-| `mods/lights` | the fire and car lights (`lights.c`): which fires and cars get one and where, how they attach to `MungeExplosions` and `Explode`, and the switches, `C2_CLASSIC` included (`mods.c`) |
+| `mods/eye_adaptation` | eye adaptation (`eye_adaptation.c`): how much roof is over the camera, how fast the eye gets used to it (`eye_math.h`), its switches, how it attaches to `MungeExplosions` and what the GPU renderer is told (`attach.c`) |
+| `mods/gpu_effects` | the mods' part of the SDL3 GPU renderer (`gpu_effects.c` and the `gpu_*.c` of the mods): which draws an effect applies to, the passes that a scene is drawn in, what is left out when the graphics card cannot do it, and the look of the original when nothing is asked for. SDL's calls lead to stand-ins that write down what they are asked, so it needs no graphics card. What the pictures look like is not checked |
+| `mods/grading` | grading (`grading.c`): its switches, and what the GPU renderer is told |
+| `mods/lights` | the fire and car lights (`lights.c`): which fires and cars get one and where, how they attach to `MungeExplosions` and `Explode`, where the shadow maps of a fire look and what shows in them (`fire_shadow_math.h`), and the switches, `C2_CLASSIC` included (`mods.c`) |
 | `mods/smooth_fonts` | smooth fonts (`smooth_fonts.c`): the switches, the filtering of letters, and the clear texels of every page of a font (`test_font.h`) that the game's own `CreatePolyFont` loads |
-| `mods/sun_shadows` | sun shadows (`sun_shadows.c`): what `C2_SHADOWS` stands for, its switches, the flat car shadows that give way, and the track around the camera, through the game's own `RenderShadows` and `RenderTrack` |
+| `mods/sun_shadows` | sun shadows (`sun_shadows.c`): what `C2_SHADOWS` stands for, its switches, the flat car shadows that give way, the track around the camera, through the game's own `RenderShadows` and `RenderTrack`, and where the shadow map looks (`shadow_math.h`) |
+| `mods/texture_filtering` | texture filtering (`texture_filtering.c`): what the switches for mipmaps, anisotropy and multisampling stand for, and what the two renderers for graphics cards are told |
 | `mods/widescreen` | which race views get wider and reach further (`attach.c`), how the sky and the screen-wide tints follow, and the switches (`widescreen.c`); a stand-in renderer (`stand_in_renderer.h`) records the scenes that the original drawing functions start |
 
 `layout` is only for checks that span modules. A layout check that belongs to one subsystem (for example
@@ -84,7 +89,8 @@ Plain-Python ctest entries sit beside the C suites (registered only where a Pyth
 functions it lists and the mods that define them), `original_only_tests` (our code stays out of `src/original`; what is
 still there is in `original_only_list.txt`, which `python3 tests/original_only_tests.py --update` rewrites),
 `extract_asm_tests` (the original assembly in
-`src/original/asm`), `appimage_icon_tests` (the AppImage's icon fits the packaging tool's size limit),
+`src/original/asm`), `score_c_tests` (`scripts/score_c.py`, which scores the C of functions that have such assembly; the
+part that disassembles needs `pip install capstone`), `appimage_icon_tests` (the AppImage's icon fits the packaging tool's size limit),
 `testdata_boundary_tests`
 (`testdata_boundary_tests.py`: the synthetic test map's perimeter woods, cliff and mountains, and that the
 gameplay objects and checkpoint gate stay inside them; see `scripts/testdata/README.md`),
@@ -96,7 +102,9 @@ against the names, places and click areas in `replay.c` and `grafdata.c`),
 `vehicle_asset_tests` (the classic vehicles' Blender bodies), `vehicle_skin_tests` (the realistic vehicles,
 `scripts/testdata/test_skinned.py`), `lakeside_track_tests` (the lakeside village,
 `scripts/testdata/test_lakeside.py`), `vehicle_handling_tests` (the synthetic vehicles'
-tuned grip and power, `scripts/testdata/test_handling.py`) and `android_apk_assets_tests` (LOADSCRN
+tuned grip and power, `scripts/testdata/test_handling.py`), `compare_runs_tests` (what
+`scripts/testdata/tools/compare_runs.py` says about two builds of the game that drive the same or not; CI also runs the
+comparison itself) and `android_apk_assets_tests` (LOADSCRN
 splash under every graf tree, APK manifest DATA/-only paths, host first-run extract simulation — no
 device or retail data; see `packaging/android/README.md`), and `matching_inline_tests` (no plain `inline`
 in sources the matching build compiles: Visual C++ 5 only knows `__inline`). Its other common break, a

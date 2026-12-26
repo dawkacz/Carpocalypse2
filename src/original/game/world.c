@@ -2531,10 +2531,7 @@ void C2_HOOK_FASTCALL DisposeSmashableEnvironment(void) {
     }
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/world/004f5750_ReinitSmashing.c"
-#else
-// FUNCTION: CARMA2_C 0x004f5750
+// FUNCTION: CARMA2_HW 0x004f5750
 void C2_HOOK_FASTCALL ReinitSmashing(void) {
     int i;
 
@@ -2561,7 +2558,6 @@ void C2_HOOK_FASTCALL ReinitSmashing(void) {
         gNet_host_smashes = BrMemAllocate(1000 * sizeof(tStored_smash), kMem_stored_smash);
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004f0940
 void C2_HOOK_FASTCALL DisposeSmashEnvNonCars(void) {
@@ -3814,7 +3810,7 @@ void C2_HOOK_FASTCALL FunkThoseTronics(void) {
                     the_funk->matrix_mod_data.rock_info.period,
                     the_funk->matrix_mod_data.texture_info.data,
                     the_funk->matrix_mod_data.rock_info.rock_angle,
-                    the_funk->matrix_mod_data.rock_info.rock_angle);
+                    -the_funk->matrix_mod_data.rock_info.rock_angle);
                 DRMatrix23PostRotate(mat_matrix, BrDegreeToAngle(NormaliseDegreeAngle(rot_amount)));
 
                 the_material->map_transform.m[2][0] += the_funk->matrix_mod_data.rock_info.x_centre;
@@ -3830,13 +3826,13 @@ void C2_HOOK_FASTCALL FunkThoseTronics(void) {
                     the_funk->matrix_mod_data.throb_info.y_period,
                     the_funk->matrix_mod_data.texture_info.data,
                     the_funk->matrix_mod_data.throb_info.y_magnitude,
-                    the_funk->matrix_mod_data.throb_info.y_magnitude);
+                    -the_funk->matrix_mod_data.throb_info.y_magnitude);
                 MOVE_FUNK_PARAMETER(tmp_v2.v[0],
                     the_funk->matrix_mode,
                     the_funk->matrix_mod_data.throb_info.x_period,
                     the_funk->matrix_mod_data.texture_info.data,
                     the_funk->matrix_mod_data.throb_info.x_magnitude,
-                    the_funk->matrix_mod_data.throb_info.x_magnitude);
+                    -the_funk->matrix_mod_data.throb_info.x_magnitude);
                 BrMatrix23PostScale(mat_matrix, tmp_v2.v[0] + 1.f, tmp_v2.v[1] + 1.f);
 
                 the_material->map_transform.m[2][0] += the_funk->matrix_mod_data.throb_info.x_centre;
@@ -3848,14 +3844,14 @@ void C2_HOOK_FASTCALL FunkThoseTronics(void) {
                     the_funk->matrix_mod_data.slither_info.x_period,
                     the_funk->matrix_mod_data.texture_info.data,
                     the_funk->matrix_mod_data.slither_info.x_magnitude,
-                    the_funk->matrix_mod_data.slither_info.x_magnitude);
+                    -the_funk->matrix_mod_data.slither_info.x_magnitude);
                 the_material->map_transform.m[2][0] = tmp_v2.v[0];
                 MOVE_FUNK_PARAMETER(tmp_v2.v[1],
                     the_funk->matrix_mode,
                     the_funk->matrix_mod_data.slither_info.y_period,
                     the_funk->matrix_mod_data.texture_info.data,
                     the_funk->matrix_mod_data.slither_info.y_magnitude,
-                    the_funk->matrix_mod_data.slither_info.y_magnitude);
+                    -the_funk->matrix_mod_data.slither_info.y_magnitude);
                 the_material->map_transform.m[2][1] = tmp_v2.v[1];
                 break;
             case eMatrix_mod_roll:
@@ -4005,11 +4001,12 @@ void C2_HOOK_FASTCALL FunkThoseTronics(void) {
                                  &camera_actor->t.t.translate.t);
 #endif
                 } else {
-                    float closest_distance = (float) 0xffffffffu;
+                    int index_camera;
+                    float closest_distance = 2147483648.f;
                     camera_actor = NULL;
-                    for (i = 0; i < the_funk->texture_animation_data.camera_info.count; i++) {
+                    for (index_camera = 0; index_camera < the_funk->texture_animation_data.camera_info.count; index_camera++) {
                         br_vector3 delta;
-                        br_actor *act = the_funk->texture_animation_data.camera_info.actors[i];
+                        br_actor *act = the_funk->texture_animation_data.camera_info.actors[index_camera];
                         float dist;
                         BrVector3Sub(&delta, &gProgram_state.current_car.pos, &act->t.t.translate.t);
                         dist = BrVector3LengthSquared(&delta);
@@ -4407,10 +4404,13 @@ intptr_t C2_HOOK_CDECL FindHighestSpecialActorNumber(br_actor* pActor, void* pDa
     char name[256];
     int number;
 
-    if (pActor->identifier != NULL && pActor->identifier[0] == '&' && strlen(pActor->identifier) == 12) {
-        strcpy(name, &pActor->identifier[4]);
-        strtok(name, ".");
-        sscanf(name, "%d", &number);
+    if (pActor->identifier != NULL && pActor->identifier[0] == '&') {
+        number = 0;
+        if (strlen(pActor->identifier) == 12) {
+            strcpy(name, &pActor->identifier[4]);
+            strtok(name, ".");
+            sscanf(name, "%d", &number);
+        }
         if (*pHighest < number) {
             *pHighest = number;
         }

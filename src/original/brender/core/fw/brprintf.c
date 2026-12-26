@@ -25,15 +25,13 @@ br_int_32 C2_HOOK_CDECL BrSprintfN(char* buf, br_size_t buf_size, char* fmt, ...
     int n;
     va_list args;
 
-#ifdef CARPOCALYPSE2_MATCHING
     va_start(args, fmt);
-    n = BrVSprintf(buf, fmt, args);
-    va_end(args);
-#else
-    va_start(args, fmt);
+#ifdef CARPOCALYPSE2_FIX_BUGS
     n = vsnprintf(buf, buf_size, fmt, args);
-    va_end(args);
+#else
+    n = BrVSprintf(buf, fmt, args); /* buf_size does not count */
 #endif
+    va_end(args);
     return n;
 }
 
@@ -55,14 +53,8 @@ br_int_32 C2_HOOK_CDECL BrSScanf(char* str, char* fmt, ...) {
     int n;
     va_list args;
 
-#ifdef CARPOCALYPSE2_MATCHING
     va_start(args, fmt);
     n = BrVSScanf(str, fmt, args);
     va_end(args);
-#else
-    va_start(args, fmt);
-    n = vsscanf(str, fmt, args);
-    va_end(args);
-#endif
     return n;
 }

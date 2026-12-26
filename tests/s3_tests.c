@@ -1662,6 +1662,150 @@ static void test_s3_descriptor_and_wav_header(void) {
     gS3_state = saved_state;
 }
 
+extern int gDisable_sound;
+extern void C2_HOOK_FASTCALL ApplySound(tPipe_chunk** pChunk);
+
+/* Invariant: a replay plays a recorded sound as it was: ApplySound (0x004c9370) starts one with a place there, and
+ * one without a place with its volumes on the left and on the right. */
+static void test_sound_in_a_replay(void) {
+    static tU8 chunk_space[64];
+    tPipe_chunk_sound* chunk = (tPipe_chunk_sound*)chunk_space;
+    tPipe_chunk* pointer = (tPipe_chunk*)chunk;
+    tS3_outlet* saved = gIndexed_outlets[1];
+    int saved_enabled = gSound_enabled;
+    tS3_outlet* o;
+    tS3_channel* c;
+
+    s3_reset();
+    gSound_enabled = 1;
+    gProgram_state.racing = 0; /* do not record it again */
+    o = mk_outlet(1);
+    mk_desc(5000, 0, 0, 1000);
+    c = mk_channel(o);
+    gIndexed_outlets[1] = o;
+    memset(chunk_space, 0, sizeof(chunk_space));
+    chunk->field_0x0 = 5000;
+    chunk->field_0x4 = 0x10000;
+    chunk->field_0x14 = 1;
+
+    BrVector3Set((br_vector3*)&chunk->field_0x8, 4.f, 0.f, 3.f);
+    chunk->field_0x16 = 200;
+    ApplySound(&pointer);
+    ExpectInt("with a place: a sound in the world", c->spatial_sound, 1);
+    ExpectNear("its place", c->position.x, 4.0, 0.0);
+    ExpectInt("its volume", c->source_volume, 200);
+
+    c->active = 0;
+    BrVector3Set((br_vector3*)&chunk->field_0x8, 0.f, 0.f, 0.f);
+    chunk->field_0x16 = (90 << 8) | 60;
+    ApplySound(&pointer);
+    ExpectInt("without a place", c->spatial_sound, 0);
+    ExpectInt("the mean of both volumes", c->volume_multiplier, 75);
+    ExpectNear("more on the right", c->field_0x28, (90 - 60) / 255.0, 1e-6);
+
+    gIndexed_outlets[1] = saved;
+    gSound_enabled = saved_enabled;
+    s3_reset();
+}
+
+extern tS3_outlet* gDriver_outlet;
+extern tS3_outlet* gEngine_outlet;
+extern tS3_outlet* gCar_outlet;
+extern int gSound_available;
+extern int gSound_sources_inited;
+extern void C2_HOOK_FASTCALL DisposeSoundSources(void);
+
+/* Invariant: at the end of a race DisposeSoundSources (0x00455de0) stops the outlet of the engines, and leaves the
+ * one of the driver's own sounds alone. */
+static void test_engines_stop_after_the_race(void) {
+    tS3_outlet* saved[3];
+    int saved_enabled = gSound_enabled;
+    int saved_available = gSound_available;
+    tS3_channel* driver;
+    tS3_channel* engine;
+
+    saved[0] = gIndexed_outlets[0];
+    saved[1] = gEngine_outlet;
+    saved[2] = gCar_outlet;
+    s3_reset();
+    gIndexed_outlets[0] = mk_outlet(1);
+    gEngine_outlet = mk_outlet(2);
+    gCar_outlet = mk_outlet(3);
+    driver = mk_channel(gIndexed_outlets[0]);
+    engine = mk_channel(gEngine_outlet);
+    driver->active = engine->active = 1;
+    driver->descriptor = engine->descriptor = mk_desc(100, 0, 0, 1000);
+    driver->tag = 0x101;
+    engine->tag = 0x202;
+    gSound_available = gSound_enabled = gSound_sources_inited = 1;
+    memset(&gProgram_state, 0, sizeof(gProgram_state));
+    DisposeSoundSources();
+    ExpectInt("the sources are gone", gSound_sources_inited, 0);
+    ExpectInt("the engine stops", engine->termination_reason, eS3_tr_stopped);
+    ExpectInt("the driver's sound goes on", driver->termination_reason, eS3_tr_natural);
+
+    gIndexed_outlets[0] = saved[0];
+    gEngine_outlet = saved[1];
+    gCar_outlet = saved[2];
+    gSound_enabled = saved_enabled;
+    gSound_available = saved_available;
+    s3_reset();
+}
+
+extern int gAmbient_sound;
+extern tU32 gNext_sound_generator_munging;
+extern int gCount_environmental_sound_sources;
+extern tEnvironment_sound_generator_info gEnvironmental_sound_sources_buffer[2][20];
+extern tU32 gLast_tick_count;
+extern void C2_HOOK_FASTCALL MungeSoundGenerators(void);
+
+/* Invariant: a sound that belongs to a place of the track plays when the camera is less than 100 away, and the list of such
+ * sounds is not written past its end, as the original does (MungeSoundGenerators, 0x00456ea0). In the port it stopped at 10. */
+static void test_sounds_of_places(void) {
+    static tTrackSoundGenerator generators[30];
+    static tTrack_square column[1];
+    static tTrack_square* columns[1] = { column };
+    tTrack_spec track = gProgram_state.track_spec;
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        generators[i].type = kSoundGeneratorType_point;
+        generators[i].fx.periodicity = kSoundFxPeriodicity_Random;
+        generators[i].fx.field_0xc = 0x7fffffff;
+    }
+    BrVector3Set(&generators[0].point, 0.f, 0.f, 99.f);
+    BrVector3Set(&generators[1].point, 0.f, 101.f, 0.f);
+    BrVector3Set(&generators[2].point, 5.f, 0.f, 0.f);
+    BrMatrix34Identity(&gCamera_to_world);
+    /* a track of one square without anything on it */
+    gProgram_state.track_spec.origin_x = gProgram_state.track_spec.origin_z = -500.f;
+    gProgram_state.track_spec.column_size_x = gProgram_state.track_spec.column_size_z = 1000.f;
+    gProgram_state.track_spec.ncolumns_x = gProgram_state.track_spec.ncolumns_z = 1;
+    gProgram_state.track_spec.columns = columns;
+    gProgram_state.track_sound_generators = generators;
+    gProgram_state.count_track_sound_generators = 3;
+    gAmbient_sound = 1;
+    gLast_tick_count = 100000;
+    gNext_sound_generator_munging = 0;
+    MungeSoundGenerators();
+    ExpectInt("two are near enough", gCount_environmental_sound_sources, 2);
+
+    for (i = 0; i < 30; i++) {
+        generators[i] = generators[2];
+    }
+    gProgram_state.count_track_sound_generators = 30;
+    MungeSoundGenerators();
+    ExpectInt("no more than there is room for", gCount_environmental_sound_sources, 20);
+
+    gCount_environmental_sound_sources = 0;
+    gProgram_state.track_spec = track;
+    gProgram_state.track_sound_generators = NULL;
+    gProgram_state.count_track_sound_generators = 0;
+    gAmbient_sound = 0;
+    gLast_tick_count = 0;
+    memset(gEnvironmental_sound_sources_buffer, 0, sizeof(gEnvironmental_sound_sources_buffer));
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(listener_vectors),
     C2_TEST(3d_environment),
@@ -1690,6 +1834,9 @@ static const tC2_test g_tests[] = {
     C2_TEST(env_sound_off),
     C2_TEST(found_sound_source),
     C2_TEST(s3_descriptor_and_wav_header),
+    C2_TEST(sound_in_a_replay),
+    C2_TEST(engines_stop_after_the_race),
+    C2_TEST(sounds_of_places),
 };
 
 int main(int argc, char** argv) {

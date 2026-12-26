@@ -300,15 +300,11 @@ void C2_HOOK_CDECL BrVector4Copy(br_vector4* v1, const br_vector4* v2) {
     v1->v[3] = v2->v[3];
 }
 
-#ifdef C2_USE_ASM
-#include "asm/brender/core/math/vector/00534900_BrFVector2Dot.c"
-#else
-// FUNCTION: CARMA2_C 0x00534900
+// FUNCTION: CARMA2_HW 0x00534900
 br_scalar C2_HOOK_STDCALL BrFVector2Dot(const br_fvector2* v1, const br_vector2* v2) {
 
     return BR_MAC2(v1->v[0], v2->v[0], v1->v[1], v2->v[1]);
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00534920
 void C2_HOOK_STDCALL BrFVector3Copy(br_fvector3* v1, const br_vector3* v2) {
@@ -322,27 +318,19 @@ void C2_HOOK_STDCALL BrFVector3Copy(br_fvector3* v1, const br_vector3* v2) {
     v1->v[2] = t2;
 }
 
-#ifdef C2_USE_ASM
-#include "asm/brender/core/math/vector/00534940_BrVector3ScaleF.c"
-#else
-// FUNCTION: CARMA2_C 0x00534940
+// FUNCTION: CARMA2_HW 0x00534940
 void C2_HOOK_STDCALL BrVector3ScaleF(br_vector3* v1, const br_fvector3* v2, br_scalar s) {
 
     v1->v[0] = s * v2->v[0];
     v1->v[1] = v2->v[1] * s;
     v1->v[2] = v2->v[2] * s;
 }
-#endif
 
-#ifdef C2_USE_ASM
-#include "asm/brender/core/math/vector/00534970_BrFVector3Dot.c"
-#else
-// FUNCTION: CARMA2_C 0x00534970
+// FUNCTION: CARMA2_HW 0x00534970
 br_scalar C2_HOOK_STDCALL BrFVector3Dot(const br_fvector3* v1, const br_vector3* v2) {
 
     return BR_MAC3(v1->v[0], v2->v[0], v1->v[1], v2->v[1], v1->v[2], v2->v[2]);
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/brender/core/math/vector/005349a0_BrFVector3Normalise.c"

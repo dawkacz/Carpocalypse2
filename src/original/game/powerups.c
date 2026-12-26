@@ -347,11 +347,6 @@ extern tNet_game_player_info gNet_players[12];
 extern char gNext_crush_actor_id[];
 extern int gNumber_of_net_players;
 extern char gPed_flags_0058f2e4[];
-extern char gPowerup_respawn_explosion[];
-extern char gPowerup_respawn_field_0x50[];
-extern char gPowerup_respawn_sound_count[];
-extern char gPowerup_respawn_sound_ids[];
-extern char gPowerup_respawn_spill_time_offset[];
 extern const char* gPowerup_txt_path;
 extern tPhysics_object* gSensible_place_blocker;
 extern tBrender_storage gTrack_storage_space;
@@ -1426,10 +1421,7 @@ static __inline void C2_HOOK_FASTCALL ReadPowerupSmashable(FILE* pF, tSmashable_
     CARPOCALYPSE2_BUG_ON(kSmashableMode_Remove != 0x3);
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/powerups/004efa00_ReadPowerupSmashables.c"
-#else
-// FUNCTION: CARMA2_C 0x004efa00
+// FUNCTION: CARMA2_HW 0x004efa00
 void C2_HOOK_FASTCALL ReadPowerupSmashables(FILE* pF) {
 
     ReadPowerupSmashable(pF, &gPowerup_pickup_smashable);
@@ -1439,7 +1431,6 @@ void C2_HOOK_FASTCALL ReadPowerupSmashables(FILE* pF) {
     gUnknown_smashable_006a3660.trigger_type = kSmashableTrigger_Model | kSmashableTrigger_Number;
     gUnknown_smashable_006a3660.mode = kSmashableMode_Remove;
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004da530
 void C2_HOOK_FASTCALL InitMineShit(void) {
@@ -1697,10 +1688,7 @@ void C2_HOOK_FASTCALL CheckRespawnQueue(tU32 pTime) {
     }
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/powerups/004db880_MungePowerupStuff.c"
-#else
-// FUNCTION: CARMA2_C 0x004db880
+// FUNCTION: CARMA2_HW 0x004db880
 void C2_HOOK_FASTCALL MungePowerupStuff(undefined4 pArg1) {
     tU32 time;
 
@@ -1708,7 +1696,6 @@ void C2_HOOK_FASTCALL MungePowerupStuff(undefined4 pArg1) {
     MungeRepulseRays(time);
     CheckRespawnQueue(time);
 }
-#endif
 
 tU32 C2_HOOK_FASTCALL GetNextGoodyTime(tU32 pTime) {
 
@@ -1763,7 +1750,7 @@ __inline void C2_HOOK_FASTCALL LosePowerupX(tPowerup* pPowerup, undefined4 pArg2
     pPowerup->got_time = 0;
 }
 
-__inline void C2_HOOK_FASTCALL LosePowerup(tPowerup* pPowerup) {
+void C2_HOOK_FASTCALL LosePowerup(tPowerup* pPowerup) {
 
     LosePowerupX(pPowerup, 1);
 }
@@ -3046,6 +3033,7 @@ int C2_HOOK_FASTCALL PowerupCancel(tPowerup* powerup, tCar_spec* car) {
             tailp->got_time = 0;
         }
         gMutant_tail_state = 1;
+        DRS3StartSound2(gXXX_outlet, 0xf3e, 1, 0xff, 0xff, -1, -1);
         gINT_00705b70 = GetTotalTime();
         any = 1;
     }
@@ -3466,12 +3454,12 @@ void C2_HOOK_FASTCALL PissedEffect(tPowerup* powerup, tU32 time) {
         }
         pOut += 3;
     } while (pOut < &gPissed_flicker[15]);
-    if (now > (tU32)gPissed_next_time) {
+    if (GetTotalTime() > (tU32)gPissed_next_time) {
         int pitch;
         int r;
         int sound;
 
-        pitch = IRandomBetween(0x5dc, 0xbb8);
+        pitch = IRandomBetween(0xc000, 0x14000);
         r = PercentageChance(50);
         sound = r ? 0xe12 : 0xe13;
         DRS3StartSound2(gXXX_outlet, sound, 1, 0xff, 0xff, pitch, -1);
@@ -3643,7 +3631,7 @@ int C2_HOOK_FASTCALL DrawSinglePowerupIcon(int pDraw, int pTime, tPowerup* pPowe
                 pX + gCurrent_graf_data->power_up_space_between_icon_text_dx + 30);
         }
         if (pUpdate_x) {
-            return pX + DRTextWidth(&gFonts[2], s);
+            return pX + gCurrent_graf_data->power_up_space_between_icon_text_dx + DRTextWidth(&gFonts[2], s);
         }
     } else if (pPowerup->initial_value > 0) {
         TimerString(pPowerup->value, s, 0, 0, 1);
@@ -3656,7 +3644,7 @@ int C2_HOOK_FASTCALL DrawSinglePowerupIcon(int pDraw, int pTime, tPowerup* pPowe
                 pX + gCurrent_graf_data->power_up_space_between_icon_text_dx + 30);
         }
         if (pUpdate_x) {
-            return pX + DRTextWidth(&gFonts[2], s);
+            return pX + gCurrent_graf_data->power_up_space_between_icon_text_dx + DRTextWidth(&gFonts[2], s);
         }
     } else if (pPowerup->type == ePowerup_timed) {
 
@@ -3674,7 +3662,7 @@ int C2_HOOK_FASTCALL DrawSinglePowerupIcon(int pDraw, int pTime, tPowerup* pPowe
                 pX + gCurrent_graf_data->power_up_space_between_icon_text_dx + 30);
         }
         if (pUpdate_x) {
-            return pX + DRTextWidth(&gFonts[1], s);
+            return pX + gCurrent_graf_data->power_up_space_between_icon_text_dx + DRTextWidth(&gFonts[1], s);
         }
     } else if (pPowerup->current_value > 0) {
 
@@ -3688,7 +3676,7 @@ int C2_HOOK_FASTCALL DrawSinglePowerupIcon(int pDraw, int pTime, tPowerup* pPowe
                 pX + gCurrent_graf_data->power_up_space_between_icon_text_dx + 30);
         }
         if (pUpdate_x) {
-            return pX + DRTextWidth(&gFonts[2], s);
+            return pX + gCurrent_graf_data->power_up_space_between_icon_text_dx + DRTextWidth(&gFonts[2], s);
         }
     }
     return 0;
@@ -3804,10 +3792,7 @@ void C2_HOOK_FASTCALL DrawPowerups(tU32 pTime) {
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/powerups/004e0750_MayQueuePowerupRespawn.c"
-#else
-// FUNCTION: CARMA2_C 0x004e0750
+// FUNCTION: CARMA2_HW 0x004e0750
 void C2_HOOK_FASTCALL MayQueuePowerupRespawn(int pPowerup_index, br_actor* actor) {
     int i;
 
@@ -3822,7 +3807,6 @@ for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gRespawn_powerups); i++) {
         }
     }
 }
-#endif
 // FUNCTION: CARMA2_HW 0x004d8d10
 char* C2_HOOK_FASTCALL GetPowerupMessage(int pIndex) {
     return gPowerup_array[pIndex].message;

@@ -155,13 +155,14 @@ cmake .. -DCMAKE_BUILD_TYPE=Release
 make
 ```
 
-There are three builds of the game, each with a CMake preset (they need Ninja):
+There are four builds of the game, each with a CMake preset (they need Ninja):
 
 | Preset | What it is |
 |---|---|
 | `enhanced` | the game with our changes, as in a build without a preset |
-| `classic` | the game without the changes in `src/mods`: no widescreen, longer draw distance, sun shadows, fire and car lights, eye adaptation, smooth fonts or developer tools. Changes that have not moved there yet, such as ambient occlusion, are still in it ([plan](docs/source-layout-plan.md)) |
+| `classic` | the original game, without the changes in `src/mods`: no widescreen, longer draw distance, sun shadows, ambient occlusion, fire and car lights, eye adaptation, texture filtering, grading, smooth fonts or developer tools |
 | `exact` | the original game with Visual C++ 5, to compare with the original EXE |
+| `exact-c` | the same with only C, to score the functions that have the original's assembly in `exact` (`scripts/score_c.py`) |
 
 ```sh
 cmake --preset classic

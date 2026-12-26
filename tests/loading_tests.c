@@ -1011,7 +1011,7 @@ static void RunVfs(tVfs_routine pRoutine, const tVfsCase* pCase, int pAsm, tVfsR
         break;
     case kVfs_getline:
         line = pAsm ? CALL_ASM_GetALineWithNoPossibleService(f, (char*)g_vfs_out)
-                    : GetALineWithNoPossibleService(f, (char*)g_vfs_out);
+                    : GetALineWithNoPossibleService__original(f, (char*)g_vfs_out);
         ret = line != NULL;
         break;
     case kVfs_five:
@@ -1050,18 +1050,15 @@ static void AppendLineEnd(tU8* pDst, int* pAt, int pCap, int pAllowLoneCr) {
     AppendText(pDst, pAt, pCap, ends[RandomBelow(CARPOCALYPSE2_ASIZE(ends) - (pAllowLoneCr ? 0 : 1))]);
 }
 
-/* A printable ASCII character other than '@': GetALineWithNoPossibleService text never holds '@', because the
- * C port accepts and decodes '@' lines (a deliberate departure from the original, which skips them). */
+/* A printable ASCII character. */
 static tU8 RandomTextChar(void) {
-    tU8 c = (tU8)(0x20 + RandomBelow(0x5f));
-
-    return c == '@' ? (tU8)'?' : c;
+    return (tU8)(0x20 + RandomBelow(0x5f));
 }
 
 /* A line GetALineWithNoPossibleService skips: blank, or starting (after blanks) with a character it rejects. */
 static void AppendCommentLine(tU8* pDst, int* pAt, int pCap, int pAllowLoneCr) {
     static const char* const starts[] = { "#", ";", "//", "=", "_", ",", "", " ", "\t" };
-    static const char rejected[] = "#;/=_,<>?[]^`|$%:";
+    static const char rejected[] = "#;/=_,<>?[]^`|$%:@";
     int n = RandomBelow(30);
 
     AppendText(pDst, pAt, pCap, starts[RandomBelow(CARPOCALYPSE2_ASIZE(starts))]);
@@ -1159,11 +1156,6 @@ static void BuildVfsCase(tVfs_routine pRoutine, tVfsCase* pCase, int* pLen) {
 
     for (i = 0; i < VFS_DATA_SIZE; i++) {
         g_vfs_initial[i] = (tU8)NextRandom();
-        /* GetALineWithNoPossibleService reads past the end of the file (see PFfgets): keep '@' out of the
-         * bytes it may read there too (see RandomTextChar). */
-        if (pRoutine == kVfs_getline && g_vfs_initial[i] == '@') {
-            g_vfs_initial[i] = '?';
-        }
     }
     for (i = 0; i < 51; i++) {
         pCase->files[i].start = (tU8*)(uintptr_t)NextRandom();
@@ -2134,6 +2126,99 @@ static void test_portable_implicit_opponent_class(void) {
     ExpectInt("above range", ImplicitOpponentClass(9.f, 7.f, 1, 2), -5);
 }
 
+extern int gPlay_from_disk;
+extern int C2_HOOK_FASTCALL StartFlic(char* pFile_name, int pIndex, tFlic_descriptor_ptr pFlic_info, tU32 pSize, tS8* pData_ptr, br_pixelmap* pDest_pixelmap, int pX_offset, int pY_offset, int pFrame_rate);
+extern int C2_HOOK_FASTCALL EndFlic(tFlic_descriptor_ptr pFlic_info);
+
+/* Invariant: an animation played from the disk may be in a pack: StartFlic (0x00461ad0) reads it with the reader of
+ * pack files. Plain fread would take the number of the packed file for a FILE pointer and crash. */
+static void test_animation_in_a_pack(void) {
+    static const char* const names[1] = { "TEST.FLI" };
+    static union { tU8 bytes[8 + 56 + 128 + 16]; tTwatHeader header; } pack;
+    static tU8 flic[128];
+    const tU8* datas[1] = { flic };
+    static const tU32 sizes[1] = { sizeof(flic) };
+    static const tU8 head[] = { 128, 0, 0, 0, 0x11, 0xaf, 7, 0, 64, 1, 200, 0, 8, 0, 3, 0, 5, 0 };
+    char saved_path[256];
+    tFlic_descriptor info;
+
+    InitPackFiles();
+    memcpy(flic, head, sizeof(head));
+    BuildPackImage(pack.bytes, sizeof(pack.bytes), 1, names, datas, sizes);
+    pack.header.fileHeaders[0].data_offset = 8 + 56;
+    strcpy(saved_path, gApplication_path);
+    strcpy(gApplication_path, "no such folder");
+    PathCat(gTwatVfsMountPoints[0].path, gApplication_path, "ANIM");
+    gTwatVfsMountPoints[0].header = &pack.header;
+    gTwatVfsMountPoints[0].data = pack.bytes;
+
+    memset(&info, 0, sizeof(info));
+    gPlay_from_disk = 1;
+    ExpectInt("started", StartFlic("TEST.FLI", 3, &info, 0, NULL, NULL, 0, 0, 0), 0);
+    ExpectInt("size", info.bytes_remaining, 128);
+    ExpectInt("frames", info.frames_left, 7);
+    ExpectInt("width", info.width, 320);
+    ExpectInt("height", info.height, 200);
+    ExpectInt("time of a frame", info.frame_period, 5 * 14);
+    ExpectInt("all in memory", info.bytes_still_to_be_read, 0);
+    EndFlic(&info);
+    ExpectTrue("the packed file is closed", gTwatVfsFiles[1].start == NULL);
+
+    gPlay_from_disk = 0;
+    strcpy(gApplication_path, saved_path);
+    InitPackFiles();
+}
+
+extern int gCount_drone_forms;
+extern tDrone_form gDrone_forms[64];
+
+/* Invariant: the list of traffic is read whatever its version is, and each form with all it says (LoadPanGameDroneInfo,
+ * 0x0044ed10). Our C read lists of version 1 only, and left the file open otherwise. */
+static void test_portable_traffic_forms(void) {
+    static const char list[] = "VERSION 2\nTAXI\nEND OF DRONES\n";
+    static const char taxi[] = "VERSION 3\nTAXI\nCAR\n1.5\n50,40,30\nsmooth\nvariable\n3.0\n12.0\n2.0\n0.5\n10,20\n30,40\n50,60\n"
+        "respawn\ninline\nalways\ndrivable_on\n";
+    char saved_path[256];
+    char folder[256];
+    char path[256];
+    char list_path[256];
+    char decode_thing = gDecode_thing;
+
+    InitPackFiles();
+    gDecode_thing = 0; /* plain text */
+    memcpy(saved_path, gApplication_path, sizeof(saved_path));
+    strcpy(gApplication_path, g_tmp_dir);
+    TempPath(folder, "DRONES");
+    C2_TEST_MKDIR(folder);
+    TempPath(list_path, "DRONES/DRONE.TXT");
+    WriteWholeFile(list_path, list, sizeof(list) - 1);
+    TempPath(folder, "DRONES/TAXI");
+    C2_TEST_MKDIR(folder);
+    TempPath(path, "DRONES/TAXI/TAXI.TXT");
+    WriteWholeFile(path, taxi, sizeof(taxi) - 1);
+
+    gCount_drone_forms = -1;
+    LoadPanGameDroneInfo();
+    ExpectInt("one form", gCount_drone_forms, 1);
+    ExpectTrue("its name", strcmp(gDrone_forms[0].name, "TAXI") == 0);
+    ExpectInt("type", gDrone_forms[0].type, kDroneType_car);
+    ExpectInt("smooth, respawns, always processed, can be driven on", gDrone_forms[0].flags, 0x1 | 0x2 | 0x4 | 0x8);
+    ExpectNear("weight", gDrone_forms[0].M, 1.5, 1e-6);
+    ExpectNear("speed varies", gDrone_forms[0].speed, -1.0, 1e-6);
+    ExpectNear("acceleration", gDrone_forms[0].max_acceleration, 3.0, 1e-6);
+    ExpectNear("fastest", gDrone_forms[0].max_speed, 12.0, 1e-6);
+    ExpectNear("slowest", gDrone_forms[0].min_speed, 2.0, 1e-6);
+    ExpectNear("last crush limit", gDrone_forms[0].crush_limits_top, 60.0, 1e-6);
+
+    remove(path);
+    remove(list_path);
+    C2_TEST_RMDIR(folder);
+    TempPath(folder, "DRONES");
+    C2_TEST_RMDIR(folder);
+    memcpy(gApplication_path, saved_path, sizeof(saved_path));
+    gDecode_thing = decode_thing;
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(portable_implicit_opponent_class),
     C2_TEST(portable_vfs_stream_semantics),
@@ -2177,6 +2262,8 @@ static const tC2_test g_tests[] = {
     C2_TEST(asm_zlib_fs_advance),
     C2_TEST(asm_options_key_names_free),
 #endif
+    C2_TEST(animation_in_a_pack),
+    C2_TEST(portable_traffic_forms),
 };
 
 int main(int argc, char** argv) {

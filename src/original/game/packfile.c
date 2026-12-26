@@ -53,10 +53,7 @@ extern char gString_0065cf1c[];
 #ifdef CARPOCALYPSE2_MATCHING
 extern char gMatchString_0065cf1c[];
 #endif
-#ifdef C2_USE_ASM
-#include "asm/game/packfile/004b4570_InitPackFiles.c"
-#else
-// FUNCTION: CARMA2_C 0x004b4570
+// FUNCTION: CARMA2_HW 0x004b4570
 void C2_HOOK_FASTCALL InitPackFiles(void) {
     int i;
 
@@ -71,13 +68,12 @@ void C2_HOOK_FASTCALL InitPackFiles(void) {
 
     gDisableTiffConversionStackPos = 0;
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/game/packfile/004b45b0_OpenPackFile.c"
 #else
 // FUNCTION: CARMA2_C 0x004b45b0
-tTWTVFS C2_HOOK_FASTCALL OpenPackFile(const char* path) {
+tTWTVFS C2_HOOK_FASTCALL C2_FN(OpenPackFile)(const char* path) {
     tPath_name twatFilePath;
     FILE* f;
     tTWTVFS twt;
@@ -92,18 +88,6 @@ tTWTVFS C2_HOOK_FASTCALL OpenPackFile(const char* path) {
     strcat(twatFilePath, ".TWT");
 
     f = fopen(twatFilePath, "rb");
-#if defined(CARPOCALYPSE2_FIX_BUGS)
-    if (f == NULL) {
-        /* retail expects "<path>.TWT" (e.g. <root>/DATA.TWT); also accept
-         * the pack inside its own directory (<root>/DATA/DATA.TWT). */
-        const char* base = strrchr(path, '/');
-
-        if (base != NULL && base[1] != '\0') {
-            snprintf(twatFilePath, sizeof(twatFilePath), "%s/%s.TWT", path, base + 1);
-            f = fopen(twatFilePath, "rb");
-        }
-    }
-#endif
     if (f != NULL) {
         for (twt = 0; ; twt++) {
             if (twt >= (int)CARPOCALYPSE2_ASIZE(gTwatVfsMountPoints)) {
@@ -150,9 +134,7 @@ int C2_HOOK_FASTCALL PFfclose(FILE* pFile) {
     } else {
         gTwatVfsFiles[(uintptr_t)pFile].start = NULL;
     }
-#ifndef CARPOCALYPSE2_MATCHING
-    return 0;
-#endif
+    C2_MISSING_RETURN(0);
 }
 
 #ifdef C2_USE_ASM
@@ -490,10 +472,7 @@ void C2_HOOK_FASTCALL ClosePackFileAndSetTiffLoading(tTWTVFS twt) {
     }
 }
 
-#ifdef C2_USE_ASM
-#include "asm/game/packfile/004b4e60_PackFileRevertTiffLoading.c"
-#else
-// FUNCTION: CARMA2_C 0x004b4e60
+// FUNCTION: CARMA2_HW 0x004b4e60
 void C2_HOOK_FASTCALL PackFileRevertTiffLoading(void) {
     int count;
 
@@ -504,7 +483,6 @@ void C2_HOOK_FASTCALL PackFileRevertTiffLoading(void) {
         gDisableTiffConversion = gDisableTiffConversionStack[count - 1];
     }
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x004b4e90
 void C2_HOOK_FASTCALL PackFileRerevertTiffLoading(void) {

@@ -26,40 +26,6 @@ static void test_renderer_names(void) {
     ExpectInt("more than a name", C2ParseRenderer("glx"), C2_RENDERER_SOFTWARE);
 }
 
-/* Invariant: unset or empty is the default, a positive number is on, 0 and junk are off (C2_SSAO, C2_MIPMAPS). */
-static void test_on_off(void) {
-    ExpectInt("unset, default on", C2ParseOnOff(NULL, 1), 1);
-    ExpectInt("unset, default off", C2ParseOnOff(NULL, 0), 0);
-    ExpectInt("empty, default on", C2ParseOnOff("", 1), 1);
-    ExpectInt("empty, default off", C2ParseOnOff("", 0), 0);
-    ExpectInt("0", C2ParseOnOff("0", 1), 0);
-    ExpectInt("1", C2ParseOnOff("1", 0), 1);
-    ExpectInt("20", C2ParseOnOff("20", 0), 1);
-    ExpectInt("junk", C2ParseOnOff("no", 1), 0);
-}
-
-/* Invariant: the texture sharpness and the edge smoothing levels that the GPU accepts, with their defaults. */
-static void test_texture_and_edge_levels(void) {
-    /* C2_ANISOTROPY: unset/empty takes the default (8x); 0, 1 or junk is the original bilinear sampler (0). */
-    ExpectInt("anisotropy default is 8", C2_ANISOTROPY_DEFAULT, 8);
-    ExpectInt("anisotropy unset is default", C2ParseAnisotropy(NULL, C2_ANISOTROPY_DEFAULT), 8);
-    ExpectInt("anisotropy empty is default", C2ParseAnisotropy("", C2_ANISOTROPY_DEFAULT), 8);
-    ExpectInt("anisotropy 0 is off", C2ParseAnisotropy("0", C2_ANISOTROPY_DEFAULT), 0);
-    ExpectInt("anisotropy 1 is off", C2ParseAnisotropy("1", C2_ANISOTROPY_DEFAULT), 0);
-    ExpectInt("anisotropy garbage is off", C2ParseAnisotropy("8x", C2_ANISOTROPY_DEFAULT), 0);
-    ExpectInt("anisotropy 16 parses", C2ParseAnisotropy("16", C2_ANISOTROPY_DEFAULT), 16);
-    ExpectInt("anisotropy clamps to 16", C2ParseAnisotropy("64", C2_ANISOTROPY_DEFAULT), 16);
-    /* C2_MSAA: unset/empty takes the default (4x); 0, 1 or junk is off; rounded down to 2/4/8. */
-    ExpectInt("msaa default is 4", C2_MSAA_DEFAULT, 4);
-    ExpectInt("msaa unset is default", C2ParseMSAA(NULL, C2_MSAA_DEFAULT), 4);
-    ExpectInt("msaa 0 is off", C2ParseMSAA("0", C2_MSAA_DEFAULT), 0);
-    ExpectInt("msaa 1 is off", C2ParseMSAA("1", C2_MSAA_DEFAULT), 0);
-    ExpectInt("msaa garbage is off", C2ParseMSAA("4x", C2_MSAA_DEFAULT), 0);
-    ExpectInt("msaa 2 parses", C2ParseMSAA("2", C2_MSAA_DEFAULT), 2);
-    ExpectInt("msaa 6 rounds down to 4", C2ParseMSAA("6", C2_MSAA_DEFAULT), 4);
-    ExpectInt("msaa 16 caps at 8", C2ParseMSAA("16", C2_MSAA_DEFAULT), 8);
-}
-
 /* Invariant: C2_RENDER_SCALE parses as a factor in [C2_RENDER_SCALE_MIN, 1] (0 = automatic) and
  * C2_RENDER_HEIGHT as whole lines (0 = automatic); a cap of 600 lines, as on phones, keeps the window's
  * aspect; an explicit scale wins over the cap; no scale drops the target below the 640x480 2D layer's
@@ -212,8 +178,6 @@ static void test_desktop_answers(void) {
 
 static const tC2_test g_tests[] = {
     C2_TEST(renderer_names),
-    C2_TEST(on_off),
-    C2_TEST(texture_and_edge_levels),
     C2_TEST(render_target_scale),
     C2_TEST(menu_and_race_area),
 #if !defined(SDL_PLATFORM_ANDROID)

@@ -519,8 +519,14 @@ void C2_HOOK_FASTCALL MungeSoundGenerators(void) {
             ProcessNearbyActors(&gProgram_state.track_spec, (br_vector3*)gCamera_to_world.m[3], 10.f, 1, ')', 0, 0x1003, FoundSoundSource, &found_sources);
             for (i = 0; i < gProgram_state.count_track_sound_generators; i++) {
                 tTrackSoundGenerator* generator = &gProgram_state.track_sound_generators[i];
-                if (generator->type == kSoundGeneratorType_point && Vector3DistanceSquared(&generator->point, (br_vector3*)gCamera_to_world.m[3]) < 10.f * 10.f) {
+                if (generator->type == kSoundGeneratorType_point && Vector3Distance(&generator->point, (br_vector3*)gCamera_to_world.m[3]) < 100.f) {
                     tEnvironment_sound_generator_info* src = &found_sources.sources[found_sources.count];
+#ifdef CARPOCALYPSE2_FIX_BUGS
+                    /* the original writes past the list when there are more */
+                    if (found_sources.count >= (int)CARPOCALYPSE2_ASIZE(gEnvironmental_sound_sources_buffer[0])) {
+                        break;
+                    }
+#endif
                     src->generator = generator;
                     src->soundfx = generator->fx;
                     src->pos = generator->point;
@@ -569,16 +575,13 @@ void C2_HOOK_FASTCALL MungeSoundGenerators(void) {
             if (src_obj == NULL) {
                 src_obj = src->generator;
             }
-            DoAnEnvironmentalSound(src_obj, src, (int)((10.f - BrVector3LengthSquared(&delta)) * 255.f / 10.f), &src->pos);
+            DoAnEnvironmentalSound(src_obj, src, (int)((10.f - BrVector3Length(&delta)) * 255.f * .1f), &src->pos);
         }
     }
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/game/sound/00456e20_MungeEnvironmentalSound.c"
-#else
-// FUNCTION: CARMA2_C 0x00456e20
+// FUNCTION: CARMA2_HW 0x00456e20
 void C2_HOOK_FASTCALL MungeEnvironmentalSound(void) {
 
     if (gAmbient_sound) {
@@ -600,7 +603,6 @@ void C2_HOOK_FASTCALL MungeEnvironmentalSound(void) {
         }
     }
 }
-#endif
 // FUNCTION: CARMA2_HW 0x00500060
 void C2_HOOK_FASTCALL SplungeSomeData(void* pData, br_size_t size) {
     // empty
@@ -874,7 +876,7 @@ int C2_HOOK_FASTCALL DRS3StopAllOutletSounds(void) {
 
     result = 0;
     if (gSound_enabled) {
-        S3StopAllOutletSounds();
+        result = S3StopAllOutletSounds();
         if (gSound_enabled) {
             if (gProgram_state.cockpit_on && gProgram_state.cockpit_image_index >= 0) {
                 int inside_cockpit;
@@ -1037,7 +1039,7 @@ void C2_HOOK_FASTCALL DisposeSoundSources(void) {
             ToggleSoundEnable();
         }
         if (gSound_sources_inited) {
-            DRS3StopOutletSound(gIndexed_outlets[0]);
+            DRS3StopOutletSound(gEngine_outlet);
             S3Service(gProgram_state.cockpit_on && gProgram_state.cockpit_image_index >= 0, 0);
 
             for (cat = eVehicle_rozzer; cat >= eVehicle_self; cat--) {
@@ -1054,7 +1056,7 @@ void C2_HOOK_FASTCALL DisposeSoundSources(void) {
                     }
                     if ((the_car != NULL && the_car->driver == eDriver_local_human) || gSound_detail_level == 3 || cat == eVehicle_rozzer) {
                         if (the_car->sound_source != NULL) {
-                            S3UpdateSoundSource(gIndexed_outlets[0], -1, the_car->sound_source, 0.0f, 0, 0, 0, 0x10000, 0x10000);
+                            S3UpdateSoundSource(gEngine_outlet, -1, the_car->sound_source, 0.0f, 0, 0, 0, 0x10000, 0x10000);
                             S3ReleaseSoundSource(the_car->sound_source);
                         }
                         the_car->sound_source = NULL;
@@ -1063,7 +1065,7 @@ void C2_HOOK_FASTCALL DisposeSoundSources(void) {
                 // FIXME: move outside of car category loop?
                 for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gEnvironment_sound_sources); i++) {
                     if (gEnvironment_sound_sources[i].source != NULL) {
-                        S3BindAmbientSoundToOutlet(gIndexed_outlets[0], -1, gEnvironment_sound_sources[i].source, 100.0f, 0, 0, 0, BR_FIXED_INT(1), BR_FIXED_INT(1));
+                        S3BindAmbientSoundToOutlet(gCar_outlet, -1, gEnvironment_sound_sources[i].source, 100.0f, 0, 0, 0, BR_FIXED_INT(1), BR_FIXED_INT(1));
                     }
                 }
             }
