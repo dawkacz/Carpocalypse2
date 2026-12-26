@@ -768,6 +768,7 @@ void C2_HOOK_FASTCALL InitSplash(FILE* pF) {
     char the_path[256];
     char s[256];
     br_pixelmap* splash_maps[20];
+    int side;
 
     gSplash_flags = 0;
     gSplash_model = BrModelAllocate("Splash", 4, 2);
@@ -828,7 +829,9 @@ void C2_HOOK_FASTCALL InitSplash(FILE* pF) {
         } else {
             actor->material = NULL;
         }
-        gSplash[i].scale_x = SRandomBetween(0.9f, 1.1f) * (2 * IRandomBetween(0, 1) - 1);
+        /* in the original's order: left or right, then the width */
+        side = 2 * IRandomBetween(0, 1) - 1;
+        gSplash[i].scale_x = SRandomBetween(0.9f, 1.1f) * side;
     }
 }
 #endif
@@ -2657,7 +2660,7 @@ void C2_HOOK_FASTCALL GenerateContinuousSmoke(tCar_spec* pCar, int pWheel, tU32 
     beta = -1000.0f;
     if (vcs.v[0] < 0.0f) {
         beta = (pCar->collision_info->bb2.max.v[0] - tv.v[0]) / vcs.v[0];
-    } else if (vcs.v[0] < 0.0f) {
+    } else if (vcs.v[0] > 0.0f) {
         beta = (pCar->collision_info->bb2.min.v[0] - tv.v[0]) / vcs.v[0];
     }
 

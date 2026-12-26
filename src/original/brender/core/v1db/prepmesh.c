@@ -685,9 +685,9 @@ int C2_HOOK_STDCALL IsMaterialTransparent(const br_material* material) {
         case BR_PMT_ARGB_1555:
             return 1;
         }
-        if (material->index_blend != NULL) {
-            return 1;
-        }
+    }
+    if (material->index_blend != NULL) {
+        return 1;
     }
 
     tvp = material->extra_prim;

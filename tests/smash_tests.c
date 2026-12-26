@@ -262,8 +262,6 @@ static void test_smash_trigger_remove_runs_connotations(void) {
     free(spec);
 }
 
-extern int gNumber_of_powerups;
-
 static br_actor* ActorNamed(const char* identifier) {
     br_actor* actor;
 
@@ -272,36 +270,68 @@ static br_actor* ActorNamed(const char* identifier) {
     return actor;
 }
 
-static void test_collectible_index(void) {
+extern int gSize_powerup_queue;
+extern tSmashable_item_spec gPowerup_pickup_smashable;
+extern float C2_HOOK_FASTCALL SmashEnvironment(tPhysics_object* pObject, undefined4* pArg2, float pArg3, br_vector3* pArg4, br_vector3* pArg5, br_vector3* pArg6, int pArg7, int pArg8);
+
+/* Invariant: driving into a placed collectible, "&\243NN....", gives its powerup NN once, takes it away by the same way as
+ * everything that breaks, with what the track's file says for it (SmashEnvironment, 0x004f1140), and does not slow the car
+ * down. The port had code of its own for it, which left no trace in the replay, where collectibles stayed. */
+static void test_collectibles_are_taken(void) {
+    static tCar_spec car;
+    static tPhysics_object body;
+    static tFace_ref face;
+    static br_model barrel;
+    static br_actor camera;
+    static br_camera lens;
+    static tRace_list_spec race_spec;
+    tRace_list_spec* saved_race = gCurrent_race.race_spec;
+    br_actor* saved_camera = gCamera;
     char pickup[16];
-    char model[16];
+    tSmashable_item_spec saved_spec = gPowerup_pickup_smashable;
     br_actor* placed;
-    br_actor* child;
-    br_actor* ordinary;
+    br_vector3 pos;
+    br_vector3 normal;
+    int queued = gSize_powerup_queue;
+    int count;
 
-    gNumber_of_powerups = 90;
-    pickup[0] = '&';
+    memcpy(pickup, "&?680005.ACT", 13);
     pickup[1] = (char)0xa3;
-    memcpy(pickup + 2, "680005.ACT", 11);
     placed = ActorNamed(pickup);
-    ExpectInt("pickup 68", ActorCollectibleIndex(placed), 68);
+    placed->type = BR_ACTOR_MODEL;
+    placed->model = &barrel;
+    placed->render_style = BR_RSTYLE_FACES;
+    car.driver = eDriver_local_human;
+    body.owner = &car;
+    body.flags_0x238 = 1;
+    face.a = placed;
+    lens.yon_z = 100.f;
+    camera.type_data = &lens;
+    gCamera = &camera;
+    gCurrent_race.race_spec = &race_spec;
+    BrVector3Set(&pos, 1.f, 2.f, 3.f);
+    BrVector3Set(&normal, 0.f, 0.f, 1.f);
+    memset(&gPowerup_pickup_smashable, 0, sizeof(gPowerup_pickup_smashable));
+    gPowerup_pickup_smashable.mode = kSmashableMode_Remove;
+    gPowerup_pickup_smashable.trigger_type = kSmashableTrigger_Model | kSmashableTrigger_Number;
+    gPowerup_pickup_smashable.mode_data.shrapnel.connotations.variable_changes.count = 1;
+    gPowerup_pickup_smashable.mode_data.shrapnel.connotations.variable_changes.runtime_changes[0].field_0x2 = 7;
+    gPowerup_pickup_smashable.mode_data.shrapnel.connotations.variable_changes.runtime_changes[0].field_0x0 = 3;
+    count = GetRuntimeVariable(7);
 
-    child = ActorNamed(NULL);
-    child->parent = placed;
-    ExpectInt("pickup on parent", ActorCollectibleIndex(child), 68);
+    ExpectNear("does not stop the car", SmashEnvironment(&body, (undefined4*)&face, 5.f, &pos, &normal, &normal, 0, 0), 0.f, 0.f);
+    ExpectInt("is gone", placed->render_style, BR_RSTYLE_NONE);
+    ExpectInt("and given", gSize_powerup_queue - queued, 1);
+    ExpectNear("nor again", SmashEnvironment(&body, (undefined4*)&face, 5.f, &pos, &normal, &normal, 0, 0), 0.f, 0.f);
+    ExpectInt("only once", gSize_powerup_queue - queued, 1);
+    ExpectInt("counts for the race, once", GetRuntimeVariable(7) - count, 3);
 
-    pickup[2] = '9';
-    pickup[3] = '9';
-    ExpectInt("index past the table", ActorCollectibleIndex(placed), -1);
-
-    memcpy(model, "&68POWERUP1.ACT", 16);
-    ordinary = ActorNamed(model);
-    ExpectInt("model file is not a placed pickup", ActorCollectibleIndex(ordinary), -1);
-    ExpectInt("null actor", ActorCollectibleIndex(NULL), -1);
-
-    free(child);
+    AccumulateRuntimeVariable(7, -3);
+    gPowerup_pickup_smashable = saved_spec;
+    gSize_powerup_queue = queued;
+    gCamera = saved_camera;
+    gCurrent_race.race_spec = saved_race;
     free(placed);
-    free(ordinary);
 }
 
 extern void C2_HOOK_FASTCALL ActuallySmashCarPart(tCar_spec* pCar_spec, tCar_crush_smashable_part* pSmashable, int pLevel);
@@ -484,6 +514,90 @@ static void test_delayed_effects_come_to_an_end(void) {
     gLost_time = lost_time;
 }
 
+extern void C2_HOOK_FASTCALL FUN_004edbe0(tSmashable_item_spec* pArg1, tPhysics_object* pArg2, tShrapnel_side_effects* pArg3, const br_vector3* pArg4, float pArg5);
+
+/* A triangle of one unit at the origin that stands in the track as pIdentifier. */
+static br_actor* PlacedTriangle(br_actor* pTrack, char* pIdentifier, br_material* pMaterial) {
+    br_model* model = BrModelAllocate(NULL, 3, 1);
+    br_actor* actor = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+
+    model->vertices[1].p.v[0] = 1.f;
+    model->vertices[2].p.v[2] = -1.f;
+    model->faces[0].vertices[1] = 1;
+    model->faces[0].vertices[2] = 2;
+    model->faces[0].material = pMaterial;
+    model->flags |= BR_MODF_KEEP_ORIGINAL;
+    BrModelAdd(model);
+    actor->model = model;
+    actor->material = pMaterial;
+    actor->render_style = BR_RSTYLE_FACES;
+    actor->identifier = pIdentifier;
+    BrActorAdd(pTrack, actor);
+    return actor;
+}
+
+/* Invariant: the blast of something that breaks also sets off the numbered things around it, "&NN...", but not those that
+ * have come loose already, "&NN!..." (FUN_004edbe0, 0x004edbe0). In the port it was the other way round for these: they
+ * were set off even by a blast that is not for numbered things. */
+static void test_a_blast_passes_loose_things_by(void) {
+    static tSmashable_item_spec spec;
+    static tPhysics_object body;
+    static tShrapnel_side_effects effects;
+    static tSmash_side_effect effect;
+    static tTrack_square column;
+    static tTrack_square* columns[1];
+    char fixed_name[] = "&120001.ACT";
+    char loose_name[] = "&12!001.ACT";
+    tTrack_spec saved_spec = gProgram_state.track_spec;
+    tSmashable_item_spec* saved_trigger = gSmashable_track_indexable_triggers[12];
+    tSmashable_item_spec* saved_specs = gTrack_smashable_environment_specs;
+    br_actor* saved_track = gTrack_actor;
+    br_actor* track = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    br_material* material = BrMaterialAllocate(NULL);
+    br_actor* fixed = PlacedTriangle(track, fixed_name, material);
+    br_actor* loose = PlacedTriangle(track, loose_name, material);
+    int set_off_fixed = 0;
+    int set_off_loose = 0;
+    int i;
+
+    columns[0] = &column;
+    column.actor_0x0 = track;
+    gProgram_state.track_spec.origin_x = gProgram_state.track_spec.origin_z = -500.f;
+    gProgram_state.track_spec.column_size_x = gProgram_state.track_spec.column_size_z = 1000.f;
+    gProgram_state.track_spec.ncolumns_x = gProgram_state.track_spec.ncolumns_z = 1;
+    gProgram_state.track_spec.columns = columns;
+    gTrack_actor = track;
+    gSmashable_track_indexable_triggers[12] = &spec;
+    gTrack_smashable_environment_specs = calloc(256, sizeof(tSmashable_item_spec));
+    BrMatrix34Identity(&body.transform_matrix);
+    effect.field_0x4 = 1; /* a box in the world */
+    BrVector3Set(&effect.bounds.min, -2.f, -2.f, -2.f);
+    BrVector3Set(&effect.bounds.max, 2.f, 2.f, 2.f);
+    effects.count_side_effects = 1;
+    effects.side_effects = &effect;
+    memset(gSmash_explosions, 0, sizeof(gSmash_explosions));
+
+    FUN_004edbe0(&spec, &body, &effects, &effect.bounds.min, 1.f);
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gSmash_explosions); i++) {
+        if (gSmash_explosions[i].active != 0) {
+            set_off_fixed += gSmash_explosions[i].what.smash.face.a == fixed;
+            set_off_loose += gSmash_explosions[i].what.smash.face.a == loose;
+        }
+    }
+    ExpectInt("the one in its place", set_off_fixed, 1);
+    ExpectInt("the loose one", set_off_loose, 0);
+
+    memset(gSmash_explosions, 0, sizeof(gSmash_explosions));
+    free(gTrack_smashable_environment_specs);
+    gTrack_smashable_environment_specs = saved_specs;
+    gSmashable_track_indexable_triggers[12] = saved_trigger;
+    gProgram_state.track_spec = saved_spec;
+    gTrack_actor = saved_track;
+    fixed->identifier = NULL;
+    loose->identifier = NULL;
+    BrActorFree(track);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(smash_targets),
     C2_TEST(smash_material_identifier),
@@ -491,11 +605,12 @@ static const tC2_test g_tests[] = {
     C2_TEST(repair_animation_pointers),
     C2_TEST(smash_actor_search_callback),
     C2_TEST(smash_trigger_remove_runs_connotations),
-    C2_TEST(collectible_index),
+    C2_TEST(collectibles_are_taken),
     C2_TEST(broken_glass_is_mirrored),
     C2_TEST(debris_flies_off),
     C2_TEST(powerup_comes_back_with_a_puddle),
     C2_TEST(delayed_effects_come_to_an_end),
+    C2_TEST(a_blast_passes_loose_things_by),
 };
 
 int main(int argc, char** argv) {

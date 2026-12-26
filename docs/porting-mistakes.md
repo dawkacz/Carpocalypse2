@@ -6,11 +6,12 @@ it only showed when somebody noticed them in the game. This is what a systematic
 to go on with it. All of these are fixed.
 
 - [How they were found](#how-they-were-found)
-- [What is not compared yet](#what-is-not-compared-yet)
+- [What is left](#what-is-left)
 - What was wrong: [driving and the camera](#driving-and-the-camera), [crashes, damage and parts](#crashes-damage-and-parts),
   [traffic, opponents and the police](#traffic-opponents-and-the-police), [pedestrians](#pedestrians),
   [replays](#replays), [effects and the world](#effects-and-the-world), [sound](#sound),
-  [menus and headups](#menus-and-headups), [network games](#network-games)
+  [menus and headups](#menus-and-headups), [network games](#network-games),
+  [BRender and its software renderer](#brender-and-its-software-renderer)
 
 ## How they were found
 
@@ -26,25 +27,23 @@ to go on with it. All of these are fixed.
 - **Read line by line.** Of those 391, the ones that matter most for how the game plays: `CalcForce`, `ControlOurCar`,
   `CollideCamera2`, `PositionExternalCamera`, `MungePedestrians`, `CBActiveHaltedInternal`, `SetUpCharacterForm`,
   `DoPowerupPeriodics`, `CalcPlayerScores`, `ReceivedMessage`, `LoadTrack`, `ObjectGrooveBastard`, `FunkThoseTronics` and some more.
+- **Statements.** For the rest, a script turned the code of both bodies into statements, "this field = that sum" and "this call with
+  these arguments", and compared them. What only one side had was read next to the assembly. One pass each looked for
+  statements and conditions, for constants and their signs, for a value read before a store on one side and after it on the
+  other, for the places of fields in a struct, and for the arguments and the number of calls. This is how the 30 big functions
+  that were left were done, and it found mistakes in many small ones too.
 - **Declarations.** The types that one file declares for a variable or function of another were compared with its definition.
 - **Split variables.** One variable of the original was sometimes two in the C, at neighbouring addresses or inside another
   one, so that one half never saw what the other was given.
 
 A test in `tests/` pins most of the fixes. It fails with the C as it was before.
 
-## What is not compared yet
+## What is left
 
-These are big, the emulator saw less than half of them, and nobody has read them line by line next to the assembly. Nothing is
-known to be wrong with them:
-
-`Init2DStuff` 0x0047e720, `LoadCar` 0x00488f70, `FUN_004f18d0`, `ProcessShadow` 0x004e7650, `AddFunkotronics` 0x00474ac0,
-`GeneralisedPositionExternalCamera` 0x00410c60, `ReadPersonality` 0x00406ab0, `ModelPickBox` 0x0045ff90,
-`LoadTextureTryAllLocations` 0x00513a30, `FUN_004c3b60`, `FUN_004bf490`, `FUN_0042f5d0`, `CreateSmashedGlassFragments` 0x004ec370,
-`DropActor` 0x005076a0, `CreateTintedPoly` 0x004d70c0, `GenerateDarkenedShadeTable` 0x00514eb0, `CheckOtherRacingKeys` 0x00442f90,
-`CreatePolyFont` 0x004643f0, `PlaySmackerFile` 0x0043e770, `LoadPowerups` 0x004d96c0, `InitSound` 0x00455080,
-`LoadInOppoPaths` 0x004a9610, `SemiDetachBit` 0x00436d60, `InitOpponents` 0x004add50, `SpawnPedsOnFace` 0x004d2cc0,
-`SetUpPanningCamera` 0x004105f0, `ComputeCarImpact` 0x0043ace0, `SmashEnvironment` 0x004f1140, `PowerupCancel` 0x004dff30,
-`UpdateFirePoly` 0x004d86e0.
+Every function with two bodies has been through the comparison of statements, or was read by hand where the script did not get
+through it, and the big ones were read as well. The numbers in the original's data (0x00588b60 to 0x0058c160) were looked up in the
+copies that the tests keep for the original's code (`ORIG_...` in `tests/asm_*.c`). What this cannot see: code that only a build for
+Windows has, in `src/original/win32/`, was compared but never ran here, and a reader can be wrong.
 
 Some functions score low although their C is complete:
 
@@ -72,7 +71,11 @@ And some are not in the C at all, because only the original's editors use them o
 | `MungeCarGraphics` 0x0041e660 | the bonus for a cunning stunt came after one small jump |
 | `MainGameLoop` 0x00492980 | the time bonus after a race counted without its pauses, and the money by frames instead of time |
 | `SwingCamera` 0x00411980 | the camera swung round when reversing |
-| `CollideCamera2` 0x004122b0 | the camera went through big movable objects, and in a corner it was pushed the wrong way |
+| `CollideCamera2` 0x004122b0 | the camera went through big movable objects, in a corner it was pushed the wrong way, and at a steep slope it was pushed down instead of up |
+| `GeneralisedPositionExternalCamera` 0x00410c60 | after the camera had hit something, it went on from where it stood, not from where it would have been |
+| `PositionExternalCamera` 0x0040ea30, `MoveWithWheels` | angles that are a hair off: the original has 182 for a degree in some places and 182.04 in others |
+| `CheckSingleFace` 0x0045ecc0, `MultiRayCheckSingleFace` 0x0045f0d0, `SphereFaceCollide` 0x0045e850, `ActorRayPick2D` 0x0045cb70 | rays and balls went through powerups, because other code of ours handed them out, see `SmashEnvironment` |
+| `SphereFaceCollide` 0x0045e850 | how far outside of a face a ball still touches it: 1.0001 for 1.001 |
 
 ## Crashes, damage and parts
 
@@ -88,6 +91,14 @@ And some are not in the C at all, because only the original's editors use them o
 | `ProcessForcesCallback` 0x0041c1b0 | how loose parts crumple and sound when two of them touch |
 | `FUN_004bc190` | the solver for joints took a wrong axis |
 | `MakeObjectDoSomething` | an object touched while joined to another woke the wrong one |
+| `SmashEnvironment` 0x004f1140 | what happens when a car touches a powerup was written anew, with only some of the effects from the track's file, and a mine did not hit what is around it |
+| the same | let cars through faces that the original asks about somewhere else |
+| `FUN_004edbe0` | an explosion set off things that had come loose already |
+| `DetachBit` 0x00433350 | a replay did not find the part that came off, because it got the number of the car |
+| `CollectJointLimitsIntoBuffer` 0x004bca10 | joints gave way only a whole unit after their limit, not a thousandth |
+| `MoveNonCar` 0x00418250 | a sliding object started and stopped at the wrong speed, and three constants were rounded |
+| `DoBending` 0x00438a90 | 0.7071068 for 0.707107 |
+| `ReadNonCarMechanicsData` 0x00487ec0 | an unknown word in the file of an object gave the message of another error |
 
 ## Traffic, opponents and the police
 
@@ -102,6 +113,11 @@ And some are not in the C at all, because only the original's editors use them o
 | `ProcessThisOpponent` 0x004aa570 | opponents never repaired their cars, and never gave up on what they were after |
 | `RebuildActiveCarList` 0x004a7a80 | police cars far away had no shadow and were not in the replay |
 | `MungeOpponents` 0x004a9e10 | the police never knew how far from home they were, so they never gave up a chase |
+| `CalcPlayerConspicuousness` 0x004adae0 | opponents saw the player from 50 units away, not 30 |
+| `RecordNextTrailNode` in `MungeOpponents` 0x004a9e10 | the trail that a hunter follows moved on by one place only, so that the rest of it was wrong |
+| `ProcessLevitate` 0x004ac540 | an opponent took off before its car stood still |
+| `FollowCheatyPath` in `ProcessFollowPath` 0x004af960 | an opponent that could not get back to the ground drove on without physics for good |
+| `LoadInDronePaths` 0x00450bf0 | vehicles had no numbers, which only messages for programmers show |
 
 ## Pedestrians
 
@@ -116,6 +132,9 @@ And some are not in the C at all, because only the original's editors use them o
 | `DisposePedPersonality` 0x004077f0 | freed models past the end of a list |
 | `NapalmPedestrianNearCar` 0x004ce560 | a list too small for pointers of 64 bits |
 | `InitNapalmNolts` 0x004cb630, `MungeNapalm` 0x004ce7d0 | fireballs missed a corner, and hit at once in replays |
+| `SpawnPedsOnFace` 0x004d2cc0 | ground that a race does not name got the pedestrians of the last one that it names; in a race for certain pedestrians only the first group counted |
+| `RecacheAndSetFace` 0x004d1d70 | looked at the slope of the new ground, not of the one that the pedestrian stood on |
+| `ReadPedGiblets` 0x004cb1e0 | BRender was not told of the changed material of blood on the ground |
 
 ## Replays
 
@@ -129,6 +148,7 @@ And some are not in the C at all, because only the original's editors use them o
 | `ReplayShrapnel` | pieces turned the wrong way when rewinding on phones |
 | `PipeNonCarObject` 0x004207a0 | recorded moving objects in a session of its own, inside an open one |
 | `PipeSingleGrooveStop` 0x004c80b0, `ResetProxRay` 0x004d61f0 | recorded or cleared the wrong field |
+| `AddCarToPipingSession` in `PipeCarPositions` 0x004c6640 | the last value of a car was lost, its flags went there twice |
 
 ## Effects and the world
 
@@ -147,7 +167,13 @@ And some are not in the C at all, because only the original's editors use them o
 | `SmoothificatePowerupMaterial` 0x004f6a20 | 0.999 for 0.9999 |
 | `StartFlic` 0x00461ad0 | read packed animations with `fread` |
 | `FindHighestSpecialActorNumber` 0x00507ea0 | took over the number of the actor before |
-| `LoadTrack` 0x00504bf0 | memory for an animated sky |
+| `LoadTrack` 0x00504bf0 | memory for an animated sky; the edge that two faces share was marked on a wrong edge of the second one; the angle of two pictures |
+| `AddFunkotronics` 0x00474ac0 | mirrors showed no reflection: their matrix, how far they see, and where the picture goes |
+| `UpdateFirePoly` 0x004d86e0 | the fire over the screen drifted to the right, not to the left |
+| `GenerateContinuousSmoke` 0x004fa5b0 | a car sliding to one side raised no dust |
+| `InitSplash` 0x004fdde0 | the order of two random numbers |
+| `InitPowerups` 0x004d9ea0 | the picture on the second half of the repulse beam was off by one corner |
+| `DropActor` 0x005076a0 | the name of a file in the original's editor |
 | `InitRace` 0x00481830 | kept the room of the last race in the depth effects (split variable) |
 
 ## Sound
@@ -167,16 +193,22 @@ And some are not in the C at all, because only the original's editors use them o
 | `Generic_FindNextActiveItem` 0x00471dd0 | going down a menu past a slider |
 | `FRONTEND_GenericMenuHandler` 0x0046c0d0 | Esc did not go back to the item that the player left the menu by |
 | the same, `FRONTEND_NetworkJoinMenuHandler` 0x00469320, `NetSync_MenuHandler` 0x00473870, `WrecksUpdateFunc` 0x0046eb80, `LoadGameUpdateFunc` 0x00470020 | lists forgot where they were scrolled to |
-| `FRONTEND_MainMenuHandler` 0x0046a0e0 | the key for the options selected another item |
+| `FRONTEND_MainMenuHandler` 0x0046a0e0 | the key for the options selected another item; the mark beside a race was green, not red |
+| `FRONTEND_NewGameMenuHandler` 0x00467280 | a choice made no sound |
 | `MainMenuSelectRace` 0x00469ea0 | the description of a race that was just chosen had no numbers in it |
 | `FRONTEND_DrawMenu` 0x0046e020 | the selected picture did not light up |
 | `EitherMouseButtonDown` 0x004824c0, `GetMousePosition` 0x00483c10 | the height of the mouse was never kept (split variable) |
 | `DrawDial` 0x004b1d80 | the dials of the options stopped at the old value |
 | `F4Key` 0x004414b0 | F4 opened the edit modes in every network game, without the cheat |
 | `CheckRecoveryOfCars` 0x00442500 | the font of the countdown to a recovery |
-| `DrawMapBlip` 0x00496270 | no frame round the player's car on the map |
+| `DrawMapBlip` 0x00496270 | no frame round the player's car on the map; distances to a target counted whole pixels only; the arrow of a car turned half a degree too early |
 | `DrawSinglePowerupIcon` 0x004daff0 | the icons of powerups were too close together |
 | `FUN_004b2800` | the height of a frame was always 0 (split variable) |
+| `WrecksUpdateFunc` 0x0046eb80 | with two or three wrecks the cars jumped by two places |
+| `Init2DStuff` 0x0047e720 | the curved panel and the one behind the map had no place in their pictures, the panel of the armour was behind the others, and one had another blue |
+| `EarnCredits2` 0x0044b450 | the text when a loss and a gain cancel out |
+| `CreateFontCharacterModel` in `CreatePolyFont` 0x004643f0 | letters of one size did not share their quads |
+| `Controls_Infunc` 0x004725f0 | a missing file with the names of the keys gave the message of another error |
 
 ## Network games
 
@@ -197,3 +229,26 @@ And some are not in the C at all, because only the original's editors use them o
 | `NetOptions_Ok` 0x00473470 | saved the options for another kind of game |
 | `UpdateNetGameTypeScroller` | the kinds of game had the wrong names after scrolling |
 | `SortScores` 0x004743c0 | put the lowest score first |
+
+## BRender and its software renderer
+
+| Function | What was wrong in the C |
+|---|---|
+| `lightingColourDirectSpecular` 0x005491b0 | the light of the sun did not go by how matt a surface is |
+| `lightingColourSpotAttnSpecular` 0x00549ef0 | the cone of a spot light was measured from its place, not its direction, and light from behind counted |
+| `lightingColourPointAttnSpecular` 0x005498f0 and three others | how near a light has no direction |
+| `ActiveLightsFind` 0x00543f10 | never told the rest that there is a single light, for which there is a short way |
+| `OpHeapAddTriangle` 0x00546860, `OpHeapAddLine` | faces never shared a corner, so the memory for a picture ran out sooner |
+| `_M_br_soft_renderer_partSet` 0x00541830, `partSetMany` | the actions of a part got the wrong struct |
+| `IsMaterialTransparent` 0x0051f630 | a material with a blend table but without a picture counted as solid |
+| `BrMaterialUpdate` 0x00525b60 | told the renderer another token for one flag; none of ours listens to it |
+| `BrZsSceneRenderBegin` 0x005228e0 | gave the renderer the address of a pointer |
+| `FopRead_OLD_MODEL_1` 0x00523860, `FopRead_OLD_MATERIAL_INDEX` 0x00523490 | old model files: lost the model, and wrote past the end of a list |
+| `BrMatrix34Inverse` 0x00532bd0 | how small a matrix has no inverse |
+| `BrTokenValueCompare` 0x0052ee40 | copied one value over the other instead of comparing them |
+| `ValueSet` 0x0052e630 | a text went over the pointer to its place |
+| `BrTokenFindMany` 0x0052f2b0 | did not stop at the end of the list that it was given |
+| `lexerAdvance` 0x0052f5c0 | a word was found only in the exact mix of small and capital letters |
+| `LocalWindowedDDSetup` 0x005000a0 (`win32_ssdx.c`) | the kind of memory for the picture in a window, in a build for DirectDraw: a decimal number read as hexadecimal |
+
+Where BRender itself has a bug, ours stays fixed ([deviations](deviations.md#bugs-of-the-original-that-are-fixed)).

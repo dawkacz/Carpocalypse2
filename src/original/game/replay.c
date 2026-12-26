@@ -327,7 +327,7 @@ void C2_HOOK_FASTCALL PositionExternalCamera(tCar_spec* pCar_spec, tU32 pTime) {
         }
         if (c->car_master_actor->t.t.translate.t.v[0] <= 500.f) {
             if (old_camera_mode != gAction_replay_camera_mode) {
-                camera->field_of_view = BR_ANGLE_DEG(gCamera_angle);
+                camera->field_of_view = BrDegreeToAngle(gCamera_angle);
             }
             camera->hither_z = gCamera_hither;
             switch (gAction_replay_camera_mode) {

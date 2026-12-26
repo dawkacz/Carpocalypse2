@@ -750,8 +750,6 @@ int C2_HOOK_FASTCALL RayHitFace(br_vector3* pV0, br_vector3* pV1, br_vector3* pV
     br_vector3 rp;
 
     the_face.material = NULL;
-    /* Checkpoint rays have no actor. An unset pointer faults in ActorIsPowerup. */
-    the_face.a = NULL;
     BrVector3Copy(&the_face.v[0], pV0);
     BrVector3Copy(&the_face.v[1], pV1);
     BrVector3Copy(&the_face.v[2], pV2);

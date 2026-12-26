@@ -248,7 +248,7 @@ void C2_HOOK_STDCALL lexerAdvance(br_lexer* l) {
             l->string_buffer[n] = '\0';
             l->current.v.string = l->string_buffer;
             for (n = 0; n < l->nkeywords; n++) {
-                if ((l->keywords[n].name[0] == l->string_buffer[0]) && (BrStrCmp(l->keywords[n].name, l->string_buffer) == 0)) {
+                if ((l->keywords[n].name[0] == l->string_buffer[0]) && (BrStrICmp(l->keywords[n].name, l->string_buffer) == 0)) {
                     l->current.id = l->keywords[n].id;
                     return;
                 }

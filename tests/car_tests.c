@@ -751,6 +751,193 @@ static void test_long_front_suspension_reaches_the_ground(void) {
     ExpectNear("rear", car.oldd[2], .3, 1e-4);
 }
 
+extern int gCamera_mode;
+extern int gCamera_reset;
+extern br_vector3 gCamera_pos_before_collide;
+extern void C2_HOOK_FASTCALL GeneralisedPositionExternalCamera(tCar_spec* pCar, br_matrix34* pMat, br_vector3* pPos, float pSpeed, float pSpeedo_speed, br_vector3* pDirection, br_vector3* pOmega, tU32 pTime_difference);
+
+/* Invariant: after a crash the camera stays on the line from the car to where it was before a wall pushed it aside, or, when
+ * it would come more towards the front of the car, on the one it had (GeneralisedPositionExternalCamera, 0x00410c60). In the
+ * port it looked from where the wall had pushed it, and turned to the front of the car. */
+static void test_camera_after_a_crash(void) {
+    static tCar_spec car;
+    static tPhysics_object body;
+    static br_actor body_actor;
+    static tCollision_shape_sphere shape; /* far below, so that the camera is not in the car */
+    static br_actor camera;
+    static br_camera lens;
+    static br_actor track; /* no walls now */
+    static tTrack_square column;
+    static tTrack_square* columns[1];
+    tTrack_spec saved_spec = gProgram_state.track_spec;
+    br_actor* saved_camera = gCamera;
+    br_actor* saved_track = gTrack_actor;
+    br_vector3 saved_view = gView_direction;
+    br_matrix34 mat;
+    br_vector3 pos;
+    br_vector3 still;
+    br_vector3 direction;
+    br_vector3 from_car;
+
+    BrMatrix34Identity(&mat); /* the car looks along -z */
+    BrMatrix34Identity(&track.t.t.mat);
+    BrVector3Set(&pos, 0.f, 0.f, 0.f);
+    BrVector3Set(&still, 0.f, 0.f, 0.f);
+    BrVector3Set(&direction, 0.f, 0.f, -1.f);
+    car.collision_info = &body;
+    car.frame_collision_flag = 1;
+    BrMatrix34Identity(&body_actor.t.t.mat);
+    body.actor = &body_actor;
+    shape.common.type = kCollisionShapeType_Sphere;
+    BrVector3Set(&shape.sphere.center, 0.f, -1000.f, 0.f);
+    shape.sphere.radius = 1.f;
+    shape.sphere.radius_squared = 1.f;
+    body.shape = (tPhysics_shape*)&shape;
+    lens.hither_z = .1f;
+    camera.type_data = &lens;
+    gCamera = &camera;
+    gTrack_actor = &track;
+    columns[0] = &column;
+    gProgram_state.track_spec.origin_x = gProgram_state.track_spec.origin_z = -500.f;
+    gProgram_state.track_spec.column_size_x = gProgram_state.track_spec.column_size_z = 1000.f;
+    gProgram_state.track_spec.ncolumns_x = gProgram_state.track_spec.ncolumns_z = 1;
+    gProgram_state.track_spec.columns = columns;
+    gCar_flying = 0;
+    gCamera_reset = 0;
+
+    /* the wall had moved the camera from behind the car to its side */
+    gCamera_mode = 1;
+    BrMatrix34Identity(&camera.t.t.mat);
+    BrVector3Set(&camera.t.t.translate.t, 2.f, 0.f, 0.f);
+    BrVector3Set(&gCamera_pos_before_collide, 0.f, 0.f, 2.f);
+    BrVector3Set(&gView_direction, 0.f, 0.f, 1.f);
+    GeneralisedPositionExternalCamera(&car, &mat, &pos, 0.f, 0.f, &direction, &still, 20);
+    from_car = camera.t.t.translate.t;
+    ExpectNear("behind the car, not at its side", from_car.v[0], 0.f, 1e-4);
+    ExpectInt("behind the car", from_car.v[2] > .5f, 1);
+
+    /* the car has turned: the line to the camera's place is not as far behind as the one before */
+    gCamera_mode = 1;
+    BrMatrix34Identity(&camera.t.t.mat);
+    BrVector3Set(&camera.t.t.translate.t, 2.f, 0.f, 0.f);
+    BrVector3Set(&gCamera_pos_before_collide, 2.f, 0.f, 0.f);
+    BrVector3Set(&gView_direction, 0.f, 0.f, -1.f);
+    GeneralisedPositionExternalCamera(&car, &mat, &pos, 0.f, 0.f, &direction, &still, 20);
+    from_car = camera.t.t.translate.t;
+    ExpectNear("the line it had", from_car.v[0], 0.f, 1e-4);
+    ExpectInt("is kept", from_car.v[2] > .5f, 1);
+
+    gCamera = saved_camera;
+    gTrack_actor = saved_track;
+    gView_direction = saved_view;
+    gProgram_state.track_spec = saved_spec;
+    gCamera_mode = 0;
+}
+
+/* Invariant: a pushed object on a track (such as a door that slides) that has come back to its place stays there, however
+ * little its track brakes it: whether it has arrived depends on its speed alone (MoveNonCar, 0x00418250). */
+static void test_sliding_object_stops_at_its_place(void) {
+    static tNon_car_spec non_car;
+    static tPhysics_object object;
+    static tPhysics_joint joint;
+    static tJoint_translation_params track;
+    br_actor actor;
+    char name[] = "&00!0000";
+
+    memset(&non_car, 0, sizeof(non_car));
+    memset(&object, 0, sizeof(object));
+    memset(&joint, 0, sizeof(joint));
+    memset(&track, 0, sizeof(track));
+    memset(&actor, 0, sizeof(actor));
+    actor.identifier = name;
+    BrMatrix34Identity(&actor.t.t.mat);
+    BrMatrix34Identity(&object.transform_matrix);
+    object.M = 1.f;
+    object.actor = &actor;
+    non_car.actor = &actor;
+    non_car.collision_info = &object;
+    non_car.field_0xf0 = &joint;
+    non_car.translation_parameters = &track;
+    non_car.flags = 0x10000;
+    joint.hinge_axis.v[0] = 1.f;
+    track.forward_resistance = .9f;
+    track.reverse_resistance = .8f;
+    object.velocity_car_space.v[0] = .5f; /* it was sent back, and something stopped it */
+    object.v.v[0] = -1.f;
+    MoveNonCar(&non_car, .04f);
+    ExpectInt("it rests", object.disable_move_rotate, 1);
+    ExpectNear("and does not move", object.v.v[0], 0.f, 0.f);
+
+    object.disable_move_rotate = 0;
+    object.velocity_car_space.v[0] = 0.f;
+    object.v.v[0] = -1.f;
+    MoveNonCar(&non_car, .04f);
+    ExpectInt("on its way", object.disable_move_rotate, 0);
+    ExpectTrue("still moving", object.v.v[0] < -.7f);
+}
+
+extern int gCamera_has_collided;
+extern int C2_HOOK_FASTCALL CollideCamera2(br_vector3* car_pos, br_vector3* cam_pos, br_vector3* old_camera_pos, int manual_move, tPhysics_object* collision_info);
+
+/* Invariant: a slope between the car and the camera moves the camera up, over it, and only a ceiling moves it down
+ * (CollideCamera2, 0x00412700: 3 up unless the normal points down by more than .7). The port moved it down at every slope
+ * steeper than 45 degrees. */
+static void test_camera_goes_over_a_slope(void) {
+    static br_actor camera;
+    static br_camera lens;
+    static br_actor track;
+    static tTrack_square column;
+    static tTrack_square* columns[1];
+    tTrack_spec saved_spec = gProgram_state.track_spec;
+    br_actor* saved_camera = gCamera;
+    br_actor* saved_track = gTrack_actor;
+    br_actor* slope = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+    br_model* model = BrModelAllocate(NULL, 4, 2);
+    br_vector3 car_pos;
+    br_vector3 cam_pos;
+    int i;
+
+    /* the plane z = 2 + y * .577 (30 degrees from upright), turned to the car */
+    for (i = 0; i < 4; i++) {
+        float y = i < 2 ? -20.f : 20.f;
+
+        BrVector3Set(&model->vertices[i].p, i == 0 || i == 3 ? -20.f : 20.f, y, 2.f + y * .57735f);
+    }
+    for (i = 0; i < 2; i++) {
+        model->faces[i].vertices[0] = 0;
+        model->faces[i].vertices[1] = (br_uint_16)(2 + i);
+        model->faces[i].vertices[2] = (br_uint_16)(1 + i);
+        model->faces[i].material = BrMaterialAllocate(NULL);
+    }
+    BrModelAdd(model);
+    slope->model = model;
+    BrMatrix34Identity(&track.t.t.mat);
+    track.type = BR_ACTOR_NONE;
+    BrActorAdd(&track, slope);
+
+    lens.hither_z = .1f;
+    camera.type_data = &lens;
+    gCamera = &camera;
+    gTrack_actor = &track;
+    columns[0] = &column;
+    gProgram_state.track_spec.origin_x = gProgram_state.track_spec.origin_z = -500.f;
+    gProgram_state.track_spec.column_size_x = gProgram_state.track_spec.column_size_z = 1000.f;
+    gProgram_state.track_spec.ncolumns_x = gProgram_state.track_spec.ncolumns_z = 1;
+    gProgram_state.track_spec.columns = columns;
+
+    BrVector3Set(&car_pos, 0.f, 0.f, 0.f);
+    BrVector3Set(&cam_pos, 0.f, 1.f, 4.f); /* behind the slope */
+    CollideCamera2(&car_pos, &cam_pos, NULL, 0, NULL);
+    ExpectInt("the slope is in the way", gCamera_has_collided, 1);
+    ExpectInt("the camera is before it", cam_pos.v[2] < 2.f + cam_pos.v[1] * .57735f, 1);
+    ExpectInt("and looks down more than before", cam_pos.v[1] > .25f * cam_pos.v[2] + .1f, 1);
+
+    gCamera = saved_camera;
+    gTrack_actor = saved_track;
+    gProgram_state.track_spec = saved_spec;
+    BrActorRemove(slope);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(damage_unit_clamping),
     C2_TEST(car_bounds_and_suspension),
@@ -770,6 +957,9 @@ static const tC2_test g_tests[] = {
     C2_TEST(car_stands_on_a_movable_object),
     C2_TEST(car_straddles_a_box),
     C2_TEST(long_front_suspension_reaches_the_ground),
+    C2_TEST(camera_after_a_crash),
+    C2_TEST(sliding_object_stops_at_its_place),
+    C2_TEST(camera_goes_over_a_slope),
 };
 
 int main(int argc, char** argv) {

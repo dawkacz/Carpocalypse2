@@ -1145,7 +1145,6 @@ static void BuildCollWorld(unsigned int pSeed) {
     strcpy(w->identifier, ids[(pSeed / 2) % 4]);
     w->material.identifier = w->identifier;
     w->material.flags = (pSeed & 2) ? BR_MATF_TWO_SIDED : 0;
-    /* face.a stays NULL: the port's ActorIsPowerup skip is a deliberate addition */
     w->face.material = (pSeed % 7 == 3) ? NULL : &w->material;
     gPling_materials = (pSeed / 3) & 1;
     for (i = 0; i < 8; i++) {
@@ -1566,7 +1565,6 @@ static void CbRandFace(tFace_ref* pFace, const br_vector3* pCentre, float pSize,
     } while (BrVector3LengthSquared(&pFace->normal) < 0.01f);
     BrVector3Normalise(&pFace->normal, &pFace->normal);
     pFace->d = BrVector3Dot(&pFace->normal, &pFace->v[0]);
-    /* face.a stays NULL: the port's ActorIsPowerup skip in CheckSingleFace is a deliberate addition */
     pFace->material = pMaterial;
 }
 

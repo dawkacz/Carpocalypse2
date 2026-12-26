@@ -46,7 +46,9 @@ br_node* C2_HOOK_CDECL BrRemHead(br_list* list) {
         return NULL;
     }
     list->head = n->next;
-    n->next->prev = (br_node*)&list->head;
+#ifdef BRENDER_FIX_BUGS
+    n->next->prev = (br_node*)&list->head; /* the original leaves it at n, so that the tail is found no more */
+#endif
     return n;
 }
 #endif
@@ -63,7 +65,9 @@ br_node* C2_HOOK_CDECL BrRemTail(br_list* list) {
         return NULL;
     }
     list->tail = n->prev;
-    n->prev->next = (br_node*)&list->_null;
+#ifdef BRENDER_FIX_BUGS
+    n->prev->next = (br_node*)&list->_null; /* the original leaves it at n, which the list then still goes through */
+#endif
     return n;
 }
 #endif

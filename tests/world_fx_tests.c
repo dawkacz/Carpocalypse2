@@ -1678,6 +1678,113 @@ static void test_highest_special_actor(void) {
     ExpectInt("a lower number", highest, 17);
 }
 
+/* A rectangle of 2 by 1 in the plane z = 3, turned to +z, of two triangles. */
+static br_model* RectangleModel(br_material* pMaterial) {
+    static const float corners[4][2] = { { 0.f, 0.f }, { 2.f, 0.f }, { 2.f, 1.f }, { 0.f, 1.f } };
+    br_model* model = BrModelAllocate(NULL, 4, 2);
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        BrVector3Set(&model->vertices[i].p, corners[i][0], corners[i][1], 3.f);
+    }
+    for (i = 0; i < 2; i++) {
+        model->faces[i].vertices[0] = 0;
+        model->faces[i].vertices[1] = (br_uint_16)(1 + i);
+        model->faces[i].vertices[2] = (br_uint_16)(2 + i);
+        model->faces[i].material = pMaterial;
+        BrVector3Set(&model->faces[i].n, 0.f, 0.f, 1.f);
+        model->faces[i].d = 3.f;
+    }
+    return model;
+}
+
+/* Invariant: the edge that two faces of a track share in one plane, or in a dent, is marked on both of them, so that
+ * nothing gets caught on it from either side (MungeTrackModel, a part of LoadTrack, 0x00504bf0). In the port the mark for
+ * the first of them went to a wrong edge of the second. */
+static void test_shared_edges_of_the_track(void) {
+    br_material* material = BrMaterialAllocate(NULL);
+    br_model* model = RectangleModel(material);
+
+    model->flags |= BR_MODF_KEEP_ORIGINAL | BR_MODF_UPDATEABLE;
+    BrModelAdd(model);
+    MungeTrackModel(model);
+    /* the diagonal: the last edge of the first face, the first one of the second */
+    ExpectInt("first face", model->faces[0].flags & 7, 4);
+    ExpectInt("second face", model->faces[1].flags & 7, 1);
+    BrModelRemove(model);
+    BrModelFree(model);
+    BrMaterialFree(material);
+}
+
+/* Invariant: a mirror (AddFunkotronics, 0x00474ac0) shows the picture of a camera that is reflected in its plane, once over
+ * its whole area. The port did not reflect the camera, and the picture had the texture coordinates of the model. */
+static void test_mirrors_reflect(void) {
+    br_actor* saved_universe = gUniverse_actor;
+    br_actor* saved_camera = gCamera;
+    br_actor* universe = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    br_actor* camera = BrActorAllocate(BR_ACTOR_CAMERA, NULL);
+    br_actor* wall = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+    br_material* material = BrMaterialAllocate("MIRROR.MAT");
+    br_model* model = RectangleModel(material);
+    FILE* f = tmpfile();
+    tFunkotronic_spec* funk = NULL;
+    br_vector3 p;
+    br_vector3 reflected;
+    int i;
+
+    ExpectTrue("a file for the mirror", f != NULL);
+    if (f == NULL) {
+        return;
+    }
+    fputs("MIRROR.MAT\ndistance\nno movement\nno light\nmirror\n10\n1\nEND OF FUNK\n", f);
+    rewind(f);
+    BrMaterialAdd(material);
+    ((br_camera*)camera->type_data)->hither_z = .5f;
+    ((br_camera*)camera->type_data)->yon_z = 50.f;
+    for (i = 0; i < model->nvertices; i++) {
+        BrVector2Set(&model->vertices[i].map, 9.f, 9.f);
+    }
+    wall->model = model;
+    BrActorAdd(universe, wall);
+    gUniverse_actor = universe;
+    gCamera = camera;
+
+    AddFunkotronics(f, 777, 0, NULL);
+    for (i = 0; i < gFunkotronics_array_size; i++) {
+        if (gFunkotronics_array[i].owner == 777) {
+            funk = &gFunkotronics_array[i];
+        }
+    }
+    ExpectTrue("a mirror", funk != NULL && funk->texture_animation_type == eTexture_animation_mirror);
+    if (funk != NULL) {
+        BrVector3Set(&p, 1.f, 2.f, 5.f);
+        BrMatrix34ApplyP(&reflected, &p, &funk->texture_animation_data.mirror_info.mat);
+        ExpectNear("x", reflected.v[0], 1.f, 1e-5);
+        ExpectNear("y", reflected.v[1], 2.f, 1e-5);
+        ExpectNear("two units behind the mirror, not in front", reflected.v[2], 1.f, 1e-5);
+        ExpectNear("sees twice as far", ((br_camera*)funk->texture_animation_data.mirror_info.actor->type_data)->yon_z, 100.f, 0.f);
+#ifdef CARPOCALYPSE2_FIX_BUGS
+        for (i = 0; i < 4; i++) {
+            ExpectNear("u", model->vertices[i].map.v[0], model->vertices[i].p.v[0] / 2.f, 1e-5);
+            ExpectNear("v", model->vertices[i].map.v[1], model->vertices[i].p.v[1], 1e-5);
+        }
+#endif
+        BrActorRemove(funk->texture_animation_data.mirror_info.actor);
+        BrActorFree(funk->texture_animation_data.mirror_info.actor);
+        BrMemFree(funk->proximity_array);
+        funk->owner = -999;
+    }
+
+    gUniverse_actor = saved_universe;
+    gCamera = saved_camera;
+    BrActorFree(universe);
+    BrActorFree(camera);
+    BrModelFree(model);
+    BrMaterialRemove(material);
+    BrMaterialFree(material);
+    fclose(f);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(queue_oil_spill2_slot_selection),
     C2_TEST(oil_remove_cars_slicks_and_details),
@@ -1716,6 +1823,8 @@ static const tC2_test g_tests[] = {
     C2_TEST(screens_show_the_nearest_camera),
     C2_TEST(textures_flash_in_time),
     C2_TEST(highest_special_actor),
+    C2_TEST(shared_edges_of_the_track),
+    C2_TEST(mirrors_reflect),
 };
 
 int main(int argc, char** argv) {

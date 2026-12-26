@@ -640,6 +640,7 @@ void C2_HOOK_FASTCALL AllocateAndInitDrones(void) {
         node = &gDrone_path_nodes[i];
         if (node->type >= 0) {
             InitDroneSpec(&gDrone_specs[drone_i], i);
+            gDrone_specs[drone_i].id = drone_i;
             drone_i += 1;
         }
     }

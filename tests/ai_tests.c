@@ -2418,6 +2418,128 @@ static void test_police_cars_stay_active(void) {
     gNumber_of_cops_before_faffage = 0;
 }
 
+/* Invariant: an opponent notices the player from less than 30 units away (CalcPlayerConspicuousness, 0x004adae0). In the port
+ * it was 50. */
+static void test_opponents_notice_the_player_from_30_units(void) {
+    static tOpponent_spec opponent;
+    static tCar_spec car;
+    static br_actor car_actor;
+    static br_actor player_actor;
+    static br_actor track; /* nothing stands between them */
+    br_actor* saved_track = gTrack_actor;
+    br_actor* saved_player = gProgram_state.current_car.car_master_actor;
+    tU32 saved_time = gTime_stamp_for_this_munging;
+
+    BrMatrix34Identity(&track.t.t.mat);
+    BrMatrix34Identity(&car_actor.t.t.mat);
+    BrMatrix34Identity(&player_actor.t.t.mat);
+    player_actor.t.t.translate.t.v[0] = 5.f;
+    car.car_master_actor = &car_actor;
+    car.car_ID = 0x201; /* an opponent, not the police */
+    opponent.car_spec = &car;
+    gTrack_actor = &track;
+    gProgram_state.current_car.car_master_actor = &player_actor;
+    gTime_stamp_for_this_munging = 100000;
+
+    opponent.player_to_oppo_d = 40.f;
+    CalcPlayerConspicuousness(&opponent);
+    ExpectInt("too far away", (int)opponent.player_in_view_now, 0);
+    opponent.next_player_visibility_check = 0;
+    opponent.player_to_oppo_d = 29.f;
+    CalcPlayerConspicuousness(&opponent);
+    ExpectInt("near enough", opponent.player_in_view_now != 0, 1);
+
+    gTrack_actor = saved_track;
+    gProgram_state.current_car.car_master_actor = saved_player;
+    gTime_stamp_for_this_munging = saved_time;
+}
+
+/* Invariant: when the trail that a pursuer follows is full, all of its points move one place forward for the new one
+ * (RecordNextTrailNode, part of MungeOpponents, 0x004a9e10). In the port only the first of them did, so that every new
+ * point took the place of the last and the pursuer followed old ones. */
+static void test_a_full_trail_moves_on(void) {
+    static tCar_spec pursuee;
+    static br_actor actor;
+    enum { NODES = sizeof(pursuee.my_trail.trail_nodes) / sizeof(pursuee.my_trail.trail_nodes[0]) };
+    tU32 saved_time = gTime_stamp_for_this_munging;
+    int i;
+
+    BrMatrix34Identity(&actor.t.t.mat);
+    pursuee.car_master_actor = &actor;
+    pursuee.direction.v[2] = 1.f;
+    pursuee.my_trail.base_heading.v[2] = 1.f;
+    pursuee.my_trail.has_deviated_recently = 1; /* records without a look at the track */
+    pursuee.my_trail.number_of_nodes = NODES;
+    for (i = 0; i < NODES; i++) {
+        pursuee.my_trail.trail_nodes[i].v[0] = (float)(10 * i);
+    }
+    actor.t.t.translate.t.v[0] = (float)(10 * NODES);
+    gTime_stamp_for_this_munging = 100000;
+    RecordNextTrailNode(&pursuee);
+
+    ExpectInt("still full", (int)pursuee.my_trail.number_of_nodes, NODES);
+    ExpectInt("the pursuers are told", (int)pursuee.my_trail.nodes_shifted_this_frame, 1);
+    for (i = 0; i < NODES - 1; i++) {
+        ExpectNear("a point moved forward", pursuee.my_trail.trail_nodes[i].v[0], 10.f * (i + 1), 0.f);
+    }
+    ExpectNear("where the car is now", pursuee.my_trail.trail_nodes[NODES - 1].v[0], 10.f * NODES, 0.f);
+    gTime_stamp_for_this_munging = saved_time;
+}
+
+/* Invariant: an opponent about to float away waits until its car stands, below 0.01 m/s (ProcessLevitate, 0x004ac540). In
+ * the port 0.01 units a second, 6.9 times as fast, was enough. */
+static void test_levitation_waits_until_the_car_stands(void) {
+    static tOpponent_spec opponent;
+    static tCar_spec car;
+    static br_actor car_actor;
+    static tPhysics_object body;
+    tU32 saved_time = gTime_stamp_for_this_munging;
+    tU32 saved_period = gFrame_period_for_this_munging;
+
+    BrMatrix34Identity(&car_actor.t.t.mat);
+    car.car_master_actor = &car_actor;
+    car.collision_info = &body;
+    body.M = 1.f;
+    opponent.car_spec = &car;
+    gTime_stamp_for_this_munging = 100000;
+    gFrame_period_for_this_munging = 20;
+
+    ProcessLevitate(&opponent, ePOC_start);
+    body.v.v[0] = .005f;
+    ProcessLevitate(&opponent, ePOC_run);
+    ExpectInt("still rolling", (int)opponent.levitate_data.waiting_to_levitate, 1);
+    body.v.v[0] = .001f;
+    ProcessLevitate(&opponent, ePOC_run);
+    ExpectInt("stands", (int)opponent.levitate_data.waiting_to_levitate, 0);
+
+    gTime_stamp_for_this_munging = saved_time;
+    gFrame_period_for_this_munging = saved_period;
+}
+
+/* Invariant: every car in the traffic knows its number (part of LoadInDronePaths, 0x00450bf0). */
+static void test_drones_are_numbered(void) {
+    static tDrone_path_node nodes[4];
+    tDrone_path_node* saved_nodes = gDrone_path_nodes;
+    tDrone_spec* saved_specs = gDrone_specs;
+    int saved_node_count = gCount_drone_path_nodes;
+    int saved_count = gCount_drones;
+    int i;
+
+    nodes[1].type = -1; /* no car starts here */
+    gDrone_path_nodes = nodes;
+    gCount_drone_path_nodes = 4;
+    gCount_drones = 3;
+    AllocateAndInitDrones();
+    for (i = 0; i < 3; i++) {
+        ExpectInt("number", gDrone_specs[i].id, i);
+    }
+    BrMemFree(gDrone_specs);
+    gDrone_specs = saved_specs;
+    gDrone_path_nodes = saved_nodes;
+    gCount_drone_path_nodes = saved_node_count;
+    gCount_drones = saved_count;
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(asm_calc_negative_x_vector),
     C2_TEST(asm_section_node_points),
@@ -2473,6 +2595,10 @@ static const tC2_test g_tests[] = {
     C2_TEST(traffic_that_never_waits),
     C2_TEST(police_know_the_way_home),
     C2_TEST(police_cars_stay_active),
+    C2_TEST(opponents_notice_the_player_from_30_units),
+    C2_TEST(a_full_trail_moves_on),
+    C2_TEST(levitation_waits_until_the_car_stands),
+    C2_TEST(drones_are_numbered),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

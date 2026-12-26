@@ -23,22 +23,6 @@
 extern const br_scalar gFLOAT_0058996c;
 extern const double gDouble_00589a08;
 
-/* "&£NN...." is a placed collectible. Rays must miss it; the box overlap awards it. */
-static int ActorIsPowerup(const br_actor* ap) {
-    const unsigned char* id;
-
-    for (; ap != NULL; ap = ap->parent) {
-        if (ap->identifier == NULL) {
-            continue;
-        }
-        id = (const unsigned char*)ap->identifier;
-        if (id[1] == 0xa3 && id[2] >= '0' && id[2] <= '9' && id[3] >= '0' && id[3] <= '9') {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 /*
  * Face-intersection raycasting (ported from finteray.c — real implementation).
  */
@@ -351,9 +335,6 @@ void C2_HOOK_FASTCALL MultiRayCheckSingleFace(int pNum_rays, tFace_ref* pFace, b
     d = BrVector3Dot(ray_dir, &pFace->normal);
     for (i = 0; i < pNum_rays; ++i) {
         rt[i] = 100.f;
-    }
-    if (ActorIsPowerup(pFace->a)) {
-        return;
     }
     if (this_material == NULL || (((this_material->flags & (BR_MATF_ALWAYS_VISIBLE | BR_MATF_TWO_SIDED)) != 0 || d <= 0.f)
         && (this_material == NULL || this_material->identifier == NULL || (this_material->identifier[0] != '!' && this_material->identifier[0] != '>' && this_material->identifier[0] != '?') || !gPling_materials)
@@ -693,7 +674,7 @@ int C2_HOOK_FASTCALL ActorRayPick2D(br_actor* ap, br_vector3* pPosition, br_vect
     } else {
         this_material = material;
     }
-    if (ap->render_style == BR_RSTYLE_NONE || ActorIsPowerup(ap)) {
+    if (ap->render_style == BR_RSTYLE_NONE) {
         return 0;
     }
     if (ap->identifier != NULL && ap->identifier[0] == '&') {
@@ -824,9 +805,6 @@ void C2_HOOK_FASTCALL CheckSingleFace(tFace_ref* pFace, br_vector3* ray_pos, br_
 
     this_material = pFace->material;
     *rt = 100.f;
-    if (ActorIsPowerup(pFace->a)) {
-        return;
-    }
 
     d = BrVector3Dot(&pFace->normal, ray_dir);
     if (this_material != NULL && (this_material->flags & (BR_MATF_TWO_SIDED | BR_MATF_ALWAYS_VISIBLE)) == 0 && d > 0.f) {
@@ -1496,7 +1474,7 @@ static int C2_HOOK_FASTCALL FinteraySphereFacePoint(tFace_ref* face, const volat
     denominator = FinterayEdgeScalar(d);
     n = du * v1 - u1 * dv;
     numerator = FinterayEdgeScalar(n);
-    if (!(fabs(n) <= fabs(d) * 1.0001) || FinterayBoxNaN(denominator) || denominator == 0.0f) {
+    if (!(fabs(n) <= fabs(d) * 1.001) || FinterayBoxNaN(denominator) || denominator == 0.0f) {
         return 0;
     }
     ratio = (double)numerator / denominator;
@@ -1508,7 +1486,7 @@ static int C2_HOOK_FASTCALL FinteraySphereFacePoint(tFace_ref* face, const volat
     denominator = FinterayEdgeScalar(d);
     n = (double)du_scalar * v2 - u2_scalar * (double)dv;
     numerator = FinterayEdgeScalar(n);
-    if (!(fabs(n) <= fabs(d) * 1.0001) || FinterayBoxNaN(denominator) || denominator == 0.0f) {
+    if (!(fabs(n) <= fabs(d) * 1.001) || FinterayBoxNaN(denominator) || denominator == 0.0f) {
         return 0;
     }
     ratio = (double)numerator / denominator;
@@ -1674,9 +1652,6 @@ void C2_HOOK_FASTCALL SphereFaceCollide(tFace_ref* pFace, br_vector3* pStart, br
 
     (void)pUnused_point;
     *pT = 100.0f;
-    if (ActorIsPowerup(pFace->a)) {
-        return;
-    }
     material = pFace->material;
     if (material != NULL && material->identifier != NULL
         && (material->identifier[0] == '!' || material->identifier[0] == '>' || material->identifier[0] == '?')) {

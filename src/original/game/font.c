@@ -678,8 +678,8 @@ br_model* C2_HOOK_FASTCALL C2_FN(CreateFontCharacterModel)(int pIndex, int pAsci
         model = model->user;
     }
     model = BrModelAllocate("String Model", 4, 2);
-    model->user = gPoly_fonts[pIndex].glyphs[pIndex].model;
-    gPoly_fonts[pIndex].glyphs[pIndex].model = model;
+    model->user = gPoly_fonts[pIndex].model;
+    gPoly_fonts[pIndex].model = model;
     if (model == NULL) {
         FatalError(kFatalError_CouldNotCreateTexturesPages_S, pName);
     }

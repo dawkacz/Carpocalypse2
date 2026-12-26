@@ -70,12 +70,6 @@ void C2_HOOK_FASTCALL MungeSmashMaterialNames(void);
 
 void C2_HOOK_FASTCALL FUN_004f1030(tPhysics_object* pObject, int pMode, br_actor* pActor);
 
-/* Two digits after '&£' are the powerup index. -1 if this actor is not one. */
-int C2_HOOK_FASTCALL ActorCollectibleIndex(br_actor* pActor);
-
-/* Overlap with a '&£NN' actor. The index picks the effect: 14 explodes, the rest are taken. */
-void C2_HOOK_FASTCALL TouchCollectibleActor(tPhysics_object* pObject, br_actor* pActor);
-
 void C2_HOOK_FASTCALL CleanUpSmashStuff(void);
 
 void C2_HOOK_FASTCALL DoFragMovement(tSmash_vertex* pFragment, tU32  pTime, float pDelta_time);

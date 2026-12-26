@@ -246,6 +246,13 @@ void C2_HOOK_STDCALL ActiveLightsFind(br_soft_renderer* self) {
         alp++;
         scache.nlights_view += 1;
     }
+
+    /* SurfaceIndexLit has a short way for a single directional light in model space */
+    if (scache.nlights_view == 0 && scache.nlights_model == 1 && scache.lights[0].type == BRT_DIRECT) {
+        scache.light_1md = 1;
+    } else {
+        scache.light_1md = 0;
+    }
 }
 #endif
 

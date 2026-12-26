@@ -1441,7 +1441,8 @@ int C2_HOOK_FASTCALL CollideCamera2(br_vector3* car_pos, br_vector3* cam_pos, br
             break;
         }
         BrVector3Copy(&nor_mod, &nor);
-        nor_mod.v[1] += nor.v[1] >= 0.7f ? 3.f : -3.f;
+        /* up along everything but a ceiling (0x00412700) */
+        nor_mod.v[1] += nor.v[1] < -0.7 ? -3.f : 3.f;
         nor_factor = fabsf(nor.v[1]) * delta_hither / BrVector3Length(&nor_mod);
         BrVector3Scale(&tv, &nor_mod, nor_factor);
         BrVector3Accumulate(cam_pos, &tv);
@@ -4836,12 +4837,12 @@ void C2_HOOK_FASTCALL MoveWithWheels(tCar_spec* pCar, br_vector3* pDir, int pMan
 
     if (pCar != NULL && pCar->speed <= 0.0001f && !gCamera_mode) {
         if (pManual_swing) {
-            if (gCamera_yaw > BrDegreeToAngle(180)) {
-                yaw = gCamera_yaw - BrDegreeToAngle(180);
+            if (gCamera_yaw > BR_ANGLE_DEG(180)) {
+                yaw = gCamera_yaw - BR_ANGLE_DEG(180);
             } else {
                 yaw = gCamera_yaw;
             }
-            if (yaw > BrDegreeToAngle(45) && yaw < BrDegreeToAngle(135)) {
+            if (yaw > BR_ANGLE_DEG(45) && yaw < BR_ANGLE_DEG(135)) {
                 if (move_with_wheels) {
                     theta = BrRadianToAngle(atan2f(pCar->wpos[0].v[2] * pCar->curvature, 1.f));
                     gCamera_yaw += (-2 * gCamera_sign + 1) * theta;
@@ -4941,7 +4942,8 @@ void C2_HOOK_FASTCALL GeneralisedPositionExternalCamera(tCar_spec* pCar, br_matr
             br_scalar dist;
             br_scalar l;
 
-            BrVector3Sub(&a, pPos, &old_camera_pos);
+            /* From where the camera would be, had nothing stood in its way in the last frame (0x41143c). */
+            BrVector3Sub(&a, pPos, &gCamera_pos_before_collide);
             BrVector3Copy(&old_camera_pos, &gCamera_pos_before_collide);
             a.v[1] = 0.0f;
             if (manual_swing) {
@@ -4952,6 +4954,8 @@ void C2_HOOK_FASTCALL GeneralisedPositionExternalCamera(tCar_spec* pCar, br_matr
             if (gAction_replay_camera_mode != kActionReplayCameraMode_Standard || manual_swing
                     || BrVector3Dot((br_vector3*)pMat->m[2], &vn) < BrVector3Dot((br_vector3*)pMat->m[2], &gView_direction)) {
                 BrVector3Copy(&gView_direction, &vn);
+            } else {
+                BrVector3Copy(&vn, &gView_direction);
             }
             BrVector3Scale(&vn, &vn, -d);
             BrVector3Accumulate(&a, &vn);
@@ -6218,9 +6222,9 @@ void C2_HOOK_FASTCALL MoveNonCar(tNon_car_spec* pNon_car, br_scalar pDt) {
     if (last_special_volume != NULL) {
         gravity = pDt * 10.f;
         gravity *= last_special_volume->gravity_multiplier;
-        gravity *= 0.144928;
+        gravity *= 1.0 / 6.9;
     } else {
-        gravity = pDt * 1.44928;
+        gravity = pDt * (10.0 / 6.9);
     }
     pNon_car->collision_info->field_0x54.v[0] = 0.f;
     pNon_car->collision_info->field_0x54.v[1] = -gravity;
@@ -6258,7 +6262,7 @@ void C2_HOOK_FASTCALL MoveNonCar(tNon_car_spec* pNon_car, br_scalar pDt) {
     pObject = pNon_car->collision_info;
     translation_parameters = pNon_car->translation_parameters;
     along = BrVector3Dot(&pObject->velocity_car_space, &pNon_car->field_0xf0->hinge_axis);
-    speed = along - (BrVector3Dot(&pObject->field_0x1b4, &projected_axis) + translation_parameters->forward_resistance);
+    speed = along - BrVector3Dot(&pObject->field_0x1b4, &projected_axis);
     acceleration = 0.f;
     scale = translation_parameters->forward_resistance;
     if ((pNon_car->flags & 0x20000) != 0
@@ -6282,7 +6286,7 @@ void C2_HOOK_FASTCALL MoveNonCar(tNon_car_spec* pNon_car, br_scalar pDt) {
         goto apply;
     }
 reverse:
-    acceleration = -translation_parameters->reverse_acceleration * 0.057971;
+    acceleration = -translation_parameters->reverse_acceleration * (0.4 / 6.9);
     scale = translation_parameters->reverse_resistance;
     if (speed <= 0.05) {
         goto apply;
@@ -6301,7 +6305,7 @@ reverse:
     acceleration = 0.f;
     goto apply;
 forward:
-    acceleration = translation_parameters->forward_acceleration * 0.057971;
+    acceleration = translation_parameters->forward_acceleration * (0.4 / 6.9);
     if (speed >= -0.05) {
         goto apply;
     }

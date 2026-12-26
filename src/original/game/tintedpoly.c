@@ -1050,7 +1050,8 @@ void C2_HOOK_FASTCALL UpdateFirePoly(int pIndex) {
                 + gTintedPolys[pIndex].tints2[j * 64 + i]) / 2
             - gTintedPolys[pIndex].tints1[j * 64 + i]
             - gINT_006a044c;
-            gTintedPolys[pIndex].tints3[j * 64 + i + 1] = MAX(0, avg);
+            /* a place to the left: the fire drifts that way */
+            gTintedPolys[pIndex].tints3[j * 64 + i - 1] = MAX(0, avg);
         }
     }
 

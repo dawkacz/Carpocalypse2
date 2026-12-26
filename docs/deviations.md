@@ -167,6 +167,13 @@ These change no original function, only the pictures of our renderers for graphi
 - **Why:** the game reads and writes whole numbers and floats in these messages. An x86 processor takes them from any address. The 32-bit processors of phones end the program at a float that is not at a multiple of 4, which happened after every text on the screen and every loose object that was sent. Whoever receives a packet goes by the length of each message, so nothing else changes. A phone still needs the others in the game to have this version too, as it reads what they send.
 - **Pinned by:** `tests/port/network_tests.c`.
 
+### Where the parts of a replay begin
+
+- **Where:** `ARDoSingleVariedSession`, `EndPipingSession2` (0x00402660), `ARScanBuffer` (0x00402e10) and the other functions that write or read the replay's memory; `C2_PIPE_ALIGNMENT` in `src/original/game/piping.h`.
+- **What differs:** the parts of a replay begin at multiples of 8. The original puts them behind each other at any even address.
+- **Why:** the same as for network messages: the 32-bit processors of phones end the program at a float that is not at a multiple of 4. On 64-bit systems the parts also hold longer pointers. This memory never leaves the game, and a replay holds a little less.
+- **Pinned by:** `pipe_sessions_aligned` in `tests/replay_tests.c`.
+
 ### Points for the second to the sixth place
 
 - **Where:** `gScores_for_places` (0x00659c18, `src/original/game/network.c`), read by `DeclareWinner` (0x0049a760) and `CalcPlayerScores` (0x0049abf0).
@@ -190,10 +197,10 @@ These change no original function, only the pictures of our renderers for graphi
 
 ### Bugs of the original that are fixed
 
-All of these are behind `CARPOCALYPSE2_FIX_BUGS`, which is on in every build but the exact one. `tests/original_only_list.txt`
-names each spot (kind `fix`). Nearly all are one line that keeps the game from reading or writing outside of its memory,
-where the original got away with it because of what lay next to it. Players see no difference, except in
-the last two of this list. These are more than one line, or have a test of their own:
+All of these are behind `CARPOCALYPSE2_FIX_BUGS`, or `BRENDER_FIX_BUGS` in BRender's code, which are on in every build but the
+exact one. `tests/original_only_list.txt` names each spot (kind `fix`). Nearly all are one line that keeps the game from reading
+or writing outside of its memory, where the original got away with it because of what lay next to it. Players see no difference,
+except in the last three of this list. These are more than one line, have a test of their own, or do more than guard memory:
 
 | Where | What the original does | What ours does | Pinned by |
 |---|---|---|---|
@@ -204,5 +211,14 @@ the last two of this list. These are more than one line, or have a test of their
 | `CalcForce` (0x00418850, `car.c`) | when a wheel's ray misses the box or ball of a movable thing, it takes the distance that it has not set for a hit | a miss is a miss | `car_straddles_a_box` in `tests/car_tests.c` |
 | `TopUpRandomRoute` (0x004a93c0, `opponent.c`) | a route without any section goes on from section 0 of the track, wherever the car is; more than 8 sections at a crossing overwrite its own variables | such a route stays empty; only 8 count | `portable_top_up_random_route` in `tests/ai_tests.c` |
 | `MungeSoundGenerators` (0x00456ea0, `sound.c`) | writes past the list of sounds near the camera when more than 20 are | stops at 20 | `sounds_of_places` in `tests/s3_tests.c` |
+| `AcceleratePed` in `MungePedestrians` (0x004d3740, `pedestrn.c`) | a pedestrian who would slow down below zero within one frame, which takes a frame of a third of a second, gets a speed of four thousand million | the pedestrian stops | none |
+| `DropActor` (0x005076a0, `world.c`), a part of the original's editors | ends the name of the model's file at the length of the actor's | at its own length | none |
+| `BrRemHead` (0x005299c0), `BrRemTail` (0x005299e0, `brlists.c`) | leave the neighbour of what they take out pointing at it | the list stays whole | `fw_and_std_leaves` in `tests/brender_v1db_tests.c` |
+| `BrAssociativeArraySetEntry` (0x00531540), `BrAssociativeArrayRemoveEntry` (0x00531750, `assocarr.c`) | give memory back to the wrong function when the list grows, and close the gap of a removed entry with memory from outside the list | the right function, the next entry | `string_after_a_removed_one` and `fw_and_std_leaves` |
+| `BrDevFindMany` (0x00528930, `devlist.c`) | never uses the last place of the list it is given, and calls that a failure | uses it | none |
+| `ResSizeTotal` (0x00527ad0, `resource.c`) | adds the size of memory to a pointer instead of the sum, so `BrResSizeTotal` is always 0 | the sum | `fw_and_std_leaves` |
+| `BrStdioFailure` (0x0053fa40, `brstddiag.c`) | shuts BRender down before it says what is wrong, which can fail itself | only says it, and ends the program | none |
+| `BrTokenValueCompare` (0x0052ee40, `tokenval.c`) | compares a list with itself, so that all lists are the same | compares the two lists | `tokens_are_compared` in `tests/brender_v1db_tests.c` |
+| `AddFunkotronics` (0x00474ac0, `world.c`), for mirrors | takes the place of the mirror from its first triangle only, one side of its picture from another direction, and part of its matrix from memory that it has not set | all triangles, the same direction, 0 | `mirrors_reflect` in `tests/world_fx_tests.c` |
 | `MungePedestrians` (0x004d3740) and others, `PutOutNapalmedPed` in `pedestrn.c` | when a burning pedestrian goes out, it always puts out the second flame, because it forgets which one it was before it looks | puts out its own flame | `the_right_flame_goes_out` in `tests/pedestrn_tests.c` |
 | `DrawMapBlip` (0x00496270, `graphics.c`) | the frame round the player's car on the map changes between a colour and one that it has not set | changes between the car's colour and the opposite one | `frame_round_the_car_on_the_map` in `tests/hud_tests.c` |

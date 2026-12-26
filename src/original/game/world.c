@@ -1818,28 +1818,32 @@ void C2_HOOK_FASTCALL AddFunkotronics(FILE* pF, int pOwner, int pRef_offset, tCa
                 camera->type = BR_CAMERA_PERSPECTIVE_FOV;
                 camera->field_of_view = global_camera->field_of_view;
                 camera->hither_z = global_camera->hither_z;
-                camera->yon_z = global_camera->yon_z + global_camera->hither_z;
+                camera->yon_z = global_camera->yon_z + global_camera->yon_z;
                 actor = BrActorAdd(gUniverse_actor, actor);
                 if (actor == NULL) {
                     FatalError(kFatalError_CannotAllocateCamera);
                 }
+                /* a reflection in the plane of the mirror */
                 BrVector3Copy(&n, &the_funk->proximity_array->n);
                 BrVector3Set((br_vector3*)the_funk->texture_animation_data.mirror_info.mat.m[0],
-                    1.f - n.v[0] * n.v[0] + n.v[0] * n.v[0],
+                    1.f - (n.v[0] * n.v[0] + n.v[0] * n.v[0]),
                     n.v[0] * n.v[1] + n.v[0] * n.v[1],
                     n.v[0] * n.v[2] + n.v[0] * n.v[2]);
                 BrVector3Set((br_vector3*)the_funk->texture_animation_data.mirror_info.mat.m[1],
                     n.v[0] * n.v[1] + n.v[0] * n.v[1],
-                    1.f - n.v[1] * n.v[1] + n.v[1] * n.v[1],
+                    1.f - (n.v[1] * n.v[1] + n.v[1] * n.v[1]),
                     n.v[1] * n.v[2] + n.v[1] * n.v[2]);
                 BrVector3Set((br_vector3*)the_funk->texture_animation_data.mirror_info.mat.m[2],
                     n.v[0] * n.v[2] + n.v[0] * n.v[2],
                     n.v[1] * n.v[2] + n.v[1] * n.v[2],
-                    1.f - n.v[2] * n.v[2] + n.v[2] * n.v[2]);
+                    1.f - (n.v[2] * n.v[2] + n.v[2] * n.v[2]));
                 BrVector3Scale((br_vector3*)the_funk->texture_animation_data.mirror_info.mat.m[3], &n, -2.f * the_funk->proximity_array->d);
                 BrVector3Sub((br_vector3*)mat.m[0], &the_funk->proximity_array->v[1], &the_funk->proximity_array->v[0]);
                 BrVector3Copy((br_vector3*)mat.m[1], &the_funk->proximity_array->n);
                 BrVector3Cross((br_vector3*)mat.m[2], (br_vector3*)mat.m[0], (br_vector3*)mat.m[1]);
+#ifdef CARPOCALYPSE2_FIX_BUGS
+                BrVector3SetFloat((br_vector3*)mat.m[3], 0.f, 0.f, 0.f); /* the original leaves what is on the stack */
+#endif
                 BrVector3SetFloat(&the_funk->texture_animation_data.mirror_info.bounds.min, (float)0x7fffffff, (float)0x7fffffff, (float)0x7fffffff);
                 BrVector3SetFloat(&the_funk->texture_animation_data.mirror_info.bounds.max, (float)-0x7fffffff, (float)-0x7fffffff, (float)-0x7fffffff);
                 for (i = 0; i < the_funk->proximity_count; i++) {
@@ -1849,7 +1853,11 @@ void C2_HOOK_FASTCALL AddFunkotronics(FILE* pF, int pOwner, int pRef_offset, tCa
                         int k;
 
                         BrMatrix34ApplyP(&gFunk_temp_vertices[i].points[j],
-                            &the_funk->proximity_array[i].v[j], /* FIXME: original has &the_funk->proximity_array->v[j] */
+#ifdef CARPOCALYPSE2_FIX_BUGS
+                            &the_funk->proximity_array[i].v[j],
+#else
+                            &the_funk->proximity_array->v[j], /* always the first triangle of the mirror */
+#endif
                             &mat);
                         for (k = 0; k < 3; k++) {
                             if (the_funk->texture_animation_data.mirror_info.bounds.min.v[k] > gFunk_temp_vertices[i].points[j].v[k]) {
@@ -1867,12 +1875,17 @@ void C2_HOOK_FASTCALL AddFunkotronics(FILE* pF, int pOwner, int pRef_offset, tCa
                     for (j = 0; j < 3; j++) {
                         int k;
 
-                        gFunk_temp_vertices[i].points[j].v[0] =
+                        /* the texture, what is seen in the mirror, covers it once */
+                        gFunk_temp_vertices[i].vertices[j]->map.v[0] =
                             (gFunk_temp_vertices[i].points[j].v[0] - the_funk->texture_animation_data.mirror_info.bounds.min.v[0])
                                 / (the_funk->texture_animation_data.mirror_info.bounds.max.v[0] - the_funk->texture_animation_data.mirror_info.bounds.min.v[0]);
-                        gFunk_temp_vertices[i].points[j].v[1] =
+                        gFunk_temp_vertices[i].vertices[j]->map.v[1] =
                             (gFunk_temp_vertices[i].points[j].v[2] - the_funk->texture_animation_data.mirror_info.bounds.min.v[2])
+#ifdef CARPOCALYPSE2_FIX_BUGS
                                 / (the_funk->texture_animation_data.mirror_info.bounds.max.v[2] - the_funk->texture_animation_data.mirror_info.bounds.min.v[2]);
+#else
+                                / (the_funk->texture_animation_data.mirror_info.bounds.max.v[2] - the_funk->texture_animation_data.mirror_info.bounds.min.v[0]); /* the wrong side */
+#endif
                         for (k = 0; k < 3; k++) {
                             if (the_funk->texture_animation_data.mirror_info.bounds.min.v[k] > gFunk_temp_vertices[i].points[j].v[k]) {
                                 the_funk->texture_animation_data.mirror_info.bounds.min.v[k] = gFunk_temp_vertices[i].points[j].v[k];
@@ -4629,7 +4642,12 @@ void C2_HOOK_FASTCALL DropActor(int pIndex, int pPowerup) {
             SaveSpecialVolumes();
         }
         gAdditional_actor_path[actor_path_length] = '\0';
+#ifdef CARPOCALYPSE2_FIX_BUGS
         gAdditional_model_path[strlen(gAdditional_model_path) - strlen(" autosave")] = '\0';
+#else
+        /* the length of the other path: wrong where the two are not equally long */
+        gAdditional_model_path[actor_path_length] = '\0';
+#endif
         FlushAllPedCaches();
         if (mode != 0) {
             sprintf(actor_name, "SHAT OUT A %s", GetPowerupMessage(current_index));

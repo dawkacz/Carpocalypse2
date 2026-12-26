@@ -1342,6 +1342,21 @@ static void test_comparisons_without_case(void) {
     ExpectInt("not in the name", DRstrrcasestr(&offset, "Data/Tiff/x", 11, "tiffx"), 0);
 }
 
+/* Invariant: a matrix that shrinks what it moves to less than about 1/160 of its size has no inverse (0, and the result is
+ * left alone); a larger one has. The original's limit for the determinant is two times BR_SCALAR_EPSILON. */
+static void test_tiny_matrix_has_no_inverse(void) {
+    br_matrix34 m;
+    br_matrix34 inverse;
+
+    BrMatrix34Scale(&m, .006f, .006f, .006f); /* 2.16e-7 */
+    BrMatrix34Identity(&inverse);
+    ExpectNear("too small", BrMatrix34Inverse(&inverse, &m), 0., 0.);
+    ExpectNear("nothing written", inverse.m[0][0], 1., 0.);
+    BrMatrix34Scale(&m, .0063f, .0063f, .0063f); /* 2.5e-7 */
+    ExpectNear("large enough", BrMatrix34Inverse(&inverse, &m), 2.50047e-7, 1e-11);
+    ExpectNear("the inverse", inverse.m[0][0], 1. / .0063, 1e-2);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(fast_trig_degrees),
     C2_TEST(fast_trig_angles_and_inverse),
@@ -1385,6 +1400,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(asm_dr_matrix_rotations),
 #endif
     C2_TEST(comparisons_without_case),
+    C2_TEST(tiny_matrix_has_no_inverse),
 };
 
 int main(int argc, char** argv) {

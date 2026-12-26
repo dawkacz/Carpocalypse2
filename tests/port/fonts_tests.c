@@ -72,8 +72,26 @@ static void test_quad_fits_the_letter(void) {
     }
 }
 
+/* Invariant: letters of one size use one model together (CreatePolyFont, 0x004643f0). In the port every letter had its own,
+ * and a font that was loaded again left all of them behind. */
+static void test_letters_of_one_size_share_a_quad(void) {
+    const tPolyFontGlyph* glyphs = gPoly_fonts[kPolyfont_ingame_medium_green].glyphs;
+    size_t i;
+    br_model* model;
+
+    LoadTestFont(kPolyfont_ingame_medium_green, "c2_fonts_test", BR_PMT_RGBA_4444, 16, (int)CARPOCALYPSE2_ASIZE(g_letters), AllInk);
+    model = glyphs['A'].model;
+    ExpectTrue("a quad", model != NULL);
+    for (i = 0; i < CARPOCALYPSE2_ASIZE(g_letters); i++) {
+        ExpectPtr("the same one", glyphs['A' + i].model, model);
+    }
+    LoadTestFont(kPolyfont_ingame_medium_green, "c2_fonts_test", BR_PMT_RGBA_4444, 16, (int)CARPOCALYPSE2_ASIZE(g_letters), AllInk);
+    ExpectPtr("the next time too", glyphs['A'].model, model);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(quad_fits_the_letter),
+    C2_TEST(letters_of_one_size_share_a_quad),
 };
 
 int main(int argc, char** argv) {

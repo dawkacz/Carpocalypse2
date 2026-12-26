@@ -186,7 +186,7 @@ void C2_HOOK_FASTCALL LocalWindowedDDSetup(int pWidth, int pHeight, int* pPitch)
     desc.dwFlags = DDSD_WIDTH | DDSD_HEIGHT | DDSD_CAPS;
     desc.dwHeight = pHeight;
     desc.dwWidth = pWidth;
-    desc.ddsCaps.dwCaps = DDSCAPS_3DDEVICE | DDSCAPS_PALETTE | DDSCAPS_FLIP | DDSCAPS_ALPHA;
+    desc.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY;
     dr_dprintf("LocalWindowedDDSetup(): Calling CreateSurface() for attached surface...");
     res = IDirectDraw_CreateSurface(gDirectDraw, &desc, &gAttached_surface, NULL);
     if (res != DD_OK) {

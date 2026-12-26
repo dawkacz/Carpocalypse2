@@ -51,7 +51,7 @@ const double gDouble_0058a018 = 1.0001;
 const double gDouble_00589980 = -0.01;
 
 // GLOBAL: CARMA2_HW 0x00589988
-const double gDouble_00589988 = 0.0045;
+const double gDouble_00589988 = 0.0045000000000000005; /* 0.0045, off by the last bit */
 
 // GLOBAL: CARMA2_HW 0x00589990
 const double gDouble_00589990 = 0.0005;

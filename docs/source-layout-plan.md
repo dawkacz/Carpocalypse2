@@ -385,8 +385,8 @@ original did not. So after dropping an assembly body, compare the reccmp scores 
 
 A score says how alike the code is, not whether it does the same. So each low score was read next to the assembly, and an
 emulator ran both bodies of every function on the same made-up memory. This found about a hundred mistakes in the C, which
-only the port had: traffic stood still, for one. [`porting-mistakes.md`](porting-mistakes.md) lists them, says how they
-were found, and names the big functions that nobody has compared yet.
+only the port had: traffic stood still, for one. After that, a comparison of the statements of all functions found some sixty
+more. [`porting-mistakes.md`](porting-mistakes.md) lists them, and says how they were found and what this cannot see.
 
 ## What has been tested
 

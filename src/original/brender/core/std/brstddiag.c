@@ -41,6 +41,9 @@ void C2_HOOK_CDECL BrStdioWarning(char* message) {
 // FUNCTION: CARMA2_C 0x0053fa40
 void C2_HOOK_CDECL BrStdioFailure(char* message) {
 
+#ifndef BRENDER_FIX_BUGS
+    BrEnd(); /* ours says what is wrong first: this could fail too, in the middle of a frame */
+#endif
     fflush(stdout);
     fputs(message, stderr);
     fputc('\n', stderr);

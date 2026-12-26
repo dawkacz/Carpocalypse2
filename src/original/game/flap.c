@@ -333,7 +333,8 @@ tPhysics_object* C2_HOOK_FASTCALL DetachBit(tCar_spec* pCar, br_actor* pActor, b
     FUN_004c86b0((uintptr_t)gNon_track_actor, pActor);
     BrActorRelink_library(gNon_track_actor, pActor);
     BrMatrix34Copy(&collision_info->transform_matrix, &pActor->t.t.mat);
-    PHILSendDetachBit((tU16)car->car_ID, pActor);
+    /* by the number of the part itself, which the replay looks for, not the car's */
+    PHILSendDetachBit((tU16)crush_info->car_ID, pActor);
     pActor->identifier[3] = 0x21;
 
     model = actor_user->models[0];
@@ -2246,7 +2247,7 @@ int C2_HOOK_FASTCALL BendCarOneForce(tCar_spec* pCar, tCar_crush* pCar_crush) {
     angle_x = 0;
     angle_y = 0;
 
-    if (fabsf(pCar_crush->field_0x44.v[2]) > sqrtf(.5f)) {
+    if (fabsf(pCar_crush->field_0x44.v[2]) > 0.707107f) {
         float f = fabsf(pCar_crush->field_0x44.v[2]) * pCar_crush->field_0x40;
 
         srand(pCar_crush->field_0x50);
@@ -2265,7 +2266,7 @@ int C2_HOOK_FASTCALL BendCarOneForce(tCar_spec* pCar, tCar_crush* pCar_crush) {
                 angle_x = BEND_ANGLE(f);
             }
         }
-    } else if (fabsf(pCar_crush->field_0x44.v[0]) > sqrtf(.5f)) {
+    } else if (fabsf(pCar_crush->field_0x44.v[0]) > 0.707107f) {
         /* hit mostly from the side (|x| of the direction): bend about y. The port tested and scaled
          * by y here; the original (0x438d84) uses x for the test, the size and the side. */
         float f = fabsf(pCar_crush->field_0x44.v[0]) * pCar_crush->field_0x40;

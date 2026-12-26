@@ -203,12 +203,20 @@ br_error C2_HOOK_CDECL BrDevFindMany(br_device** devices, br_int_32* ndevices, b
     for (i = 0; i < fw.ndev_slots; i++) {
         if (fw.dev_slots[i].dev != NULL) {
             if (BrNamePatternMatch(pattern, fw.dev_slots[i].dev->dispatch->_identifier((br_object*)fw.dev_slots[i].dev))) {
+#ifdef BRENDER_FIX_BUGS
                 if (c >= max_devices) {
                     return 0x1004;
                 }
-                /* Order of operations differs from OG */
                 devices[c] = fw.dev_slots[i].dev;
                 c++;
+#else
+                /* the last place of the caller's list is never used */
+                c++;
+                if (c >= max_devices) {
+                    return 0x1004;
+                }
+                devices[c - 1] = fw.dev_slots[i].dev;
+#endif
             }
         }
     }

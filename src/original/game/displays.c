@@ -571,14 +571,15 @@ void C2_HOOK_FASTCALL EarnCredits2(int pAmount, const char* pPrefix_text) {
         pAmount += gLast_credit_amount;
     }
     gLast_credit_amount = pAmount;
-    if (pAmount >= 2) {
+    if (pAmount > 1) {
         sprintf(s, "%s%d %s", pPrefix_text, pAmount, GetMiscString(eMiscString_credits));
-    } else if (pAmount == 1) {
+    } else if (pAmount > 0) {
         sprintf(s, "%s1 %s", pPrefix_text, GetMiscString(eMiscString_credit));
-    } else if (pAmount == -1) {
-        sprintf(s, "%s%s 1 %s", pPrefix_text, GetMiscString(eMiscString_lost_credits_prefix), GetMiscString(eMiscString_credit));
-    } else {
+    } else if (pAmount < -1) {
         sprintf(s, "%s%s %d %s", GetMiscString(eMiscString_lost_credits_prefix), pPrefix_text, -pAmount, GetMiscString(eMiscString_credits));
+    } else {
+        /* also when what was lost has been won back: 0 is "1 credit" in the original */
+        sprintf(s, "%s%s 1 %s", pPrefix_text, GetMiscString(eMiscString_lost_credits_prefix), GetMiscString(eMiscString_credit));
     }
     gProgram_state.credits += original_amount;
     gLast_credit_headup__displays = NewTextHeadupSlot(4, 0, 2000, -4, s);

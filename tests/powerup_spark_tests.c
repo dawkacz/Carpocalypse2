@@ -1874,6 +1874,42 @@ static void test_smoke_rises_from_cars(void) {
     free(w);
 }
 
+extern tCar_spec* gCar_to_view;
+
+/* Invariant: the dust that a wheel raises begins at the side of the car towards which it moves over the ground, there
+ * where the way back from the wheel leaves the car: to the left as well as to the right (GenerateContinuousSmoke,
+ * 0x004fa5b0). In the port a car that slid to the right had its dust a thousand times its speed behind it, out of sight. */
+static void test_dust_of_a_car_sliding_sideways(void) {
+    static tCar_spec car;
+    static tPhysics_object body;
+    static br_actor actor;
+    tCar_spec* saved_view = gCar_to_view;
+    int side;
+
+    BrMatrix34Identity(&actor.t.t.mat);
+    car.car_master_actor = &actor;
+    car.collision_info = &body;
+    BrVector3Set(&body.bb2.min, -1.f, -1.f, -2.f);
+    BrVector3Set(&body.bb2.max, 1.f, 1.f, 2.f);
+    BrVector3Set(&car.wpos[0], .5f * WORLD_SCALE, 0.f, 1.f * WORLD_SCALE);
+    BrVector3SetFloat(&gProgram_state.current_car.pos, 0.f, 0.f, 0.f);
+    gCar_to_view = &gProgram_state.current_car;
+    gSmoke_on = 1;
+    gNum_dust_tables = 1;
+    for (side = -1; side <= 1; side += 2) {
+        gSmoke_num = 0;
+        car.dust_time[0] = 0;
+        BrVector3Set(&body.velocity_car_space, (float)side, 0.f, 0.f);
+        GenerateContinuousSmoke(&car, 0, 20);
+        ExpectInt("a puff", gSmoke_num, 1);
+        ExpectNear("at the side it comes from", gSmoke[0].pos.v[0], (float)-side, 1e-4);
+        ExpectNear("beside the wheel", gSmoke[0].pos.v[2], 1.f, 1e-4);
+    }
+
+    gSmoke_num = 0;
+    gCar_to_view = saved_view;
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(asm_may_queue_powerup_respawn),
     C2_TEST(asm_remove_repulse_links_for_car),
@@ -1907,6 +1943,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(shit_mine_launches),
     C2_TEST(cancel_drops_the_mutant_tail),
     C2_TEST(smoke_rises_from_cars),
+    C2_TEST(dust_of_a_car_sliding_sideways),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

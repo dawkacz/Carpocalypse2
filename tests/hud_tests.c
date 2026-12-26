@@ -55,6 +55,7 @@
 
 #include "stand_in_renderer.h"
 #include "test_font.h"
+#include "test_font.h"
 #include "test_harness.h"
 
 #include <brender/brender.h>
@@ -2181,6 +2182,209 @@ static void test_frame_round_the_car_on_the_map(void) {
     BrPixelmapFree(map);
 }
 
+extern int gTarget_lock_enabled;
+extern tCar_spec* gTarget_lock_car_2;
+extern float gFLOAT_0074ab90;
+extern br_vector2 gVector2_0068d6d8;
+
+/* Invariant: the arrow to the nearest target on the map points from the player to the exact place of the car, not to whole
+ * pixels (DrawMapBlip, 0x00496270). */
+static void test_target_on_the_map_is_exact(void) {
+    static tCar_spec car;
+    static tRace_list_spec race_spec;
+    tRace_list_spec* saved_race = gCurrent_race.race_spec;
+    br_matrix34 mat;
+    br_vector3 pos = { { -20.25f, -10.75f, 0.f } };
+    float x;
+
+    memset(&car, 0, sizeof(car));
+    car.driver = eDriver_oppo;
+    BrMatrix34Identity(&mat);
+    BrMatrix34Identity(&gCurrent_race.map_transformation);
+    gCurrent_race.race_spec = &race_spec;
+    gNet_mode = eNet_mode_none;
+    gMini_map_visible = 0;
+    gTarget_lock_car_2 = NULL;
+    gTarget_lock_enabled = 0;
+    DrawMapBlip(NULL, &car, 0x1000, &mat, &pos, 0x21);
+    ExpectPtr("the nearest so far", gTarget_lock_car_2, &car);
+    x = gVector2_0068d6d8.v[0];
+    ExpectNear("a quarter of a pixel", x - (float)floor(x), .25f, 1e-4);
+    ExpectNear("the square of the distance", gFLOAT_0074ab90, x * x + gVector2_0068d6d8.v[1] * gVector2_0068d6d8.v[1], .1);
+
+    gTarget_lock_car_2 = NULL;
+    gCurrent_race.race_spec = saved_race;
+}
+
+extern char* gMisc_strings[300];
+extern int gLast_credit_headup__displays;
+extern int gCredit_multiplier;
+extern tU32 gLast_centre_headup;
+
+/* Invariant: credits won and lost within two seconds are added up in one message. When they cancel out, the original says
+ * that one credit was lost (EarnCredits2, 0x0044b300); the port said "0 CREDITS". */
+static void test_credits_that_cancel_out(void) {
+    int credits = gProgram_state.credits;
+    char* saved[3];
+
+    saved[0] = gMisc_strings[eMiscString_credits];
+    saved[1] = gMisc_strings[eMiscString_credit];
+    saved[2] = gMisc_strings[eMiscString_lost_credits_prefix];
+    gMisc_strings[eMiscString_credits] = "CREDITS";
+    gMisc_strings[eMiscString_credit] = "CREDIT";
+    gMisc_strings[eMiscString_lost_credits_prefix] = "LOST";
+    gRace_finished = 0;
+    gCredit_multiplier = 0;
+    gLast_credit_headup__displays = -1;
+
+    gLast_centre_headup = PDGetTotalTime() - 5000; /* or it would wait for its turn */
+    EarnCredits2(5, "");
+    ExpectTrue("won", strcmp(gHeadups[gLast_credit_headup__displays].data.coloured_text_info.text, "5 CREDITS") == 0);
+    gLast_centre_headup = PDGetTotalTime() - 5000;
+    EarnCredits2(-5, "");
+    ExpectTrue("cancelled out", strcmp(gHeadups[gLast_credit_headup__displays].data.coloured_text_info.text, "LOST 1 CREDIT") == 0);
+    gLast_centre_headup = PDGetTotalTime() - 5000;
+    EarnCredits2(-3, "");
+    ExpectTrue("lost", strcmp(gHeadups[gLast_credit_headup__displays].data.coloured_text_info.text, "LOST 3 CREDITS") == 0);
+    ExpectInt("the credits themselves", gProgram_state.credits - credits, -3);
+
+    gProgram_state.credits = credits;
+    gMisc_strings[eMiscString_credits] = saved[0];
+    gMisc_strings[eMiscString_credit] = saved[1];
+    gMisc_strings[eMiscString_lost_credits_prefix] = saved[2];
+    gLast_credit_headup__displays = -1;
+}
+
+extern tTintedPoly gTintedPolys[10];
+extern int gINT_006a0444;
+extern int gINT_006a044c;
+extern int gINT_006a0448;
+extern void C2_HOOK_FASTCALL UpdateFirePoly(int pIndex);
+
+/* Invariant: the burning screen moves one place to the left with every picture (UpdateFirePoly, 0x004d86e0). In the port it
+ * moved to the right, against the rest of the effect. */
+static void test_fire_drifts_to_the_left(void) {
+    br_uint_32 (*rows)[64];
+    static tTintedPoly saved;
+    int left;
+    int right;
+
+    saved = gTintedPolys[0];
+    memset(&gTintedPolys[0], 0, sizeof(gTintedPolys[0]));
+    gTintedPolys[0].pixelmap = BrPixelmapAllocate(BR_PMT_INDEX_8, 64, 32, NULL, 0);
+    gINT_006a0444 = 151; /* the fire is going out: nothing new is lit in the middle */
+    gINT_006a044c = 0;
+    gINT_006a0448 = 0;
+    rows = (br_uint_32(*)[64])gTintedPolys[0].tints2;
+    rows[2][40] = 200; /* far from the flames at the edge */
+    UpdateFirePoly(0);
+    left = (int)rows[2][39];
+    right = (int)rows[2][41];
+    /* half of the heat goes to the place itself, an eighth to each side, and one degree is lost */
+    ExpectInt("its middle", left, 99);
+    ExpectInt("nothing goes right", right, 0);
+    ExpectInt("in front of it", (int)rows[2][38], 24);
+    ExpectInt("where it was", (int)rows[2][40], 24);
+
+    BrPixelmapFree(gTintedPolys[0].pixelmap);
+    gTintedPolys[0] = saved;
+    gINT_006a0444 = 0;
+    gINT_006a044c = 0;
+}
+
+extern br_model* gHUDcurve_model;
+extern br_model* gMapHUD_model;
+extern br_model* gPrat_model;
+extern br_model* gArmour_model;
+extern br_material* gStatbarHUD3_material;
+extern br_material* gStatbarRightHUD_material;
+extern void C2_HOOK_FASTCALL Init2DStuff(void);
+
+/* Invariant: the panels of the display show their whole pictures (Init2DStuff, 0x0047e720): the corners of the texture are
+ * at the corners of the panel, for the curve and the map too, which had none in the port. The two blue bars have one
+ * colour, and the bar of the armour is behind the rest. */
+static void test_panels_show_their_pictures(void) {
+    static const float corners[4][2] = { { 0.f, 0.f }, { 0.f, 1.f }, { 1.f, 1.f }, { 1.f, 0.f } };
+    static br_pixelmap screen;
+    br_pixelmap* saved_screen = gScreen;
+    br_model* panel = BrModelAllocate("bothup", 4, 2);
+    br_model* models[4];
+    int i;
+    int j;
+
+    /* the one panel that comes from a file */
+    EnterTestFolder("c2_hud_test");
+    C2_TEST_FONT_MKDIR("c2_hud_test/INTRFACE");
+    BrModelSaveMany("c2_hud_test/INTRFACE/BOTHUP.DAT", &panel, 1);
+    screen.width = 640;
+    screen.height = 480;
+    gScreen = &screen;
+    Init2DStuff();
+    gScreen = saved_screen;
+    remove("c2_hud_test/INTRFACE/BOTHUP.DAT");
+    C2_TEST_FONT_RMDIR("c2_hud_test/INTRFACE");
+    LeaveTestFolder("c2_hud_test");
+    BrModelFree(panel);
+    models[0] = gHUDcurve_model;
+    models[1] = gMapHUD_model;
+    models[2] = gPrat_model;
+    models[3] = gArmour_model;
+    for (i = 0; i < 4; i++) {
+        for (j = 0; j < 4; j++) {
+            ExpectNear("u", models[i]->vertices[j].map.v[0], corners[j][0], 0.);
+            ExpectNear("v", models[i]->vertices[j].map.v[1], corners[j][1], 0.);
+        }
+    }
+    ExpectNear("in front of the other panels", gArmour_model->vertices[2].p.v[2], gMapHUD_model->vertices[2].p.v[2] + .5f, 0.);
+    ExpectInt("one blue", (int)gStatbarRightHUD_material->colour, (int)gStatbarHUD3_material->colour);
+}
+
+extern br_scalar C2_HOOK_STDCALL FastScalarArcTan2(br_scalar pY, br_scalar pX);
+
+/* Draws the arrow of a car whose direction on the map is pDegrees, from 315 to 360. The game's arc tangent is a rough one,
+ * which goes in a straight line from one multiple of 45 degrees to the next. */
+static void DrawMapArrowAt(br_pixelmap* pMap, tCar_spec* pCar, double pDegrees) {
+    static const br_vector3 pos = { { 20.f, 20.f, 0.f } };
+    br_matrix34 mat;
+
+    BrMatrix34Identity(&mat);
+    mat.m[2][0] = (float)((pDegrees - 360.0) / 45.0);
+    mat.m[2][1] = 1.f;
+    ExpectNear("the direction", FastScalarArcTan2(mat.m[2][0], mat.m[2][1]), (float)pDegrees, .01);
+    BrPixelmapFill(pMap, 0);
+    DrawMapBlip(pMap, pCar, 0x1100, &mat, &pos, 0x21);
+}
+
+/* Invariant: which of the 16 pictures a car's arrow on the map has goes by whole degrees (DrawMapBlip, 0x00496270). At
+ * 349.5 the sum is 360 - 349.5 + 12.25 = 22.75. That counts as 22, which is less than the 22.5 for the second picture. */
+static void test_arrows_turn_by_whole_degrees(void) {
+    enum { SIZE = 40 };
+    static tCar_spec car;
+    br_pixelmap* map = BrPixelmapAllocate(BR_PMT_INDEX_8, SIZE, SIZE, NULL, 0);
+    br_pixelmap* saved_screen = gBack_screen;
+    char first[SIZE * SIZE];
+
+    memset(&car, 0, sizeof(car));
+    car.driver = eDriver_local_human;
+    BrMatrix34Identity(&gCurrent_race.map_transformation);
+    gBack_screen = map;
+    gNet_mode = eNet_mode_none;
+    gMini_map_visible = 1;
+    gMap_time = 0;
+    ExpectInt("rows without a gap", map->row_bytes, SIZE);
+
+    DrawMapArrowAt(map, &car, 350.0);
+    memcpy(first, map->pixels, sizeof(first));
+    DrawMapArrowAt(map, &car, 349.5);
+    ExpectTrue("still the first picture", memcmp(first, map->pixels, sizeof(first)) == 0);
+    DrawMapArrowAt(map, &car, 349.0);
+    ExpectTrue("the second picture", memcmp(first, map->pixels, sizeof(first)) != 0);
+
+    gBack_screen = saved_screen;
+    gMini_map_visible = 0;
+    BrPixelmapFree(map);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(asm_get_opponent_status),
     C2_TEST(asm_clear_queued_headups),
@@ -2221,6 +2425,11 @@ static const tC2_test g_tests[] = {
     C2_TEST(portable_load_font_needs_no_picture),
     C2_TEST(tints_share_the_last_opacity),
     C2_TEST(frame_round_the_car_on_the_map),
+    C2_TEST(target_on_the_map_is_exact),
+    C2_TEST(credits_that_cancel_out),
+    C2_TEST(fire_drifts_to_the_left),
+    C2_TEST(panels_show_their_pictures),
+    C2_TEST(arrows_turn_by_whole_degrees),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

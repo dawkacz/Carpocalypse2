@@ -1504,6 +1504,7 @@ void C2_HOOK_FASTCALL ReadPedGiblets(FILE* pFile) {
     gPed_slick_material->index_shade = BrTableFind("IDENTITY.TAB");
     gPed_slick_material->colour_map = BrMapFind("GIBSLICK");
     GlorifyMaterial(&gPed_slick_material, 1, kRendererShadingType_Diffuse2);
+    BrMaterialUpdate(gPed_slick_material, BR_MATU_ALL);
 
     gPed_smear_material = BrMaterialFind("PEDSMEAR");
 
@@ -2878,19 +2879,17 @@ void C2_HOOK_FASTCALL SpawnPedsOnFace(br_face *pFace, br_model *pModel) {
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tRace_ped_spec, field_0x10, 0x10);
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tRace_ped_spec, exclusion, 0x14);
 
+    /* A material that this race's text file does not name gets no pedestrians (0x4d2d57). */
     ped_spec = NULL;
     for (i = 0; i < gCount_race_pedestrian_specs; i++) {
-        ped_spec = &gRace_pedestrian_specs[i];
-        if (ped_spec->spawn_material == material) {
+        if (gRace_pedestrian_specs[i].spawn_material == material) {
+            ped_spec = &gRace_pedestrian_specs[i];
             break;
         }
     }
-
-#ifdef CARPOCALYPSE2_FIX_BUGS
     if (ped_spec == NULL) {
-        PDFatalError("Could not find ped spec");
+        return;
     }
-#endif
     BrVector3Copy(&v0, &pModel->vertices[pFace->vertices[0]].p);
     BrVector3Copy(&v1, &pModel->vertices[pFace->vertices[1]].p);
     BrVector3Copy(&v2, &pModel->vertices[pFace->vertices[2]].p);
@@ -2934,11 +2933,12 @@ void C2_HOOK_FASTCALL SpawnPedsOnFace(br_face *pFace, br_model *pModel) {
                 AddSmashableRaceTarget(NULL, NULL, gPed_count);
             }
         } else if (gCurrent_race.race_spec->race_type == kRaceType_Peds) {
-            int smash_number = gCurrent_race.race_spec->options.smash_and_peds.var_smash_number;
-            if (smash_number >= 0) {
+            /* the groups of pedestrians to kill; a negative count means everybody */
+            int count_ped_groups = gCurrent_race.race_spec->options.peds.count_ped_groups;
+            if (count_ped_groups >= 0) {
                 int j;
-                for (j = 0; j < smash_number; j++) {
-                    if (ped_spec->group - gPed_groups == gCurrent_race.race_spec->options.smash_and_peds.var_smash_target) {
+                for (j = 0; j < count_ped_groups; j++) {
+                    if (ped_spec->group - gPed_groups == gCurrent_race.race_spec->options.peds.ped_groups[j]) {
                         gTotal_count_smash_peds += 1;
                         gPedestrian_array[gPed_count].flags |= 0x200;
                         break;
@@ -4464,7 +4464,13 @@ void C2_HOOK_FASTCALL InitProcessData(tPedestrian* pPed, tU32 pTime) {
 void C2_HOOK_FASTCALL AcceleratePed(tPedestrian* pPed, tU32 pTime) {
 
     if (pPed->field_0x0c != NULL && pPed->field_0x0c->field_0x80 != 0) {
+#ifdef CARPOCALYPSE2_FIX_BUGS
         int speed;
+#else
+        /* (0x4d3f3f) A pedestrian that would slow down below zero within one frame, which takes a frame of more than a third
+         * of a second, gets a speed of four thousand million instead of stopping. */
+        tU32 speed;
+#endif
 
         if (!gAction_replay_mode || ARGetReplayRate() >= 0.f) {
             speed = (int)((float)pPed->field_0x0c->field_0x80 - (float)gFrame_period * pPed->field_0x0c->field_0xb8);
@@ -8300,8 +8306,8 @@ tPed_face_cache_0x34* C2_HOOK_FASTCALL RecacheAndSetFace(tPedestrian* pPed, int*
                         face_cache->field_0x4, GetClearanceFromCharacterInstance(pPed->character, 0), pArg4);
             }
             *pArg2 = 1;
-            face = face_cache->field_0x30;
-            if (face == NULL
+            /* the slope is that of the face that the pedestrian stood on, not of the new one (0x004d1fc9) */
+            if (face == NULL || face_cache->field_0x30 == NULL
                     || face->normal.v[0] * cache_slot->field_0x00.v[0]
                         + cache_slot->field_0x00.v[2] * face->normal.v[2]
                         + cache_slot->field_0x00.v[1] * face->normal.v[1] < gPed_face_normal_threshold) {

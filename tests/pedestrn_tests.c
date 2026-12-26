@@ -8,6 +8,8 @@
 #include "pedestrn.h"
 
 #include "globvars.h"
+#include "globvrpb.h"
+#include "loading.h"
 #include "physics.h"
 #include "piping.h"
 
@@ -1336,6 +1338,216 @@ static void test_the_right_flame_goes_out(void) {
     memset(gNapalm_bolts, 0, sizeof(gNapalm_bolts));
 }
 
+extern tPed_group_spec* gPed_groups;
+extern int gCount_race_pedestrian_specs;
+extern tRace_ped_spec* gRace_pedestrian_specs;
+extern float gPed_cos_max_slope;
+extern br_actor* gY_picking_camera;
+
+/* A flat triangle of 2 square BRender units with the material pMaterial. */
+static void PedFace(br_face* pFace, br_model* pModel, br_vertex* pVertices, br_material* pMaterial) {
+    memset(pFace, 0, sizeof(*pFace));
+    memset(pModel, 0, sizeof(*pModel));
+    memset(pVertices, 0, 3 * sizeof(*pVertices));
+    pVertices[1].p.v[2] = 2.f;
+    pVertices[2].p.v[0] = 2.f;
+    pModel->vertices = pVertices;
+    pFace->vertices[1] = 1;
+    pFace->vertices[2] = 2;
+    pFace->n.v[1] = 1.f;
+    pFace->material = pMaterial;
+}
+
+/* Invariant: a face with a pedestrian material that the race does not name gets no pedestrians (SpawnPedsOnFace,
+ * 0x004d2cc0). In the port it got those of the last material that the race does name. */
+static void test_a_face_of_another_race_stays_empty(void) {
+    static tRace_ped_spec specs[2];
+    static br_material named;
+    static br_material other;
+    br_vertex vertices[3];
+    br_model model;
+    br_face face;
+
+    named.identifier = "WALKERS?0001";
+    other.identifier = "WALKERS?0002";
+    specs[0].spawn_material = &named;
+    specs[1].spawn_material = &named;
+    specs[1].density = .001f; /* less than one pedestrian: only the rest of the division is kept */
+    gNet_mode = eNet_mode_none;
+    gPed_cos_max_slope = .5f;
+    gPed_count = 0;
+    gRace_pedestrian_specs = specs;
+    gCount_race_pedestrian_specs = 2;
+
+    PedFace(&face, &model, vertices, &other);
+    SpawnPedsOnFace(&face, &model);
+    ExpectInt("nobody", gPed_count, 0);
+    ExpectNear("the last material is not touched", specs[1].field_0x10, 0.f, 0.f);
+
+    specs[1].spawn_material = &other;
+    SpawnPedsOnFace(&face, &model);
+    ExpectInt("a named material", specs[1].field_0x10 > 0.f, 1);
+
+    gRace_pedestrian_specs = NULL;
+    gCount_race_pedestrian_specs = 0;
+}
+
+/* Invariant: in a race to kill pedestrians those of every group that the race names count (SpawnPedsOnFace, 0x004d2cc0).
+ * In the port only the first group did, and with a count of -1, which means everybody, it was right. */
+static void test_every_named_group_counts(void) {
+    static tPed_group_member_spec member = { "WALKER" };
+    static tPed_group_spec groups[4];
+    static tRace_ped_spec spec;
+    static tPed_movement_spec movement;
+    static tPedestrian peds[4];
+    static tRace_list_spec race;
+    static br_material material;
+    static br_pixelmap texture;
+    static br_actor eye; /* looks for the ground, of which there is none */
+    const struct {
+        int count;      /* groups that the race names */
+        int group;      /* the group on the face */
+        int counts;
+    } cases[] = {
+        { 2, 1, 1 },
+        { 2, 3, 1 },    /* the second one */
+        { 2, 0, 0 },
+        { 1, 3, 0 },    /* named after the end of the list */
+        { -1, 0, 1 },
+    };
+    br_vertex vertices[3];
+    br_model model;
+    br_face face;
+    int i;
+
+    BuildPedWorld(11);
+    strcpy(g_pw.personality.name, "WALKER");
+    g_pw.form_moves[0].id = 0; /* standing */
+    for (i = 1; i < 8; i++) {
+        g_pw.form_moves[i].id = 1000 + i;
+    }
+    gPed_personalities[0] = &g_pw.personality;
+    texture.identifier = "WALKERB";
+    BrMapAdd(&texture);
+
+    material.identifier = "WALKERS?0001";
+    spec.spawn_material = &material;
+    spec.density = -1.f; /* exactly one */
+    spec.movement = &movement;
+    gNet_mode = eNet_mode_none;
+    gPed_cos_max_slope = .5f;
+    gPed_groups = groups;
+    gRace_pedestrian_specs = &spec;
+    gCount_race_pedestrian_specs = 1;
+    gPedestrian_array = peds;
+    gAnimalsOn = 1;
+    race.race_type = kRaceType_Peds;
+    race.options.peds.ped_groups[0] = 1;
+    race.options.peds.ped_groups[1] = 3;
+    gCurrent_race.race_spec = &race;
+    gY_picking_camera = &eye;
+    PedFace(&face, &model, vertices, &material);
+
+    for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++) {
+        memset(peds, 0, sizeof(peds));
+        gPed_count = 0;
+        gTotal_count_smash_peds = 0;
+        race.options.peds.count_ped_groups = cases[i].count;
+        groups[cases[i].group].count = 1;
+        groups[cases[i].group].members = &member;
+        spec.group = &groups[cases[i].group];
+        SpawnPedsOnFace(&face, &model);
+        ExpectInt("one pedestrian", gPed_count, 1);
+        ExpectInt("has to be killed", (peds[0].flags & 0x200) != 0, cases[i].counts);
+        ExpectInt("is counted", gTotal_count_smash_peds, cases[i].counts);
+        BrMemFree(peds[0].character);
+    }
+
+    BrMapRemove(&texture);
+    gPed_personalities[0] = NULL;
+    gPed_groups = NULL;
+    gRace_pedestrian_specs = NULL;
+    gCount_race_pedestrian_specs = 0;
+    gPedestrian_array = NULL;
+    gCurrent_race.race_spec = NULL;
+    gY_picking_camera = NULL;
+    gPed_count = 0;
+    gTotal_count_smash_peds = 0;
+}
+
+extern tPed_face_cache_0x34* C2_HOOK_FASTCALL RecacheAndSetFace(tPedestrian* pPed, int* pArg2, int* pArg3, br_vector3* pArg4, int pArg5, tU32 pTime);
+
+/* A triangle of ground around (pX, 0) with the normal pNormal, at the height 0 in its middle. */
+static void GroundFace(tFace_ref* pFace, float pX, br_vector3 pNormal) {
+    static const float corners[3][2] = { { -1.f, -1.f }, { 0.f, 2.f }, { 1.f, -1.f } };
+    int i;
+
+    memset(pFace, 0, sizeof(*pFace));
+    for (i = 0; i < 3; i++) {
+        BrVector3Set(&pFace->v[i], pX + corners[i][0],
+            -(corners[i][0] * pNormal.v[0] + corners[i][1] * pNormal.v[2]) / pNormal.v[1], corners[i][1]);
+    }
+    pFace->normal = pNormal;
+    pFace->d = BrVector3Dot(&pFace->v[0], &pNormal);
+}
+
+/* Invariant: a pedestrian who steps from one face to another needs the direction anew when the face that they leave was
+ * not level with them, whatever the one that they come to is like (RecacheAndSetFace, 0x004d1fc9). The port looked at the
+ * new face. */
+static void test_stepping_from_a_slope(void) {
+    static tPedestrian ped;
+    static tPed_character_instance character;
+    static tPed_personality personality;
+    static tPed_form form;
+    static tPed_personality_move moves[1];
+    static tPed_cache_006944c0 slot;
+    static tPed_face_cache_0x34 cache;
+    tFace_ref faces[2];
+    br_vector3 level;
+    br_vector3 slope;
+    br_vector3 up;
+    br_vector3 ground;
+    int moved;
+    int turned;
+
+    BrVector3Set(&level, 0.f, 1.f, 0.f);
+    BrVector3Set(&slope, .6f, .8f, 0.f);
+    BrVector3Set(&up, 0.f, 1.f, 0.f);
+    personality.form = &form;
+    personality.moves = moves;
+    character.personality = &personality;
+    character.field_0x4 = -1; /* the place is field_0x2c */
+    BrMatrix34Identity(&character.field_0x2c);
+    BrVector3Set((br_vector3*)character.field_0x2c.m[3], 5.f, 1.f, 0.f); /* over the second face */
+    ped.character = &character;
+    ped.field_0x0c = &slot;
+    slot.field_0x00 = up;
+    slot.field_0xb0 = &cache;
+    BrVector3Set(&cache.bounds.min, -10.f, -10.f, -10.f);
+    BrVector3Set(&cache.bounds.max, 10.f, 10.f, 10.f);
+    cache.field_0x0 = faces;
+    cache.field_0x4 = 2;
+
+    GroundFace(&faces[0], 0.f, slope);
+    GroundFace(&faces[1], 5.f, level);
+    cache.field_0x30 = &faces[0];
+    ExpectPtr("the faces stay", RecacheAndSetFace(&ped, &moved, &turned, &ground, 0, 0), &cache);
+    ExpectPtr("on the second face", cache.field_0x30, &faces[1]);
+    ExpectInt("found a face", moved, 1);
+    ExpectInt("from a slope to level ground", turned, 1);
+
+    GroundFace(&faces[0], 0.f, level);
+    GroundFace(&faces[1], 5.f, slope);
+    cache.field_0x30 = &faces[0];
+    RecacheAndSetFace(&ped, &moved, &turned, &ground, 0, 0);
+    ExpectPtr("on the second face again", cache.field_0x30, &faces[1]);
+    ExpectInt("from level ground to a slope", turned, 0);
+
+    cache.field_0x30 = NULL;
+    RecacheAndSetFace(&ped, &moved, &turned, &ground, 0, 0);
+    ExpectInt("from nowhere", turned, 1);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(get_character_move_id_plus_one),
     C2_TEST(drop_point_onto_plane),
@@ -1362,8 +1574,12 @@ static const tC2_test g_tests[] = {
     C2_TEST(collision_line_of_a_body_part),
     C2_TEST(centre_of_mass_grows_with_a_pedestrian),
     C2_TEST(the_right_flame_goes_out),
+    C2_TEST(a_face_of_another_race_stays_empty),
+    C2_TEST(every_named_group_counts),
+    C2_TEST(stepping_from_a_slope),
 };
 
 int main(int argc, char** argv) {
+    BrV1dbBeginWrapper_Float();
     return C2_RUN_TESTS("pedestrn", g_tests, argc, argv, NULL);
 }

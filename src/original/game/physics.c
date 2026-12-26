@@ -5868,7 +5868,7 @@ const double gDOUBLE_0058a810 = 0.000001;
 const double gDOUBLE_0058a818 = 0.002;
 
 // GLOBAL: CARMA2_HW 0x0058a7a8
-const double gDOUBLE_0058a7a8 = 0.00009;
+const double gDOUBLE_0058a7a8 = 8.999999999999999e-05; /* 0.00009, off by the last bit */
 
 // GLOBAL: CARMA2_HW 0x0058a7b0
 const br_scalar gFLOAT_0058a7b0 = 0.012f;
@@ -6171,7 +6171,7 @@ extern int C2_HOOK_FASTCALL CollectJointLimitsIntoBuffer(tPhysics_object* pObjec
                                             &joint->limits[i + 1].child, &joint->limits[i + 1].parent,
                                             &outA1, &outB1);
                     dot = outA1.v[0] * joint->limits[i + 1].parent.v[0] + outA1.v[1] * joint->limits[i + 1].parent.v[1] + outA1.v[2] * joint->limits[i + 1].parent.v[2];
-                    if (dot < joint->limits[i].value - 1.0) {
+                    if (dot < joint->limits[i].value - gDOUBLE_0058a808) {
                         BuildUniversalJointAxes(&pObject->transform_matrix, &base->transform_matrix,
                                                 &joint->limits[i].child, &joint->limits[i].parent,
                                                 &joint->limits[i + 1].child, &joint->limits[i + 1].parent,
@@ -6303,7 +6303,7 @@ extern int C2_HOOK_FASTCALL CollectJointLimitsIntoBuffer(tPhysics_object* pObjec
             limit_plane = joint->limits[i].value + proj_cm;
             actor_pos = pObject->actor->t.t.mat.m[3][0] * vec.v[0] + pObject->actor->t.t.mat.m[3][1] * vec.v[1] + pObject->actor->t.t.mat.m[3][2] * vec.v[2];
             obj_pos = pObject->transform_matrix.m[3][0] * vec.v[0] + pObject->transform_matrix.m[3][1] * vec.v[1] + pObject->transform_matrix.m[3][2] * vec.v[2];
-            if (actor_pos <= limit_plane || limit_plane - 1.0 <= obj_pos) {
+            if (actor_pos <= limit_plane || limit_plane - gDOUBLE_0058a808 <= obj_pos) {
                 if (actor_pos < proj_cm - 0.001 && proj_cm - 0.002 < obj_pos) {
                     if (pCount == pMaxRecords) {
                         return pCount;
