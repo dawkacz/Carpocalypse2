@@ -190,7 +190,7 @@ extern char gCar_map_colours[];
 extern int gNum_active_non_cars;
 extern tU32 gRace_start;
 extern int gReceived_game_scores;
-extern int gScore_winner;
+extern int gScores_for_places[6];
 #endif
 #ifdef CARPOCALYPSE2_MATCHING
 extern tU32 C2_HOOK_FASTCALL GetTotalTime(void);
@@ -321,6 +321,8 @@ void C2_HOOK_FASTCALL InitPlayers(void) {
 
     for (i = 0; i < gNumber_of_net_players; i++) {
         InitialisePlayerScore(&gNet_players[i]);
+        gNet_players[i].field_0xd0 = 0;
+        gNet_players[i].field_0x80 = 0;
     }
     if (gNet_mode == eNet_mode_host) {
         gLast_it_change = 0;
@@ -422,7 +424,7 @@ void C2_HOOK_FASTCALL DeclareWinner(int pWinner_index) {
     NetGuaranteedSendMessageToPlayer(gCurrent_net_game, message, gNet_players[pWinner_index].ID, 0);
     gNet_players[pWinner_index].field_0x88++; /* races won */
     if (gCurrent_net_game->type == eNet_game_type_4 || gCurrent_net_game->type == eNet_game_type_fight_to_death) {
-        gNet_players[pWinner_index].score += gScore_winner;
+        gNet_players[pWinner_index].score += gScores_for_places[5];
     }
     sprintf(s, "%s %s", gNet_players[pWinner_index].player_name, GetMiscString(0xbd));
     for (i = 0; i < gNumber_of_net_players; i++) {
@@ -434,7 +436,7 @@ void C2_HOOK_FASTCALL DeclareWinner(int pWinner_index) {
                     best_score_index = gNet_players[j].last_score_index;
                 }
             }
-            gNet_players[i].score += (&gScore_winner)[-best_score_index];
+            gNet_players[i].score += gScores_for_places[5 - best_score_index];
         }
         gNet_players[i].field_0x7c++; /* races played */
         if (i != pWinner_index) {
@@ -596,7 +598,7 @@ select_initial_it:
                 SetInitialPosition(&gCurrent_race, gNet_players[i].opponent_list_index, gNet_players[i].grid_index);
             }
             StopCarSmokingInstantly(car);
-            LoseAllLocalPowerups(car);
+            CloseDownPowerUpsForCar(car);
             InitialiseCar(car);
             TotallyRepairACar(car);
             if (car->driver == eDriver_local_human) {
@@ -617,6 +619,10 @@ select_initial_it:
             NetGuaranteedSendMessageToAllPlayers(gCurrent_net_game, message, 0);
             if (gProgram_state.racing) {
                 SendCurrentPowerups();
+            }
+            if (car->driver == eDriver_local_human) {
+                CancelPendingCunningStunt();
+                gProgram_state.credits = gCurrent_net_game->options.starting_credits;
             }
         }
         if (gNet_players[i].last_waste_message != 0
@@ -646,7 +652,7 @@ select_initial_it:
                         car_left = j;
                     }
                 }
-                gNet_players[i].score += (&gScore_winner)[-cars_left];
+                gNet_players[i].score += gScores_for_places[5 - cars_left];
                 if (cars_left == 1) {
                     DeclareWinner(car_left);
                 } else if (cars_left <= 0) {
@@ -771,7 +777,7 @@ select_wasted_it:
         if (cars_left) {
             lowest_score_player->car->knackered = 1;
             lowest_score_player->wasted = 1;
-            lowest_score_player->score2 += (&gScore_winner)[-cars_left];
+            lowest_score_player->score += gScores_for_places[5 - cars_left];
             lowest_score_player->score2 = -1;
             if (player_left == -1) {
                 for (i = 0; i < gNumber_of_net_players; i++) {
@@ -1292,13 +1298,13 @@ void C2_HOOK_FASTCALL DoNetworkHeadups(int pCredits) {
     }
     switch (gCurrent_net_game->type) {
     case 1:
-        sprintf(s, "\xf8%d\xfa %s", gCurrent_net_game->options.starting_target, GetMiscString(241));
+        sprintf(s, "%s \xf8%d\xfa", GetMiscString(181), gCurrent_net_game->options.starting_target);
         break;
     case 2:
         sprintf(s, "%s \xf8%d\xfa", GetMiscString(180), gINT_0068d920);
         break;
     case 5:
-        sprintf(s, "%s \xf8%d\xfa", GetMiscString(181), gCurrent_net_game->options.starting_target);
+        sprintf(s, "\xf8%d\xfa %s", gCurrent_net_game->options.starting_target, GetMiscString(241));
         break;
     case 7:
         TimerString(gCurrent_net_game->options.starting_target, s2, 1, 1, 0);
@@ -2026,13 +2032,12 @@ void C2_HOOK_FASTCALL NetSendEnvironmentChanges(tNet_game_player_info* pRecipien
 void C2_HOOK_FASTCALL CheckForNeedyEnvironmentRecipients(void) {
     int i;
 
-    if (gNet_mode != eNet_mode_host) {
-        return;
-    }
-    for (i = 0; i < gNumber_of_net_players; i++) {
-        if (i != gThis_net_player_index && gNet_players[i].player_status >= ePlayer_status_ready
-                && gNet_players[i].player_status < ePlayer_status_racing) {
-            SendCarData(PDGetTotalTime() + 1000);
+    /* players[0] is the host itself */
+    for (i = 1; i < gNumber_of_net_players; i++) {
+        if (gNet_players[i].field_0x58 && gNet_players[i].player_status == ePlayer_status_racing) {
+            NetSendEnvironmentChanges(&gNet_players[i]);
+            gNet_players[i].field_0x58 = 0;
+            NetSendMessageStacks();
         }
     }
 }

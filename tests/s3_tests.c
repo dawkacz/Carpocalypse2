@@ -1752,6 +1752,60 @@ static void test_engines_stop_after_the_race(void) {
     s3_reset();
 }
 
+extern int gAmbient_sound;
+extern tU32 gNext_sound_generator_munging;
+extern int gCount_environmental_sound_sources;
+extern tEnvironment_sound_generator_info gEnvironmental_sound_sources_buffer[2][20];
+extern tU32 gLast_tick_count;
+extern void C2_HOOK_FASTCALL MungeSoundGenerators(void);
+
+/* Invariant: a sound that belongs to a place of the track plays when the camera is less than 100 away, and the list of such
+ * sounds is not written past its end, as the original does (MungeSoundGenerators, 0x00456ea0). In the port it stopped at 10. */
+static void test_sounds_of_places(void) {
+    static tTrackSoundGenerator generators[30];
+    static tTrack_square column[1];
+    static tTrack_square* columns[1] = { column };
+    tTrack_spec track = gProgram_state.track_spec;
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        generators[i].type = kSoundGeneratorType_point;
+        generators[i].fx.periodicity = kSoundFxPeriodicity_Random;
+        generators[i].fx.field_0xc = 0x7fffffff;
+    }
+    BrVector3Set(&generators[0].point, 0.f, 0.f, 99.f);
+    BrVector3Set(&generators[1].point, 0.f, 101.f, 0.f);
+    BrVector3Set(&generators[2].point, 5.f, 0.f, 0.f);
+    BrMatrix34Identity(&gCamera_to_world);
+    /* a track of one square without anything on it */
+    gProgram_state.track_spec.origin_x = gProgram_state.track_spec.origin_z = -500.f;
+    gProgram_state.track_spec.column_size_x = gProgram_state.track_spec.column_size_z = 1000.f;
+    gProgram_state.track_spec.ncolumns_x = gProgram_state.track_spec.ncolumns_z = 1;
+    gProgram_state.track_spec.columns = columns;
+    gProgram_state.track_sound_generators = generators;
+    gProgram_state.count_track_sound_generators = 3;
+    gAmbient_sound = 1;
+    gLast_tick_count = 100000;
+    gNext_sound_generator_munging = 0;
+    MungeSoundGenerators();
+    ExpectInt("two are near enough", gCount_environmental_sound_sources, 2);
+
+    for (i = 0; i < 30; i++) {
+        generators[i] = generators[2];
+    }
+    gProgram_state.count_track_sound_generators = 30;
+    MungeSoundGenerators();
+    ExpectInt("no more than there is room for", gCount_environmental_sound_sources, 20);
+
+    gCount_environmental_sound_sources = 0;
+    gProgram_state.track_spec = track;
+    gProgram_state.track_sound_generators = NULL;
+    gProgram_state.count_track_sound_generators = 0;
+    gAmbient_sound = 0;
+    gLast_tick_count = 0;
+    memset(gEnvironmental_sound_sources_buffer, 0, sizeof(gEnvironmental_sound_sources_buffer));
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(listener_vectors),
     C2_TEST(3d_environment),
@@ -1782,6 +1836,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(s3_descriptor_and_wav_header),
     C2_TEST(sound_in_a_replay),
     C2_TEST(engines_stop_after_the_race),
+    C2_TEST(sounds_of_places),
 };
 
 int main(int argc, char** argv) {

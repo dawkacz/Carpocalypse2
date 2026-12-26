@@ -107,7 +107,7 @@ extern int gSky_on;
 extern br_pixelmap* gFog_shade_table;
 
 extern br_pixelmap* gAcid_shade_table;
-extern tSpecial_volume* gDAT_0079ec44;
+extern br_pixelmap* gWater_shade_table;
 
 
 extern tDepth_effect_type gSwap_depth_effect_type;
@@ -194,7 +194,6 @@ void C2_HOOK_FASTCALL DoWobbleCamera(br_actor* pCamera);
 
 void C2_HOOK_FASTCALL DoSpecialCameraEffect(br_actor* pCamera, br_matrix34* pCamera_to_world);
 
-extern tSpecial_volume* gDAT_0079ec44;
 
 extern void C2_HOOK_FASTCALL DecreaseYon(void);
 

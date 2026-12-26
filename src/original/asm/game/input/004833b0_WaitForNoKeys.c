@@ -83,7 +83,7 @@ void C2_NAKED C2_HOOK_FASTCALL WaitForNoKeys(void) {
             jne L00483522
     L004834b7:
             mov esi, dword ptr [gCurrent_mouse_position]
-            mov edi, dword ptr [gLast_mouse_y_coord]
+            mov edi, dword ptr [gCurrent_mouse_position + 4]
             lea edx, [esp + 0x14]
             lea ecx, [esp + 0x10]
             call GetMousePosition
@@ -120,7 +120,7 @@ void C2_NAKED C2_HOOK_FASTCALL WaitForNoKeys(void) {
             cmp eax, ebx
             jne L004833bc
             mov esi, dword ptr [gCurrent_mouse_position]
-            mov edi, dword ptr [gLast_mouse_y_coord]
+            mov edi, dword ptr [gCurrent_mouse_position + 4]
             lea edx, [esp + 0x1c]
             lea ecx, [esp + 0x18]
             call GetMousePosition

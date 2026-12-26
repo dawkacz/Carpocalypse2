@@ -45,7 +45,7 @@ extern int gMouse_in_use;
 extern int gNumber_of_net_players;
 extern tStruct_00686508* gPTR_00686508;
 extern char gPed_flags_0058f2e4[];
-extern int gScore_winner;
+extern int gScores_for_places[6];
 #endif
 #ifdef CARPOCALYPSE2_MATCHING
 extern char gData_00655b44[];
@@ -65,7 +65,7 @@ extern char gMatchString_00655b3c[];
 // FUNCTION: CARMA2_C 0x004743c0
 static int C2_HOOK_CDECL SortScores(const void* pArg1, const void* pArg2) {
 
-    return gNet_players[*(int*)pArg1].score - gNet_players[*(int*)pArg2].score;
+    return gNet_players[*(int*)pArg2].score - gNet_players[*(int*)pArg1].score;
 }
 #endif
 
@@ -105,7 +105,7 @@ void C2_HOOK_FASTCALL NetworkSummarySetup(tFrontend_spec* pFrontend) {
         sprintf(pFrontend->items[24 + i].text, "%d", gNet_players[i].field_0x88);
         sprintf(pFrontend->items[36 + i].text, "%d", gNet_players[i].score);
         sprintf(pFrontend->items[48 + i].text, "%d%%",
-                   (int)((float)gNet_players[i].score / (float)(gNet_players[i].field_0x7c) / gScore_winner * 100.f));
+                   (int)((float)gNet_players[i].score / (float)(gNet_players[i].field_0x7c) / gScores_for_places[5] * 100.f));
     }
     for (i = gNumber_of_net_players; i < kMax_netplayers; i++) {
         pFrontend->items[ 0 + i].visible = 0;

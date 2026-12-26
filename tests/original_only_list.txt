@@ -39,7 +39,7 @@ fix brender/core/v1db/otable.c BrZsPrimitiveBucketSelect 1
 fix brender/core/v1db/render.c actorRender 1
 fix brender/core/v1db/v1dbfile.c BrMaterialSaveMany 1
 fix brender/include/brender/br_types.h - 1
-fix game/car.c CalcForce 1
+fix game/car.c CalcForce 2
 fix game/drone.c InitDroneCollisionObject 1
 fix game/errors.c FatalError 2
 fix game/finteray.c - 1
@@ -49,6 +49,7 @@ fix game/finteray.c ModelPickBox 1
 fix game/font.c InitPolyFonts 2
 fix game/font.c PolyFontText 1
 fix game/font.c TransparentPolyFontText 1
+fix game/graphics.c DrawMapBlip 1
 fix game/graphics.c ProcessShadow 2
 fix game/interface.c CreditsScreenInfunc 4
 fix game/interface.c FRONTEND_CreateMenuButton 1
@@ -63,12 +64,15 @@ fix game/loading1.c GetALineWithNoPossibleService 1
 fix game/mainmenu.c DoOptionsMenu 1
 fix game/opponent.c NearestSectionInStraight 1
 fix game/opponent.c ProcessFollowPath 1
+fix game/opponent.c TopUpRandomRoute 2
 fix game/opponent.c WeightedFindNearestNodeAndSection 1
 fix game/options.c StripControls 2
 fix game/packfile.c PFfread 1
 fix game/packfile.h - 1
+fix game/pedestrn.c PutOutNapalmedPed 1
 fix game/pedestrn.c ReadMove 1
 fix game/pedestrn.c ScalePedForm 1
+fix game/pedestrn.c SetPedMove 1
 fix game/pedestrn.c SpawnPedsOnFace 1
 fix game/physics.c - 3
 fix game/physics.c PHILMungeObjects 1
@@ -78,6 +82,7 @@ fix game/raycast.c - 1
 fix game/raycast.c DRModelPick2D_raycast 1
 fix game/smashing.c DoDelayedNonCar 1
 fix game/sound.c BuggerModelName 1
+fix game/sound.c MungeSoundGenerators 1
 fix game/sound.c ReadSoundSpec 1
 fix game/sound.c UsePathFileToDetermineIfFullInstallation 1
 fix game/sound.c WriteOutSoundSpec 1
@@ -697,12 +702,16 @@ helper game/drone.c AddDroneToPHIL
 helper game/drone.c AllocateAndInitDrones
 helper game/drone.c CrappyLittleDrivingStateInfoDprintf
 helper game/drone.c DoDroneDistanceChecks
+helper game/drone.c DroneAngleOnCorner
 helper game/drone.c DroneHasCollided
 helper game/drone.c DroneOrientationChanged
 helper game/drone.c InitDroneDrivingInfo
+helper game/drone.c MoveDroneAlongStraight
+helper game/drone.c MoveDroneRoundCorner
 helper game/drone.c NewDroneState
 helper game/drone.c PauseDroneState
 helper game/drone.c PossiblyPipeDroneMovement
+helper game/drone.c PutDroneOnSection
 helper game/drone.c ReallyRemoveDroneFromPHIL
 helper game/drone.c RemoveDroneFromPHIL
 helper game/drone.c ResetDroneModel
@@ -1031,6 +1040,7 @@ helper game/pedestrn.c MungePedHeadAnim
 helper game/pedestrn.c PedAnimCausesMovement
 helper game/pedestrn.c PedFallingForever
 helper game/pedestrn.c PossiblePedSmear
+helper game/pedestrn.c PutOutNapalmedPed
 helper game/pedestrn.c RandomWander
 helper game/pedestrn.c ReadSettingsFile
 helper game/pedestrn.c ReadSmashableInitialModel

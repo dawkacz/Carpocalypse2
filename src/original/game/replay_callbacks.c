@@ -1162,7 +1162,7 @@ void C2_HOOK_FASTCALL AdjustProxRay(int pRay_index, tU16 pCar_ID, tU16 pPed_inde
 void C2_HOOK_FASTCALL ResetProxRay(void) {
     tProximity_ray* ray = gProximity_rays;
     do {
-        ray->car = NULL;
+        ray->start_time = 0;
         ray++;
     } while (ray < &gProximity_rays[CARPOCALYPSE2_ASIZE(gProximity_rays)]);
 }

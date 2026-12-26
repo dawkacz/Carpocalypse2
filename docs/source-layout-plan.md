@@ -265,7 +265,8 @@ Each step is its own pull request and must pass its check before the next starts
 | 8 (done) | Turn on `exact-c` (`scripts/score_c.py`) and the fidelity test (`compare_runs.py`). | see below |
 
 **What step 6 left.** `tests/original_only_list.txt` has every spot, by function. In December 2026 the list started with 150 spots
-with port code, 90 bug fixes and 79 that depend on the platform. 20, 73 and 26 are left, and they stay:
+with port code, 90 bug fixes and 79 that depend on the platform. 21, 79 and 26 are left, and they stay (five of the bug
+fixes are new, from step 8):
 
 | Group | Examples | Why it stays |
 |---|---|---|
@@ -338,7 +339,7 @@ Two tests in ctest, and so in CI, fail when `src/original/`:
 - includes a header from `port/`, `mods/` or `android/`;
 - uses SDL, tests for Android or calls `getenv`;
 - has an `#if` for port code, a bug fix or a platform that is not in `tests/original_only_list.txt`;
-- defines a function with no original address that is not in that list (1,155 are: pieces that the original compiler
+- defines a function with no original address that is not in that list (1,156 are: pieces that the original compiler
   inlined, functions nobody has found in the original yet, and ours. They need sorting);
 - has a `C2_FN` or seam that is missing from `overrides.h`.
 
@@ -382,27 +383,10 @@ reccmp now scores their C. The other 11 are the original's code only as long as 
 assembly of a function, the compiler can no longer put that function into its callers, or puts others into them that the
 original did not. So after dropping an assembly body, compare the reccmp scores of the whole file.
 
-A score says how alike the code is, not whether it does the same. Of the low ones, most call a function that the original
-compiler put into the caller, or use the registers in another order. Reading the constants, calls and variables that only
-one body has is what finds mistakes. The first pass, over all functions, found twelve:
-
-| Function | What was wrong in the C |
-|---|---|
-| `ApplySound` 0x004c9370 | in replays, every sound with a place in the world came from the left speaker only |
-| `PangToCamera` 0x004121b0 | the replay's camera for incidents looked past them |
-| `PipeNonCarObject` 0x004207a0 | recorded moving objects in a session of its own, inside an open one |
-| `MakeCharacterPhysicsSetup` 0x004087b0 | pedestrians were 40 times as hard to turn |
-| `GetObjectNetworkStuff` 0x0049c0d0 | sent the first number of an orientation in place of the third |
-| `ActuallySmashCarPart` 0x004ed2b0 | broken glass was scaled instead of mirrored |
-| `StartFlic` 0x00461ad0 | read packed animations with `fread` |
-| `ControlOurCar` 0x00414cb0 | the key that rights the car looked at the wrong axle |
-| `DisposeSoundSources` 0x00455de0 | stopped the driver's sounds instead of the engines |
-| `PowerupCancel` 0x004dff30 | dropped the mutant tail without its sound |
-| `DoDroneFunkyGroovyThings` 0x00451e70 | front wheels of drones: 1/69 for 1/70 |
-| `SmoothificatePowerupMaterial` 0x004f6a20 | 0.999 for 0.9999 |
-
-Not read line by line: `IncidentCam`, and the large functions with a score below 0.5. In these a mistake that uses the same
-constants and calls as the original, such as a wrong sign, can still hide.
+A score says how alike the code is, not whether it does the same. So each low score was read next to the assembly, and an
+emulator ran both bodies of every function on the same made-up memory. This found about a hundred mistakes in the C, which
+only the port had: traffic stood still, for one. [`porting-mistakes.md`](porting-mistakes.md) lists them, says how they
+were found, and names the big functions that nobody has compared yet.
 
 ## What has been tested
 

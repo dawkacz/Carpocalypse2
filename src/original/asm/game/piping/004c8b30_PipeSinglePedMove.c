@@ -1,7 +1,7 @@
 /* Original assembly of PipeSinglePedMove. piping.c includes this file in place of the C body when C2_USE_ASM is set
  * (the exact build); it is not compiled on its own. */
 // FUNCTION: CARMA2_HW 0x004c8b30
-void C2_NAKED C2_HOOK_FASTCALL PipeSinglePedMove(tPedestrian* pPed, tS16 pArg2, tS16 pOriginal_move_id, tS16 pMove_id, undefined4 pArg5,undefined4 pArg6, int pArg7, undefined4 pArg8, br_vector3* pOriginal_pos, br_vector3* pPos, int pOriginal_action, int pAction, br_matrix34* pArg13) {
+void C2_NAKED C2_HOOK_FASTCALL PipeSinglePedMove(tPedestrian* pPed, tS16 pArg2, tS16 pOriginal_move_id, tS16 pMove_id, float pArg5, float pArg6, int pArg7, undefined4 pArg8, br_vector3* pOriginal_pos, br_vector3* pPos, int pOriginal_action, int pAction, br_matrix34* pArg13) {
     __asm {
             push esi
             mov esi, dword ptr [esp + 0x18]

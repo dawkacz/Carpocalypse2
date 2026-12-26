@@ -514,6 +514,91 @@ static void test_toggle_map2_fullscreen(void) {
     gCurrent_race.map_image = saved_map;
 }
 
+extern tFloat_bunch_info gRecovery_cost;
+extern tSlot_info gTrade_in_value_APO;
+extern int gRecovery_voucher_count;
+extern int gINT_0067c470;
+extern char* gMisc_strings[300];
+
+/* Invariant: in a network game a recovery costs what the data say for that kind of game, and who has not got the money
+ * sells upgrades for it, of any kind that is left, until it is enough (CheckRecoverCost, 0x00442750). */
+static void test_recovery_in_a_network_game(void) {
+    static tNet_game_details game;
+    tCar_spec* car = &gProgram_state.current_car;
+    int* levels = car->power_up_levels;
+    int credits = gProgram_state.credits;
+
+    gNet_mode = eNet_mode_client;
+    gCurrent_net_game = &game;
+    game.type = eNet_game_type_2;
+    gRecovery_voucher_count = 0;
+    car->knackered = 0;
+    gProgram_state.skill_level = 0;
+    gRecovery_cost.initial[0] = 1.f;
+    gRecovery_cost.initial_network[eNet_game_type_2] = 500.f;
+    gTrade_in_value_APO.initial_network[eNet_game_type_2] = 200;
+    levels[0] = 0;
+    levels[1] = 3; /* only one kind is left */
+    levels[2] = 0;
+
+    gProgram_state.credits = 700;
+    ExpectInt("has the money", CheckRecoverCost(), 1);
+    ExpectInt("and pays it", gProgram_state.credits, 200);
+    ExpectInt("sells nothing", levels[1], 3);
+
+    gProgram_state.credits = 200;
+    ExpectInt("has not got it", CheckRecoverCost(), 1);
+    ExpectInt("sold for it", levels[1], 0);
+    ExpectInt("and paid", gProgram_state.credits, 200 + 3 * 200 - 500);
+
+    gProgram_state.credits = credits;
+    gNet_mode = eNet_mode_none;
+    gCurrent_net_game = NULL;
+}
+
+/* Invariant: the game remembers both sides of the mouse's place (GetMousePosition, 0x00483c10): menus go into mouse mode when
+ * it moves up or down as well. */
+static void test_mouse_place_is_remembered(void) {
+    int x = -1;
+    int y = -1;
+
+    gCurrent_mouse_position.x = gCurrent_mouse_position.y = -1;
+    GetMousePosition(&x, &y);
+    ExpectInt("x", gCurrent_mouse_position.x, x);
+    ExpectInt("y", gCurrent_mouse_position.y, y);
+    ExpectTrue("on the screen", x >= 0 && y >= 0);
+}
+
+extern void C2_HOOK_FASTCALL F4Key(void);
+extern tU32 gI_am_cheating;
+extern int gWhich_edit_mode;
+
+/* Invariant: F4 turns on an edit mode only with a cheat, and the lesser one of the two does not count in a network game
+ * (F4Key, 0x004414b0). In the port every player of a network game had them. */
+static void test_edit_modes_need_the_cheat(void) {
+    gWhich_edit_mode = 0;
+    gI_am_cheating = 0;
+    F4Key();
+    ExpectInt("alone, no cheat", gWhich_edit_mode, 0);
+    gNet_mode = eNet_mode_client;
+    F4Key();
+    ExpectInt("network game, no cheat", gWhich_edit_mode, 0);
+    gI_am_cheating = 0x564e78b9;
+    F4Key();
+    ExpectInt("network game, the lesser cheat", gWhich_edit_mode, 0);
+    gNet_mode = eNet_mode_none;
+    F4Key();
+    ExpectInt("alone, the lesser cheat", gWhich_edit_mode, 1);
+    gWhich_edit_mode = 0;
+    gNet_mode = eNet_mode_client;
+    gI_am_cheating = 0xa11ee75d;
+    F4Key();
+    ExpectInt("network game, the full cheat", gWhich_edit_mode, 1);
+    gWhich_edit_mode = 0;
+    gI_am_cheating = 0;
+    gNet_mode = eNet_mode_none;
+}
+
 static const tC2_test g_tests[] = {
 
     C2_TEST(actor_list_callback),
@@ -528,6 +613,9 @@ static const tC2_test g_tests[] = {
     C2_TEST(adjust_headup_text_buffer),
     C2_TEST(tracer_pid_in_status),
     C2_TEST(toggle_map2_fullscreen),
+    C2_TEST(recovery_in_a_network_game),
+    C2_TEST(mouse_place_is_remembered),
+    C2_TEST(edit_modes_need_the_cheat),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

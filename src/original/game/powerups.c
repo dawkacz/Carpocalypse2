@@ -347,11 +347,6 @@ extern tNet_game_player_info gNet_players[12];
 extern char gNext_crush_actor_id[];
 extern int gNumber_of_net_players;
 extern char gPed_flags_0058f2e4[];
-extern char gPowerup_respawn_explosion[];
-extern char gPowerup_respawn_field_0x50[];
-extern char gPowerup_respawn_sound_count[];
-extern char gPowerup_respawn_sound_ids[];
-extern char gPowerup_respawn_spill_time_offset[];
 extern const char* gPowerup_txt_path;
 extern tPhysics_object* gSensible_place_blocker;
 extern tBrender_storage gTrack_storage_space;
@@ -3459,12 +3454,12 @@ void C2_HOOK_FASTCALL PissedEffect(tPowerup* powerup, tU32 time) {
         }
         pOut += 3;
     } while (pOut < &gPissed_flicker[15]);
-    if (now > (tU32)gPissed_next_time) {
+    if (GetTotalTime() > (tU32)gPissed_next_time) {
         int pitch;
         int r;
         int sound;
 
-        pitch = IRandomBetween(0x5dc, 0xbb8);
+        pitch = IRandomBetween(0xc000, 0x14000);
         r = PercentageChance(50);
         sound = r ? 0xe12 : 0xe13;
         DRS3StartSound2(gXXX_outlet, sound, 1, 0xff, 0xff, pitch, -1);
@@ -3636,7 +3631,7 @@ int C2_HOOK_FASTCALL DrawSinglePowerupIcon(int pDraw, int pTime, tPowerup* pPowe
                 pX + gCurrent_graf_data->power_up_space_between_icon_text_dx + 30);
         }
         if (pUpdate_x) {
-            return pX + DRTextWidth(&gFonts[2], s);
+            return pX + gCurrent_graf_data->power_up_space_between_icon_text_dx + DRTextWidth(&gFonts[2], s);
         }
     } else if (pPowerup->initial_value > 0) {
         TimerString(pPowerup->value, s, 0, 0, 1);
@@ -3649,7 +3644,7 @@ int C2_HOOK_FASTCALL DrawSinglePowerupIcon(int pDraw, int pTime, tPowerup* pPowe
                 pX + gCurrent_graf_data->power_up_space_between_icon_text_dx + 30);
         }
         if (pUpdate_x) {
-            return pX + DRTextWidth(&gFonts[2], s);
+            return pX + gCurrent_graf_data->power_up_space_between_icon_text_dx + DRTextWidth(&gFonts[2], s);
         }
     } else if (pPowerup->type == ePowerup_timed) {
 
@@ -3667,7 +3662,7 @@ int C2_HOOK_FASTCALL DrawSinglePowerupIcon(int pDraw, int pTime, tPowerup* pPowe
                 pX + gCurrent_graf_data->power_up_space_between_icon_text_dx + 30);
         }
         if (pUpdate_x) {
-            return pX + DRTextWidth(&gFonts[1], s);
+            return pX + gCurrent_graf_data->power_up_space_between_icon_text_dx + DRTextWidth(&gFonts[1], s);
         }
     } else if (pPowerup->current_value > 0) {
 
@@ -3681,7 +3676,7 @@ int C2_HOOK_FASTCALL DrawSinglePowerupIcon(int pDraw, int pTime, tPowerup* pPowe
                 pX + gCurrent_graf_data->power_up_space_between_icon_text_dx + 30);
         }
         if (pUpdate_x) {
-            return pX + DRTextWidth(&gFonts[2], s);
+            return pX + gCurrent_graf_data->power_up_space_between_icon_text_dx + DRTextWidth(&gFonts[2], s);
         }
     }
     return 0;

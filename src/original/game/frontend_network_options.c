@@ -332,7 +332,7 @@ int C2_HOOK_FASTCALL NetOptions_Ok(tFrontend_spec* pFrontend) {
     C2_HOOK_BUG_ON(sizeof(gNet_settings[0]) != 0x30);
     C2_HOOK_BUG_ON(sizeof(gFrontend_net_options) != 0x30);
     memcpy(&gNet_settings[0], &gFrontend_net_options, sizeof(gFrontend_net_options));
-    memcpy(&gNet_settings[gNet_last_game_type], &gFrontend_net_options, sizeof(gFrontend_net_options));
+    memcpy(&gNet_settings[gNet_last_game_type + 1], &gFrontend_net_options, sizeof(gFrontend_net_options));
     SaveOptions();
     return 0;
 }

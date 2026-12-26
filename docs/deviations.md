@@ -160,15 +160,42 @@ These change no original function, only the pictures of our renderers for graphi
 - **Why:** the DLL is closed, for 32-bit Windows, and draws and plays through DirectX.
 - **Pinned by:** `tests/port/films_tests.c`, and `film_on_the_screen` in `tests/port/software_tests.c`.
 
+### Points for the second to the sixth place
+
+- **Where:** `gScores_for_places` (0x00659c18, `src/original/game/network.c`), read by `DeclareWinner` (0x0049a760) and `CalcPlayerScores` (0x0049abf0).
+- **What differs:** in a network game only the winner gets points (20). The original also has five numbers for the other places in front of that one. Our sources did not have them, and the port added whatever variable the compiler had put there.
+- **Why:** nobody has read the five numbers from the original yet, so they are 0. This prints all six, from the sixth place to the winner; put them into `network.c` and delete this entry:
+
+  ```sh
+  python3 - CARMA2_HW.EXE 0x00659c18 6 <<'EOF'
+  import struct, sys
+  exe, address, count = open(sys.argv[1], 'rb').read(), int(sys.argv[2], 16), int(sys.argv[3])
+  pe, = struct.unpack_from('<I', exe, 0x3c)
+  sections, optional = struct.unpack_from('<H', exe, pe + 6)[0], struct.unpack_from('<H', exe, pe + 20)[0]
+  address -= struct.unpack_from('<I', exe, pe + 52)[0]
+  for i in range(sections):
+      size, start, raw_size, raw = struct.unpack_from('<4I', exe, pe + 24 + optional + 40 * i + 8)
+      if start <= address < start + raw_size:
+          print(struct.unpack_from('<%di' % count, exe, raw + address - start))
+  EOF
+  ```
+- **Pinned by:** `points_for_a_place` in `tests/net_tests.c` pins that the points come from this table.
+
 ### Bugs of the original that are fixed
 
 All of these are behind `CARPOCALYPSE2_FIX_BUGS`, which is on in every build but the exact one. `tests/original_only_list.txt`
 names each spot (kind `fix`). Nearly all are one line that keeps the game from reading or writing outside of its memory,
-where the original got away with it because of what lay next to it. Players see no difference. These are more than one line, or have a test of their own:
+where the original got away with it because of what lay next to it. Players see no difference, except in
+the last two of this list. These are more than one line, or have a test of their own:
 
 | Where | What the original does | What ours does | Pinned by |
 |---|---|---|---|
 | `gTinted_poly_material_tokens` and the two lists after it (0x0065e840, `tintedpoly.c`) | the lists have no end, so BRender reads each on into the next, and then into other data. The opacity in the last one counts | the three are one struct, in the same order, with an end | `tints_share_the_last_opacity` in `tests/hud_tests.c` |
 | `ProcessShadow` (0x004e7650, `graphics.c`) | leaves the smoothing groups and flags of the shadow's faces as the stack has them, and BRender reads them | sets them to 0 | `faces_of_a_shadow` in `tests/port/software_tests.c` |
-| `CalcForce` (0x00418850, `car.c`) | for a car in the air it makes `acc_force` from a vector that it has not set | the vector starts with 0 | `no_road_force_in_the_air` in `tests/car_tests.c` |
 | `AllocateShapePolyhedron` and the other functions that take memory for crash shapes (`physics.c`) | the size and the place of the planes are for pointers of 32 bits; with an odd number of points the planes start in the middle of 8 bytes | sizes for this machine, planes at a multiple of 8 | `polyhedron_blocks_have_room`, `hull_of_eight_points_has_room` in `tests/physics_tests.c` |
+| `CalcForce` (0x00418850, `car.c`) | for a car in the air it makes `acc_force` from a vector that it has not set | the vector starts with 0 | `no_road_force_in_the_air` in `tests/car_tests.c` |
+| `CalcForce` (0x00418850, `car.c`) | when a wheel's ray misses the box or ball of a movable thing, it takes the distance that it has not set for a hit | a miss is a miss | `car_straddles_a_box` in `tests/car_tests.c` |
+| `TopUpRandomRoute` (0x004a93c0, `opponent.c`) | a route without any section goes on from section 0 of the track, wherever the car is; more than 8 sections at a crossing overwrite its own variables | such a route stays empty; only 8 count | `portable_top_up_random_route` in `tests/ai_tests.c` |
+| `MungeSoundGenerators` (0x00456ea0, `sound.c`) | writes past the list of sounds near the camera when more than 20 are | stops at 20 | `sounds_of_places` in `tests/s3_tests.c` |
+| `MungePedestrians` (0x004d3740) and others, `PutOutNapalmedPed` in `pedestrn.c` | when a burning pedestrian goes out, it always puts out the second flame, because it forgets which one it was before it looks | puts out its own flame | `the_right_flame_goes_out` in `tests/pedestrn_tests.c` |
+| `DrawMapBlip` (0x00496270, `graphics.c`) | the frame round the player's car on the map changes between a colour and one that it has not set | changes between the car's colour and the opposite one | `frame_round_the_car_on_the_map` in `tests/hud_tests.c` |

@@ -2719,6 +2719,106 @@ static void test_object_orientation_over_the_network(void) {
     ExpectSentPosition("ball joint", 2, 0x10);
 }
 
+extern void C2_HOOK_FASTCALL FUN_004bc190(tCollision_contact** pObject_list, float* pVectors, int pCount, tWorld_callbacks* pUnused);
+
+/* Invariant: a part on a joint that is pushed off its joint as fast as it turns is slowed down to a tenth of its spin, and
+ * gets heavier to turn. How far the joint's forces push it is measured along the directions of the joint's own rows
+ * (FUN_004bc190, 0x004bc190); the port took the contacts' normals, which joints do not have. */
+static void test_a_joint_that_is_overpowered(void) {
+    static tPhysics_object part;
+    static tPhysics_object body;
+    static tPhysics_joint joint;
+    static tPhysics_joint body_joint;
+    static tCollision_contact rows[3];
+    tCollision_contact* row_list[3];
+    float forces[3] = { 100.f, 30.f, 0.f };
+    int along;
+    int i;
+
+    for (along = 0; along < 2; along++) {
+        memset(&part, 0, sizeof(part));
+        memset(&body, 0, sizeof(body));
+        memset(&joint, 0, sizeof(joint));
+        memset(&body_joint, 0, sizeof(body_joint));
+        memset(rows, 0, sizeof(rows));
+        for (i = 0; i < 3; i++) {
+            row_list[i] = &rows[i];
+            rows[i].object1 = &body;
+            rows[i].object2 = &part;
+        }
+        /* the first row is of the part itself: the code asks for its object to be on both sides */
+        rows[0].object1 = &part;
+        rows[0].field_0x38.v[0] = along ? 1.f : 0.f;
+        rows[1].field_0x38.v[1] = along ? 1.f : 0.f;
+        rows[2].field_0x38.v[2] = along ? 1.f : 0.f;
+        joint.type = body_joint.type = 3; /* a ball joint has three rows */
+        joint.field_0x08.v[0] = 1.f;
+        part.physics_joint1 = &joint;
+        body.physics_joint1 = &body_joint;
+        part.child = &body;
+        part.M = 1.f;
+        part.omega.v[2] = 12.f;
+        BrVector3Set(&part.I, 1.f, 1.f, 1.f);
+        FUN_004bc190(row_list, forces, 3, NULL);
+        ExpectNear(along ? "slowed down" : "not pushed: goes on", part.omega.v[2], along ? 1.2 : 12.0, 1e-4);
+        ExpectNear(along ? "heavier" : "as heavy as before", part.I.v[2], along ? 25.0 : 1.0, 1e-4);
+    }
+}
+
+extern void C2_HOOK_FASTCALL MakeObjectDoSomething(tPhysics_object* pObject, tPhysics_object* pList);
+
+/* Invariant: a touch wakes the whole of a group of joined objects, starting at the one that the others hang on
+ * (MakeObjectDoSomething). An object is joined to its parent when it has a joint itself; the port looked at the
+ * parent's joint, and so left the parent asleep. */
+static void test_a_touched_part_wakes_the_whole(void) {
+    static tPhysics_object body;
+    static tPhysics_object part;
+    static tPhysics_joint joint;
+    static tPhysics_joint none;
+
+    memset(&body, 0, sizeof(body));
+    memset(&part, 0, sizeof(part));
+    joint.type = eJoint_ball_n_socket;
+    none.type = eJoint_none;
+    body.disable_move_rotate = part.disable_move_rotate = 1;
+    body.field_0x218 = part.field_0x218 = &joint;
+    body.child = &part;
+    part.parent = &body;
+    part.physics_joint1 = &joint;
+    MakeObjectDoSomething(&part, NULL);
+    ExpectInt("the body is awake", body.disable_move_rotate, 0);
+    ExpectInt("the part as well", part.disable_move_rotate, 0);
+
+    body.disable_move_rotate = part.disable_move_rotate = 1;
+    part.physics_joint1 = &none;
+    MakeObjectDoSomething(&part, NULL);
+    ExpectInt("not joined: the part alone", part.disable_move_rotate, 0);
+    ExpectInt("the body sleeps", body.disable_move_rotate, 1);
+}
+
+extern int C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU8* pBuffer, int pSize);
+
+/* Invariant: what a network game sends about how an object turns is rounded to the nearest step, so that something that does not
+ * turn is sent as the middle of the range (GetObjectNetworkStuff, 0x0049c0d0). In the port it was one step less, so that parts
+ * of cars that stood still turned for the other players. */
+static void test_standing_still_over_the_network(void) {
+    static tPhysics_object object;
+    static tPhysics_joint joint;
+    tU16 packet[0x14];
+
+    BrMatrix34Identity(&object.transform_matrix);
+    ExpectInt("free object", GetObjectNetworkStuff(&object, (tU8*)packet, sizeof(packet)), 0x28);
+    ExpectInt("free object, x", packet[1], 32767);
+    ExpectInt("free object, z", packet[3], 32767);
+    object.physics_joint1 = &joint;
+    joint.type = eJoint_hinge;
+    ExpectInt("on a hinge", GetObjectNetworkStuff(&object, (tU8*)packet, sizeof(packet)), 0xc);
+    ExpectInt("on a hinge, turn", packet[1], 32767);
+    joint.type = eJoint_ball_n_socket;
+    ExpectInt("on a ball", GetObjectNetworkStuff(&object, (tU8*)packet, sizeof(packet)), 0x10);
+    ExpectInt("on a ball, y", packet[2], 32767);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(constraint_record_views_share_layout),
     C2_TEST(contact_scratch_bounds),
@@ -2760,6 +2860,9 @@ static const tC2_test g_tests[] = {
     C2_TEST(polyhedron_blocks_have_room),
     C2_TEST(hull_of_eight_points_has_room),
     C2_TEST(object_orientation_over_the_network),
+    C2_TEST(a_joint_that_is_overpowered),
+    C2_TEST(a_touched_part_wakes_the_whole),
+    C2_TEST(standing_still_over_the_network),
 };
 
 int main(int argc, char** argv) {

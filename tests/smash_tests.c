@@ -29,6 +29,7 @@
 #include <string.h>
 
 extern br_actor* gNon_track_actor;
+extern tSmashable_item_spec gPowerup_respawn_smashable;
 
 static void test_smash_targets(void) {
     br_model m;
@@ -354,6 +355,135 @@ static void test_broken_glass_is_mirrored(void) {
     }
 }
 
+/* The parts of a smashed thing start with a share of the speed of what hit them, and fly from the middle of the thing, in
+ * the direction of the hit's normal and upwards, each by the limits of the data (ApplyInitialMovement, 0x004eb180). */
+static void test_debris_flies_off(void) {
+    tSmashable_initial_speed_spec spec;
+    br_vector3 hit = { { 4.f, 0.f, -2.f } };
+    br_vector3 normal = { { 0.f, 0.f, 3.f } };
+    br_vector3 still = { { 0.f, 0.f, 0.f } };
+    br_vector3 fragment = { { 0.f, 5.f, 0.f } };
+    br_vector3 v;
+    br_vector3 omega;
+    int i;
+
+    memset(&spec, 0, sizeof(spec));
+    spec.impactee_velocity_factor = 0.5f;
+    ApplyInitialMovement((undefined4*)&spec, &hit, &v, &omega, 2.f, &still, NULL, NULL);
+    ExpectNear("half the speed, twice for the scale, x", v.v[0], 4.0, 1e-5);
+    ExpectNear("y", v.v[1], 0.0, 1e-5);
+    ExpectNear("z", v.v[2], -2.0, 1e-5);
+    ExpectNear("no spin", BrVector3Length(&omega), 0.0, 1e-5);
+
+    for (i = 0; i < 50; i++) {
+        memset(&spec, 0, sizeof(spec));
+        spec.min_speed = 3.f;
+        spec.max_speed = 6.f;
+        spec.random_spin_rate_max = 8.f;
+        ApplyInitialMovement((undefined4*)&spec, &still, &v, &omega, 1.f, &still, &fragment, &still);
+        ExpectTrue("away from the middle", v.v[1] >= 3.f && v.v[1] <= 6.f && v.v[0] == 0.f && v.v[2] == 0.f);
+        ExpectTrue("spins no faster than the limit", BrVector3Length(&omega) <= 8.f);
+
+        memset(&spec, 0, sizeof(spec));
+        spec.random_normal_velocity_max = 4.f;
+        spec.random_up_velocity_max = 1.f;
+        ApplyInitialMovement((undefined4*)&spec, &still, &v, &omega, 1.f, &normal, &fragment, &still);
+        ExpectTrue("along the normal", v.v[2] >= 0.f && v.v[2] <= 4.f && v.v[0] == 0.f);
+        ExpectTrue("and up", v.v[1] >= 0.f && v.v[1] <= 1.f);
+    }
+}
+
+/* Invariant: a powerup that comes back spills what the data say, at its place (DoPowerupRespawnSmash, 0x004ecea0). The port
+ * read the effects from another part of the spec, so it came back without a sound, an explosion or a puddle. */
+static void test_powerup_comes_back_with_a_puddle(void) {
+    static br_actor actor;
+    static br_model model;
+    static br_material puddle;
+    static br_actor spills[32];
+    tSlick_spec* slick = &gPowerup_respawn_smashable.mode_data.shrapnel.connotations.special_effects.slick;
+    int in_replay = gPed_676914;
+    int found = -1;
+    int i;
+
+    memset(&gPowerup_respawn_smashable, 0, sizeof(gPowerup_respawn_smashable));
+    memset(gOily_spills, 0, sizeof(gOily_spills));
+    for (i = 0; i < 32; i++) {
+        gOily_spills[i].actor = &spills[i];
+    }
+    actor.model = &model;
+    BrMatrix34Identity(&actor.t.t.mat);
+    slick->field_0x4 = slick->field_0x8 = 2.f;
+    slick->field_0xc = slick->field_0x10 = 1.f;
+    slick->material = &puddle;
+    gPed_676914 = 1;
+    DoPowerupRespawnSmash(&actor);
+    for (i = 0; i < 32; i++) {
+        if (gOily_spills[i].car_actor == &actor) {
+            found = i;
+        }
+    }
+    if (ExpectTrue("a puddle", found >= 0)) {
+        ExpectPtr("of what the data say", spills[found].material, &puddle);
+        ExpectNear("and its size", gOily_spills[found].full_size, 2.0, 1e-5);
+    }
+
+    gPed_676914 = in_replay;
+    memset(&gPowerup_respawn_smashable, 0, sizeof(gPowerup_respawn_smashable));
+    memset(gOily_spills, 0, sizeof(gOily_spills));
+}
+
+extern tSmash_explosion gSmash_explosions[20];
+extern void C2_HOOK_FASTCALL MungeDelayedSideEffects(void);
+extern tU32 gLost_time;
+extern tU32 gLast_tick_count;
+
+/* Invariant: a delayed effect starts at its time on the game's clock, which stands still in a pause, and its place in the list
+ * is free when all of its objects have started, also those that something else has knocked loose before (DoDelayedNonCar in
+ * MungeDelayedSideEffects, 0x004ecc80). In the port those were never crossed off, and the time was the computer's. */
+static void test_delayed_effects_come_to_an_end(void) {
+    tSmash_explosion* effect = &gSmash_explosions[3];
+    static br_actor loose[2];
+    static int something;
+    tU32 tick_count = gLast_tick_count;
+    tU32 lost_time = gLost_time;
+
+    loose[0].type_data = &something;
+    loose[1].type_data = &something;
+    memset(gSmash_explosions, 0, sizeof(gSmash_explosions));
+    effect->active = 1;
+    effect->type = 0;
+    effect->what.non_car.count_actions = 2;
+    effect->what.non_car.actor_time_actions[0].actor = &loose[0];
+    effect->what.non_car.actor_time_actions[0].time = 0x70000100;
+    effect->what.non_car.actor_time_actions[1].actor = &loose[1];
+    effect->what.non_car.actor_time_actions[1].time = 0x70000200;
+    gLost_time = 0;
+    gLast_tick_count = 0x70000000 - gFrame_period;
+    MungeDelayedSideEffects();
+    ExpectInt("too early", effect->what.non_car.count_actions, 2);
+    gLast_tick_count += 0x180;
+    MungeDelayedSideEffects();
+    ExpectInt("one left", effect->what.non_car.count_actions, 1);
+    ExpectPtr("the later one", effect->what.non_car.actor_time_actions[0].actor, &loose[1]);
+    ExpectInt("still waiting", effect->active, 1);
+    gLast_tick_count += 0x100;
+    MungeDelayedSideEffects();
+    ExpectInt("done", effect->active, 0);
+
+    /* 1000 of the computer's milliseconds later, but the game stood still */
+    effect->active = 1;
+    effect->what.non_car.count_actions = 1;
+    effect->what.non_car.actor_time_actions[0].time = 0x70000400;
+    gLast_tick_count += 1000;
+    gLost_time = 1000;
+    MungeDelayedSideEffects();
+    ExpectInt("a pause does not count", effect->active, 1);
+
+    memset(gSmash_explosions, 0, sizeof(gSmash_explosions));
+    gLast_tick_count = tick_count;
+    gLost_time = lost_time;
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(smash_targets),
     C2_TEST(smash_material_identifier),
@@ -363,6 +493,9 @@ static const tC2_test g_tests[] = {
     C2_TEST(smash_trigger_remove_runs_connotations),
     C2_TEST(collectible_index),
     C2_TEST(broken_glass_is_mirrored),
+    C2_TEST(debris_flies_off),
+    C2_TEST(powerup_comes_back_with_a_puddle),
+    C2_TEST(delayed_effects_come_to_an_end),
 };
 
 int main(int argc, char** argv) {

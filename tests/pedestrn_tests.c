@@ -1131,6 +1131,211 @@ static void test_inertia_of_a_body_part(void) {
     ExpectNear("centre z", obj.cmpos.v[2], 4.0, 1e-5);
 }
 
+extern tPedestrian* gPedestrians_in_sight;
+extern tNapalm_bolt gNapalm_bolts[5];
+extern void C2_HOOK_FASTCALL PutOutNapalmedPed(tPedestrian* pPed);
+extern br_actor* gTrack_actor;
+extern int C2_HOOK_FASTCALL NapalmPedestrianNearCar(tCar_spec* car);
+
+/* Invariant: a fireball finds the nearest pedestrian also in a crowd: 100 can be active (NapalmPedestrianNearCar,
+ * 0x004ce550). The list on the stack had room for 49 where pointers have 64 bits. */
+static void test_napalm_in_a_crowd(void) {
+    enum { CROWD = 100 };
+    static tPedestrian peds[CROWD];
+    static tPed_cache_006944c0 states[CROWD];
+    static tPed_character_instance character;
+    static tPed_personality personality;
+    static tPed_form form;
+    static tCar_spec car;
+    static tPhysics_object car_body;
+    static tPhysics_object body;
+    static br_actor flame;
+    static br_actor track; /* nothing on it stands between the car and the crowd */
+    tPed_form_simple_phys simple;
+    int i;
+
+    memset(&simple, 0, sizeof(simple));
+    simple.collision_info = &body;
+    form.simple_physicing = &simple;
+    personality.form = &form;
+    character.personality = &personality;
+    character.field_0x14 = 1;
+    for (i = 0; i < CROWD; i++) {
+        peds[i].character = &character;
+        peds[i].hit_points = 100;
+        peds[i].field_0x0c = &states[i];
+        peds[i].pos.v[0] = (float)(200 - i); /* the last is the nearest */
+        peds[i].next = i + 1 < CROWD ? &peds[i + 1] : NULL;
+    }
+    car.collision_info = &car_body;
+    car.driver = eDriver_local_human;
+    gNapalm_bolts[0].ped = NULL;
+    gNapalm_bolts[0].actors[0] = &flame;
+    gPedestrians_in_sight = peds;
+    BrMatrix34Identity(&track.t.t.mat);
+    gTrack_actor = &track;
+
+    ExpectInt("a fireball flies", NapalmPedestrianNearCar(&car), 1);
+    ExpectInt("at the nearest", (int)(gNapalm_bolts[0].ped - peds), CROWD - 1);
+
+    gPedestrians_in_sight = NULL;
+    gTrack_actor = NULL;
+    memset(&gNapalm_bolts[0], 0, sizeof(gNapalm_bolts[0]));
+}
+
+extern int gPed_spurty_lumps_count;
+extern void C2_HOOK_FASTCALL DoSpurt(br_matrix34* pTransform, br_vector3* pPosition, br_vector3* pDirection, br_vector3* pRandom_direction);
+
+/* Invariant: the action replay gets the seed that the drops of a spray of blood were made with, so that it draws the same
+ * ones (DoSpurt, 0x004d5820), and the game goes on with its own random numbers. */
+static void test_blood_spurt_is_recorded_with_its_seed(void) {
+    static tU8 local_buffer_raw[0x1000 + C2_PIPE_ALIGNMENT];
+    static tU8 record_raw[0x1000 + C2_PIPE_ALIGNMENT];
+    tU8* record = (tU8*)C2_PIPE_PAD((uintptr_t)record_raw);
+    int lumps = gPed_spurty_lumps_count;
+    tPipe_chunk_blood_spurt* chunk;
+    br_matrix34 mat;
+    br_vector3 pos = { { 5.f, 9.f, 2.f } };
+    br_vector3 direction = { { 0.f, 1.f, 0.f } };
+
+    memset(record, 0, 0x1000);
+    gLocal_buffer = (tU8*)C2_PIPE_PAD((uintptr_t)local_buffer_raw);
+    gPipe_buffer_start = record;
+    gPipe_record_ptr = record;
+    gPipe_buffer_oldest = NULL;
+    gPipe_buffer_working_end = record;
+    gPipe_buffer_phys_end = record + 0x1000;
+    gPipe_callbacks = gReplay_callbacks;
+    gPed_676914 = 0;
+    gProgram_state.racing = 1;
+    gPed_spurty_lumps_count = 0;
+    BrMatrix34Translate(&mat, 0.f, 0.f, 4.f);
+
+    DoSpurt(&mat, &pos, &direction, &direction);
+    ExpectInt("recorded", ((tPipe_chunk*)record)->type, ePipe_chunk_blood_spurt);
+    chunk = (tPipe_chunk_blood_spurt*)(record + sizeof(tPipe_chunk));
+    ExpectInt("its seed", (int)chunk->field_0x4, 5 ^ 9 ^ 6);
+    ExpectNear("its place", chunk->field_0xc.v[2], 6.0, 1e-6);
+
+    gPed_spurty_lumps_count = lumps;
+    gPipe_buffer_start = NULL;
+    gPipe_record_ptr = NULL;
+    gPipe_buffer_working_end = NULL;
+    gPipe_buffer_phys_end = NULL;
+    gLocal_buffer = NULL;
+    gProgram_state.racing = 0;
+}
+
+/* Invariant: a part of a pedestrian without a joint gets the line through the middle of its box, along the longest side; one
+ * with a joint the line from the joint to the end of that line that is further away (MakeCharacterPhysicsSetup, 0x004087b0).
+ * In the port the first one read the joint that is not there, and the second one took the nearer end most times. */
+static void test_collision_line_of_a_body_part(void) {
+    static tPhysics_shape shape;
+    static tPhysics_object obj;
+    static br_vector3 points[2];
+    static tPolyhedron_edge_indexes edges[1] = { { 0, 1 } };
+    br_bounds3 box = { { { -1.f, 0.f, 2.f } }, { { 1.f, 6.f, 4.f } } };
+    br_vector3 joint = { { 3.f, 5.f, 3.f } };
+
+    shape.common.type = kCollisionShapeType_Wireframe;
+    shape.wireframe.wireframe.count_points = 2;
+    shape.wireframe.wireframe.count_lines = 1;
+    shape.wireframe.wireframe.points = points;
+    shape.wireframe.wireframe.lines = edges;
+    obj.shape = &shape;
+    obj.M = 1.f;
+    MakeCharacterPhysicsSetup(&obj, &box, 0, NULL, NULL);
+    ExpectNear("from the bottom, x", points[0].v[0], 0., 1e-6);
+    ExpectNear("from the bottom, y", points[0].v[1], 0., 1e-6);
+    ExpectNear("from the bottom, z", points[0].v[2], 3., 1e-6);
+    ExpectNear("to the top, x", points[1].v[0], 0., 1e-6);
+    ExpectNear("to the top, y", points[1].v[1], 6., 1e-6);
+    ExpectNear("to the top, z", points[1].v[2], 3., 1e-6);
+
+    MakeCharacterPhysicsSetup(&obj, &box, 0, &joint, NULL);
+    ExpectNear("the bottom is further away", points[0].v[1], 0., 1e-6);
+    ExpectNear("to the joint", points[1].v[1], 5., 1e-6);
+    joint.v[1] = 1.f;
+    MakeCharacterPhysicsSetup(&obj, &box, 0, NULL, &joint);
+    ExpectNear("the top is further away", points[0].v[1], 6., 1e-6);
+    ExpectNear("to the other joint", points[1].v[1], 1., 1e-6);
+}
+
+extern void C2_HOOK_FASTCALL ScalePedForm(tPed_form* pForm, int pIndex, br_scalar* pScale, int pMode);
+
+/* Invariant: when a pedestrian grows, the centre of mass of each of its parts moves out with it (ScalePedForm, 0x0040bee0).
+ * In the port it stayed, and the moments of inertia, which are calculated anew afterwards, were scaled. */
+static void test_centre_of_mass_grows_with_a_pedestrian(void) {
+    static tPed_character_instance character;
+    static tPed_personality personality;
+    static tPed_personality_bone bones[1];
+    static tPhysics_object obj;
+    static tPhysics_shape shape;
+    static br_model model;
+    tPed_remap_bone remap;
+    tPed_form form;
+    tPed_form_bone form_bone;
+    tPed_form_boned_phys physicing;
+    tPhysics_object* infos[1];
+    br_scalar scale[3] = { 2.f, 3.f, 4.f };
+
+    memset(&remap, 0, sizeof(remap));
+    memset(&form, 0, sizeof(form));
+    memset(&form_bone, 0, sizeof(form_bone));
+    remap.powerup_axis[0] = ePed_remap_axis_positive_x;
+    remap.powerup_axis[1] = ePed_remap_axis_positive_y;
+    remap.powerup_axis[2] = ePed_remap_axis_positive_z;
+    form_bone.remapped_bone = &remap;
+    form.count_bones = 1;
+    form.bones = &form_bone;
+    form.max_boned_physicing_at_once = 1;
+    form.boned_physicing = &physicing;
+    infos[0] = &obj;
+    physicing.collision_infos = infos;
+    BrVector3Set(&model.bounds.max, 1.f, 1.f, 1.f);
+    bones[0].models[0].models[0] = &model;
+    personality.bones = bones;
+    character.personality = &personality;
+    shape.common.type = kCollisionShapeType_Box;
+    obj.shape = &shape;
+    obj.owner = &character;
+    obj.M = 1.f;
+    BrVector3Set(&obj.cmpos, .1f, .2f, .3f);
+    ScalePedForm(&form, -1, scale, 0);
+    ExpectNear("mass", obj.M, 24., 1e-5);
+    ExpectNear("x", obj.cmpos.v[0], .2, 1e-6);
+    ExpectNear("y", obj.cmpos.v[1], .6, 1e-6);
+    ExpectNear("z", obj.cmpos.v[2], 1.2, 1e-6);
+}
+
+/* Invariant: when a burning pedestrian goes out, its own flame does (PutOutNapalmedPed, a part of MungePedestrians 0x004d3740
+ * and others). The original forgets which one it is before it looks for it, so it always puts out the second one
+ * (docs/deviations.md). */
+static void test_the_right_flame_goes_out(void) {
+    static tPedestrian ped;
+    static tPed_cache_006944c0 state;
+    static br_actor flames[2];
+    int i;
+
+    memset(gNapalm_bolts, 0, sizeof(gNapalm_bolts));
+    for (i = 0; i < 7; i++) {
+        gNapalm_bolts[1].actors[i] = &flames[0];
+        gNapalm_bolts[3].actors[i] = &flames[1];
+    }
+    flames[0].render_style = flames[1].render_style = BR_RSTYLE_FACES;
+    gNapalm_bolts[1].ped = &ped;
+    gNapalm_bolts[3].ped = &ped;
+    ped.field_0x0c = &state;
+    state.field_0x98 = -4;
+    PutOutNapalmedPed(&ped);
+    ExpectPtr("its own", gNapalm_bolts[3].ped, NULL);
+    ExpectPtr("not another one", gNapalm_bolts[1].ped, &ped);
+    ExpectInt("its flame is gone", flames[1].render_style, BR_RSTYLE_NONE);
+    ExpectInt("the other one is not", flames[0].render_style, BR_RSTYLE_FACES);
+    ExpectInt("it does not burn", state.field_0x98, 0);
+    memset(gNapalm_bolts, 0, sizeof(gNapalm_bolts));
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(get_character_move_id_plus_one),
     C2_TEST(drop_point_onto_plane),
@@ -1152,6 +1357,11 @@ static const tC2_test g_tests[] = {
     C2_TEST(ped_callbacks),
     C2_TEST(character_bone_model_ar),
     C2_TEST(inertia_of_a_body_part),
+    C2_TEST(napalm_in_a_crowd),
+    C2_TEST(blood_spurt_is_recorded_with_its_seed),
+    C2_TEST(collision_line_of_a_body_part),
+    C2_TEST(centre_of_mass_grows_with_a_pedestrian),
+    C2_TEST(the_right_flame_goes_out),
 };
 
 int main(int argc, char** argv) {

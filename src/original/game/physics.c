@@ -6,6 +6,7 @@
 #include "smashing.h"
 
 #include "car.h"
+#include "drone.h"
 #include "errors.h"
 #include "globvars.h"
 #include "globvrpb.h"
@@ -3282,41 +3283,12 @@ int C2_HOOK_FASTCALL CollectPlacementFaces(tPhysics_object* pObject, tCollision_
 #else
 // FUNCTION: CARMA2_C 0x004293c0
 int C2_HOOK_FASTCALL TestPairOverlap(tPhysics_object* pObj1, tPhysics_object* pObj2) {
-    tPhysics_shape* shape1;
-    tPhysics_shape* shape2;
     tPhysics_object* child;
 
-    if (pObj2 == pObj1) {
-        return 0;
+    if (pObj2 != pObj1 && pObj1->parent != pObj2 && pObj2->parent != pObj1 && TestObjectOverlap(pObj1, pObj2)) {
+        return 1;
     }
-    if (pObj1->parent == pObj2) {
-        return 0;
-    }
-    if (pObj2->parent == pObj1) {
-        return 0;
-    }
-    shape1 = pObj1->shape;
-    shape2 = pObj2->shape;
-    if (!FlagsAreGo(pObj1, pObj2)) {
-        return 0;
-    }
-    if (!BoundsOverlapTest__finteray(&pObj1->field_0xf4, &pObj2->field_0xf4)) {
-        return 0;
-    }
-    if (shape1 == NULL) {
-        return 0;
-    }
-    /* NOTE: same degenerate chain walk as TestObjectOverlap (see above). */
-    for (; shape1 != NULL; shape1 = shape1->common.next) {
-        for (; shape2 != NULL; shape2 = shape2->common.next) {
-            if (TestShapeEdgeIntersection(pObj1, pObj2, shape1, shape2)) {
-                return 1;
-            }
-            if (TestShapeEdgeIntersection(pObj2, pObj1, shape2, shape1)) {
-                return 1;
-            }
-        }
-    }
+    /* The children are tried even when the two objects themselves are apart. */
     for (child = pObj2->child; child != NULL; child = child->next) {
         if (TestPairOverlap(pObj1, child)) {
             return 1;
@@ -3421,16 +3393,10 @@ int C2_HOOK_FASTCALL TestForObjectInSensiblePlace(tPhysics_object* pCollision_in
     tCollision_contact contacts[0x28];
     tPhysics_object* p1;
     tPhysics_object* p2;
-    tPhysics_object* child;
-    tPhysics_shape* shape1;
-    tPhysics_shape* shape2;
-    tPhysics_shape* s1;
-    tPhysics_shape* s2;
     br_vector3 dir;
     float len;
     int count;
     int i;
-    int found;
 
     gSensible_place_blocker = NULL;
     p1 = pCollision_info_1;
@@ -3455,9 +3421,9 @@ int C2_HOOK_FASTCALL TestForObjectInSensiblePlace(tPhysics_object* pCollision_in
             len = sqrtf(x * x + y * y + z * z);
             if (len != 0.f) {
                 len = 1.0 / len;
-                x = x * len * pVec3->v[0];
-                y = y * len * pVec3->v[1];
-                z = z * len * pVec3->v[2];
+                x = x * len;
+                y = y * len;
+                z = z * len;
             } else {
                 x = 1.f;
                 y = 0.f;
@@ -3474,45 +3440,7 @@ int C2_HOOK_FASTCALL TestForObjectInSensiblePlace(tPhysics_object* pCollision_in
         return -1;
     } {
         do {
-            if (p2 == p1) {
-                continue;
-            }
-            if (p1->parent == p2) {
-                continue;
-            }
-            if (p2->parent == p1) {
-                continue;
-            }
-            if (!FlagsAreGo(p1, p2)) {
-                continue;
-            }
-            if (!BoundsOverlapTest__finteray(&p1->field_0xf4, &p2->field_0xf4)) {
-                continue;
-            }
-            shape1 = p1->shape;
-            shape2 = p2->shape;
-            found = 0;
-            for (s2 = shape2; s2 != NULL; s2 = s2->common.next) {
-                for (s1 = shape1; s1 != NULL; s1 = s1->common.next) {
-                    if (TestShapeEdgeIntersection(p1, p2, s1, s2)
-                        || TestShapeEdgeIntersection(p2, p1, s2, s1)) {
-                        found = 1;
-                        break;
-                    }
-                }
-                if (found) {
-                    break;
-                }
-            }
-            if (!found) {
-                for (child = p2->child; child != NULL; child = child->next) {
-                    if (TestPairOverlap(p1, child)) {
-                        found = 1;
-                        break;
-                    }
-                }
-            }
-            if (!found) {
+            if (!TestPairOverlap(p1, p2)) {
                 continue;
             }
             pVec3->v[0] = p1->field_0x10c.min.v[0] + p1->field_0x10c.max.v[0];
@@ -4389,7 +4317,7 @@ void C2_HOOK_FASTCALL MakeObjectDoSomething(tPhysics_object* pObject, tPhysics_o
     C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tPhysics_object, parent, 0x228);
 
     if (pObject->disable_move_rotate) {
-        while (pObject->parent != NULL && pObject->parent->physics_joint1 != NULL && pObject->parent->physics_joint1->type != eJoint_none) {
+        while (pObject->parent != NULL && pObject->physics_joint1 != NULL && pObject->physics_joint1->type != eJoint_none) {
             pObject = pObject->parent;
         }
         pObject->box_face_ref = gFace_num__car - 2;
@@ -8782,7 +8710,7 @@ int C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU8* pBuffe
         if (*(float*)&pSize < -39.2699f) {
             *(float*)&pSize = -39.2699f;
         }
-        ((tU16*)pBuffer)[1] = (tU16)((*(float*)&pSize + 39.2699f) * 0.0127324f * 65534.f - 0.5f);
+        ((tU16*)pBuffer)[1] = (tU16)((*(float*)&pSize + 39.2699f) * 0.0127324f * 65534.f + 0.5f);
         /* x86 +0x8c is transform_matrix; raw offsets shift on x64 */
         BrMatrix34ToQuat(&quat, &pObject->transform_matrix);
         {
@@ -8793,7 +8721,7 @@ int C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU8* pBuffe
             if (q < -1.0f) {
                 q = -1.0f;
             }
-            ((tU16*)pBuffer)[2] = (tU16)((q + 1.0f) * 0.5f * 65534.f - 0.5f);
+            ((tU16*)pBuffer)[2] = (tU16)((q + 1.0f) * 0.5f * 65534.f + 0.5f);
         }
         {
             float q = quat.y;
@@ -8803,7 +8731,7 @@ int C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU8* pBuffe
             if (q < -1.0f) {
                 q = -1.0f;
             }
-            ((tU16*)pBuffer)[3] = (tU16)((q + 1.0f) * 0.5f * 65534.f - 0.5f);
+            ((tU16*)pBuffer)[3] = (tU16)((q + 1.0f) * 0.5f * 65534.f + 0.5f);
         }
         ((tU16*)pBuffer)[4] = QuantizeFloatToInt(quat.z, -1.0f, 1.0f);
         ((tU16*)pBuffer)[5] = QuantizeFloatToInt(quat.w, -1.0f, 1.0f);
@@ -8827,7 +8755,7 @@ int C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU8* pBuffe
                 if (c < -39.2699f) {
                     c = -39.2699f;
                 }
-                *out++ = (tU16)((c + 39.2699f) * 0.0127324f * 65534.f - 0.5f);
+                *out++ = (tU16)((c + 39.2699f) * 0.0127324f * 65534.f + 0.5f);
                 v = (br_vector3*)((tU8*)v + 4);
             }
         }
@@ -8841,7 +8769,7 @@ int C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU8* pBuffe
             if (q < -1.0f) {
                 q = -1.0f;
             }
-            ((tU16*)pBuffer)[4] = (tU16)((q + 1.0f) * 0.5f * 65534.f - 0.5f);
+            ((tU16*)pBuffer)[4] = (tU16)((q + 1.0f) * 0.5f * 65534.f + 0.5f);
         }
         {
             float q = quat.y;
@@ -8851,7 +8779,7 @@ int C2_HOOK_FASTCALL GetObjectNetworkStuff(tPhysics_object* pObject, tU8* pBuffe
             if (q < -1.0f) {
                 q = -1.0f;
             }
-            ((tU16*)pBuffer)[5] = (tU16)((q + 1.0f) * 0.5f * 65534.f - 0.5f);
+            ((tU16*)pBuffer)[5] = (tU16)((q + 1.0f) * 0.5f * 65534.f + 0.5f);
         }
         ((tU16*)pBuffer)[6] = QuantizeFloatToInt(quat.z, -1.0f, 1.0f);
         ((tU16*)pBuffer)[7] = QuantizeFloatToInt(quat.w, -1.0f, 1.0f);
@@ -8878,7 +8806,7 @@ check_big:
                 if (c < -39.2699f) {
                     c = -39.2699f;
                 }
-                *out++ = (tU16)((c + 39.2699f) * 0.0127324f * 65534.f - 0.5f);
+                *out++ = (tU16)((c + 39.2699f) * 0.0127324f * 65534.f + 0.5f);
                 v = (br_vector3*)((tU8*)v + 4);
             }
         }
@@ -8897,7 +8825,7 @@ check_big:
             if (q < -1.0f) {
                 q = -1.0f;
             }
-            ((tU16*)pBuffer)[10] = (tU16)((q + 1.0f) * 0.5f * 65534.f - 0.5f);
+            ((tU16*)pBuffer)[10] = (tU16)((q + 1.0f) * 0.5f * 65534.f + 0.5f);
         }
         {
             float q = quat.y;
@@ -8907,7 +8835,7 @@ check_big:
             if (q < -1.0f) {
                 q = -1.0f;
             }
-            ((tU16*)pBuffer)[11] = (tU16)((q + 1.0f) * 0.5f * 65534.f - 0.5f);
+            ((tU16*)pBuffer)[11] = (tU16)((q + 1.0f) * 0.5f * 65534.f + 0.5f);
         }
         ((tU16*)pBuffer)[12] = QuantizeFloatToInt(quat.z, -1.0f, 1.0f);
         ((tU16*)pBuffer)[13] = QuantizeFloatToInt(quat.w, -1.0f, 1.0f);
@@ -10077,15 +10005,15 @@ void C2_HOOK_FASTCALL FUN_004bc190(tCollision_contact** pObject_list, float* pVe
             if (fVar4 <= *pfVar3 * fVar12 + *pfVar2 * fVar10 + *pfVar15 * fVar11) {
               tCollision_contact* r1 = *piVar19;
               tCollision_contact* r2 = *piVar17;
-              if (fVar4 <= (r2->normal.v[2] * fVar12 +
-                           r2->normal.v[0] * fVar10 + r2->normal.v[1] * fVar11) *
+              if (fVar4 <= (r2->field_0x38.v[2] * fVar12 +
+                           r2->field_0x38.v[0] * fVar10 + r2->field_0x38.v[1] * fVar11) *
                            *local_9c +
                            *pfVar16 *
-                           (r1->normal.v[2] * fVar12 +
-                           r1->normal.v[0] * fVar10 + r1->normal.v[1] * fVar11) +
+                           (r1->field_0x38.v[2] * fVar12 +
+                           r1->field_0x38.v[0] * fVar10 + r1->field_0x38.v[1] * fVar11) +
                            *pfVar18 *
-                           (row->normal.v[1] * fVar11 +
-                           row->normal.v[0] * fVar10 + row->normal.v[2] * fVar12))
+                           (row->field_0x38.v[1] * fVar11 +
+                           row->field_0x38.v[0] * fVar10 + row->field_0x38.v[2] * fVar12))
               {
                 local_20 = sqrt(o1->omega.v[2] * o1->omega.v[2] +
                                  o1->omega.v[1] * o1->omega.v[1] +

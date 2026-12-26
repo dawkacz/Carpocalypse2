@@ -307,7 +307,7 @@ extern int gAFE;
 extern br_actor* gCamera;
 extern char gConst_kangeroo_force_factor[];
 extern float gCop_speed_factor;
-extern tSpecial_volume* gDAT_0079ec44;
+extern tSpecial_volume* gLast_camera_special_volume;
 extern br_pixelmap* gDepth_buffer;
 extern br_pixelmap* gDepth_shade_table;
 extern char gDouble_0058a068[];
@@ -1718,7 +1718,12 @@ void C2_HOOK_FASTCALL DrawMapBlip(br_pixelmap* pScreen, tCar_spec* pCar, tU32 pT
             colours[0] = PaletteEntry16Bit(gRender_palette, pColour);
             colours[1] = PaletteEntry16Bit(gRender_palette, colours[1]);
         }
+#ifdef CARPOCALYPSE2_FIX_BUGS
+        /* The two take turns. The original's index is 0 or 256, so its second colour is whatever the stack has there. */
+        colour = colours[(pTime & 0x100) != 0];
+#else
         colour = colours[pTime & 0x100];
+#endif
         if (gNet_mode != eNet_mode_none
                 && gCurrent_net_game->type == eNet_game_type_foxy
                 && pCar == gNet_players[gIt_or_fox].car) {
@@ -1756,7 +1761,7 @@ void C2_HOOK_FASTCALL DrawMapBlip(br_pixelmap* pScreen, tCar_spec* pCar, tU32 pT
                 (int)(map_pos.v[0] - 0.5f) - size,
                 (int)(map_pos.v[1] - 0.5f) - size,
                 (int)(map_pos.v[0] + 0.5f) + size,
-                (int)(map_pos.v[1] - 0.5f) + size,
+                (int)(map_pos.v[1] - 0.5f) - size,
                 colour);
             BrPixelmapLine(pScreen,
                 (int)(map_pos.v[0] - 0.5f) - size,

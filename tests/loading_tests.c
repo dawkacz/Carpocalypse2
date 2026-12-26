@@ -2169,6 +2169,56 @@ static void test_animation_in_a_pack(void) {
     InitPackFiles();
 }
 
+extern int gCount_drone_forms;
+extern tDrone_form gDrone_forms[64];
+
+/* Invariant: the list of traffic is read whatever its version is, and each form with all it says (LoadPanGameDroneInfo,
+ * 0x0044ed10). Our C read lists of version 1 only, and left the file open otherwise. */
+static void test_portable_traffic_forms(void) {
+    static const char list[] = "VERSION 2\nTAXI\nEND OF DRONES\n";
+    static const char taxi[] = "VERSION 3\nTAXI\nCAR\n1.5\n50,40,30\nsmooth\nvariable\n3.0\n12.0\n2.0\n0.5\n10,20\n30,40\n50,60\n"
+        "respawn\ninline\nalways\ndrivable_on\n";
+    char saved_path[256];
+    char folder[256];
+    char path[256];
+    char list_path[256];
+    char decode_thing = gDecode_thing;
+
+    InitPackFiles();
+    gDecode_thing = 0; /* plain text */
+    memcpy(saved_path, gApplication_path, sizeof(saved_path));
+    strcpy(gApplication_path, g_tmp_dir);
+    TempPath(folder, "DRONES");
+    C2_TEST_MKDIR(folder);
+    TempPath(list_path, "DRONES/DRONE.TXT");
+    WriteWholeFile(list_path, list, sizeof(list) - 1);
+    TempPath(folder, "DRONES/TAXI");
+    C2_TEST_MKDIR(folder);
+    TempPath(path, "DRONES/TAXI/TAXI.TXT");
+    WriteWholeFile(path, taxi, sizeof(taxi) - 1);
+
+    gCount_drone_forms = -1;
+    LoadPanGameDroneInfo();
+    ExpectInt("one form", gCount_drone_forms, 1);
+    ExpectTrue("its name", strcmp(gDrone_forms[0].name, "TAXI") == 0);
+    ExpectInt("type", gDrone_forms[0].type, kDroneType_car);
+    ExpectInt("smooth, respawns, always processed, can be driven on", gDrone_forms[0].flags, 0x1 | 0x2 | 0x4 | 0x8);
+    ExpectNear("weight", gDrone_forms[0].M, 1.5, 1e-6);
+    ExpectNear("speed varies", gDrone_forms[0].speed, -1.0, 1e-6);
+    ExpectNear("acceleration", gDrone_forms[0].max_acceleration, 3.0, 1e-6);
+    ExpectNear("fastest", gDrone_forms[0].max_speed, 12.0, 1e-6);
+    ExpectNear("slowest", gDrone_forms[0].min_speed, 2.0, 1e-6);
+    ExpectNear("last crush limit", gDrone_forms[0].crush_limits_top, 60.0, 1e-6);
+
+    remove(path);
+    remove(list_path);
+    C2_TEST_RMDIR(folder);
+    TempPath(folder, "DRONES");
+    C2_TEST_RMDIR(folder);
+    memcpy(gApplication_path, saved_path, sizeof(saved_path));
+    gDecode_thing = decode_thing;
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(portable_implicit_opponent_class),
     C2_TEST(portable_vfs_stream_semantics),
@@ -2213,6 +2263,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(asm_options_key_names_free),
 #endif
     C2_TEST(animation_in_a_pack),
+    C2_TEST(portable_traffic_forms),
 };
 
 int main(int argc, char** argv) {

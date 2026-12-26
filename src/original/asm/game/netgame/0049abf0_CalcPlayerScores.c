@@ -334,7 +334,7 @@ void C2_NAKED C2_HOOK_FASTCALL CalcPlayerScores(void) {
     L0049b03a:
             mov edi, dword ptr [esi + gNet_players+0x90]
             lea edx, [ecx*4]
-            mov eax, offset gScore_winner
+            mov eax, offset gScores_for_places+0x14
             sub eax, edx
             mov edx, dword ptr [eax]
             add edi, edx
@@ -499,7 +499,7 @@ void C2_NAKED C2_HOOK_FASTCALL CalcPlayerScores(void) {
             mov dword ptr [edx + 0x1d4], eax
             mov dword ptr [edi + 0x6c], eax
             lea eax, [esi*4]
-            mov edx, offset gScore_winner
+            mov edx, offset gScores_for_places+0x14
             sub edx, eax
             mov dword ptr [edi + 0x64], 0xffffffff
             mov eax, dword ptr [edx]

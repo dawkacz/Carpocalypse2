@@ -6,6 +6,7 @@
 #include "globvrpb.h"
 #include "piping.h"
 #include "replay.h"
+#include "replay_callbacks.h"
 
 #include "test_harness.h"
 
@@ -759,6 +760,213 @@ static void test_moving_objects_are_recorded(void) {
     gProgram_state.racing = 0;
 }
 
+/* Starts a recording as a race does: the sessions go to the returned memory, one after the other. */
+static tU8* BeginRecording(void) {
+    static tU8 local_buffer_raw[15000 + C2_PIPE_ALIGNMENT];
+    static tU8 record_raw[0x1000 + C2_PIPE_ALIGNMENT];
+    tU8* record = ALIGNED_PIPE_BUFFER(record_raw);
+
+    memset(record, 0, 0x1000);
+    gLocal_buffer = ALIGNED_PIPE_BUFFER(local_buffer_raw);
+    gPipe_buffer_start = gPipe_record_ptr = gPipe_buffer_working_end = record;
+    gPipe_buffer_oldest = NULL;
+    gPipe_buffer_phys_end = record + 0x1000;
+    gPipe_callbacks = gReplay_callbacks;
+    gAction_replay_mode = 0; /* nothing is recorded while a replay is on */
+    gProgram_state.racing = 1;
+    return record;
+}
+
+/* Leaves the recorder as it is before a race. */
+static void EndRecording(void) {
+    gPipe_buffer_start = gPipe_record_ptr = gPipe_play_ptr = gPipe_buffer_oldest = NULL;
+    gPipe_buffer_working_end = gPipe_buffer_phys_end = NULL;
+    gLocal_buffer = NULL;
+    gMr_chunky = NULL;
+    gProgram_state.racing = 0;
+}
+
+extern tU32 gLast_replay_frame_time;
+extern tU32 gLast_tick_count;
+extern tU32 gFrame_period;
+extern tU32 gLost_time;
+extern float gReplay_rate;
+extern int C2_HOOK_FASTCALL GetPipeCarStateAtTime(tS32 pOffset, tS32* pMode, br_scalar* pTowards, uintptr_t* pData, tS32* pTime);
+
+/* Ends a recorded frame at pTime (ms). */
+static void RecordFrameEnd(tU32 pTime) {
+    gLast_tick_count = pTime;
+    gFrame_period = gLost_time = 0;
+    PipeSingleFrameFinish();
+}
+
+/* Invariant: the replay's camera for incidents finds the next one in the direction of the replay, however many
+ * recorded frames away: GetPipeCarStateAtTime (0x004c6c90) searches with ARScanBuffer (0x00402e10), which without a
+ * check of the time goes on to the end of the recording. It used to give up after one session. */
+static void test_replay_finds_the_next_incident(void) {
+    static tCar_spec car;
+    br_vector3 where = { { 1.f, 2.f, 3.f } };
+    tU8* middle = NULL;
+    uintptr_t data[4];
+    br_scalar force;
+    tS32 mode;
+    tS32 time;
+    int frame;
+
+    BeginRecording();
+    memset(&car, 0, sizeof(car));
+    /* Ten frames of 40 ms. The player's own car (number 0) has an accident in the second and in the eighth. */
+    for (frame = 1; frame <= 10; frame++) {
+        if (frame == 2 || frame == 8) {
+            PipeSingleCarIncident(&car, &where, (float)frame);
+        }
+        if (frame == 6) {
+            middle = gPipe_record_ptr;
+        }
+        RecordFrameEnd(1000 + 40 * frame);
+    }
+
+    gAction_replay_mode = 1; /* the time is that of the replay */
+    gPipe_play_ptr = middle;
+    gLast_replay_frame_time = 1000 + 40 * 5;
+    gReplay_rate = 1.f;
+    ExpectTrue("forwards: found", GetPipeCarStateAtTime(-1, &mode, &force, data, &time) != 0);
+    ExpectInt("a car", mode, 1);
+    ExpectNear("the one in the eighth frame", force, 8.0, 0.0);
+    ExpectInt("two frames ahead", time, 80);
+    ExpectTrue("which car", data[0] == (uintptr_t)&gProgram_state.current_car);
+
+    gReplay_rate = -1.f;
+    ExpectTrue("backwards: found", GetPipeCarStateAtTime(-1, &mode, &force, data, &time) != 0);
+    ExpectNear("the one in the second frame", force, 2.0, 0.0);
+    ExpectTrue("behind", time < 0);
+
+    gPipe_play_ptr = gPipe_record_ptr;
+    gLast_replay_frame_time = 1000 + 40 * 10;
+    ExpectTrue("from the end: found", GetPipeCarStateAtTime(-1, &mode, &force, data, &time) != 0);
+    ExpectNear("the last one", force, 8.0, 0.0);
+    gReplay_rate = 1.f;
+    gPipe_play_ptr = middle;
+    gLast_replay_frame_time = 1000 + 40 * 5;
+    ExpectInt("none so far ahead", GetPipeCarStateAtTime(81, &mode, &force, data, &time), 0);
+
+    gReplay_rate = 0.f;
+    gAction_replay_mode = 0;
+    EndRecording();
+}
+
+extern tSmoke_column gSmoke_column[10];
+extern br_pixelmap* gFlame_map[20];
+extern void C2_HOOK_FASTCALL FlameAnimate(int pColumn, const br_vector3* pPos, tU32 pTime);
+
+/* Invariant: the flames of a burning car are recorded with their own size, both when one goes out and when one starts
+ * (FlameAnimate, 0x004fbdd0). The scales used to go to the recorder as whole numbers through another function type,
+ * which works only where both are passed the same way (32-bit x86): elsewhere the replay drew flames as big as houses.
+ * The original records the horizontal scale in the place of all four numbers (0x004c70f0). */
+static void test_flames_keep_their_size_in_the_replay(void) {
+    static br_actor actors[4];
+    static br_material material;
+    static br_pixelmap map;
+    tU8* record;
+    tSmoke_column* column = &gSmoke_column[2];
+    br_vector3 pos = { { 1.f, 2.f, 3.f } };
+    tU8* data;
+    float value;
+    int i;
+    int k;
+
+    record = BeginRecording();
+    memset(actors, 0, sizeof(actors));
+    memset(column, 0, sizeof(*column));
+    column->flame_actor = &actors[0];
+    column->lifetime = 1000;
+    actors[0].children = &actors[1];
+    for (i = 0; i < 3; i++) {
+        actors[1 + i].next = i < 2 ? &actors[2 + i] : NULL;
+        actors[1 + i].material = &material;
+        column->scale_x[i] = .001f * (float)(i + 1);
+        column->scale_y[i] = 7.f;
+        column->offset_x[i] = 8.f;
+        column->offset_z[i] = 9.f;
+        gFlame_map[i] = &map;
+    }
+    column->frame_count[0] = 19;  /* goes out now */
+    column->frame_count[1] = -1;  /* starts now */
+    column->frame_count[2] = -4;  /* waits */
+
+    FlameAnimate(2, &pos, 1);
+
+    data = record;
+    for (i = 0; i < 2; i++) {
+        ExpectInt("a flame", (int)((tPipe_chunk*)data)->type, 18);
+        ExpectInt("which one", (int)*(uintptr_t*)(data + offsetof(tPipe_chunk, data)), (2 << 4) + i);
+        for (k = 0; k < 4; k++) {
+            memcpy(&value, PIPE_CHUNK_DATA(data + offsetof(tPipe_chunk, data)) + 4 + 4 * k, sizeof(value));
+            ExpectNear("its scale", value, .001 * (i + 1), 1e-9);
+        }
+        data += LengthOfSession((tPipe_chunk*)data);
+    }
+    ExpectTrue("nothing else recorded", data == gPipe_record_ptr);
+
+    memset(column, 0, sizeof(*column));
+    memset(gFlame_map, 0, sizeof(gFlame_map));
+    EndRecording();
+}
+
+extern int gPed_move_fsm[118][7];
+extern void C2_HOOK_FASTCALL SetPedMove(tPedestrian* pPed, int pAction, int pWalk_speed_factor, int pArg4, int pArg5, int pArg6, int pArg7);
+
+/* Invariant: a pedestrian that has no move yet (-1, as BuildPedestrian leaves it) gets its first one without a look at
+ * what lies in front of the list of moves, and the replay records that there was none (SetPedMove, 0x004cbcd0). */
+static void test_first_move_of_a_pedestrian(void) {
+    tU8* record;
+    static tPedestrian ped;
+    static tPed_character_instance character;
+    static tPed_personality personality;
+    static tPed_form form;
+    tPed_form_move moves[2];
+    tPipe_ped_move_data* recorded;
+    int move;
+
+    memset(moves, 0, sizeof(moves));
+    moves[0].id = 77; /* in front of the list */
+    form.moves = &moves[1];
+    form.count_moves = 0;
+    personality.form = &form;
+    character.personality = &personality;
+    character.field_0x4 = -1;
+    character.field_0x7 = -1;
+    ped.character = &character;
+    /* a move that nobody has and that stands for none */
+    for (move = 0; move < (int)(sizeof(gPed_move_fsm) / sizeof(gPed_move_fsm[0])) - 1 && gPed_move_fsm[move][1] != -1; move++) {
+    }
+    ExpectInt("a move without another in its place", gPed_move_fsm[move][1], -1);
+
+    record = BeginRecording();
+    SetPedMove(&ped, move, 0, 0, 0, 0, -1);
+    recorded = (tPipe_ped_move_data*)PIPE_CHUNK_DATA(record + offsetof(tPipe_chunk, data));
+    ExpectInt("one move recorded", (int)((tPipe_chunk*)record)->count, 1);
+    ExpectInt("no move before", recorded->original_move_id, -1);
+
+    EndRecording();
+}
+
+extern tProximity_ray gProximity_rays[20];
+
+/* Invariant: a race starts without the rays of the last one: ResetProxRay (0x004d61f0) clears the start time of all, which
+ * says that a ray is free. */
+static void test_proximity_rays_are_cleared(void) {
+    int i;
+
+    for (i = 0; i < 20; i++) {
+        gProximity_rays[i].start_time = 1000 + i;
+    }
+    ResetProxRay();
+    for (i = 0; i < 20; i++) {
+        ExpectInt("free", (int)gProximity_rays[i].start_time, 0);
+    }
+}
+
 static const tC2_test g_tests[] = {
 
     C2_TEST(replay_chunk_lengths),
@@ -772,6 +980,10 @@ static const tC2_test g_tests[] = {
     C2_TEST(replay_of_a_torn_car),
     C2_TEST(replay_memory_is_given_back),
     C2_TEST(moving_objects_are_recorded),
+    C2_TEST(replay_finds_the_next_incident),
+    C2_TEST(flames_keep_their_size_in_the_replay),
+    C2_TEST(first_move_of_a_pedestrian),
+    C2_TEST(proximity_rays_are_cleared),
 };
 
 int main(int argc, char** argv) {

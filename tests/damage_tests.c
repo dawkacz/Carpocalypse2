@@ -42,6 +42,7 @@
 #include "crush.h"
 #include "crush1.h"
 #include "flap.h"
+#include "globvars.h"
 #include "globvrpb.h"
 #include "piping.h"
 #include "smashing.h"
@@ -1219,6 +1220,235 @@ static void test_crash_loosens_a_panel_by_its_force(void) {
     BrActorFree(actor);
 }
 
+/* Invariant: a crash goes into an action replay with its force, its place and its direction, close to what they were
+ * (CompressCrush, 0x00436940, and ExpandCrush, 0x004369c0). The force came back as one from -1 to 1,
+ * and not from 0 to 10. */
+static void test_portable_crush_survives_a_replay(void) {
+    tCar_crush crush;
+    tCar_crush again;
+    tCompressed_car_crush packed;
+    int i;
+
+    memset(&crush, 0, sizeof(crush));
+    memset(&packed, 0, sizeof(packed));
+    memset(&again, 0x55, sizeof(again));
+    crush.count = 2;
+    BrVector3Set(&crush.vectors[0], 1.f, 0.5f, -2.f);
+    BrVector3Set(&crush.vectors[1], 2.f, 1.5f, -1.f);
+    crush.field_0x40 = 7.25f;
+    BrVector3Set(&crush.field_0x44, 0.f, 0.6f, -0.8f);
+    CompressCrush(&packed, &crush);
+    ExpandCrush(&again, &packed);
+    ExpectInt("points", again.count, 2);
+    ExpectNear("force", again.field_0x40, 7.25, 1e-3);
+    for (i = 0; i < 3; i++) {
+        ExpectNear("first point", again.vectors[0].v[i], crush.vectors[0].v[i], 1e-3);
+        ExpectNear("second point", again.vectors[1].v[i], crush.vectors[1].v[i], 1e-3);
+        ExpectNear("in the middle of them", again.field_0x34.v[i], (crush.vectors[0].v[i] + crush.vectors[1].v[i]) / 2, 1e-3);
+        ExpectNear("direction", again.field_0x44.v[i], crush.field_0x44.v[i], 1e-3);
+    }
+}
+
+/* Invariant: a car part that is already off another player's car on this side goes where that player's computer says
+ * (ReceivedDetachedNonCarData, 0x0043d340). The port took the part's actor for its physics object. */
+static void test_portable_received_place_of_a_loose_part(void) {
+    static tCar_crush_detach_data detach;
+    static tCar_crush_buffer_entry entry;
+    static tUser_crush_data user;
+    static tNon_car_spec non_car;
+    static br_actor actor;
+    tCar_crush_spec* crush;
+    C2_TEST_ALIGN8 tU8 message[0x100];
+
+    P_ArenaReset();
+    P_ClearNetLists();
+    crush = P_MakeNetCar(11)->car_crush_spec;
+    memset(&actor, 0, sizeof(actor));
+    memset(&non_car, 0, sizeof(non_car));
+    P_MakeBit(&crush->field_0x2b4[0], 70, 1, -1.f, 1.f);
+    P_MakeBit(&crush->field_0x2b4[1], 71, 1, -1.f, 1.f);
+    crush->field_0x2b0 = 2;
+    crush->field_0x2b4[1].field_0x0 = &actor;
+    entry.detach_data = &detach;
+    user.crush_data = &entry;
+    actor.user = &user;
+    actor.type_data = &non_car;
+    non_car.collision_info = crush->field_0x2b4[1].field_0x8;
+    non_car.collision_info->disable_move_rotate = 1;
+
+    memset(message, 0, sizeof(message));
+    P_PutU32(message, 4, 11);
+    message[8] = 71;
+    P_PutU32(message, 0x18, 777); /* it moves since then */
+    ReceivedDetachedNonCarData(message);
+    ExpectInt("the part moves again", non_car.collision_info->disable_move_rotate, 0);
+    ExpectInt("since", (int)non_car.collision_info->message_time, 777);
+    ExpectInt("the other part does not", (int)crush->field_0x2b4[0].field_0x8->message_time, 0);
+    P_ClearNetLists();
+    gNumber_of_net_players = 0;
+}
+
+/* The rest of the game that TotallySpamTheModel needs, for a car without a mesh or a collision shape. */
+static tCar_spec* P_MakeCarToSpam(void) {
+    tCar_spec* car = P_NEW(tCar_spec);
+    tCar_crush_spec* spec = P_NEW(tCar_crush_spec);
+    tPhysics_object* object = P_NEW(tPhysics_object);
+    int i;
+
+    for (i = 0; i < (int)(sizeof(car->damage_units) / sizeof(car->damage_units[0])); i++) {
+        car->damage_units[i].damage_level = 60; /* a car in good shape does not bend */
+    }
+    car->car_crush_spec = spec;
+    car->collision_info = object;
+    car->car_master_actor = P_NEW(br_actor);
+    car->car_model_actor = P_NEW(br_actor);
+    BrMatrix34Identity(&car->car_master_actor->t.t.mat);
+    BrMatrix34Identity(&car->car_model_actor->t.t.mat);
+    object->actor = car->car_master_actor;
+    object->M = 1.f;
+    object->owner = car;
+    BrVector3Set(&object->bb1.min, -1.f, -0.5f, -2.f);
+    BrVector3Set(&object->bb1.max, 1.f, 0.5f, 2.f);
+    spec->nb_entries = 1;
+    spec->bendability_factor = 1.f;
+    spec->bend_z_min = -1.25f;
+    spec->bend_z_max = 1.25f;
+    return car;
+}
+
+/* Damage without a place, as from a mine: the car bends upwards, downwards or sideways at its front axle, or
+ * twists round its length at the back one. Each comes from its own case of a switch in the original. */
+static void test_mines_bend_and_twist_cars(void) {
+    int bends[3] = { 0, 0, 0 };
+    int i;
+
+    srand(1);
+    for (i = 0; i < 100; i++) {
+        tCar_spec* car;
+        tCar_crush_spec* spec;
+        const br_vector3* pivot;
+
+        P_ArenaReset();
+        car = P_MakeCarToSpam();
+        spec = car->car_crush_spec;
+        TotallySpamTheModel(car, 0.1f);
+        if (!spec->field_0x144) {
+            C2TestFail("run %d: the car did not bend", i);
+            return;
+        }
+        pivot = &CRUSH_BEND_BOUNDS(spec)->pivot;
+        if (spec->field_0x194 != 0) {
+            bends[2]++;
+            ExpectNear("twists at the back axle", pivot->v[2], 1.25, 1e-5);
+            ExpectNear("twists round its middle", pivot->v[0], 0., 1e-5);
+        } else {
+            ExpectNear("bends at the front axle", pivot->v[2], -1.25, 1e-5);
+            if (spec->field_0x190 != 0) {
+                bends[0]++;
+                ExpectNear("bends up or down in its middle", pivot->v[0], 0., 1e-5);
+                ExpectNear("the roof or the floor stays", fabsf(pivot->v[1]), 0.5, 1e-5);
+            } else {
+                bends[1]++;
+                ExpectNear("one side stays", fabsf(pivot->v[0]), 1., 1e-5);
+            }
+        }
+    }
+    ExpectTrue("some bend up or down", bends[0] > 5);
+    ExpectTrue("some bend to a side", bends[1] > 5);
+    ExpectTrue("some twist", bends[2] > 5);
+}
+
+/* Invariant: when a dent changes the shape that a car collides with, every one of its points remembers its new place as the
+ * one to go back to, the car wakes up, and the new shape is marked for the other players (SwapShapesIfPossible,
+ * 0x004349c0). The C remembered the first point only, and did neither of the others. */
+static void test_a_dented_shape_takes_over(void) {
+    tCar_spec* car = P_NEW(tCar_spec);
+    tCar_crush_spec* spec = P_NEW(tCar_crush_spec);
+    tPhysics_object* object = P_NEW(tPhysics_object);
+    tCar_crush_shape_info* shape = P_NEW(tCar_crush_shape_info);
+    tCollision_shape_polyhedron* polys = P_Alloc(2 * sizeof(*polys));
+    tCar_crush_reordered_shape_info* points = P_Alloc(3 * sizeof(*points));
+    int i;
+
+    polys[0].common.type = polys[1].common.type = kCollisionShapeType_Polyhedron;
+    for (i = 0; i < 3; i++) {
+        BrVector3Set(&points[i].field_0xc, 9.f, 9.f, 9.f);
+        BrVector3Set(&points[i].field_0x18, .1f * i, .2f, .3f);
+    }
+    for (i = 0; i < 3 * 4; i++) {
+        spec->field_0xbc.limits[i / 4][0].values[i % 4] = -1.f;
+        spec->field_0xbc.limits[i / 4][1].values[i % 4] = 1.f;
+    }
+    shape->field_0x0 = &polys[0];
+    shape->field_0x4 = &polys[1];
+    shape->count_points = 3;
+    shape->field_0x18 = points;
+    spec->count_shapes = 1;
+    spec->field_0x4 = shape;
+    spec->version_le_100 = 1;
+    spec->expand_bounding_box = 0x4; /* smaller than before: no other place to look for */
+    car->car_crush_spec = spec;
+    car->collision_info = object;
+    object->shape = (tPhysics_shape*)&polys[0];
+    object->disable_move_rotate = 1;
+
+    ExpectInt("done", SwapShapesIfPossible(car), 0);
+    ExpectPtr("the car has the other shape", object->shape, &polys[1]);
+    ExpectPtr("the old one is the spare", shape->field_0x4, &polys[0]);
+    for (i = 0; i < 3; i++) {
+        ExpectNear("each point's place to go back to", points[i].field_0xc.v[0], .1f * i, 1e-6);
+    }
+    ExpectInt("news for the other players", spec->field_0x28, 1);
+    ExpectInt("the car moves again", object->disable_move_rotate, 0);
+    ExpectInt("nothing left to do", spec->expand_bounding_box, 0);
+}
+
+extern tU32 C2_HOOK_FASTCALL PDGetTotalTime(void);
+extern int C2_HOOK_FASTCALL DoCrashEarnings(tCar_spec* pCar1, tCar_spec* pCar2);
+extern float gCredits_per_unit_car_damage[3];
+
+/* Invariant: damage that is too small to be paid for counts again with the next hit, and an opponent that runs into scenery
+ * has been hit by the player that touched it last (DoCrashEarnings, 0x00440660). In the port small damage was forgotten at
+ * once, so a car that was worn down bit by bit was worth nothing. */
+static void test_small_hits_add_up(void) {
+    static tCar_spec player;
+    static tCar_spec opponent;
+    static tPhysics_object physics;
+    static tRace_list_spec race;
+    int credits = gProgram_state.credits;
+    float per_unit = gCredits_per_unit_car_damage[0];
+
+    memset(&player, 0, sizeof(player));
+    memset(&opponent, 0, sizeof(opponent));
+    player.driver = eDriver_local_human;
+    opponent.driver = eDriver_oppo;
+    opponent.collision_info = &physics;
+    opponent.softness_factor = .7f;
+    opponent.last_hit_by = &player;
+    opponent.time_last_hit = PDGetTotalTime();
+    gCurrent_race.race_spec = &race;
+    gProgram_state.credits = 0;
+    gCredits_per_unit_car_damage[0] = 10.f;
+    gNet_mode = eNet_mode_none;
+
+    opponent.damage_units[3].damage_level = 1;
+    DoCrashEarnings(&opponent, NULL);
+    ExpectInt("damage counts three times for a player", opponent.damage_units[3].damage_level, 3 - 1);
+    ExpectInt("too little to be paid", gProgram_state.credits, 0);
+    ExpectInt("not marked as paid", opponent.damage_units[3].last_level, 0);
+    ExpectPtr("hit by the player", opponent.last_hit_by, &player);
+
+    opponent.damage_units[3].damage_level = 10;
+    DoCrashEarnings(&opponent, NULL);
+    ExpectInt("damage since the last pay", opponent.damage_units[3].damage_level, 20);
+    ExpectInt("paid in hundreds", gProgram_state.credits, 200);
+    ExpectInt("marked as paid", opponent.damage_units[3].last_level, 20);
+
+    gCredits_per_unit_car_damage[0] = per_unit;
+    gProgram_state.credits = credits;
+    gCurrent_race.race_spec = NULL;
+}
+
 static const tC2_test gPortable_tests[] = {
     C2_TEST(portable_net_bit_list_layouts),
     C2_TEST(portable_enum_callbacks_return_intptr),
@@ -1242,6 +1472,11 @@ static const tC2_test gPortable_tests[] = {
     C2_TEST(portable_test_data_dent_is_realistic),
     C2_TEST(portable_test_data_flaps_open_before_detach_and_split),
     C2_TEST(crash_loosens_a_panel_by_its_force),
+    C2_TEST(portable_crush_survives_a_replay),
+    C2_TEST(portable_received_place_of_a_loose_part),
+    C2_TEST(mines_bend_and_twist_cars),
+    C2_TEST(a_dented_shape_takes_over),
+    C2_TEST(small_hits_add_up),
 };
 
 #if defined(_M_IX86)

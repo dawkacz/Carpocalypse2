@@ -17,6 +17,7 @@ A function whose C does not match the original yet has a second body, the origin
 the two bodies (`--show <name>` for one function). Keep both signatures the same. Add new assembly
 in the usual two-body form and run `scripts/extract_asm.py` on the file. When the C matches,
 delete the assembly file and its `#ifdef C2_USE_ASM`, and mark the C `// FUNCTION: CARMA2_HW`.
+A mistake in such a C body is fixed in place, with a line in [`docs/porting-mistakes.md`](docs/porting-mistakes.md).
 
 What a mod does inside the SDL3 GPU renderer is in its own directory too (`gpu_*.c` and `*.glsl`), compiled into that library and called by
 `src/mods/gpu_effects.c`. The renderer in `src/port/render/` draws the original's look, and does not know the mods: it has seams for them,
@@ -93,17 +94,17 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `physics_tests.c`: PHIL rigid-body simulation, forces, gravity, friction, and differential tests for `physics.c`.
    - `collision_tests.c`: raycasts, AABB/sphere/polyhedron/face intersections, bounds, and hull helpers (`finteray.c`, `raycast.c`, `hull.c`, `physics_collision.c`).
    - `damage_tests.c`: car crush, dent, detach, flap, and bend differential and portable tests (`crush.c`, `crush1.c`, `flap.c`).
-   - `car_tests.c`: car damage units, suspension, bounds, skids, and APO upgrades (`car.c`, `apo.c`).
-   - `ai_tests.c`: opponent pursuit/respawn/routes, drone paths, cops, and navigation arithmetic (`opponent.c`, `oppoproc.c`, `drone.c`).
+   - `car_tests.c`: car damage units, suspension, the forces on the wheels, bounds, skids, the cameras, and APO upgrades (`car.c`, `apo.c`).
+   - `ai_tests.c`: opponent pursuit/respawn/routes, traffic on its paths, cops, and navigation arithmetic (`opponent.c`, `oppoproc.c`, `drone.c`).
    - `pedestrn_tests.c`: pedestrian bones, movement, tables, and callbacks (`pedestrn.c`).
    - `powerup_spark_tests.c`: powerups, repulse links, sparks, flames, smoke, and splashes (`powerups.c`, `powerup.c`, `spark.c`).
    - `smash_tests.c`: smash targets, glass, repair animations, and collectibles (`smashing.c`, `smash.c`).
    - `world_fx_tests.c`: world/actor helpers, oil, depth/sky, explosions, skid marks, lighting, graphics, and frame timing (`world*.c`, `oil.c`, `depth.c`, `explosions.c`, `skidmark.c`, `lighting.c`, `graphics.c`, `mainloop.c`).
-   - `net_tests.c`: network message layouts, guaranteed messages, scores, and player bookkeeping (`network.c`, `netgame.c`, `win95net.c`).
+   - `net_tests.c`: network message layouts, what is sent to whom (through sockets of this computer, not on Windows), guaranteed messages, scores, headups, and player bookkeeping (`network.c`, `netgame.c`, `win95net.c`).
    - `replay_tests.c`: action-replay pipe chunks, sessions, and replay workers (`piping.c`, `replay*.c`).
    - `controls_tests.c`: controls, key polling, and joystick helpers (`controls.c`, `input.c`, `joystick.c`).
    - `hud_tests.c`: headups, cockpit hands, fonts, graf data, 2D pixelmap copies/fades, shadow clip planes, and frame timers (`displays.c`, `font.c`, `grafdata.c`, `graphics.c`/`graphics2.c` 2D leaves, `timer.c`).
-   - `frontend_tests.c`: front-end menu specs, links between menus, and menu handler helpers (`interface-*.c`, `frontend_*.c`).
+   - `frontend_tests.c`: front-end menu specs, links between menus, going through a menu and back to one, and menu handler helpers (`interface-*.c`, `frontend_*.c`).
    - `port/directx_tests.c`: what the original did through DirectX, but for joysticks: force feedback (there is none), and playing a sound (`src/port/sdl3/force_feedback.c`, `sdl3_audio.c`).
    - `port/joysticks_tests.c`: gamepads: the table of them, the stick and the buttons as the game reads them, and their settings in `JOYSTICK.TXT` (`src/original/include/c2_dinput.h`, `src/port/sdl3/joysticks.c`).
    - `port/display_tests.c`: what the display settings in environment variables stand for, which part of the window menus and races fill, and a computer's answers to `host.h` (`src/port/sdl3`, `src/port/render/glrend/display_layout.c`).

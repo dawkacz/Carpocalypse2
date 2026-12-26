@@ -1830,6 +1830,50 @@ static void test_cancel_drops_the_mutant_tail(void) {
     free(car);
 }
 
+extern void C2_HOOK_FASTCALL MungeSmokeColumn(tU32 pTime);
+extern tSmoke gSmoke[25];
+
+/* Invariant: smoke from a car rises as fast as from something that stands still, on top of the car's own speed, and a column
+ * that got thinner can get denser again: its mark for that is odd (MungeSmokeColumn, 0x004fba40). In the port smoke from cars
+ * hung where it came out, and the columns stayed thin. */
+static void test_smoke_rises_from_cars(void) {
+    tPSWorld* w = NewHandWorld();
+    static tPhysics_object physics;
+    tSmoke_column* col;
+    float speeds[3];
+    int i;
+
+    gNon_track_actor = &w->non_track;
+    gProgram_state.cockpit_on = 0;
+    physics.actor = &w->master_actor;
+    gSmoke_on = 1;
+    for (i = 0; i < 3; i++) {
+        memset(gSmoke_column, 0, sizeof(gSmoke_column));
+        col = &gSmoke_column[1];
+        col->core.car = &w->car;
+        col->core.car_actor = &w->col_actor;
+        col->core.collision_info = i == 0 ? NULL : &physics;
+        col->vertex_index = 3;
+        col->colour = 3;
+        col->lifetime = 5000;
+        physics.v.v[1] = i == 2 ? .5f : 0.f;
+        gColumn_flags = 1 << 1;
+        gSmoke_num = 0;
+        gSmoke[0].time_sync = 0;
+        MungeSmokeColumn(250);
+        ExpectInt("a puff", gSmoke_num, 1);
+        ExpectInt("thinner, for now", col->whiter, -1);
+        speeds[i] = gSmoke[0].v.v[1];
+    }
+    ExpectNear("a car that stands still", speeds[1], speeds[0], 1e-6);
+    ExpectNear("a car that goes up", speeds[2], speeds[0] + .5, 1e-5);
+    memset(gSmoke_column, 0, sizeof(gSmoke_column));
+    gColumn_flags = 0;
+    gSmoke_num = 0;
+    gSmoke_on = 0;
+    free(w);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(asm_may_queue_powerup_respawn),
     C2_TEST(asm_remove_repulse_links_for_car),
@@ -1862,6 +1906,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(munge_repulse_rays_spring),
     C2_TEST(shit_mine_launches),
     C2_TEST(cancel_drops_the_mutant_tail),
+    C2_TEST(smoke_rises_from_cars),
 };
 
 /* Each test gets its own fixed seed, whatever ran before it. */

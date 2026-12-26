@@ -780,7 +780,7 @@ void C2_HOOK_FASTCALL UpdateTintedPolys(void) {
                 UpdateFirePoly(i);
             }
             if (PDKeyDown(35) || (gINT_006a0444 > 0 && gINT_006a0444 <= 200)) {
-                gINT_006a0440 = 1;
+                gINT_006a0448 = 1;
                 UpdateFirePoly(i);
             }
             break;

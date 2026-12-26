@@ -2136,7 +2136,7 @@ int C2_HOOK_FASTCALL LoadGameUpdateFunc(tFrontend_spec* pFrontend) {
                 gFrontend_selected_item_index = gCurrent_frontend_spec->default_item;
             }
             for (i = 0; i < gCurrent_frontend_spec->count_scrollers; i++) {
-                gCurrent_frontend_spec->scrollers[i].indexOfItemAtTop = gCurrent_frontend_spec->scrollers[i].indexTopItem;
+                gCurrent_frontend_spec->scrollers[i].indexTopItem = gCurrent_frontend_spec->scrollers[i].indexOfItemAtTop;
             }
             UpdateScrollPositions(gCurrent_frontend_spec);
             return result;
@@ -2892,7 +2892,7 @@ int C2_HOOK_FASTCALL Frontend_FindNextVisibleItem(tFrontend_spec* pFrontend, int
     int i;
 
     if (pIndex < pFrontend->count_items - 1) {
-        for (i = pIndex + 1; pIndex < pFrontend->count_items; i++) {
+        for (i = pIndex + 1; i < pFrontend->count_items; i++) {
             if (pFrontend->items[i].enabled > 0 && pFrontend->items[i].visible) {
                 return i;
             }
@@ -2989,9 +2989,11 @@ int C2_HOOK_FASTCALL FRONTEND_GenericMenuHandler(tFrontend_spec* pFrontend) {
                 gCurrent_frontend_spec = pFrontend->previous;
                 FRONTEND_CreateMenu(gCurrent_frontend_spec);
                 Morph_Initialise(pFrontend, gCurrent_frontend_spec);
+                gFrontend_selected_item_index = gCurrent_frontend_spec->default_item; /* where the player left it */
                 for (i = 0; i < gCurrent_frontend_spec->count_scrollers; i++) {
                     gCurrent_frontend_spec->scrollers[i].indexTopItem = gCurrent_frontend_spec->scrollers[i].indexOfItemAtTop;
                 }
+                UpdateScrollPositions(gCurrent_frontend_spec);
                 return 0;
             }
         }
@@ -3012,7 +3014,7 @@ int C2_HOOK_FASTCALL FRONTEND_GenericMenuHandler(tFrontend_spec* pFrontend) {
 
                 gCurrent_frontend_spec->default_item = gFrontend_selected_item_index;
                 for (i = 0; i < gCurrent_frontend_spec->count_scrollers; i++) {
-                    gCurrent_frontend_spec->scrollers[i].indexTopItem = gCurrent_frontend_spec->scrollers[i].indexOfItemAtTop;
+                    gCurrent_frontend_spec->scrollers[i].indexOfItemAtTop = gCurrent_frontend_spec->scrollers[i].indexTopItem;
                 }
                 FRONTEND_DestroyMenu(pFrontend);
                 gCurrent_frontend_spec = pFrontend->items[gFrontend_selected_item_index].menuInfo;
@@ -3029,7 +3031,7 @@ int C2_HOOK_FASTCALL FRONTEND_GenericMenuHandler(tFrontend_spec* pFrontend) {
                 for (i = 0; i < gCurrent_frontend_spec->count_scrollers; i++) {
                     gCurrent_frontend_spec->scrollers[i].indexTopItem = gCurrent_frontend_spec->scrollers[i].indexOfItemAtTop;
                 }
-                RefreshRacesScroller(gCurrent_frontend_spec);
+                UpdateScrollPositions(gCurrent_frontend_spec);
             }
             return pFrontend->items[original_selected_index].field_0xc;
         }
@@ -3213,7 +3215,6 @@ int C2_HOOK_FASTCALL Generic_FindNextActiveItem(tFrontend_spec* pFrontend, int p
         if (item == connected->field_0x8 + connected->range_length - 1 && connected->field_0x0 > connected->field_0x8 + connected->range_length) {
             connected->field_0x8 += 1;
             RefreshScrollSet(pFrontend);
-            gFrontend_selected_item_index = item;
             return pItem;
         }
     }
@@ -3230,8 +3231,7 @@ int C2_HOOK_FASTCALL Generic_FindNextActiveItem(tFrontend_spec* pFrontend, int p
         if (!pFrontend->items[next_item].visible) {
             continue;
         }
-        gFrontend_selected_item_index = pItem;
-
+        gFrontend_selected_item_index = next_item;
         next_active_slider = GetAnyActiveSlider();
         if (start_active_slider != NULL && next_active_slider == start_active_slider) {
             continue;
@@ -3246,16 +3246,13 @@ int C2_HOOK_FASTCALL Generic_FindNextActiveItem(tFrontend_spec* pFrontend, int p
             continue;
         }
         if (start_up_down == NULL) {
+            gFrontend_selected_item_index = original_selected_item_index;
             return next_item;
         }
         next_up_down = GetUpDown(next_item);
-        if (start_up_down != next_up_down) {
-            if (next_up_down == NULL) {
-                return next_item;
-            }
-            if (next_up_down->field_0x0 == next_item) {
-                return next_item;
-            }
+        if (start_up_down != next_up_down && (next_up_down == NULL || next_up_down->field_0x0 == next_item)) {
+            gFrontend_selected_item_index = original_selected_item_index;
+            return next_item;
         }
     }
     gFrontend_selected_item_index = original_selected_item_index;
@@ -3946,7 +3943,7 @@ void C2_HOOK_FASTCALL FRONTEND_DrawMenu(tFrontend_spec* pFrontend) {
     }
     blend_x = BR_FIXED_INT((int)(255. * (0.3 + 0.7 * gFrontend_throb_factor)));
     gFrontend_brender_items[gFrontend_selected_item_index].prims[1].v.x = blend_x;
-    BrMaterialUpdate(gFrontend_brender_items[gFrontend_selected_item_index].material, BR_MATU_EXTRA_PRIM);
+    BrMaterialUpdate(gFrontend_brender_items[gFrontend_selected_item_index].material, BR_MATU_ALL);
     if (pFrontend->items[gFrontend_selected_item_index].glowDisabled != 0) {
         for (i = 0; i < gFrontend_count_brender_items; i++) {
             if (pFrontend->items[i].glowDisabled == pFrontend->items[gFrontend_selected_item_index].glowDisabled

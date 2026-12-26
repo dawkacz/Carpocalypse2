@@ -353,7 +353,7 @@ extern char gFLOAT_00589a58[];
 extern char gFLOAT_00589b34[];
 extern int gNumber_of_net_players;
 extern char gQuickTime_call_component_with_storage[];
-extern int gScore_winner;
+extern int gScores_for_places[6];
 extern float gSeconds_per_unit_car_damage[3];
 extern char gSplit_triangle_vertex_orders[];
 extern int gTime_wasting_car[3];
@@ -804,9 +804,6 @@ tU16 gCrush_vertex_compression_index;
 
 // GLOBAL: CARMA2_HW 0x00589a44
 float gUNK_00589a44 = 0.028985507786273956f;
-
-// GLOBAL: CARMA2_HW 0x006b9c60
-int gUnknown_006b9c60[100];
 
 // GLOBAL: CARMA2_HW 0x0058afb0
 float gFloat_0058afb0 = 0.25f;
@@ -2099,6 +2096,9 @@ void C2_HOOK_FASTCALL LoadNoncarActivation(FILE* pF, tNoncar_activation** pNonca
     /* Number of non-cars activated */
     *pCount_noncar_activations = GetAnInt(pF);
     C2_HOOK_BUG_ON(sizeof(tNoncar_activation) != 64);
+    if (*pCount_noncar_activations == 0) {
+        return;
+    }
     (*pNoncar_activations) = BrMemAllocate(*pCount_noncar_activations * sizeof(tNoncar_activation), kMem_smash_side_effects);
     for (i = 0; i < *pCount_noncar_activations; i++) {
         activation = &(*pNoncar_activations)[i];
@@ -3496,10 +3496,8 @@ void C2_HOOK_FASTCALL ReceivedDetachedNonCarData(tU8* pMessage) {
     tNon_car_spec* crush_info;
     register tPhysics_object* collision_info;
     int i;
-    int count;
     int changed;
     int hierarchy_size;
-    tCar_bit_spec* bit;
 
     message = pMessage;
     car = NetCarFromPlayerID(*(tPlayer_ID*)(message + 4));
@@ -3509,54 +3507,46 @@ void C2_HOOK_FASTCALL ReceivedDetachedNonCarData(tU8* pMessage) {
     }
 
     crush = car->car_crush_spec;
+    actor = NULL;
     object = NULL;
     if (crush != NULL) {
-        count = crush->field_0x2b0;
-        i = 0;
-        bit = &crush->field_0x2b4[0];
-        if (count > 0) {
-            do {
-                if (bit->field_0x8->uid == message[8]) {
-                    object = *(tPhysics_object**)&bit->field_0x0;
-                    goto selected_bit;
-                }
-                i++;
-                bit++;
-            } while (i < count);
+        /* A part that is already off the car on this side only gets its new place. */
+        for (i = 0; i < crush->field_0x2b0; i++) {
+            if (crush->field_0x2b4[i].field_0x8->uid == message[8]) {
+                actor = crush->field_0x2b4[i].field_0x0;
+                break;
+            }
         }
     }
-selected_bit:
-    if (object == NULL && crush != NULL) {
-        count = crush->field_0x270;
-        i = 0;
-        bit = &crush->field_0x274[0];
-        if (count > 0) {
-            do {
-                if (bit->field_0x8->uid == message[8]) {
-                    object = *(tPhysics_object**)&bit->field_0x0;
+    if (actor == NULL) {
+        if (crush != NULL) {
+            /* A part that hangs on the car comes off now. */
+            for (i = 0; i < crush->field_0x270; i++) {
+                if (crush->field_0x274[i].field_0x8->uid == message[8]) {
+                    object = crush->field_0x274[i].field_0x8;
                     break;
                 }
-                i++;
-                bit++;
-            } while (i < count);
+            }
         }
-    }
-
-    if (object != NULL) {
-        FullyDetachBit(saved_car, object);
-        MungeDetachLists(saved_car->car_crush_spec);
-        actor = object->actor;
-    } else {
-        find_arg.id = message[8];
-        find_arg.actor = NULL;
-        if (!DRActorEnumRecurse(saved_car->car_model_actor, FindActorByCrushEntryID, &find_arg)) {
-            return;
-        }
-        actor = find_arg.actor;
-        ExpandVector3(&bounds.min, (tCompressed_vector3*)(message + 0xa), -10.f, 10.f);
-        ExpandVector3(&bounds.max, (tCompressed_vector3*)(message + 0x10), -10.f, 10.f);
-        if (DetachBit(saved_car, actor, &bounds) == NULL) {
-            return;
+        if (object != NULL) {
+            FullyDetachBit(saved_car, object);
+            MungeDetachLists(saved_car->car_crush_spec);
+            actor = object->actor;
+        } else {
+            find_arg.id = message[8];
+            find_arg.actor = NULL;
+            if (!DRActorEnumRecurse(saved_car->car_model_actor, FindActorByCrushEntryID, &find_arg)) {
+                return;
+            }
+            actor = find_arg.actor;
+            if (actor == NULL) {
+                return;
+            }
+            ExpandVector3(&bounds.min, (tCompressed_vector3*)(message + 0xa), -10.f, 10.f);
+            ExpandVector3(&bounds.max, (tCompressed_vector3*)(message + 0x10), -10.f, 10.f);
+            if (DetachBit(saved_car, actor, &bounds) == NULL) {
+                return;
+            }
         }
     }
 
@@ -4246,11 +4236,14 @@ int C2_HOOK_FASTCALL SwapShapesIfPossible(tCar_spec *pCar_spec) {
             shape->field_0x0 = shape->field_0x4;
             shape->field_0x4 = poly;
             for (j = 0; j < shape->count_points; j++) {
-                BrVector3Copy(&shape->field_0x18->field_0xc,
-                    &shape->field_0x18->field_0x18);
+                /* where the point goes back to when the next crash moves it out of the shape */
+                BrVector3Copy(&shape->field_0x18[j].field_0xc,
+                    &shape->field_0x18[j].field_0x18);
             }
         }
     }
+    car_crush->field_0x28 = 1; /* the other players have to hear about the new shape */
+    SetCollisionInfoChildsDoNothing(pCar_spec->collision_info, 0);
     return 0;
 }
 #endif
@@ -5221,7 +5214,9 @@ void C2_HOOK_FASTCALL UpdateCrushPainList(void) {
     new_count = 0;
     for (i = 0; i < gCount_net_crush_detach_list; i++) {
         if (gPHIL_last_physics_tick >= gNet_crush_detach_list[i].field_0x8) {
-            DetachBit(gNet_crush_detach_list[i].car, gNet_crush_detach_list[i].actor, NULL);
+            /* The two vectors are the bounds that the part has for the host */
+            DetachBit(gNet_crush_detach_list[i].car, gNet_crush_detach_list[i].actor,
+                (br_bounds3*)&gNet_crush_detach_list[i].field_0xc);
         } else {
             if (i != new_count) {
                 gNet_crush_detach_list[new_count] = gNet_crush_detach_list[i];
@@ -5404,11 +5399,7 @@ void C2_HOOK_FASTCALL TotallySpamTheModel(tCar_spec* pCar_spec, float pDamage) {
     float vdim[6];
     float vlow[3];
     float vhigh[3];
-    br_vector3 vec_dir;
-    struct {
-        int count;
-        br_vector3 v;
-    } spam_arg;
+    br_vector3 bend_position;
     tCar_crush spam_crush;
     struct {
         tCar_spec* car;
@@ -5504,14 +5495,14 @@ paint:
         rnd = IRandomBetween(0, 5);
         axis = rnd >> 1;
         flip = rnd & 1;
-        vlow[axis] = flip ? vdim[3 + axis] : vdim[axis];
-        vhigh[axis] = flip ? vdim[axis] : vdim[3 + axis];
+        vlow[axis] = flip ? vdim[axis] : vdim[3 + axis];
+        vhigh[axis] = flip ? vdim[3 + axis] : vdim[axis];
         j = (axis + 1) % 3;
-        vlow[j] = SRandomBetween(vdim[3 + j], vdim[j]);
-        vhigh[j] = SRandomBetween(vdim[3 + j], vdim[j]);
+        vlow[j] = SRandomBetween(vdim[j], vdim[3 + j]);
+        vhigh[j] = SRandomBetween(vdim[j], vdim[3 + j]);
         j = (j + 1) % 3;
-        vlow[j] = SRandomBetween(vdim[3 + j], vdim[j]);
-        vhigh[j] = SRandomBetween(vdim[3 + j], vdim[j]);
+        vlow[j] = SRandomBetween(vdim[j], vdim[3 + j]);
+        vhigh[j] = SRandomBetween(vdim[j], vdim[3 + j]);
 
         vhigh[0] = vhigh[0] - vlow[0];
         vhigh[1] = vhigh[1] - vlow[1];
@@ -5529,7 +5520,6 @@ paint:
                 vhigh[2] = 0.0f;
             }
         }
-        memcpy(&vec_dir, &vlow, sizeof(vec_dir));
 
         spec = pCar_spec->car_crush_spec;
         if (spec != NULL) {
@@ -5543,7 +5533,9 @@ paint:
                     spam_crush.count = pCount;
                     BrVector3Copy(&spam_crush.vectors[0], (br_vector3*)vlow);
                     BrVector3Copy(&spam_crush.field_0x34, (br_vector3*)vlow);
+                    spam_crush.field_0x40 = damage2;
                     BrVector3Copy(&spam_crush.field_0x44, (br_vector3*)vhigh);
+                    spam_crush.field_0x50 = gPHIL_last_physics_tick;
                     context.car = pCar_spec;
                     context.crush = &spam_crush;
                     context.rate = (float)(x / (double)pCount);
@@ -5586,10 +5578,10 @@ paint:
     {
         tCar_crush_spec* pSpec_a = pCar_spec->car_crush_spec;
         tPhysics_object* pMorph_a = pCar_spec->collision_info;
-        spam_arg.count = 0;
-        spam_arg.v.v[1] = pMorph_a->bb1.max.v[1];
-        spam_arg.v.v[2] = pSpec_a->bend_z_min;
-        BendCar(pCar_spec, 0xe002, 0, 0, &spam_arg.v, pMorph_a->bb1.max.v[2], 0);
+        bend_position.v[0] = 0.f;
+        bend_position.v[1] = pMorph_a->bb1.max.v[1];
+        bend_position.v[2] = pSpec_a->bend_z_min;
+        BendCar(pCar_spec, 0xe002, 0, 0, &bend_position, pMorph_a->bb1.max.v[2], 0);
         return;
     }
 
@@ -5597,10 +5589,10 @@ paint:
     {
         tCar_crush_spec* pSpec_b = pCar_spec->car_crush_spec;
         tPhysics_object* pMorph_b = pCar_spec->collision_info;
-        spam_arg.count = 0;
-        spam_arg.v.v[1] = pMorph_b->bb1.min.v[1];
-        spam_arg.v.v[2] = pSpec_b->bend_z_min;
-        BendCar(pCar_spec, 0x1ffe, 0, 0, &spam_arg.v, pMorph_b->bb1.max.v[2], 0);
+        bend_position.v[0] = 0.f;
+        bend_position.v[1] = pMorph_b->bb1.min.v[1];
+        bend_position.v[2] = pSpec_b->bend_z_min;
+        BendCar(pCar_spec, 0x1ffe, 0, 0, &bend_position, pMorph_b->bb1.max.v[2], 0);
         return;
     }
 
@@ -5608,10 +5600,10 @@ paint:
     {
         tCar_crush_spec* pSpec_c = pCar_spec->car_crush_spec;
         tPhysics_object* pMorph_c = pCar_spec->collision_info;
-        spam_arg.v.v[0] = pMorph_c->bb1.min.v[0];
-        spam_arg.v.v[1] = 0.0f;
-        spam_arg.v.v[2] = pSpec_c->bend_z_min;
-        BendCar(pCar_spec, 0, 0xe002, 0, &spam_arg.v, pMorph_c->bb1.max.v[2], 0);
+        bend_position.v[0] = pMorph_c->bb1.min.v[0];
+        bend_position.v[1] = 0.0f;
+        bend_position.v[2] = pSpec_c->bend_z_min;
+        BendCar(pCar_spec, 0, 0xe002, 0, &bend_position, pMorph_c->bb1.max.v[2], 0);
         return;
     }
 
@@ -5619,10 +5611,10 @@ paint:
     {
         tCar_crush_spec* pSpec_d = pCar_spec->car_crush_spec;
         tPhysics_object* pMorph_d = pCar_spec->collision_info;
-        spam_arg.v.v[0] = pMorph_d->bb1.max.v[0];
-        spam_arg.v.v[1] = 0.0f;
-        spam_arg.v.v[2] = pSpec_d->bend_z_min;
-        BendCar(pCar_spec, 0, 0x1ffe, 0, &spam_arg.v, pMorph_d->bb1.max.v[2], 0);
+        bend_position.v[0] = pMorph_d->bb1.max.v[0];
+        bend_position.v[1] = 0.0f;
+        bend_position.v[2] = pSpec_d->bend_z_min;
+        BendCar(pCar_spec, 0, 0x1ffe, 0, &bend_position, pMorph_d->bb1.max.v[2], 0);
         return;
     }
 
@@ -5633,10 +5625,10 @@ paint:
     {
         tCar_crush_spec* pSpec_e = pCar_spec->car_crush_spec;
         tPhysics_object* pMorph_e = pCar_spec->collision_info;
-        spam_arg.v.v[0] = (pMorph_e->bb1.min.v[0] + pMorph_e->bb1.max.v[0]) * 0.5f;
-        spam_arg.v.v[1] = (pMorph_e->bb1.min.v[1] + pMorph_e->bb1.max.v[1]) * 0.5f;
-        spam_arg.v.v[2] = pSpec_e->bend_z_max;
-        BendCar(pCar_spec, 0, 0x1ffe, 0, &spam_arg.v, pMorph_e->bb1.min.v[2], 0);
+        bend_position.v[0] = (pMorph_e->bb1.min.v[0] + pMorph_e->bb1.max.v[0]) * 0.5f;
+        bend_position.v[1] = (pMorph_e->bb1.min.v[1] + pMorph_e->bb1.max.v[1]) * 0.5f;
+        bend_position.v[2] = pSpec_e->bend_z_max;
+        BendCar(pCar_spec, 0, 0, 0x1ffe, &bend_position, pMorph_e->bb1.min.v[2], 0);
         return;
     }
     }
@@ -5786,9 +5778,10 @@ int C2_HOOK_CDECL PredicateSpamPanel(br_actor* pActor, tCar_spec* pCar) {
     }
     BrMatrix34ApplyP(&tmp1, &pCar->collision_info->cmpos, &pCar->collision_info->actor->t.t.mat); /* x86 actor+0x2c */
     BrMatrix34ApplyP(&tmp2, &detached->cmpos, &detached->actor->t.t.mat);
-    dx = tmp1.v[0] - tmp2.v[0];
-    dy = tmp1.v[1] - tmp2.v[1];
-    dz = tmp1.v[2] - tmp2.v[2];
+    /* The panel flies away from the centre of the car. */
+    dx = tmp2.v[0] - tmp1.v[0];
+    dy = tmp2.v[1] - tmp1.v[1];
+    dz = tmp2.v[2] - tmp1.v[2];
     len = sqrt(dx * dx + dy * dy + dz * dz);
     if (len > 2.38419e-07f) {
         inv_len = 1.0 / len;
@@ -5801,8 +5794,7 @@ int C2_HOOK_CDECL PredicateSpamPanel(br_actor* pActor, tCar_spec* pCar) {
     detached->v.v[0] += pCar->collision_info->v.v[0];
     detached->v.v[1] += pCar->collision_info->v.v[1];
     detached->v.v[2] += pCar->collision_info->v.v[2];
-    /* The original has no return here; what is left in eax is not zero in practice. */
-    return 1;
+    /* Go on with the other actors: more than one panel can fly off. */
 fail:
     return 0;
 }
@@ -6343,9 +6335,10 @@ followed_cars:
     if (qualify2
         && pCar2->pre_car_col_speed * 5.0f > pCar1->pre_car_col_speed
         && pCar2->pre_car_col_speed > 0.0005f
-        && (pCar2->pre_car_col_velocity_car_space.v[2] != 0.0f
-            && (((pCar2)->gear > 0) ^ (pCar2->pre_car_col_velocity_car_space.v[2] > 0.0f))
-            && (*(int*)&(pCar2)->keys & 0x40000 || (pCar2)->joystick.acc > 0x8000))) {
+        && (pCar2->driver < 7
+            || (pCar2->pre_car_col_velocity_car_space.v[2] != 0.0f
+                && (((pCar2)->gear > 0) ^ (pCar2->pre_car_col_velocity_car_space.v[2] > 0.0f))
+                && (*(int*)&(pCar2)->keys & 0x40000 || (pCar2)->joystick.acc > 0x8000)))) {
         qualify2b = 1;
     }
 
@@ -6404,12 +6397,10 @@ crash_sequence:
                     pVictim = pCar2;
                     pAttacker = pCar1;
                     flag = 1;
-                    goto record_twattage;
                 }
-                goto record_twattage;
             }
-        }
-        if ((int)(time - pCar1->time_last_victim) < 750) {
+        } else if ((int)(time - pCar1->time_last_victim) < 750) {
+            /* Only when it hit no other car: a crash into scenery soon after a crash with a car is part of that one */
             pVictim = (tCar_spec*)pCar1->field_0x13f0;
             pAttacker = pCar1;
             flag = 1;
@@ -6492,7 +6483,7 @@ credits_pass_loop:
                 * (double)gCredits_wasting_car[gCurrent_credit_car_index] + 50.0) * 0.01) * 100);
             AwardTime(gTime_wasting_car[gCurrent_credit_car_index]);
         } else {
-            pMsg = NetBuildGuaranteedMessage(0, 0x19);
+            pMsg = NetBuildGuaranteedMessage(0x19, 0);
             DO_CRASH_EARNINGS_I(pMsg, 0x1c) = NetPlayerFromCar(pAttacker)->ID;
             if (NetPlayerFromCar(pVictim) != NULL) {
                 DO_CRASH_EARNINGS_I(pMsg, 0x20) = NetPlayerFromCar(pVictim)->ID;
@@ -6533,16 +6524,17 @@ credits_pass_loop:
     damage = (int)((float)(0.7 / (double)(pAttacker)->softness_factor) * damage);
 
     if ((pAttacker)->has_been_stolen != 0) {
-        goto credits_damage_shift;
+        goto credits_pass_next;
     }
     if (gNet_mode != eNet_mode_none) {
-        goto credits_damage_shift;
+        goto credits_pass_next;
     }
 
     multiplier = i <= 8 ? i : 8;
     credit = (int)(((gCredits_per_unit_car_damage[gCurrent_credit_car_index] * (float)damage) * multiplier + 50.0f) * 0.01f) * 100;
     if (credit == 0 && (pAttacker)->knackered == 0) {
-        goto credits_damage_shift;
+        /* Too little to pay for. The damage is not marked as paid, so it counts again with the next hit */
+        goto credits_pass_next;
     }
     if ((pAttacker)->knackered != 0) {
         goto credits_damage_shift;
@@ -8847,7 +8839,7 @@ void C2_HOOK_FASTCALL ExpandCrush(tCar_crush* pDest, const tCompressed_car_crush
         BrVector3Accumulate(&pDest->field_0x34, &pDest->vectors[i]);
     }
     BrVector3InvScale(&pDest->field_0x34, &pDest->field_0x34, (float)pDest->count);
-    pDest->field_0x40 = DRU16ToScalar(pSrc->field_0x1a, -1.f, 1.f);
+    pDest->field_0x40 = DRU16ToScalar(pSrc->field_0x1a, 0.f, 10.f);
     ExpandVector3(&pDest->field_0x44, &pSrc->field_0x1c, -1.f, 1.f);
     pDest->field_0x50 = pSrc->field_0x24;
 }

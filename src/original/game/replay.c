@@ -708,7 +708,7 @@ int C2_HOOK_FASTCALL ARReplayIsReallyPaused(void) {
 // FUNCTION: CARMA2_C 0x004c80b0
 void C2_HOOK_FASTCALL PipeSingleGrooveStop(int pGroove_index, br_matrix34* pMatrix, int pPath_interrupt, int pObject_interrupt, float pPath_resumption, float pObject_resumption) {
 
-    gUNK_0069410c = *(tU32*)&pPath_resumption;
+    gUNK_0069410c = pPath_resumption;
     ARDoSingleVariedSession(0xd, pGroove_index, 5,
         4, 0, pObject_interrupt,
         4, 4, pObject_interrupt,

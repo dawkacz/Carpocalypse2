@@ -162,6 +162,11 @@ target_link_libraries(c2_winapi_tests PRIVATE BRender::DDI)
 
 if(CARPOCALYPSE2_PLATFORM_SDL3)
     find_package(SDL3 REQUIRED CONFIG)
+    if(UNIX)
+        # What the game sends to the other computers, read from a socket.
+        target_link_libraries(c2_net_tests PRIVATE c2_platform SDL3::SDL3)
+        target_compile_definitions(c2_net_tests PRIVATE C2_TEST_SOCKETS)
+    endif()
     c2_add_test_suite(port/display)
     target_link_libraries(c2_display_tests PRIVATE c2_platform SDL3::SDL3)
     c2_add_test_suite(port/directx)

@@ -70,7 +70,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004835d0(void) {
             jne L0048379f
     L004836b0:
             mov esi, dword ptr [gCurrent_mouse_position]
-            mov edi, dword ptr [gLast_mouse_y_coord]
+            mov edi, dword ptr [gCurrent_mouse_position + 4]
             lea edx, [esp + 0xc]
             lea ecx, [esp + 8]
             call GetMousePosition
@@ -102,7 +102,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004835d0(void) {
             test eax, eax
             jne L0048379f
             mov esi, dword ptr [gCurrent_mouse_position]
-            mov edi, dword ptr [gLast_mouse_y_coord]
+            mov edi, dword ptr [gCurrent_mouse_position + 4]
             lea edx, [esp + 0x14]
             lea ecx, [esp + 0x10]
             call GetMousePosition
@@ -192,7 +192,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004835d0(void) {
             jne L004838b4
     L00483845:
             mov esi, dword ptr [gCurrent_mouse_position]
-            mov edi, dword ptr [gLast_mouse_y_coord]
+            mov edi, dword ptr [gCurrent_mouse_position + 4]
             lea edx, [esp + 0x10]
             lea ecx, [esp + 0x14]
             call GetMousePosition
@@ -231,7 +231,7 @@ void C2_NAKED C2_HOOK_FASTCALL FUN_004835d0(void) {
             test eax, eax
             jne L004837a4
             mov esi, dword ptr [gCurrent_mouse_position]
-            mov edi, dword ptr [gLast_mouse_y_coord]
+            mov edi, dword ptr [gCurrent_mouse_position + 4]
             lea edx, [esp + 8]
             lea ecx, [esp + 0xc]
             call GetMousePosition

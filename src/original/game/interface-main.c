@@ -494,7 +494,7 @@ int C2_HOOK_FASTCALL FRONTEND_MainMenuHandler(tFrontend_spec* pFrontend) {
             UpdateScrollPositions(gCurrent_frontend_spec);
             gFrontend_selected_item_index = gCurrent_frontend_spec->default_item;
             if (!gProgram_state.racing) {
-                if (!(gCurrent_frontend_spec->default_item < 3 || gCurrent_frontend_spec->default_item > 30)) {
+                if (gCurrent_frontend_spec->default_item < 3 || gCurrent_frontend_spec->default_item > 30) {
                     gFrontend_selected_item_index = 3;
                 }
             } else {
@@ -660,13 +660,7 @@ int C2_HOOK_FASTCALL MainMenuSelectRace(tFrontend_spec* pFrontend) {
     pFrontend->items[22].highFont = 11;
     pFrontend->items[22].unlitFont = 11;
     if (!gMouse_in_use) {
-        char* str;
-
-        strcpy(pFrontend->items[22].text, gRace_list[race_index].name);
-        str = pFrontend->items[22].text;
-        MungeMetaCharactersChar(str, 'R', '\r');
-        MungeMetaCharactersNum(str, gRace_list[race_index].count_explicit_opponents, 'O');
-        MungeMetaCharactersNum(str, gRace_list[race_index].count_laps, 'L');
+        FillInRaceDescription(pFrontend->items[22].text, race_index);
     }
     gCurrent_race_group = gRace_list[race_index].group;
     sprintf(group_name, "%s %d", IString_Get(78), (int)(gCurrent_race_group - gRace_groups) % 10 + 1);

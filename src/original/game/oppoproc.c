@@ -8,6 +8,7 @@
 #include "platform.h"
 #include "sound.h"
 #include "flicplay.h"
+#include "font.h"
 #include "grafdata.h"
 #include "displays.h"
 #include "graphics2.h"
@@ -634,7 +635,7 @@ void C2_HOOK_FASTCALL DrawDial(int pDial_index, volatile int pFrom_value, int pT
     }
 
     interval_start = PDGetTotalTime();
-    DRAW_DIAL_FRAME(initial_time);
+    DRAW_DIAL_FRAME(pTo_value * 64);
     elapsed_u = (tU32)(PDGetTotalTime() - interval_start);
     while (elapsed_u < 0x14) {
         elapsed_u = (tU32)(PDGetTotalTime() - interval_start);
@@ -648,7 +649,7 @@ void C2_HOOK_FASTCALL DrawDial(int pDial_index, volatile int pFrom_value, int pT
         elapsed_u = (tU32)(PDGetTotalTime() - interval_start);
     }
 
-    DRAW_DIAL_FRAME(initial_time);
+    DRAW_DIAL_FRAME(pTo_value * 64);
 }
 #endif
 
@@ -712,9 +713,6 @@ tDial_flic_option gDial_flic_options[13] = {
     { 3, 150, 0, { 132, 164, 207, 0, 0 } },
     { 4, 153, 0, { 177, 199, 220, 242, 0 } },
 };
-
-// GLOBAL: CARMA2_HW 0x00768f68
-int gUNK_00768f68;
 
 #ifdef C2_USE_ASM
 #include "asm/game/oppoproc/004b24f0_FUN_004b24f0.c"
@@ -876,7 +874,7 @@ void C2_HOOK_FASTCALL FUN_004b2800(int pIndex) {
                 pGraf_data[2].left[gReal_graf_data_index] - 6,
                 gDial_flic_options[gUNK_00691788 - 2].y - 3,
                 pGraf_data[2].right[gReal_graf_data_index] + 3,
-                gUNK_00768f68 + 2 + gDial_flic_options[gUNK_00691788 - 2].y, 0);
+                gFonts[12].height + 2 + gDial_flic_options[gUNK_00691788 - 2].y, 0);
         }
         if (pIndex - 2 >= 0) {
             pGraf_data = ((tInterface_spec*)gUNK_006918cc)->mouse_areas; /* x86 +0x120 */
@@ -884,7 +882,7 @@ void C2_HOOK_FASTCALL FUN_004b2800(int pIndex) {
                 pGraf_data[2].left[gReal_graf_data_index] - 6,
                 gDial_flic_options[pIndex - 2].y - 3,
                 pGraf_data[2].right[gReal_graf_data_index] + 3,
-                gUNK_00768f68 + 2 + gDial_flic_options[pIndex - 2].y, 0x2d);
+                gFonts[12].height + 2 + gDial_flic_options[pIndex - 2].y, 0x2d);
         }
         gUNK_00691788 = pIndex;
     }

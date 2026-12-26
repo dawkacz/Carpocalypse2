@@ -1897,9 +1897,8 @@ void C2_HOOK_FASTCALL RebuildActiveCarList(void) {
                 gActive_car_list[new_count_active_cars] = car;
                 new_count_active_cars += 1;
                 AddIfNotInList(car->collision_info, used_cars, count_used_cars);
-            } else {
-                car->active = 0;
             }
+            /* The original has no else here: other than an opponent, a police car stays active. */
         }
         RemoveAnythingStillInList(used_cars, count_used_cars);
     }
@@ -2665,7 +2664,9 @@ void C2_HOOK_FASTCALL ProcessThisOpponent(tOpponent_spec* pOpponent_spec) {
             StartToCheat(pOpponent_spec);
         }
     }
-    ChooseNewObjective(pOpponent_spec, pOpponent_spec->new_objective_required);
+    PossiblyRepairOpponent(pOpponent_spec);
+    ChooseNewObjective(pOpponent_spec, pOpponent_spec->new_objective_required
+        || gTime_stamp_for_this_munging > pOpponent_spec->time_for_this_objective_to_finish);
     pOpponent_spec->new_objective_required = 0;
     if (gCountdown != 0 || gRace_finished) {
         pOpponent_spec->car_spec->brake_force = 10.f * pOpponent_spec->car_spec->collision_info->M;
@@ -2845,6 +2846,7 @@ void C2_HOOK_FASTCALL MungeOpponents(void) {
             if (un_stun_flag) {
                 UnStunTheBugger(oppo);
             }
+            CalcDistanceFromHome(oppo); /* the police give up the chase when they get too far away */
             CalcOpponentConspicuousnessWithAViewToCheatingLikeFuck(oppo);
             CalcPlayerConspicuousness(oppo);
             ProcessThisOpponent(oppo);
@@ -3889,9 +3891,13 @@ void C2_HOOK_FASTCALL TopUpRandomRoute(tOpponent_spec* pOpponent_spec, int pSect
     if (!pSections_to_add) {
         PDEnterDebugger("TopUpRandomRoute() called with no seed (woof, bark, etc.)");
     }
+#ifdef CARPOCALYPSE2_FIX_BUGS
+    /* The original takes the count for the last section then, and goes on from section 0 wherever the car is. No caller has an
+     * empty route, unless a track has no paths at all. */
     if (pOpponent_spec->nnext_sections <= 0) {
         return;
     }
+#endif
     if (pSections_to_add < 0) {
         target = CARPOCALYPSE2_ASIZE(pOpponent_spec->next_sections);
     } else {
@@ -3902,10 +3908,12 @@ void C2_HOOK_FASTCALL TopUpRandomRoute(tOpponent_spec* pOpponent_spec, int pSect
 
         node_no = gProgram_state.AI_vehicles.path_sections[pOpponent_spec->next_sections[pOpponent_spec->nnext_sections - 1].section_no].node_indices[pOpponent_spec->next_sections[pOpponent_spec->nnext_sections - 1].direction];
         section_count = gProgram_state.AI_vehicles.path_nodes[node_no].number_of_sections;
+#ifdef CARPOCALYPSE2_FIX_BUGS
         /* A count past the 8 stored sections overwrites the loop index and never returns. */
         if (section_count > 8) {
             section_count = 8;
         }
+#endif
         if (section_count > 1) {
             num_of_temp_sections = 0;
             for (i = 0; i < section_count; i++) {

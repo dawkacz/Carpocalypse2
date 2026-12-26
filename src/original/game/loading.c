@@ -1241,7 +1241,7 @@ void C2_HOOK_FASTCALL LoadDroneTypeInfo(const char* pDrone_name) {
 #else
 // FUNCTION: CARMA2_C 0x0044ed10
 void C2_HOOK_FASTCALL LoadPanGameDroneInfo(void) {
-    int version;
+    int version; /* any number will do, as in the original */
     FILE* f;
     tPath_name the_path;
     char s[256];
@@ -1261,18 +1261,18 @@ void C2_HOOK_FASTCALL LoadPanGameDroneInfo(void) {
         FatalError(kFatalError_UnableToOpenDroneFileOrFileCorrupted_S, the_path);
     }
     str = strtok(NULL, "\t ,/");
-    sscanf(str, "%d", &version);
-    if (version == 1) {
-        memset(gDrone_forms, 0, sizeof(gDrone_forms));
-        for (gCount_drone_forms = 0; gCount_drone_forms < CARPOCALYPSE2_ASIZE(gDrone_forms); gCount_drone_forms++) {
-            GetALineAndDontArgue(f, s);
-            if (strcmp(s, "END OF DRONES") == 0 || PFfeof(f)) {
-                break;
-            }
-            LoadDroneTypeInfo(s);
-        }
-        PFfclose(f);
+    if (sscanf(str, "%d", &version) != 1) {
+        FatalError(kFatalError_UnableToOpenDroneFileOrFileCorrupted_S, the_path);
     }
+    memset(gDrone_forms, 0, sizeof(gDrone_forms));
+    for (gCount_drone_forms = 0; gCount_drone_forms < CARPOCALYPSE2_ASIZE(gDrone_forms); gCount_drone_forms++) {
+        GetALineAndDontArgue(f, s);
+        if (strcmp(s, "END OF DRONES") == 0 || PFfeof(f)) {
+            break;
+        }
+        LoadDroneTypeInfo(s);
+    }
+    PFfclose(f);
 }
 #endif
 
@@ -3551,7 +3551,7 @@ void C2_HOOK_FASTCALL LoadPerRaceDroneStuff(void) {
 
         form->field_0x6c = 0;
         form->model_start = -1;
-        form->model_end = -1;
+        form->model_end = 0;
         form->model_index = -1;
         form->count_models = 0;
         form->field_0x80 = NULL;
@@ -3559,9 +3559,7 @@ void C2_HOOK_FASTCALL LoadPerRaceDroneStuff(void) {
     }
 
     for (i = 0; i < gCount_drones; i++) {
-        C2_HOOK_STATIC_ASSERT_STRUCT_OFFSET(tDrone_spec, field_0x6c, 0x6c);
-
-        gDrone_specs[i].field_0x6c += 1;
+        gDrone_specs[i].form->field_0x6c += 1;
         LoadDrone(i);
     }
 

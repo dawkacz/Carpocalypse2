@@ -1581,6 +1581,103 @@ static void test_init_depth_effects(void) {
     gScreen = old_screen;
 }
 
+extern tFunkotronic_spec* gFunkotronics_array;
+extern int gFunkotronics_array_size;
+extern tExtra_render gExtra_renders[6];
+extern int gCount_extra_renders;
+extern void C2_HOOK_FASTCALL FunkThoseTronics(void);
+
+/* Puts material effects of a track that do nothing into the list. */
+static void MakeIdleFunks(tFunkotronic_spec* pFunks, int pCount, br_material* pMaterial) {
+    int i;
+
+    memset(pFunks, 0, pCount * sizeof(*pFunks));
+    for (i = 0; i < pCount; i++) {
+        pFunks[i].material = pMaterial;
+        pFunks[i].matrix_mod_type = eMatrix_mod_none;
+        pFunks[i].lighting_animation_type = eMove_none;
+        pFunks[i].texture_animation_type = eTexture_animation_none;
+    }
+    gFunkotronics_array = pFunks;
+    gFunkotronics_array_size = pCount;
+}
+
+/* Invariant: a screen that shows a camera's picture takes the camera nearest to the player, and the effects after it in the
+ * list go on (FunkThoseTronics, 0x00477230). In the port the loop over the cameras changed the counter of the loop over
+ * the effects, so effects were left out, or done again and again. */
+static void test_screens_show_the_nearest_camera(void) {
+    static tFunkotronic_spec funks[4];
+    static br_actor cameras[3];
+    static br_material material;
+    br_vector3 saved_pos = gProgram_state.current_car.pos;
+    int i;
+
+    MakeIdleFunks(funks, 4, &material);
+    BrVector3Set(&cameras[0].t.t.translate.t, 10.f, 0.f, 0.f);
+    BrVector3Set(&cameras[1].t.t.translate.t, 2.f, 0.f, 0.f);
+    BrVector3Set(&cameras[2].t.t.translate.t, 0.f, -5.f, 0.f);
+    BrVector3Set(&gProgram_state.current_car.pos, 0.f, 0.f, 0.f);
+    for (i = 0; i < 2; i++) {
+        funks[i].texture_animation_type = eTexture_animation_camera;
+        funks[i].texture_animation_data.camera_info.count = 3 - i;
+        funks[i].texture_animation_data.camera_info.actors[0] = &cameras[2 * i];
+        funks[i].texture_animation_data.camera_info.actors[1] = &cameras[1 - i];
+        funks[i].texture_animation_data.camera_info.actors[2] = &cameras[2];
+    }
+    gCount_extra_renders = 0;
+    FunkThoseTronics();
+    ExpectInt("both screens", gCount_extra_renders, 2);
+    ExpectPtr("the nearest camera", gExtra_renders[0].actor, &cameras[1]);
+    ExpectPtr("the nearest of two", gExtra_renders[1].actor, &cameras[2]);
+    gCount_extra_renders = 0;
+    gFunkotronics_array = NULL;
+    gFunkotronics_array_size = 0;
+    gProgram_state.current_car.pos = saved_pos;
+}
+
+/* Invariant: a texture that flashes between two places is at the positive one in the first half of its period, and at the
+ * negative one in the second (FunkThoseTronics, 0x00477230). In the port it was the other way round. */
+static void test_textures_flash_in_time(void) {
+    static tFunkotronic_spec funk;
+    static br_material material;
+    tU32 tick_count = gLast_tick_count;
+    tU32 lost_time = gLost_time;
+
+    MakeIdleFunks(&funk, 1, &material);
+    funk.matrix_mod_type = eMatrix_mod_slither;
+    funk.matrix_mode = eMove_flash;
+    funk.matrix_mod_data.slither_info.x_period = 100.f;
+    funk.matrix_mod_data.slither_info.x_magnitude = .25f;
+    funk.matrix_mod_data.slither_info.y_period = 1000.f;
+    funk.matrix_mod_data.slither_info.y_magnitude = .5f;
+    gLost_time = 0;
+    gLast_tick_count = 75 - gFrame_period;
+    FunkThoseTronics();
+    ExpectNear("in the second half", material.map_transform.m[2][0], -.25, 1e-6);
+    ExpectNear("in the first half", material.map_transform.m[2][1], .5, 1e-6);
+    gFunkotronics_array = NULL;
+    gFunkotronics_array_size = 0;
+    gLast_tick_count = tick_count;
+    gLost_time = lost_time;
+}
+
+/* Invariant: the number of a special actor counts only if its name has the usual length; a shorter or longer name after one
+ * with a number does not take that number over (FindHighestSpecialActorNumber, 0x00507ea0), and gives 0. */
+static void test_highest_special_actor(void) {
+    static br_actor actor;
+    int highest = -1;
+
+    actor.identifier = "&short";
+    FindHighestSpecialActorNumber(&actor, &highest);
+    ExpectInt("a special actor without a number", highest, 0);
+    actor.identifier = "&01\2430017.ACT";
+    FindHighestSpecialActorNumber(&actor, &highest);
+    ExpectInt("a number", highest, 17);
+    actor.identifier = "&01\2430003.ACT";
+    FindHighestSpecialActorNumber(&actor, &highest);
+    ExpectInt("a lower number", highest, 17);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(queue_oil_spill2_slot_selection),
     C2_TEST(oil_remove_cars_slicks_and_details),
@@ -1616,6 +1713,9 @@ static const tC2_test g_tests[] = {
     C2_TEST(rename_special_actor_number),
     C2_TEST(road_material_callback),
     C2_TEST(init_depth_effects),
+    C2_TEST(screens_show_the_nearest_camera),
+    C2_TEST(textures_flash_in_time),
+    C2_TEST(highest_special_actor),
 };
 
 int main(int argc, char** argv) {

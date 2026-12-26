@@ -4730,10 +4730,8 @@ typedef struct tPhysics_joint_data {
 typedef struct tPhysics_quick_hinge_data {
     int active;
     struct tPhysics_object* partner;
-    br_matrix34 mat1;
-    undefined field_0x2c[0x38 - 0x2c];
-    br_matrix34 mat2;
-    undefined field_0x5c[0x68 - 0x5c];
+    br_matrix34 mat1; /* 0x08 */
+    br_matrix34 mat2; /* 0x38 */
 } tPhysics_quick_hinge_data;
 
 typedef struct tPhysics_object {
@@ -5781,8 +5779,8 @@ typedef struct tDrone_spec {
     };
     float h_radius;
     float field_0x74;
-    undefined field_0x78[48];
-    br_matrix34 corner_matrix;
+    br_matrix34 field_0x78; /* turns the plane of the corner level */
+    br_matrix34 corner_matrix; /* the inverse of field_0x78 */
     tU8 left_turn;
     undefined field_0xd9[3];
     tU32 field_0xdc;

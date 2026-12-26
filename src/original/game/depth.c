@@ -31,10 +31,6 @@ extern br_scalar gCamera_yon;
 
 #define ACTOR_CAMERA(ACTOR) ((br_camera*)((ACTOR)->type_data))
 static void C2_HOOK_FASTCALL FrobFog(void);
-// GLOBAL: CARMA2_HW 0x0079ec44
-tSpecial_volume* gDAT_0079ec44;
-
-
 // GLOBAL: CARMA2_HW 0x0059118c
 extern int gDepth_cueing_on;
 // GLOBAL: CARMA2_HW 0x0067c4bc

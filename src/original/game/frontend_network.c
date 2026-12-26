@@ -227,13 +227,11 @@ int C2_HOOK_FASTCALL NetworkJoinMenuInfunc(tFrontend_spec* pFrontend) {
 // FUNCTION: CARMA2_C 0x00468260
 int C2_HOOK_FASTCALL NetworkJoinMenuOutfunc(tFrontend_spec* pFrontend) {
     int i;
-    int bound;
     (void)pFrontend;
 
     NetEndJoinList();
-    bound = gLast_graph_sel;
-    for (i = 0; i < bound; i++) {
-        if (gGames_to_join[i].game != NULL) {
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gGames_to_join); i++) {
+        if (i != gLast_graph_sel && gGames_to_join[i].game != NULL) {
             NetDisposeGameDetails(gGames_to_join[i].game);
             gGames_to_join[i].game = NULL;
         }
@@ -401,11 +399,13 @@ int C2_HOOK_FASTCALL FRONTEND_NetworkJoinMenuHandler(tFrontend_spec* pFrontend) 
             if (pFrontend->items[gFrontend_selected_item_index].action != NULL) {
                 result = pFrontend->items[gFrontend_selected_item_index].action(pFrontend);
             } else {
-                result = pFrontend->items[gFrontend_selected_item_index].field_0xc;
+                result = pFrontend->items[original_item_index].field_0xc;
             }
             if (pFrontend->items[(gFrontend_selected_item_index)].menuInfo != NULL) {
                 int i;
 
+                /* Coming back to this menu starts here again */
+                gCurrent_frontend_spec->default_item = gFrontend_selected_item_index;
                 for (i = 0; i < gCurrent_frontend_spec->count_scrollers; i++) {
 
                     gCurrent_frontend_spec->scrollers[i].indexOfItemAtTop = gCurrent_frontend_spec->scrollers[i].indexTopItem;
@@ -424,7 +424,7 @@ int C2_HOOK_FASTCALL FRONTEND_NetworkJoinMenuHandler(tFrontend_spec* pFrontend) 
                 }
                 for (i = 0; i < gCurrent_frontend_spec->count_scrollers; i++) {
 
-                    gCurrent_frontend_spec->scrollers[i].indexOfItemAtTop = gCurrent_frontend_spec->scrollers[i].indexTopItem;
+                    gCurrent_frontend_spec->scrollers[i].indexTopItem = gCurrent_frontend_spec->scrollers[i].indexOfItemAtTop;
                 }
                 UpdateScrollPositions(gCurrent_frontend_spec);
             }
@@ -459,7 +459,8 @@ void C2_HOOK_FASTCALL UpdateNetGameTypeScroller(tFrontend_spec* pFrontend) {
     for (i = scroller->indexFirstScrollableItem; i < scroller->indexFirstScrollableItem + scroller->nbDisplayedAtOnce; i++) {
         int text_idx;
 
-        text_idx = i - scroller->indexTopItem;
+        /* indexTopItem counts from the first line too: it is the type that this line shows */
+        text_idx = scroller->indexTopItem - scroller->indexFirstScrollableItem + i - scroller->indexFirstScrollableItem;
         if (text_idx >= 2) {
             /* Skip "smashy things" network type */
             text_idx += 1;
@@ -594,10 +595,10 @@ int C2_HOOK_FASTCALL NetCancel(tFrontend_spec* pFrontend) {
     int i;
 
     NetEndJoinList();
-    for (i = 0; i < gLast_graph_sel; i++) {
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gGames_to_join); i++) {
         tNet_game_details* game = gGames_to_join[i].game;
 
-        if (game != NULL) {
+        if (i != gLast_graph_sel && game != NULL) {
             NetDisposeGameDetails(game);
             gGames_to_join[i].game = NULL;
         }
@@ -634,7 +635,8 @@ int C2_HOOK_FASTCALL DoMultiplayerStartStuff(tNet_mode pNet_mode) {
                     ReenableNetService();
                     strcpy(gFrontend_host_join_buffer, gProgram_state.player_name);
                     strcat(gFrontend_host_join_buffer, " ");
-                    strcat(gFrontend_host_join_buffer, GetMiscString(eMiscString_has_joined_the_game));
+                    gJoined_game_notification = GetMiscString(eMiscString_has_joined_the_game);
+                    strcat(gFrontend_host_join_buffer, gJoined_game_notification);
                     NetSendHeadupToAllPlayers(gFrontend_host_join_buffer);
                     gNet_join_host_result = 1;
                 }
@@ -671,10 +673,11 @@ int C2_HOOK_FASTCALL NetworkJoinGoAhead(tFrontend_spec* pFrontend) {
     if (gLast_graph_sel < 0) {
         return 0;
     }
-    for (i = 0; i < gLast_graph_sel; i++) {
+    NetEndJoinList();
+    for (i = 0; i < (int)CARPOCALYPSE2_ASIZE(gGames_to_join); i++) {
         tNet_game_details* game = gGames_to_join[i].game;
 
-        if (game != NULL) {
+        if (i != gLast_graph_sel && game != NULL) {
             NetDisposeGameDetails(game);
             gGames_to_join[i].game = NULL;
         }

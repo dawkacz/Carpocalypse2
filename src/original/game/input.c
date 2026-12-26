@@ -107,11 +107,6 @@ int gKey_mapping[77];
 // GLOBAL: CARMA2_HW 0x0068c1c4
 int gEdge_trigger_mode;
 
-// GLOBAL: CARMA2_HW 0x006571f8
-int gLast_mouse_x_coord;
-// GLOBAL: CARMA2_HW 0x006571fc
-int gLast_mouse_y_coord;
-
 int C2_HOOK_FASTCALL AnyModifiersDown(void) {
     int i;
 
@@ -486,7 +481,7 @@ int C2_HOOK_FASTCALL EitherMouseButtonDown(void) {
     int prev_y;
 
     prev_x = gCurrent_mouse_position.x;
-    prev_y = gLast_mouse_y_coord;
+    prev_y = gCurrent_mouse_position.y;
     GetMousePosition(&pos.x, &pos.y);
     if (prev_x == pos.x && prev_y == pos.y) {
         int ok = PDGetMouseClickPosition(&click_pos.x, &click_pos.y);
@@ -668,7 +663,7 @@ void C2_HOOK_FASTCALL GetMousePosition(int *pX, int *pY) {
         *pY = gGraf_specs[gGraf_spec_index].total_height;
     }
     gCurrent_mouse_position.x = *pX;
-    gLast_mouse_y_coord = *pY;
+    gCurrent_mouse_position.y = *pY;
 }
 #pragma auto_inline(on)
 
