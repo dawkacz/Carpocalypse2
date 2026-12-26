@@ -88,6 +88,9 @@ still there is in `original_only_list.txt`, which `python3 tests/original_only_t
 `testdata_boundary_tests`
 (`testdata_boundary_tests.py`: the synthetic test map's perimeter woods, cliff and mountains, and that the
 gameplay objects and checkpoint gate stay inside them; see `scripts/testdata/README.md`),
+`testdata_track_tests` (`scripts/testdata/test_track.py`: that map's roads, gates, opponent paths, hills and river),
+`opponent_paths_tests` (`scripts/testdata/test_opponent_paths.py`: that opponents can find every node, hold every
+corner and brake in time, on the test map and in the lakeside village),
 `testdata_replay_controls_tests` (`scripts/testdata/test_replay_controls.py`: the synthetic Action Replay pictures
 against the names, places and click areas in `replay.c` and `grafdata.c`),
 `vehicle_asset_tests` (the classic vehicles' Blender bodies), `vehicle_skin_tests` (the realistic vehicles,

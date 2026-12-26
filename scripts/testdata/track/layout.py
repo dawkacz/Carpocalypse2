@@ -35,6 +35,7 @@ import math
 import random
 
 import geom
+import opponent_paths
 
 TRACK_HALF = 30.0
 # Real-world sizes, like the vehicles: a 14 m road (two units) between 7 m
@@ -362,79 +363,25 @@ def quad_normal(quad):
     return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
-# Highest speed (path section maximum, 0-255) opponents are allowed in a bend,
-# and on straights. The original game's own scale for these bytes is not
-# documented here, so only the ratio matters: bends are capped lower.
-STRAIGHT_SPEED = 255
-BEND_SPEED = 170
+# Highest speed of opponents (m/s) on the main loop's straights and on the
+# shortcut, which fords the river. In bends opponent_paths lowers it.
+MAIN_SPEED = 45
+BYPASS_SPEED = 30
+# How far a path section may cut a bend. The kerbs are as wide as each lane, so
+# there is room for more than usual, and the bends are tight: at the usual 0.35
+# their sections would be too short to hit every node.
+SECTION_OFF_ROAD = 0.45
 
 
-def _node_distances(road, forced, max_straight_gap, max_bend_gap):
-    """Distances along ``road`` for its path nodes. Every bend's two ends are
-    nodes, so a straight section never cuts a corner; between them nodes are
-    spread evenly, at most ``max_straight_gap`` apart on a straight and
-    ``max_bend_gap`` (or 0.7 radii if less) in a bend. ``forced`` distances
-    (junctions) are always nodes and displace a neighbour closer than 0.75.
-    An open road's far end is included; a closed road's is its start."""
-    pieces = []
-    cur = 0.0
-    for s0, s1, r, _ in sorted(road.bends):
-        if s0 > cur + 1e-9:
-            pieces.append((cur, s0, max_straight_gap))
-        pieces.append((s0, s1, min(max_bend_gap, 0.7 * r)))
-        cur = s1
-    if cur < road.length - 1e-9:
-        pieces.append((cur, road.length, max_straight_gap))
-    out = []
-    for start, end, gap in pieces:
-        n = max(1, int(math.ceil((end - start) / gap)))
-        out += [start + (end - start) * k / n for k in range(n)]
-    if not road.closed:
-        out.append(road.length)
-    for f in sorted(forced):
-        out = [s for s in out if abs(s - f) >= 0.75 or s == f]
-        if f not in out:
-            out.append(f)
-        out.sort()
-    return out
-
-
-def path_graph(max_straight_gap=7.0, max_bend_gap=3.0):
+def path_graph():
     """The opponent path graph: (nodes, sections). Nodes are (x, y, z) with
     ``y`` the terrain height, so a section follows the road instead of cutting
-    through a hill. A section is (node a, node b, speed limit, road index).
-    Nodes sit along the
-    main loop (sparse on straights, dense in bends) and along the shortcut; the
-    shortcut's two ends reuse the main loop's nodes at its junctions, so
-    opponents can choose between the routes. Gaps are a little tighter than
-    the v1 layout because the v2 lap is longer and the hairpin needs denser
-    coverage. A node has at most 8 sections (the loader's limit)."""
-    nodes = []
-    sections = []
-
-    def node(x, z):
-        nodes.append((x, geom.height_at(x, z), z))
-        return len(nodes) - 1
-
-    junction_a = MAIN.closest_s(*BYPASS.points[0])
-    junction_b = MAIN.closest_s(*BYPASS.points[-1])
-    main_s = _node_distances(MAIN, {junction_a, junction_b}, max_straight_gap, max_bend_gap)
-    main_ids = [node(*MAIN.point_at(s)) for s in main_s]
-    for k, s in enumerate(main_s):
-        nxt = (k + 1) % len(main_s)
-        end = main_s[nxt] if nxt else MAIN.length
-        mid = MAIN.radius_at((s + end) / 2)
-        sections.append((main_ids[k], main_ids[nxt], STRAIGHT_SPEED if mid is None else BEND_SPEED, MAIN_INDEX))
-
-    bypass_s = _node_distances(BYPASS, {0.0, BYPASS.length}, max_straight_gap, max_bend_gap)
-    # The bypass's ends are the main loop's junction nodes.
-    bypass_ids = ([main_ids[main_s.index(junction_a)]]
-                  + [node(*BYPASS.point_at(s)) for s in bypass_s[1:-1]]
-                  + [main_ids[main_s.index(junction_b)]])
-    for k in range(len(bypass_s) - 1):
-        mid = BYPASS.radius_at((bypass_s[k] + bypass_s[k + 1]) / 2)
-        sections.append((bypass_ids[k], bypass_ids[k + 1], STRAIGHT_SPEED if mid is None else BEND_SPEED, BYPASS_INDEX))
-    return nodes, sections
+    through a hill. A section is (node a, node b, highest speed in m/s, road
+    index). The shortcut's two ends are the main loop's nodes at its junctions,
+    so opponents can choose between the routes. ``opponent_paths`` says how the
+    nodes are chosen."""
+    return opponent_paths.path_graph([(MAIN, MAIN_SPEED, MAIN_INDEX), (BYPASS, BYPASS_SPEED, BYPASS_INDEX)],
+                                     geom.height_at, SECTION_OFF_ROAD)
 
 
 class Layout:

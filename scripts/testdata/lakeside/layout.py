@@ -60,16 +60,16 @@ FARM_VERTICES = [(-46.6, -13.0, 0.0), (-40.0, -22.0, 0.0)]
 class Way(Road):
     """A road with its name, half width, surface and what lies beside it."""
 
-    def __init__(self, name, vertices, closed, half, surface, side, order):
+    def __init__(self, name, vertices, closed, half, surface, side):
         super().__init__(vertices, closed)
-        self.name, self.half, self.surface, self.side, self.order = name, half, surface, side, order
+        self.name, self.half, self.surface, self.side = name, half, surface, side
 
 
-MAIN = Way("main", MAIN_VERTICES, True, ROAD_HALF, "ROAD", "verge", 0)
-QUAY = Way("quay", QUAY_VERTICES, False, QUAY_HALF, "COBBLE", "pavement", 2)
-BRIDGE = Way("bridge", BRIDGE_VERTICES, False, BRIDGE_HALF, "PLANKS", None, 5)
-CHURCH_LANE = Way("church lane", CHURCH_LANE_VERTICES, False, LANE_HALF + 0.1, "TRACK", "verge", 3)
-CROSS_LANES = [Way("lane %d" % i, v, False, LANE_HALF, "COBBLE", "verge", 4) for i, v in enumerate(LANES)]
+MAIN = Way("main", MAIN_VERTICES, True, ROAD_HALF, "ROAD", "verge")
+QUAY = Way("quay", QUAY_VERTICES, False, QUAY_HALF, "COBBLE", "pavement")
+BRIDGE = Way("bridge", BRIDGE_VERTICES, False, BRIDGE_HALF, "PLANKS", None)
+CHURCH_LANE = Way("church lane", CHURCH_LANE_VERTICES, False, LANE_HALF + 0.1, "TRACK", "verge")
+CROSS_LANES = [Way("lane %d" % i, v, False, LANE_HALF, "COBBLE", "verge") for i, v in enumerate(LANES)]
 # The ground roads in order of rank: where two overlap the first one's surface
 # is laid. The plank bridge is a model of its own, not part of the ground.
 GROUND_WAYS = [MAIN, QUAY, CHURCH_LANE] + CROSS_LANES
