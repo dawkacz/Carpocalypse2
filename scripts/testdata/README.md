@@ -8,11 +8,8 @@ and a few box houses and trees), eight vehicles (`VEHICLES`: the player's red ca
 `CARS/TESTCAR`, with an analogue tacho because the digital one overruns `gRevs`, plus a blue pickup,
 an orange off-roader, a purple lorry, three extra cars — `COUPE`, `HATCHBACK` and `FLATBED` — and an
 amber wheel loader, `LOADER`). A second, realistic track and six more vehicles are described under
-[The lakeside village](#the-lakeside-village).
-The menu picture of each of these is a `carart.py` side elevation of its race mesh.
-Cars, pickups and the off-roader have hinged bonnet, door and trunk/tailgate actors; the lorry cab
-stays on the body and the freight is a detachable cargo box with barn doors; the loader's bucket is
-a detachable actor in front of its front frame. The generator also writes
+[The lakeside village](#the-lakeside-village). All fourteen are modelled in Blender
+([`assets/vehicles/README.md`](../../assets/vehicles/README.md)). The generator also writes
 the race effects they need, so a race starts: run with `C2_RACE=TESTTRK.TXT` to skip the front end. The track file is
 `VERSION 1` because the lighting block it adds is what lights 16-bit track materials; without it the
 world renders almost black.
@@ -29,18 +26,12 @@ The track also has things to hit and collect:
   loads a track it shuts the edges of flat and hollow surfaces, and it takes everything on a very small thing
   for flat. `Mesh.open_edges` (`brfile.py`) tells which edges are left, and the tests check it for both
   tracks. That is why the faces of the coins stand out over their edge by a hair.
-- **Detachable car parts:** every vehicle has chrome bumpers and four pale window panes, each its own
-  model actor named in the car's `.WAM`. Cars, pickups and the off-roader also have a bonnet, a trunk or
-  tailgate, and two side doors (`doorl`, `doorr`). Bumpers and windows are `detach` entries; the new panels
-  are `flap` entries (hinge vertex indices into that part's mesh, kev-o-flap 0 so a hard hit can still tear
-  them off). Door names contain `door`, which is how the loader marks `is_door`. The body keeps a cabin
-  (seats, dash, dark floor) behind the doors and an engine bay under the bonnet. The lorry also has a cargo
-  box (`lorrycargo`, fully detachable) and two rear barn doors (`lorryldor`, `lorryrdor`, flaps hinged on
-  the outer edge). The cab and chassis stay on the body actor. The loader has no flaps either: its
-  bucket (`loaderbckt`, modelled in Blender, `vehicles/loader.py`) is a `hard`, `normal`-ease
-  `detach` entry, and its front bumper is a guard on the front frame behind the bucket
-  (`front_bumper_z`).
-
+- **Detachable car parts:** each part of a vehicle is its own model actor named in the car's `.WAM`. Bumpers,
+  window panes and mudguards are `detach` entries; bonnets, doors, boot lids and tailgates are `flap` entries
+  (hinge vertex indices into that part's mesh, kev-o-flap 0 so a hard hit can still tear them off). Door names
+  contain `door` or `dor`, which is how the loader marks `is_door`. The lorry also has a cargo box
+  (`lorrycargo`) with two barn doors on it (`lorryldor`, `lorryrdor`); the cab and chassis stay on the body
+  actor. The loader's bucket (`loaderbckt`) is a `hard`, `normal`-ease `detach` entry.
 - **Pedestrians:** one boxy character (`PEDS/PEEPS/TESTPED`: purple shirt, dark trousers, pelvis,
   torso, head, two arms and two legs) spawns on the grass all over the track. Peds walk with a
   swinging-limb animation, dodge or panic when a car comes, and splatter when hit.
@@ -54,21 +45,21 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 | Module | Role |
 | --- | --- |
 | `datatree.py` | `DataTree`, text-line helpers (`v`, `bunch`, crush settings splice) |
-| `vehicles/` | `specs`, `handling` (tuned grip and power, written by `tools/autotune_handling.py`), `mesh`, `parts`, `crush`, `carfile`, `images`, `lorry_cargo` (box + barn doors), `loader` (bucket actor), `body_asset` (Blender OBJ reader), `skinned` (the realistic vehicles) |
+| `vehicles/` | `specs`, `handling` (tuned grip and power, written by `tools/autotune_handling.py`), `skinned` (reads the Blender designs), `crush`, `carfile`, `textures`, `images`, `wheels`, `lod` |
 | `track/` | `layout.py` (centreline geometry), `surface.py` (arched road and pavement ribbons), `elevation.py` (hills, camber, verge ripple), `river.py` (river bed, water sheet, bridges), `water.py` (water texture, FUNK drift, underwater volumes), `constants`, `props`, `perimeter`, `mesh`, `write` |
 | `lakeside/` | The lakeside village track, from `assets/tracks/lakeside` |
 | `generators/` | `core`, `races`, `world`, and the `GENERATORS` registry |
-| `blender/` | What needs Blender (bpy) and only writes to `assets/`: `build_vehicles.py` (the classic vehicles' bodies), `cars/` (the realistic vehicles), `lakeside/` (land, textures and models of the village) |
+| `blender/` | What needs Blender (bpy) and only writes to `assets/`: `cars/` (the vehicles), `lakeside/` (land, textures and models of the village) |
 | `opponent_paths.py` | Opponents' path nodes, sections and speed limits, from a track's roads |
 | `geom.py` | Vectors, arc/fillet sampling, `sample_arc_road`, `height_at`, `seeded_rng` |
 | `meshkit.py` | `loft_strip`, `panel_box` (flap hinge indices), `loft_road_edges`, `extrude_quad_ring` |
 
-Leaf modules (`brfile.py`, `carart.py`, `hud.py`, `menus.py`, `replay_controls.py`, `sounds.py`, …) are unchanged.
+Leaf modules (`brfile.py`, `hud.py`, `menus.py`, `replay_controls.py`, `sounds.py`, …) are unchanged.
 
 `python3 scripts/testdata/test_geom_meshkit.py` exercises the geometry helpers only.
-`python3 scripts/testdata/test_lorry_cargo.py` checks the lorry cargo box and barn doors.
-`python3 scripts/testdata/test_body_assets.py` checks the Blender vehicle bodies (also CTest `vehicle_asset_tests`).
-`python3 scripts/testdata/test_skinned.py` checks the realistic vehicles (also CTest `vehicle_skin_tests`).
+`python3 scripts/testdata/test_skinned.py` checks the vehicles' designs (also CTest `vehicle_skin_tests`).
+`python3 scripts/testdata/test_vehicle_files.py` checks wheels, suspension, scale and lamp animation (also CTest
+`vehicle_file_tests`).
 `python3 scripts/testdata/test_lakeside.py` checks the lakeside village (also CTest `lakeside_track_tests`).
 `python3 scripts/testdata/test_opponent_paths.py` checks the opponents' paths on both tracks (also CTest `opponent_paths_tests`).
 `python3 scripts/testdata/test_handling.py` checks the vehicles' tuned handling (also CTest `vehicle_handling_tests`).
@@ -192,11 +183,10 @@ strings, tables or images are copied from, converted from or derived from the or
 | Text files (`GENERAL.TXT`, `RACES.TXT`, menus…) | Placeholder values chosen only to be valid: zero counts where a list may be empty |
 | Palette (`palette.py`) | Own layout: named colours, a 6×6×6 cube and a grey ramp. Indices 4, 0x34, 0x84 and 0xff are the map arrows (player red, live opponent yellow, cop blue, white border) because the engine addresses them by number |
 | Menu colour scheme, backdrop, driver pictures | Own design, drawn from rectangles, ellipses and gradients |
-| Car pictures (`carart.py`) | Own design: the side elevation of each synthetic mesh, shaded with gradients and a deterministic grain. Five styles, no retail shapes |
 | Crush settings (`crush_settings.txt`) | Synthetic race force scale (wall hit ≈ 0.16–0.26): flaps open before they detach, and both happen before the car splits |
 | Fonts (`glyphs.py`) | A hand-drawn 5×7 bitmap font, used for the `.FNT` fonts and the polygon fonts |
 | Images, models, materials | Flat colours, gradients, quads and boxes |
-| Vehicles (`assets/vehicles/`) | Own design, modelled in Blender by `blender/build_vehicles.py` around the synthetic specs, and by `blender/cars/`. The realistic ones look like their time but copy no make |
+| Vehicles and their menu pictures (`assets/vehicles/`) | Own design, modelled and rendered in Blender by `blender/cars/`. Some look like their time but copy no make |
 | Lakeside village (`assets/tracks/lakeside/`) | Own design, modelled and rendered in Blender by `blender/lakeside/` |
 | Names | Made up for the village and its vehicles, else generic (`Test Race One`, `Test Driver One`, `TESTCAR.TXT`, `COUPE.TXT`, `FLATBED.TXT`…) |
 | Menu text and layouts (`menus.py`) | Labels named after what each item does; positions chosen for this data |
@@ -274,7 +264,7 @@ Things worth knowing when extending it:
 - **Race-load splash** (`loadscrn.py`). `StartLoadingScreen` (`cutscene.c`) calls
   `SplashScreenWith("LOADSCRN.PIX")`, which loads from `<graf>/PIXELMAP` via `LoadPixelmap`.
   Synthesised DATA writes a full-screen 640x480 splash (menu backdrop + dimmed `TESTMAP` wash +
-  carart side views + "LOADING" caption) into both PIX8 and PIX16 under every `GRAF_DIRS` mode.
+  menu pictures of five cars + "LOADING" caption) into both PIX8 and PIX16 under every `GRAF_DIRS` mode.
   `prepare-android-assets.sh` packs that tree into the APK, so sideload smoke builds show the
   splash instead of freezing on the last frontend frame. Retail installs still need their own
   `LOADSCRN.PIX`.
@@ -494,64 +484,25 @@ Player wall/car hits are `PercentageChance`-gated in `DamageCarInDirection`, so 
 systems rose. Unit checks for its summaries live in `test_playtest_damage.py` (CTest
 `vehicle_playtest_damage_tests`).
 
-## Test vehicles: menu art and crush
+## Test vehicles: models and crush
 
 What the generator produces for vehicles:
 
-- **In-race models.** Every entry in `VEHICLES` gets a body, wheels, materials, a car file and a `.WAM`.
-  Bumpers and window panes detach on every stem. `TESTCAR`, `COUPE`, `HATCHBACK`, `PICKUP`, `FLATBED` and
-  `OFFROAD` also hinge a bonnet, a rear panel and two side doors (`vehicles/mesh.py` `flap_panels`,
-  `vehicles/crush.py`). `HATCHBACK` and `OFFROAD` use an upright rear panel (hinge `x+y`, swings up);
-  `TESTCAR` and `COUPE` use a deck lid (`x-z`); pickups use a tailgate hinged at the bottom (`x-y`);
-  bonnets hinge on the scuttle (`x+z`); doors hinge on the front outer edge (`-x` / `+x`). The body mesh
-  has a post within about a centimetre of each hinge vertex so `FindNearestParentVertex` pins the flap
-  there. The lorry's white cargo volume is a separate actor: an open-backed box that detaches as a unit,
-  with two barn doors that flap open first (`vehicles/lorry_cargo.py`). The cab, chassis and windscreen
-  stay on the body mesh and its `boring` crush entry.
-- **Vehicle scale.** The specs, part builders and Blender OBJs are in *design units*. `gen_car` writes
-  every car `VEHICLE_SCALE` (1.3) times bigger: models, collision box, wheel positions and diameters,
-  turning radius and the crush file's bend and split positions (`specs.game_spec`). The engine's chase
-  camera sits at a fixed distance, so the real-size designs (a 4.2 m coupe) looked small next to the
-  retail cars; the default car is now 5.5 m by 2.3 m, the lorry 10.4 m. Keeping the scale in the DATA
-  rather than the engine leaves the retail cars at their own size. Mass and handling targets are
-  unchanged; the tuned mechanics are measured on the scaled cars.
-- **Blender bodies.** Each stem's body actor (the shell, pillars, roof, interior, engine bay, lights,
-  grille, mirrors, flares, bars and the tyres with five-spoke rims) is modelled in Blender, not built from
-  boxes: `blender/build_vehicles.py` writes `assets/vehicles/<design>/` (`.blend` source, `.obj` export
-  in design units, `.png` preview) for six designs, `coupe` (`TESTCAR`, `COUPE`), `hatchback`, `pickup`
-  (`PICKUP`, `FLATBED`), `offroad`, `lorry` and `loader`. The loader's bucket is a second Blender actor
-  in its own OBJ (`loader_bckt.obj`, its own vertex budget). `vehicles/body_asset.py` reads the OBJ with plain Python,
-  so generating DATA needs no Blender. The flaps, bumpers, panes and lorry freight above stay procedural
-  (they are crush data); the shell is cut round them, and both the Blender script and
-  `test_body_assets.py` refuse a body that pokes into one, leaves the collision box, loses a hinge post,
-  is wound inside out, or goes over the crush code's 1024-vertex limit (bodies are kept under 1000).
-  The tyres are modelled with the body but exported as their own objects (`wheel_<axle><side>`), and
-  `vehicles/wheels.py` splits them out of the body into the actors the engine animates:
-  `FLWHEEL.ACT`/`FRWHEEL.ACT` under `FLPIVOT.ACT`/`FRPIVOT.ACT`, `RLWHEEL.ACT`/`RRWHEEL.ACT` (and the
-  lorry's `IRLWHEEL.ACT`/`IRRWHEEL.ACT`). The car file gives each pivot a "rock" groove about y bound to
-  a steering ref and each wheel a "spin" groove about x bound to a spin ref, which `MungeCarGraphics`
-  feeds every frame, so the front wheels steer and every wheel rolls. Each of those actors needs an
-  explicit matrix transform: one loaded without a transform chunk is drawn at its parent's origin.
-  The OBJ header records the spec numbers it was built for: change a stem's size, wheels or axles and
-  `vehicle_mesh` raises until the script is re-run. Every stem needs a `body_asset`: the old
-  box-built bodies are gone, and `vehicle_mesh` refuses a stem without one. To rebuild (Blender 4.2+ or
-  the `bpy` wheel):
-  `blender -b -P scripts/testdata/blender/build_vehicles.py -- [design ...]` or
-  `python scripts/testdata/blender/build_vehicles.py [design ...] [--no-render]`.
-- **Menu art.** Every stem sets `menu_style` / `menu_paint`. `gen_car_images` draws a
-  192x128 side elevation of that stem's race mesh (`carart.py`): the nose is to the
-  right, and the bonnet, door, trunk or tailgate, glass, bumpers and wheels sit on the
-  outline of the 3D parts. `TESTCAR` and `COUPE` share the deck-lid car mesh and the
-  red paint; `COUPE` adds a shoulder band inside the outline (`menu_livery`) so the
-  change-car menu can tell them apart. `PICKUP` and `FLATBED` share the pickup mesh
-  and use blue vs yellow paint. `HATCHBACK` is the taller car with an upright rear
-  panel; `OFFROAD` is the high cabin with roof bars and a spare on the tailgate;
-  `LORRY` is the cab plus the white cargo box; `LOADER` is the wheel loader with its
-  bucket. The lorry and loader have no cab-door actor; the ajar/detached previews cut
-  a door into the cab side under the side glass (`MENU_DOOR_SILL`), and that opening
-  is not part of the intact outline. Those previews are
-  `python3 scripts/testdata/carart.py sheet.png`. The front end only shows the intact
-  picture. Nothing in the picture is taken from retail art.
+- **In-race models.** Every entry in `VEHICLES` gets a body, its parts, wheels, materials, a car file and a `.WAM`
+  from its Blender design (`vehicles/skinned.py`, `assets/vehicles/<skin>/`). The OBJ is read with plain Python, so
+  generating DATA needs no Blender.
+- **Vehicle scale.** The specs and Blender OBJs are in *design units* (OBJs in metres, 6.9 m to the unit).
+  `gen_car` writes every car `VEHICLE_SCALE` (1.3) times bigger: models, collision box, wheel positions and
+  diameters, turning radius and the crush file's bend and split positions (`specs.game_spec`). The engine's chase
+  camera sits at a fixed distance, so real-size designs looked small next to the retail cars. Keeping the scale in
+  the DATA rather than the engine leaves the retail cars at their own size.
+- **Wheels.** The tyres are their own objects (`wheel_<axle><side>`), and `vehicles/wheels.py` makes of them the
+  actors the engine animates: `FLWHEEL.ACT`/`FRWHEEL.ACT` under `FLPIVOT.ACT`/`FRPIVOT.ACT`,
+  `RLWHEEL.ACT`/`RRWHEEL.ACT` (and the lorry's `IRLWHEEL.ACT`/`IRRWHEEL.ACT`). The car file gives each pivot a
+  "rock" groove about y bound to a steering ref and each wheel a "spin" groove about x bound to a spin ref, which
+  `MungeCarGraphics` feeds every frame. Each of those actors needs an explicit matrix transform: one loaded without a
+  transform chunk is drawn at its parent's origin.
+- **Menu art.** `gen_car_images` cuts the design's `menu.png` (192x128) into the menu's six tiles.
 - **Crush tuning.** `crush_settings.txt` is spliced into `GENERAL.TXT` and read by the damage tests.
   It uses the synthetic race force scale (wall hit ≈ 0.16–0.26; min crush 0.05; normal force to detach
   0.30). Ease multiplies that force: bumpers and glass are `easy` (0.15, off on a wall hit), every flap

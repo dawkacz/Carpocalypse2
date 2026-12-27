@@ -1,31 +1,27 @@
 """Synthesised race-load splash: LOADSCRN.PIX for StartLoadingScreen.
 
-Composed only from existing testdata art (menu backdrop gradient, carart side
-views, 5x7 glyphs, dimmed track-map wash). No retail Carmageddon II pixels.
+Composed only from existing testdata art (menu backdrop gradient, menu
+pictures of the cars, 5x7 glyphs, dimmed track-map wash). No retail Carmageddon II pixels.
 SplashScreenWith blits the pixmap at its native size onto the 640x480 back
 buffer, so this image is full-screen hi-res.
 """
 
-import carart
+import struct
+import zlib
+
 import glyphs
 
 from generators.world import backdrop_pixels
 from track.write import map_pixels
+from vehicles.skinned import menu_pixels
 from vehicles.specs import VEHICLES
 
 # Matches the frontend / back-buffer graf size SplashScreenWith targets.
 LOADSCRN_W = 640
 LOADSCRN_H = 480
 
-# Side-view cards to parade across the splash (paint + carart style).
-# Chosen so colours stay distinct after RGB565 quantisation.
-_SPLASH_CARS = (
-    ("red", "coupe"),
-    ("blue", "hatchback"),
-    ("orange", "offroad"),
-    ("yellow", "pickup"),
-    ("amber", "loader"),
-)
+# The cars whose menu pictures parade across the splash.
+_SPLASH_CARS = ("TESTCAR", "HATCHBACK", "OFFROAD", "FLATBED", "LOADER")
 
 _TITLE = "CARPOCALYPSE2"
 _CAPTION = "LOADING"
@@ -42,38 +38,13 @@ def _blend_map(dst, mappx, width, height, alpha=0.22):
         )
 
 
-def _blit_masked(dst, width, picture, dx, dy, step=1):
-    """Blit a carart ``Art`` silhouette onto ``dst``.
-
-    ``step`` > 1 downsamples (nearest): step=2 draws a 96x64 card from 192x128.
-    Soft tyre-shadow pixels under the mask are blended so cars sit on the
-    splash without the slate card.
-    """
-    sw, sh = picture.width, picture.height
-    for y in range(0, sh, step):
-        for x in range(0, sw, step):
-            j = y * sw + x
-            colour = None
-            masked = picture.mask[j]
-            if masked:
-                colour = picture.px[j]
-            else:
-                r, g, b = picture.px[j]
-                if r + g + b < 40 and (r, g, b) != (0, 0, 0):
-                    colour = (r, g, b)
-            if colour is None:
-                continue
-            px = dx + x // step
-            py = dy + y // step
-            if not (0 <= px < width and 0 <= py < LOADSCRN_H):
-                continue
-            i = py * width + px
-            if masked:
-                dst[i] = colour
-            else:
-                dr, dg, db = dst[i]
-                r, g, b = colour
-                dst[i] = (int((dr + r) / 2), int((dg + g) / 2), int((db + b) / 2))
+def _blit_card(dst, width, picture, dx, dy):
+    """Draw a 192x128 menu picture at half size, with a frame round it."""
+    w, h = 96, 64
+    for y in range(-2, h + 2):
+        for x in range(-2, w + 2):
+            inside = 0 <= x < w and 0 <= y < h
+            dst[(dy + y) * width + dx + x] = picture[2 * y * 192 + 2 * x] if inside else (180, 140, 40)
 
 
 def _draw_text(px, width, text, x0, y0, colour, scale=4):
@@ -101,7 +72,7 @@ def loadscrn_pixels(width=LOADSCRN_W, height=LOADSCRN_H):
     """Row-major RGB tuples for the full-screen LOADSCRN.PIX splash.
 
     Layers (bottom to top): menu backdrop gradient, dimmed TESTMAP tint,
-    five carart side elevations, title and LOADING caption.
+    the pictures of five cars, title and LOADING caption.
     """
     if width != LOADSCRN_W or height != LOADSCRN_H:
         raise ValueError("LOADSCRN is fixed at %dx%d" % (LOADSCRN_W, LOADSCRN_H))
@@ -110,24 +81,11 @@ def loadscrn_pixels(width=LOADSCRN_W, height=LOADSCRN_H):
     # Dim the map so cars and caption stay readable over the track wash.
     _blend_map(px, map_pixels(), width, height, alpha=0.14)
 
-    # carart cards are 192x128; five at 1:1 overflow 640, so downsample 2x
-    # (96x64) and parade them across the mid band.
-    card_w, card_h = 192, 128
-    step = 2
-    draw_w, draw_h = card_w // step, card_h // step
-    gap = 12
-    total_w = len(_SPLASH_CARS) * draw_w + (len(_SPLASH_CARS) - 1) * gap
-    x0 = (width - total_w) // 2
-    y_cars = 180
-    for i, (paint, style) in enumerate(_SPLASH_CARS):
-        spec = next((v for v in VEHICLES if v.get("menu_style") == style), None)
-        if spec is not None:
-            paint = spec.get("menu_paint", paint)
-            livery = spec.get("menu_livery", 0)
-        else:
-            livery = 0
-        picture = carart.car_picture(card_w, card_h, paint, style, livery=livery, spec=spec)
-        _blit_masked(px, width, picture, x0 + i * (draw_w + gap), y_cars, step=step)
+    draw_w, gap = 96, 12
+    x0 = (width - (len(_SPLASH_CARS) * draw_w + (len(_SPLASH_CARS) - 1) * gap)) // 2
+    for i, name in enumerate(_SPLASH_CARS):
+        spec = next(v for v in VEHICLES if v["name"] == name)
+        _blit_card(px, width, menu_pixels(spec), x0 + i * (draw_w + gap), 180)
 
     title_scale = 5
     title_w = _text_width(_TITLE, title_scale)
@@ -145,9 +103,14 @@ def loadscrn_pixels(width=LOADSCRN_W, height=LOADSCRN_H):
     return px
 
 
-def loadscrn_png(scale=1):
-    """PNG bytes of the splash (for previews; uses carart's encoder)."""
-    return carart._png(LOADSCRN_W, LOADSCRN_H, loadscrn_pixels(), scale)
+def loadscrn_png():
+    """PNG bytes of the splash, for previews."""
+    rows = b"".join(b"\0" + bytes(c for p in loadscrn_pixels()[y * LOADSCRN_W:(y + 1) * LOADSCRN_W] for c in p) for y in range(LOADSCRN_H))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    header = struct.pack(">IIBBBBB", LOADSCRN_W, LOADSCRN_H, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
 if __name__ == "__main__":

@@ -163,6 +163,8 @@ def build(car):
     car.flap("doorl", "-x", (-1.12, 1.05, DOOR0), (-1.12, 2.26, DOOR0), (-1.12, SILL, POST))
     car.flap("doorr", "+x", (1.12, 1.05, DOOR0), (1.12, 2.26, DOOR0), (1.12, SILL, POST))
     car.flap("trunk", "x+y", (-0.66, 2.40, BOX1), (0.66, 2.40, BOX1), (-0.66, 0.98, BOX1))
+    for s in (-1, 1):
+        parts.headlamp(car, "body", s * 0.800, 1.045, 0.108, float(nose(np.array([0.800]), np.array([1.045]))[0]) - 0.052)
     parts.photo_wheel(car, R, TYRE, 0.285, parts.truck_wheel("ivory"))
 
 

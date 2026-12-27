@@ -217,6 +217,7 @@ def lamps(car, v):
     how = dict(layer="body", uv="photo", regions={"F": "F", "B": "B", "L": "L", "R": "L", "T": "T"})
     for s in (-1, 1):
         at = (s * 0.335, 0.985, -1.235)
+        parts.headlamp(car, "body", at[0], at[1], 0.068, at[2] - 0.060)
         if car.high:
             parts.round_lamp(car, at[0], at[1], at[2] - 0.05, 0.078)
             car.lathe([(0.0, 0.105), (0.035, 0.100), (0.070, 0.055), (0.088, -0.010), (0.090, -0.040)], "body", at, "z")

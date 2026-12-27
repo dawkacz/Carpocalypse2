@@ -5,9 +5,7 @@ import sounds
 
 from datatree import v
 from vehicles.crush import crush_text
-from vehicles.lorry_cargo import nest_lorry_cargo_actors
-from vehicles.mesh import vehicle_cabin, vehicle_mesh
-from vehicles.parts import vehicle_parts
+from vehicles.skinned import nest_barn_doors, vehicle_mesh, vehicle_parts
 from vehicles.wheels import groove_text, suspension_refs, vehicle_wheels, wheel_actors, wheel_refs
 from vehicles.specs import (
     DAMAGE_UNITS,
@@ -214,11 +212,11 @@ def car_text(spec, body_spec=None):
 def camera_positions(spec):
     """(bumper, cockpit) car-mounted camera offsets in game model units, in
     the car's frame (facing -z). The cockpit camera is the driver's eye in
-    the glass cabin (``vehicle_cabin``): on the centre line, 60% up the
+    the glass cabin (``spec["cabin"]``): on the centre line, 60% up the
     cabin and a little behind its middle. The bumper camera keeps that
     height and moves to just inside the nose, so it looks over the bonnet;
     PositionCarMountedCamera slides between the two."""
-    (cx0, cy0, cz0), (cx1, cy1, cz1) = vehicle_cabin(spec)
+    (cx0, cy0, cz0), (cx1, cy1, cz1) = spec["cabin"]
     z_front, z_rear = spec["min"][2], spec["max"][2]
     eye_y = cy0 + 0.6 * (cy1 - cy0)
     cockpit = (0, eye_y, cz0 + 0.45 * (cz1 - cz0))
@@ -287,8 +285,7 @@ def car_actor_children(spec, meshes):
     n = spec["name"]
     wheels = set(vehicle_wheels(spec))
     children = [dict(name=k, model=k) for k in meshes if k != n and k not in wheels]
-    if spec["kind"] == "lorry":
-        children = nest_lorry_cargo_actors(n, children)
+    children = nest_barn_doors(n, children)
     # Wheel actors carry the engine's fixed names (FLWHEEL.ACT, FLPIVOT.ACT ...).
     return children + wheel_actors(spec)
 
@@ -305,10 +302,9 @@ def gen_car(t):
     actor <name>.ACT is a model actor with the same identifier, which is how
     LinkCrushModel attaches the model as detail level 0 ("main car model").
     The model keeps its vertices (KEEP_ORIGINAL) because crush damage
-    deforms them at run time. Car, pickup and off-road actors also parent
-    the flap panels (bonnet, doors, trunk or tailgate). A lorry's barn doors
-    hang off the cargo actor (``nest_lorry_cargo_actors``); the cab stays
-    the body mesh."""
+    deforms them at run time. The body actor also parents the parts that
+    hinge or come off; a lorry's barn doors hang off the cargo actor
+    (``nest_barn_doors``), and the cab stays the body mesh."""
     for spec in VEHICLES:
         n = spec["name"]
         d = "CARS/" + n
@@ -321,11 +317,10 @@ def gen_car(t):
         extra_meshes = lod_and_shell_meshes(spec)
         meshes = {k: m.scaled(VEHICLE_SCALE) for k, m in {**part_meshes, **extra_meshes}.items()}
         game = game_spec(spec)
-        # The visible model must stay inside the collision box (1 cm of design
-        # slack for the headlight faces) and never below y = 0, where the car
+        # The visible model must stay inside the collision box (with slack
+        # for mirrors, lamps and aerials) and never below y = 0, where the car
         # would spawn stuck.
-        # Mirrors and aerials of the realistic vehicles stick out further.
-        slack = (0.035 if "skin" in spec else 0.01) * VEHICLE_SCALE + 1e-6  # + rounding in game_spec
+        slack = 0.035 * VEHICLE_SCALE + 1e-6  # + rounding in game_spec
         for mesh in meshes.values():
             for p in mesh.vertices:
                 assert all(game["min"][k] - slack <= p[k] <= game["max"][k] + slack for k in range(3)) and p[1] >= 0, (n, p)

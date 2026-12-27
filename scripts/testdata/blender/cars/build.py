@@ -19,7 +19,8 @@ import parts
 import studio
 from kit import c
 
-NAMES = ("estate", "micro", "camper", "roadster", "firetrk", "tractor")
+NAMES = ("coupe", "coupegt", "hatchback", "pickup", "flatbed", "offroad", "lorry", "loader",
+         "estate", "micro", "camper", "roadster", "firetrk", "tractor")
 ASSETS = os.path.join(c.REPO, "assets", "vehicles")
 CREASE = 38.0          # degrees between faces that light separately
 
