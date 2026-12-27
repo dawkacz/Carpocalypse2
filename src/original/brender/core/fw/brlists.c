@@ -34,10 +34,7 @@ void C2_HOOK_CDECL BrAddTail(br_list* list, br_node* node) {
     list->tail = node;
 }
 
-#ifdef C2_USE_ASM
-#include "asm/brender/core/fw/brlists/005299c0_BrRemHead.c"
-#else
-// FUNCTION: CARMA2_C 0x005299c0
+// FUNCTION: CARMA2_HW 0x005299c0
 br_node* C2_HOOK_CDECL BrRemHead(br_list* list) {
     br_node* n;
 
@@ -46,15 +43,13 @@ br_node* C2_HOOK_CDECL BrRemHead(br_list* list) {
         return NULL;
     }
     list->head = n->next;
-    n->next->prev = (br_node*)&list->head;
+#ifdef BRENDER_FIX_BUGS
+    n->next->prev = (br_node*)&list->head; /* the original leaves it at n, so that the tail is found no more */
+#endif
     return n;
 }
-#endif
 
-#ifdef C2_USE_ASM
-#include "asm/brender/core/fw/brlists/005299e0_BrRemTail.c"
-#else
-// FUNCTION: CARMA2_C 0x005299e0
+// FUNCTION: CARMA2_HW 0x005299e0
 br_node* C2_HOOK_CDECL BrRemTail(br_list* list) {
     br_node* n;
 
@@ -63,10 +58,11 @@ br_node* C2_HOOK_CDECL BrRemTail(br_list* list) {
         return NULL;
     }
     list->tail = n->prev;
-    n->prev->next = (br_node*)&list->_null;
+#ifdef BRENDER_FIX_BUGS
+    n->prev->next = (br_node*)&list->_null; /* the original leaves it at n, which the list then still goes through */
+#endif
     return n;
 }
-#endif
 
 #ifdef C2_USE_ASM
 #include "asm/brender/core/fw/brlists/00529a00_BrInsert.c"

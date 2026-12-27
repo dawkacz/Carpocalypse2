@@ -5,6 +5,7 @@
  * Runs without game data, a window, a renderer or an input device. */
 #include "frontend.h"
 #include "frontend_network.h"
+#include "frontend_newgame.h"
 #include "interface.h"
 #include "interface-main.h"
 #include "interface-netsync.h"
@@ -12,14 +13,21 @@
 #include "interface-network_options.h"
 #include "interface-networksummary.h"
 #include "interface-wrecks.h"
+#include "globvars.h"
+#include "sound.h"
 
 #include "test_harness.h"
+
+#include <s3/s3.h>
 
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 extern br_actor* gFrontend_actor; /* interface.c */
+extern int gS3_enabled;            /* s3/src/audio.c */
+extern tS3_error_codes gS3_last_error;
+extern tS3_state gS3_state;
 
 /* Upper bound on distinct menus; the game has about 15. */
 #define MAX_MENUS 64
@@ -291,6 +299,43 @@ static void test_names_of_network_games(void) {
     }
 }
 
+/* Invariant: choosing an entry of the menu for a new game makes the sound of a choice, as in the other menus
+ * (FRONTEND_NewGameMenuHandler, 0x0046775a). The port was silent there. */
+static void test_a_choice_can_be_heard(void) {
+    static tFrontend_spec spec;
+    static tS3_descriptor choice; /* the only sound that there is */
+    static tS3_outlet outlet;     /* without a channel, so that the sound is asked for but not played */
+
+    memset(&spec, 0, sizeof(spec));
+    memset(&choice, 0, sizeof(choice));
+    memset(&outlet, 0, sizeof(outlet));
+    spec.count_items = 2;
+    spec.items[0].enabled = spec.items[1].enabled = 1;
+    spec.items[0].visible = spec.items[1].visible = 1;
+    spec.items[1].field_0xc = 5;
+    choice.sample_id = eSoundId_Done;
+    choice.low_memory_alternative = -1;
+    gS3_state.descriptors = &choice;
+    gS3_last_error = eS3_error_none;
+    gS3_enabled = gSound_enabled = 1;
+    gEffects_outlet = &outlet;
+    gCurrent_frontend_spec = &spec;
+    gMouse_in_use = 0;
+    gFrontend_selected_item_index = 1;
+
+    SetKey(51, 1);
+    ExpectInt("the entry's answer", FRONTEND_NewGameMenuHandler(&spec), 5);
+    SetKey(51, 0);
+    ExpectInt("asked for the sound of a choice", gS3_last_error, eS3_error_channel_alloc);
+
+    gS3_state.descriptors = NULL;
+    gS3_last_error = eS3_error_none;
+    gS3_enabled = gSound_enabled = 0;
+    gEffects_outlet = NULL;
+    gCurrent_frontend_spec = NULL;
+    gFrontend_selected_item_index = 0;
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(formerly_disabled_specs_are_defined),
     C2_TEST(network_menu_links),
@@ -301,6 +346,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(going_down_a_menu),
     C2_TEST(back_to_where_the_player_was),
     C2_TEST(names_of_network_games),
+    C2_TEST(a_choice_can_be_heard),
 };
 
 int main(int argc, char** argv) {

@@ -67,6 +67,7 @@ br_error C2_HOOK_STDCALL BrAssociativeArraySetEntry(br_associative_array* pArray
     }
     if (pArray->num_elements < pArray->max_elements) {
         pArray->tv[pArray->num_elements].t = t;
+        pArray->tv[pArray->num_elements].v.p = NULL; /* an entry that was removed here has freed its string */
         Set_Associative_Array_Value(pArray, pArray->num_elements, v);
         pArray->num_elements += 1;
         return 0;
@@ -76,7 +77,11 @@ br_error C2_HOOK_STDCALL BrAssociativeArraySetEntry(br_associative_array* pArray
         return 0x1002;
     }
     BrMemCpy(temp, pArray->tv, pArray->max_elements * sizeof(br_token_value));
+#ifdef BRENDER_FIX_BUGS
     BrResFree(pArray->tv);
+#else
+    BrMemFree(pArray->tv); /* which does not know memory from BrResAllocate */
+#endif
     pArray->tv = temp;
     pArray->max_elements += 10;
     pArray->tv[pArray->num_elements].t = t;
@@ -87,10 +92,7 @@ br_error C2_HOOK_STDCALL BrAssociativeArraySetEntry(br_associative_array* pArray
 }
 #endif
 
-#ifdef C2_USE_ASM
-#include "asm/brender/core/fw/assocarr/00531750_BrAssociativeArrayRemoveEntry.c"
-#else
-// FUNCTION: CARMA2_C 0x00531750
+// FUNCTION: CARMA2_HW 0x00531750
 br_error C2_HOOK_STDCALL BrAssociativeArrayRemoveEntry(br_associative_array* pArray, br_token t) {
     br_uint_16 i;
     br_boolean bFound;
@@ -109,12 +111,15 @@ br_error C2_HOOK_STDCALL BrAssociativeArrayRemoveEntry(br_associative_array* pAr
         BrResFree(pArray->tv[i].v.str);
     }
     for (; i < pArray->num_elements - 1; i++) {
+#ifdef BRENDER_FIX_BUGS
         BrMemCpy(&pArray->tv[i], &pArray->tv[i + 1], sizeof(br_token_value));
+#else
+        BrMemCpy(&pArray->tv[i], (br_token_value*)pArray + i + 1, sizeof(br_token_value)); /* not from its entries */
+#endif
     }
     pArray->num_elements -= 1;
     return 0; // BRE_OK
 }
-#endif
 
 // FUNCTION: CARMA2_HW 0x00531810
 br_error C2_HOOK_STDCALL BrAssociativeArrayQuery(br_associative_array* pArray, br_token t, br_value* pValue) {

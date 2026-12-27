@@ -998,6 +998,8 @@ void C2_HOOK_FASTCALL LoadPowerups(void) {
                 BRPM_convert(the_powerup->icon, gBack_screen->type);
             }
             if (the_powerup->icon != NULL) {
+                /* The original only points the material to these here (0x004d9a4a), and fills them in when the icon is
+                 * first shown (powerup.c), which overwrites these values. */
                 the_powerup->material_prims[0].t = BRT_BLEND_B;
                 the_powerup->material_prims[0].v.b = 1;
                 the_powerup->material_prims[1].t = BRT_OPACITY_X;
@@ -1157,6 +1159,9 @@ void C2_HOOK_FASTCALL InitPowerups(void) {
             vertex->map.v[1] = 0.f;
             vertex++;
         }
+        /* The original begins with the last vertex of the first half and leaves out the last of all, so that each of the
+         * others has the same place across the picture as the one opposite (0x4da006). */
+        vertex = &model->vertices[model->nfaces / 2];
         for (j = model->nvertices / 2; j < model->nvertices; j++) {
             vertex->map.v[0] = (float) (j & 1);
             vertex->map.v[1] = 1.f;

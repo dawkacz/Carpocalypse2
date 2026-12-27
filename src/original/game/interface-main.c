@@ -383,7 +383,7 @@ int C2_HOOK_FASTCALL FRONTEND_MainMenuHandler(tFrontend_spec* pFrontend) {
             char buf[2];
 
             sprintf(buf, "%c", '\x1f');
-            SolidPolyFontText(buf, item->x - 10, item->y, kPolyfont_hand_green_15pt_lit, eJust_centre, 1);
+            SolidPolyFontText(buf, item->x - 10, item->y, kPolyfont_hand_red_15pt_lit, eJust_centre, 1);
         }
     }
     gTyping_slot = -1;

@@ -541,10 +541,14 @@ def toolbox(m):
 
 @prop("COIN", "a gold coin: credits (collectible)")
 def coin(m):
-    m.tube([(-0.03, 0.62, 0), (0.03, 0.62, 0)], [0.30, 0.30], 16, "BRASS", 3, 1, cap=True)
-    n = 16
-    ring = [(-0.03, 0.62 + 0.30 * math.sin(2 * math.pi * k / n), 0.30 * math.cos(2 * math.pi * k / n)) for k in range(n)]
-    m.add([(-0.03, 0.62, 0)] + ring, [(0.5, 0.5)] + [(p[2] + 0.5, p[1]) for p in ring], [(0, 1 + k, 1 + (k + 1) % n) for k in range(n)], "BRASS")
+    # Both faces stand out over the edge by 4 mm. In a coin of one piece the game shuts every edge, and cars go through
+    # it (Mesh.open_edges in brfile.py).
+    n, r = 16, 0.30
+    m.tube([(-0.03, 0.62, 0), (0.03, 0.62, 0)], [r - 0.004] * 2, n, "BRASS", 3, 1)
+    for side in (-1, 1):
+        ring = [(side * 0.03, 0.62 + r * math.sin(2 * math.pi * k / n), r * math.cos(2 * math.pi * k / n)) for k in range(n)]
+        m.add([(side * 0.03, 0.62, 0)] + ring, [(0.5, 0.5)] + [(p[2] + 0.5, p[1]) for p in ring],
+              [(0, 1 + k, 1 + (k + 1) % n)[::-side] for k in range(n)], "BRASS")
 
 
 if __name__ == "__main__":

@@ -1216,10 +1216,10 @@ void C2_HOOK_FASTCALL Init2DStuff(void) {
     gHUDcurve_actor->model = gHUDcurve_model;
     gHUDcurve_actor->material = gHUDcurve_material;
     Prepare2DModelAndMaterial(gHUDcurve_model, gHUDcurve_material, 1, BR_COLOUR_RGB(0x96, 0x96, 0x96), NULL);
-    BrVector2Set(&gPrat_model->vertices[0].map, 0.0f, 0.0f);
-    BrVector2Set(&gPrat_model->vertices[1].map, 0.0f, 1.0f);
-    BrVector2Set(&gPrat_model->vertices[2].map, 1.0f, 1.0f);
-    BrVector2Set(&gPrat_model->vertices[3].map, 1.0f, 0.0f);
+    BrVector2Set(&gHUDcurve_model->vertices[0].map, 0.0f, 0.0f);
+    BrVector2Set(&gHUDcurve_model->vertices[1].map, 0.0f, 1.0f);
+    BrVector2Set(&gHUDcurve_model->vertices[2].map, 1.0f, 1.0f);
+    BrVector2Set(&gHUDcurve_model->vertices[3].map, 1.0f, 0.0f);
     BrModelAdd(gHUDcurve_model);
     BrMaterialAdd(gHUDcurve_material);
 
@@ -1297,7 +1297,7 @@ void C2_HOOK_FASTCALL Init2DStuff(void) {
     gStatbarRightHUD_actor->identifier = "gStatbarRightHUD_actor";
     gStatbarRightHUD_actor->model = gStatbarRightHUD_model;
     gStatbarRightHUD_actor->material = gStatbarRightHUD_material;
-    Prepare2DModelAndMaterial(gStatbarRightHUD_model, gStatbarRightHUD_material, 1, BR_COLOUR_RGB(0x04, 0x0e, 0x4e), fadealpha_opacity0x70);
+    Prepare2DModelAndMaterial(gStatbarRightHUD_model, gStatbarRightHUD_material, 1, BR_COLOUR_RGB(0x04, 0x0e, 0x4a), fadealpha_opacity0x70);
     BrModelAdd(gStatbarRightHUD_model);
     BrMaterialAdd(gStatbarRightHUD_material);
 
@@ -1305,6 +1305,10 @@ void C2_HOOK_FASTCALL Init2DStuff(void) {
     gMapHUD_actor->model = gMapHUD_model;
     gMapHUD_actor->material = gMapHUD_material;
     Prepare2DModelAndMaterial(gMapHUD_model, gMapHUD_material, 1, BR_COLOUR_RGB(0x96, 0x96, 0x96), NULL);
+    BrVector2Set(&gMapHUD_model->vertices[0].map, 0.0f, 0.0f);
+    BrVector2Set(&gMapHUD_model->vertices[1].map, 0.0f, 1.0f);
+    BrVector2Set(&gMapHUD_model->vertices[2].map, 1.0f, 1.0f);
+    BrVector2Set(&gMapHUD_model->vertices[3].map, 1.0f, 0.0f);
     BrModelAdd(gMapHUD_model);
     BrMaterialAdd(gMapHUD_material);
 
@@ -1319,6 +1323,11 @@ void C2_HOOK_FASTCALL Init2DStuff(void) {
     gArmour_actor->model = gArmour_model;
     gArmour_actor->material = gArmour_material;
     Prepare2DModelAndMaterial(gArmour_model, gArmour_material, 1, BR_COLOUR_RGB(0x96, 0x96, 0x96), NULL);
+    /* in front of the other panels, which are at -2 */
+    gArmour_model->vertices[0].p.v[2] = -1.5f;
+    gArmour_model->vertices[1].p.v[2] = -1.5f;
+    gArmour_model->vertices[2].p.v[2] = -1.5f;
+    gArmour_model->vertices[3].p.v[2] = -1.5f;
     BrVector2Set(&gArmour_model->vertices[0].map, 0.0f, 0.0f);
     BrVector2Set(&gArmour_model->vertices[1].map, 0.0f, 1.0f);
     BrVector2Set(&gArmour_model->vertices[2].map, 1.0f, 1.0f);

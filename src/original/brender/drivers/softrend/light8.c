@@ -211,7 +211,7 @@ void C2_HOOK_STDCALL lightingIndexPointAttn(br_soft_renderer* self, br_vector3* 
 
 	BrVector3Sub(&dirn, &alp->position, p);
     dist = BrVector3Length(&dirn);
-    if (dist <= BR_SCALAR_EPSILON) {
+    if (dist <= 2 * BR_SCALAR_EPSILON) {
         return;
     }
     dist2 = dist < 180.f ? dist * dist : 32767.f;
@@ -281,7 +281,7 @@ void C2_HOOK_STDCALL lightingIndexSpotAttn(br_soft_renderer* self, br_vector3* p
 
     BrVector3Sub(&dirn, &alp->position, p);
     dist = BrVector3Length(&dirn);
-    if (dist <= BR_SCALAR_EPSILON) {
+    if (dist <= 2 * BR_SCALAR_EPSILON) {
         return;
     }
     BrVector3InvScale(&dirn_norm, &dirn, dist);

@@ -336,7 +336,7 @@ br_scalar C2_HOOK_CDECL BrMatrix34Inverse(br_matrix34* B, const br_matrix34* A) 
     ACCUMULATE
     det = pos + neg;
 
-    if (ABS(det) <= PRECISION_LIMIT)
+    if (ABS(det) <= 2 * BR_SCALAR_EPSILON)
         return 0.f;
 
     if ((ABS(det / (pos - neg)) < PRECISION_LIMIT)) {

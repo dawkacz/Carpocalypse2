@@ -610,7 +610,7 @@ LRESULT CALLBACK Carma2MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
             }
             break;
         case WM_CHAR:
-            if (0x1f < (char) wParam && (char) wParam != 0x7f) {
+            if ((unsigned char) wParam > 0x1f && (unsigned char) wParam != 0x7f) {
                 if (gKeyboardBufferLength >= CARPOCALYPSE2_ASIZE(gKeyboardBuffer)) {
                     memmove(gKeyboardBuffer, &gKeyboardBuffer[1], CARPOCALYPSE2_ASIZE(gKeyboardBuffer) - 1);
                     gKeyboardBufferLength = CARPOCALYPSE2_ASIZE(gKeyboardBuffer) - 1;

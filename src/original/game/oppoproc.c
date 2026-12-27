@@ -324,7 +324,8 @@ tFollow_path_result FollowCheatyPath(tOpponent_spec* pOpponent_spec) {
             pOpponent_spec->car_spec->acc_force = 0.f;
             return eFPR_OK;
         }
-        data->made_it = 1;
+        /* It cannot get back to the ground here: go on without physics and try again in the next frame (0x4b0cb1). */
+        data->cheating = 1;
     }
     frame_period_in_secs = gFrame_period_for_this_munging / 1000.0f * 6.0f;
     BrVector3Set(&pOpponent_spec->car_spec->collision_info->v, 0.f, 41.4f, 0.f);

@@ -768,8 +768,9 @@ void C2_HOOK_FASTCALL FUN_004edbe0(tSmashable_item_spec* param_1, tPhysics_objec
             int mode = side_effect->field_0x28;
             int ok = 0;
             if (id[0] == '&' && (char)id[1] > '/' && (char)id[1] < ':') {
-              if (id[3] == '!' || mode == 0 || mode == 3 ||
-                  (mode == 6 && id[1] == (tU8)side_effect->field_0x8[1] && id[2] == (tU8)side_effect->field_0x8[2])) {
+              /* a '!' marks one that has come loose: the explosion passes it by (0x4ede88) */
+              if (id[3] != '!' && (mode == 0 || mode == 3 ||
+                  (mode == 6 && id[1] == (tU8)side_effect->field_0x8[1] && id[2] == (tU8)side_effect->field_0x8[2]))) {
                 ok = 1;
               }
             } else if (mode == 0 || mode == 2 || (mode == 5 && strcmp((const char*)id, side_effect->field_0x8) == 0)) {
@@ -899,79 +900,6 @@ enqueue:
     gSize_powerup_queue = gSize_powerup_queue + 1;
 }
 #endif
-
-static int CollectibleIndexOf(const br_actor* pActor) {
-    const unsigned char* id;
-    int index;
-
-    if (pActor == NULL || pActor->identifier == NULL) {
-        return -1;
-    }
-    id = (const unsigned char*)pActor->identifier;
-    /* Placed collectibles are "&£NN....". The two digits are the powerup index. */
-    if (id[1] != 0xa3 || id[2] < '0' || id[2] > '9' || id[3] < '0' || id[3] > '9') {
-        return -1;
-    }
-    index = (id[2] - '0') * 10 + (id[3] - '0');
-    if (index >= gNumber_of_powerups) {
-        return -1;
-    }
-    return index;
-}
-
-int C2_HOOK_FASTCALL ActorCollectibleIndex(br_actor* pActor) {
-    int index;
-
-    for (; pActor != NULL; pActor = pActor->parent) {
-        index = CollectibleIndexOf(pActor);
-        if (index >= 0) {
-            return index;
-        }
-    }
-    return -1;
-}
-
-void C2_HOOK_FASTCALL TouchCollectibleActor(tPhysics_object* pObject, br_actor* pActor) {
-    br_actor* actor;
-    int index;
-    br_vector3 pos;
-
-    index = -1;
-    for (actor = pActor; actor != NULL; actor = actor->parent) {
-        index = CollectibleIndexOf(actor);
-        if (index >= 0) {
-            break;
-        }
-    }
-    if (actor == NULL || actor->render_style == BR_RSTYLE_NONE) {
-        return;
-    }
-    FUN_004f1030(pObject, index, actor);
-    if (index == 0xe && actor->model != NULL) {
-        BrVector3Copy(&pos, &actor->t.t.translate.t);
-        Explode(&gExplosion_pix_animation_groups, actor, &actor->model->bounds, NULL);
-        DRS3StartSound3D(gXXX_outlet, 0x1518, &pos, &gZero_v__car, 1, 255, 0x10000, 0x10000);
-    } else {
-        tConnotations* connotations;
-
-        /* Track file stores the pickup burst on this smashable. Remove-mode never plays it. */
-        connotations = &gPowerup_pickup_smashable.mode_data.shrapnel.connotations;
-        BrVector3Copy(&pos, &actor->t.t.translate.t);
-        if (connotations->count_sounds > 0) {
-            DRS3StartSound3D(gXXX_outlet,
-                connotations->sounds[IRandomBetween(0, connotations->count_sounds - 1)],
-                &pos, &gZero_v__car, 1, 255, IRandomBetween(0xe000, 0x12000), 0x10000);
-        }
-        if (actor->model != NULL && connotations->special_effects.explosion_animation.count_groups != 0) {
-            Explode(&connotations->special_effects.explosion_animation, actor, &actor->model->bounds, NULL);
-        }
-        if (connotations->special_effects.slick.material != NULL) {
-            DoSpillage(&connotations->special_effects.slick, actor);
-        }
-    }
-    /* Same test SmashEnvironment uses for "already taken". Respawn puts FACES back. */
-    actor->render_style = BR_RSTYLE_NONE;
-}
 
 #ifdef C2_USE_ASM
 #include "asm/game/smashing/004ed490_SmashItIntoVerySmallPiecesIndeed.c"

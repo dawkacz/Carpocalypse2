@@ -2219,6 +2219,16 @@ static void test_portable_traffic_forms(void) {
     gDecode_thing = decode_thing;
 }
 
+extern const char* gError_messages[184];
+
+/* Invariant: the errors for the names of the keys and for a word that a non-car's file does not have say so (the numbers
+ * 106 and 174 of Controls_Infunc and ReadNonCarMechanicsData). The port spoke of a "piped pedestrian" and of a shape. */
+static void test_errors_say_what_is_wrong(void) {
+    ExpectStr("names of the keys", gError_messages[kFatalError_CantOpenKeyNamesFile], "Can't open key names file");
+    ExpectStr("a non-car's file", gError_messages[kFatalError_UnknownNonCarCommand], "Unknown non-car command");
+    ExpectStr("a shape", gError_messages[kFatalError_ShapeDataIsWrong], "Shape data is wrong");
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(portable_implicit_opponent_class),
     C2_TEST(portable_vfs_stream_semantics),
@@ -2264,6 +2274,7 @@ static const tC2_test g_tests[] = {
 #endif
     C2_TEST(animation_in_a_pack),
     C2_TEST(portable_traffic_forms),
+    C2_TEST(errors_say_what_is_wrong),
 };
 
 int main(int argc, char** argv) {

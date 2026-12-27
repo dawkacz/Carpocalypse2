@@ -2819,6 +2819,59 @@ static void test_standing_still_over_the_network(void) {
     ExpectInt("on a ball, y", packet[2], 32767);
 }
 
+/* ---- CollectJointLimitsIntoBuffer (0x004bca10): where a joint stops ---- */
+
+/* Invariant: a body on a rail is stopped at the end of it wherever it was before, and a universal joint at its angle: both
+ * within a thousandth. In the port it was within 1, so that a rail ended only for bodies that began the frame on the other
+ * side of its middle, and a joint bent further than a right angle. */
+static void test_joints_stop_at_their_limits(void) {
+    static tPhysics_object rail_body, body, base;
+    static br_actor actor, base_actor;
+    static float raw[(sizeof(tPhysics_joint) + 2 * sizeof(tPhysics_joint_limit) + 3) / 4];
+    tPhysics_joint* joint = (tPhysics_joint*)raw;
+    tQuickHinge_record records[4];
+
+    memset(records, 0, sizeof(records));
+    BrMatrix34Identity(&actor.t.t.mat);
+    BrMatrix34Identity(&base_actor.t.t.mat);
+    BrMatrix34Identity(&rail_body.transform_matrix);
+    BrMatrix34Identity(&body.transform_matrix);
+    BrMatrix34Identity(&base.transform_matrix);
+    rail_body.actor = &actor;
+    body.actor = &actor;
+    base.actor = &base_actor;
+
+    /* a rail along y that ends at 1 */
+    rail_body.physics_joint2 = joint;
+    joint->count_limits = 1;
+    BrVector3Set(&joint->hinge_axis, 0.f, 1.f, 0.f);
+    joint->limits[0].type = eJoint_limit_11;
+    joint->limits[0].value = 1.f;
+    rail_body.transform_matrix.m[3][1] = .5f;
+    actor.t.t.mat.m[3][1] = 1.5f;
+    ExpectInt("over the end of the rail", CollectJointLimitsIntoBuffer(&rail_body, records, 0, 4), 1);
+    ExpectNear("half way through the frame", records[0].depth, .5f, 1e-6);
+    ExpectNear("pushed back", records[0].field_0x2c.v[1], -1.f, 0.f);
+    actor.t.t.mat.m[3][1] = .9f;
+    ExpectInt("on the rail", CollectJointLimitsIntoBuffer(&rail_body, records, 0, 4), 0);
+
+    /* a universal joint that turns 60 degrees around y */
+    memset(raw, 0, sizeof(raw));
+    body.physics_joint1 = joint;
+    body.field_0x230 = &base;
+    joint->count_limits = 2;
+    joint->limits[0].type = eJoint_limit_universal;
+    joint->limits[0].value = .5f;
+    BrVector3Set(&joint->limits[0].child, 0.f, 1.f, 0.f);
+    BrVector3Set(&joint->limits[0].parent, 0.f, 1.f, 0.f);
+    BrVector3Set(&joint->limits[1].child, 1.f, 0.f, 0.f);
+    BrVector3Set(&joint->limits[1].parent, 1.f, 0.f, 0.f);
+    BrMatrix34RotateY(&actor.t.t.mat, BR_ANGLE_DEG(70));
+    ExpectInt("past its angle", CollectJointLimitsIntoBuffer(&body, records, 0, 4), 1);
+    BrMatrix34RotateY(&actor.t.t.mat, BR_ANGLE_DEG(50));
+    ExpectInt("within its angle", CollectJointLimitsIntoBuffer(&body, records, 0, 4), 0);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(constraint_record_views_share_layout),
     C2_TEST(contact_scratch_bounds),
@@ -2863,6 +2916,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(a_joint_that_is_overpowered),
     C2_TEST(a_touched_part_wakes_the_whole),
     C2_TEST(standing_still_over_the_network),
+    C2_TEST(joints_stop_at_their_limits),
 };
 
 int main(int argc, char** argv) {

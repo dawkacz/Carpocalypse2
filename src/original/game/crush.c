@@ -10687,18 +10687,25 @@ float C2_HOOK_FASTCALL SmashEnvironment(tPhysics_object* pObject, undefined4* pA
         return -1.f;
     }
     actor = face->a;
-    if (face->material != NULL && face->material->identifier != NULL
-            && (face->material->identifier[0] == '!' || face->material->identifier[0] == '>')) {
-        /* port addition, kept from the previous port: a face already smashed to pass-through. The port's
-         * contact collector can still report it; the original's never did. Let the car through. */
-        return 0.f;
-    }
 
     if (actor != NULL && actor->identifier != NULL && (unsigned char)actor->identifier[1] == 0xa3) {
-        /* 0x4f1306: award the pickup (or set off the mine). The 64-bit face collector already
-         * does this and never makes contacts for collectibles; the 32-bit FUN_004228b0 path
-         * only gets here, so without this call pickups were never collected. */
-        TouchCollectibleActor(pObject, actor);
+        /* a collectible, "&\243NN....", where NN is its number (0x4f11e1): award it, or set off the mine */
+        if (actor->render_style != BR_RSTYLE_NONE) {
+            int index;
+
+            index = 10 * (actor->identifier[2] - '0') + (actor->identifier[3] - '0');
+            FUN_004f1030(pObject, index, actor);
+            if (index == 14) {
+                Explode(&gExplosion_pix_animation_groups, actor, &actor->model->bounds, NULL);
+                ApplySmashTriggerEffect(&gUnknown_smashable_006a3660, pObject, actor, pArg3, pArg4, pArg5, pArg6, &flag, pArg8);
+                DRS3StartSound3D(gXXX_outlet, 0x1518, pArg4, &gZero_v__car, 1, 255, 0x10000, 0x10000);
+            } else {
+                ApplySmashTriggerEffect(&gPowerup_pickup_smashable, pObject, actor, pArg3, pArg4, pArg5, pArg6, &flag, pArg8);
+            }
+            if (flag && !pArg8) {
+                ApplySmashTriggerNumber(pObject, face, pArg3, pArg4, pArg5, pArg6, pArg7);
+            }
+        }
         pObject->box_face_start = 0;
         pObject->box_face_end = 0;
         pObject->box_face_ref = (tU16)(gFace_num__car - 2);

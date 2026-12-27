@@ -434,7 +434,7 @@ void C2_HOOK_FASTCALL MungeTrackModel(br_model* pModel) {
                                                 (pModel->faces[j].material == NULL ||
                                                  !(pModel->faces[j].material->flags & BR_MATF_TWO_SIDED))) ||
                                                d >= -.0001f)) {
-                                pModel->faces[j].flags |= 1 << l;
+                                pModel->faces[i].flags |= 1 << l;
                             }
                         }
                     }
@@ -788,12 +788,12 @@ void C2_HOOK_FASTCALL LoadTrack(const char* pFile_name, tTrack_spec* pTrack_spec
     if (gGraf_specs[gGraf_spec_index].total_width != 640 || gGraf_specs[gGraf_spec_index].total_height != 480) {
         pRace_info->map_transformation.m[3][0] -= 320.f;
         pRace_info->map_transformation.m[3][1] -= 240.f;
-        BrMatrix34PostRotateX(&pRace_info->map_transformation, BrDegreeToAngle(90));
+        BrMatrix34PostRotateX(&pRace_info->map_transformation, BR_ANGLE_DEG(90));
         BrMatrix34PostScale(&pRace_info->map_transformation,
             (float)gGraf_specs[gGraf_spec_index].total_width / (float)640,
             0.f,
             (float)gGraf_specs[gGraf_spec_index].total_height / (float)480);
-        BrMatrix34PostRotateX(&pRace_info->map_transformation, BrDegreeToAngle(270));
+        BrMatrix34PostRotateX(&pRace_info->map_transformation, BR_ANGLE_DEG(-90));
         pRace_info->map_transformation.m[3][0] += (float)gGraf_specs[gGraf_spec_index].total_width / 2;
         pRace_info->map_transformation.m[3][1] += (float)gGraf_specs[gGraf_spec_index].total_height / 2;
     }

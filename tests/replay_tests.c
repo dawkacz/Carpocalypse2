@@ -967,6 +967,144 @@ static void test_proximity_rays_are_cleared(void) {
     }
 }
 
+extern tCrush_info_buffer gDetached_bit_crush_info_buffer;
+extern int gNum_active_non_cars;
+extern tU16 gNext_crush_actor_id;
+extern br_actor* gNon_track_actor;
+extern tPhysics_object* C2_HOOK_FASTCALL DetachBit(tCar_spec* pCar, br_actor* pActor, br_bounds3* pBounds);
+
+/* Invariant: a part that comes off a car is written into the replay by its own number, by which the replay finds it, not by
+ * the number of the car (DetachBit, 0x00433350). */
+static void test_replay_knows_a_lost_part(void) {
+    static tU8 local_buffer_raw[15000 + C2_PIPE_ALIGNMENT];
+    static tU8 record_raw[0x4000 + C2_PIPE_ALIGNMENT];
+    static tCar_spec car;
+    static tCar_crush_spec crush_spec;
+    static tCar_crush_buffer_entry crush_data;
+    static tCar_crush_detach_data detach_data;
+    static tUser_crush_data body_user;
+    static tUser_crush_data part_user;
+    static br_model body_model;
+    static br_model part_model;
+    static v11model part_prepared;
+    static br_vertex vertices[1];
+    static tPhysics_object car_body;
+    static tPhysics_object part_body;
+    static tPhysics_shape shape;
+    static tCrush_info info;
+    tCrush_info_buffer saved_buffer = gDetached_bit_crush_info_buffer;
+    br_actor* saved_non_track = gNon_track_actor;
+    int saved_count = gNum_active_non_cars;
+    int saved_id = gNext_crush_actor_id;
+    char name[] = "PART.ACT";
+    br_actor* body = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+    br_actor* part = BrActorAllocate(BR_ACTOR_MODEL, NULL);
+    tU8* record = ALIGNED_PIPE_BUFFER(record_raw);
+    br_bounds3 bounds;
+
+    gLocal_buffer = ALIGNED_PIPE_BUFFER(local_buffer_raw);
+    gPipe_buffer_start = record;
+    gPipe_record_ptr = record;
+    gPipe_buffer_oldest = NULL;
+    gPipe_buffer_working_end = record;
+    gPipe_buffer_phys_end = record + 0x4000;
+    gPipe_callbacks = gReplay_callbacks;
+    gPed_676914 = 0;
+    gProgram_state.racing = 1;
+
+    gNon_track_actor = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    BrActorAdd(gNon_track_actor, body);
+    BrActorAdd(body, part);
+    part->identifier = name;
+    body_model.vertices = vertices;
+    body_user.models[0] = &body_model;
+    body->user = &body_user;
+    crush_data.detach_data = &detach_data;
+    part_model.prepared = &part_prepared;
+    part_user.models[0] = &part_model;
+    part_user.crush_data = &crush_data;
+    part->user = &part_user;
+    car.car_ID = 0x203;
+    car.car_crush_spec = &crush_spec;
+    car.collision_info = &car_body;
+    car_body.actor = body;
+    part_body.shape = &shape;
+    info.collision_object = &part_body;
+    gDetached_bit_crush_info_buffer.crush_infos = &info;
+    gDetached_bit_crush_info_buffer.capacity = 1;
+    gNext_crush_actor_id = 12345;
+    gNum_active_non_cars = 99; /* it is not simulated here */
+    BrVector3Set(&bounds.min, -1.f, -1.f, -1.f);
+    BrVector3Set(&bounds.max, 1.f, 1.f, 1.f);
+
+    ExpectPtr("comes off", DetachBit(&car, part, &bounds), &part_body);
+    {
+        int found = 0;
+        tU8* p = record;
+
+        while (p < gPipe_record_ptr) {
+            tPipe_chunk* session = (tPipe_chunk*)p;
+            tU8* chunk = p + sizeof(tPipe_chunk);
+
+            if (session->type == ePipe_chunk_non_car) {
+                ExpectInt("its own number", (int)*(uintptr_t*)chunk, 12345);
+                found++;
+            }
+            p = chunk + LengthOfChunk(chunk, session->type) + C2_PIPE_TRAILER_SIZE;
+        }
+        ExpectInt("written once", found, 1);
+    }
+
+    gPipe_buffer_start = NULL;
+    gPipe_record_ptr = NULL;
+    gPipe_buffer_working_end = NULL;
+    gPipe_buffer_phys_end = NULL;
+    gLocal_buffer = NULL;
+    gDetached_bit_crush_info_buffer = saved_buffer;
+    gNon_track_actor = saved_non_track;
+    gNum_active_non_cars = saved_count;
+    gNext_crush_actor_id = saved_id;
+}
+
+extern void C2_HOOK_FASTCALL AddCarToPipingSession(int pCar_id, br_matrix34* pMatrix, br_vector3* pV, float pSpeedo_speed, float pRevs, int pGear, int pFrame_collision_flag, undefined4 pArg7);
+
+/* Invariant: a car's record in the replay ends with the last value it is given, tCar_spec.field_0x18cc, which the replay
+ * puts back (AddCarToPipingSession, part of PipeCarPositions, 0x004c6640). In the port the flags were there a second time. */
+static void test_replay_keeps_the_last_value_of_a_car(void) {
+    extern void C2_HOOK_FASTCALL ARStartPipingSession(tPipe_chunk_type pType);
+    extern void C2_HOOK_FASTCALL AREndPipingSession(void);
+    static tU8 local_buffer_raw[15000 + C2_PIPE_ALIGNMENT];
+    static tU8 record_raw[0x1000 + C2_PIPE_ALIGNMENT];
+    tU8* record = ALIGNED_PIPE_BUFFER(record_raw);
+    /* the owner comes first */
+    const tPipe_car_chunk* chunk = (const tPipe_car_chunk*)(record + sizeof(tPipe_chunk) + sizeof(uintptr_t));
+    br_matrix34 mat;
+    br_vector3 v = { { 1.f, 2.f, 3.f } };
+
+    BrMatrix34Identity(&mat);
+    gLocal_buffer = ALIGNED_PIPE_BUFFER(local_buffer_raw);
+    gPipe_buffer_start = record;
+    gPipe_record_ptr = record;
+    gPipe_buffer_oldest = NULL;
+    gPipe_buffer_working_end = record;
+    gPipe_buffer_phys_end = record + 0x1000;
+    gPipe_callbacks = gReplay_callbacks;
+    gPed_676914 = 0;
+    gProgram_state.racing = 1;
+
+    ARStartPipingSession(ePipe_chunk_car);
+    AddCarToPipingSession(0x201, &mat, &v, 0.f, 3000.f, 2, 1, 0x12345);
+    AREndPipingSession();
+    ExpectInt("a car", ((tPipe_chunk*)record)->type, ePipe_chunk_car);
+    ExpectInt("the last value", chunk->field_0x40, 0x12345);
+
+    gPipe_buffer_start = NULL;
+    gPipe_record_ptr = NULL;
+    gPipe_buffer_working_end = NULL;
+    gPipe_buffer_phys_end = NULL;
+    gLocal_buffer = NULL;
+}
+
 static const tC2_test g_tests[] = {
 
     C2_TEST(replay_chunk_lengths),
@@ -984,6 +1122,8 @@ static const tC2_test g_tests[] = {
     C2_TEST(flames_keep_their_size_in_the_replay),
     C2_TEST(first_move_of_a_pedestrian),
     C2_TEST(proximity_rays_are_cleared),
+    C2_TEST(replay_knows_a_lost_part),
+    C2_TEST(replay_keeps_the_last_value_of_a_car),
 };
 
 int main(int argc, char** argv) {

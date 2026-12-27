@@ -11,12 +11,16 @@
 #include "core/fw/blockops.h"
 #include "core/fw/brlists.h"
 #include "core/fw/bswap.h"
+#include "core/fw/datafile.h"
+#include "core/fw/file.h"
 #include "core/fw/fwsetup.h"
+#include "core/fw/lexer.h"
 #include "core/fw/pattern.h"
 #include "core/fw/register.h"
 #include "core/fw/resource.h"
 #include "core/fw/resreg.h"
 #include "core/fw/token.h"
+#include "core/fw/tokenval.h"
 #include "core/pixelmap/genclip.h"
 #include "core/pixelmap/pmmem.h"
 #include "core/pixelmap/pmmemops.h"
@@ -32,7 +36,12 @@
 #include "core/v1db/prepmesh.h"
 #include "core/v1db/regsupt.h"
 #include "core/v1db/render.h"
+#include "core/v1db/stackids.h"
+#include "core/v1db/v1dbfile.h"
 #include "drivers/softrend/clip.h"
+#include "drivers/softrend/heap.h"
+#include "drivers/softrend/light24.h"
+#include "drivers/softrend/light8.h"
 #include "drivers/softrend/setup.h"
 #include "drivers/softrend/types.h"
 #include "drivers/softrend/zsrmacro.h"
@@ -294,6 +303,11 @@ static br_error C2_HOOK_CDECL mock_rend_state_default(br_renderer* r, br_uint_32
     return 0;
 }
 
+static br_error C2_HOOK_CDECL mock_rend_model_invert(br_renderer* r) {
+    (void)r;
+    return 0;
+}
+
 static void init_mock_renderer(tMock_renderer* mr) {
     memset(&g_mock_buf_dispatch, 0, sizeof(g_mock_buf_dispatch));
     g_mock_buf_dispatch._free = mock_buf_free;
@@ -314,6 +328,7 @@ static void init_mock_renderer(tMock_renderer* mr) {
     g_mock_rend_dispatch._stateSave = mock_rend_state_save;
     g_mock_rend_dispatch._stateRestore = mock_rend_state_restore;
     g_mock_rend_dispatch._stateDefault = mock_rend_state_default;
+    g_mock_rend_dispatch._modelInvert = mock_rend_model_invert;
 
     memset(mr, 0, sizeof(*mr));
     mr->dispatch = &g_mock_rend_dispatch;
@@ -2046,6 +2061,360 @@ static void test_asm_pixelmap_and_fw(void) {
 
 #endif /* _M_IX86 */
 
+/* Finds what a renderer was last told for a token; -1 when it was not told anything. */
+static intptr_t mock_told(const tMock_renderer* mr, br_token t) {
+    intptr_t v = -1;
+    int i;
+    int j;
+
+    for (i = 0; i < mr->op_count; i++) {
+        if (mr->ops[i].kind == 1 && mr->ops[i].t == t) {
+            v = (intptr_t)mr->ops[i].v;
+        }
+        for (j = 0; mr->ops[i].kind == 2 && j < mr->ops[i].n && j < BR_ASIZE(mr->ops[i].tv); j++) {
+            if (mr->ops[i].tv[j].t == t) {
+                v = (intptr_t)mr->ops[i].tv[j].v.b;
+            }
+        }
+    }
+    return v;
+}
+
+/* Invariant: BR_MATF_DIM_BLENDING turns on the renderer's transparency by depth. There is no switch for blending that
+ * adds up, which is a value of the blend mode. */
+static void test_dim_blending_is_told(void) {
+    br_v1db_state saved_v1db = v1db;
+    tMock_renderer mr;
+    br_material mat = { 0 };
+
+    init_mock_renderer(&mr);
+    v1db.renderer = (br_renderer*)&mr;
+    BrMatrix23Identity(&mat.map_transform);
+    mat.opacity = 255;
+    mat.flags = BR_MATF_DIM_BLENDING;
+    BrMaterialUpdate(&mat, BR_MATU_RENDERING);
+    ExpectInt("transparency by depth", (int)mock_told(&mr, BRT_ZTRANSPARENCY_B), 1);
+    ExpectInt("no switch for summed", (int)mock_told(&mr, BRT_BLEND_SUMMED), -1);
+    BrMaterialClear(&mat);
+    v1db = saved_v1db;
+}
+
+/* Invariant: a material with a blend table is transparent, with a picture or without. */
+static void test_blend_table_is_transparent(void) {
+    br_material mat = { 0 };
+    br_pixelmap map = { 0 };
+    br_pixelmap table = { 0 };
+
+    map.type = BR_PMT_RGB_565;
+    ExpectInt("nothing", IsMaterialTransparent(&mat), 0);
+    mat.colour_map = &map;
+    ExpectInt("a picture", IsMaterialTransparent(&mat), 0);
+    mat.index_blend = &table;
+    ExpectInt("a picture and a table", IsMaterialTransparent(&mat), 1);
+    mat.colour_map = NULL;
+    ExpectInt("a table", IsMaterialTransparent(&mat), 1);
+}
+
+/* Invariant: comparing two lists of tokens changes neither, and sees a difference in a string or in any element of a
+ * vector. */
+static void test_tokens_are_compared(void) {
+    br_token matrix = BrTokenCreate("TEST_COMPARE_M34_F", BRT_MATRIX34_FLOAT);
+    br_token vector = BrTokenCreate("TEST_COMPARE_V4_F", BRT_VECTOR4_FLOAT);
+    br_token string = BrTokenCreate("TEST_COMPARE_CSTR", BRT_CONSTANT_STRING);
+    float m1[12] = { 1.f, 2.f, 3.f };
+    float m2[12] = { 1.f, 2.f, 3.f };
+    float v1[4] = { 1.f, 2.f, 3.f, 4.f };
+    float v2[4] = { 1.f, 2.f, 3.f, 4.f };
+    char s1[] = "same";
+    char s2[] = "same";
+    br_token_value a[4] = { 0 };
+    br_token_value b[4] = { 0 };
+
+    a[0].t = b[0].t = matrix;
+    a[1].t = b[1].t = vector;
+    a[2].t = b[2].t = string;
+    a[0].v.p = m1, b[0].v.p = m2;
+    a[1].v.p = v1, b[1].v.p = v2;
+    a[2].v.cstr = s1, b[2].v.cstr = s2;
+    ExpectInt("equal", BrTokenValueCompare(a, b), 1);
+    s2[0] = 'l';
+    ExpectInt("another string", BrTokenValueCompare(a, b), 0);
+    s2[0] = 's';
+    v2[3] = 5.f;
+    ExpectInt("another last element", BrTokenValueCompare(a, b), 0);
+    ExpectNear("left as it was", v1[3], 4.f, 0.f);
+    v2[3] = 4.f;
+    m2[11] = 1.f;
+    ExpectInt("another matrix", BrTokenValueCompare(a, b), 0);
+    ExpectNear("left as it was", m1[11], 0.f, 0.f);
+}
+
+/* Invariant: the search for tokens by name fills no more than the caller has room for. */
+static void test_find_many_tokens_in_little_room(void) {
+    br_token found[4] = { 0 };
+
+    ExpectInt("as many as fit", BrTokenFindMany("*", found, 3), 3);
+    ExpectTrue("three", found[0] != 0 && found[1] != 0 && found[2] != 0);
+    ExpectInt("and no more", found[3], 0);
+}
+
+/* Invariant: BRender's reader of text knows its keywords in upper and lower case, but for their first letter. */
+static void test_keywords_in_any_case(void) {
+    static br_lexer_keyword keywords[] = { { "Matrix", 1000 }, { "Vector", 1001 } };
+    static char text[] = "VECTOR Matrix vector";
+    br_lexer* lexer = BrLexerAllocate(keywords, BR_ASIZE(keywords));
+
+    BrLexerPushString(lexer, text, "text");
+    lexerAdvance(lexer);
+    ExpectInt("upper case", lexer->current.id, 1001);
+    lexerAdvance(lexer);
+    ExpectInt("as it is written", lexer->current.id, 1000);
+    lexerAdvance(lexer);
+    ExpectStr("another first letter", lexer->current.v.string, "vector");
+    ExpectTrue("is no keyword", lexer->current.id != 1001);
+    BrLexerFree(lexer);
+}
+
+/* Invariant: a string can take the place of one that was removed, which has freed its memory already. */
+static void test_string_after_a_removed_one(void) {
+    br_token token = BrTokenCreate("TEST_REMOVED_STR", BRT_STRING);
+    br_associative_array* array = BrAssociativeArrayAllocate();
+    br_value v;
+
+    v.str = "first";
+    BrAssociativeArraySetEntry(array, token, v);
+    ExpectInt("removed", BrAssociativeArrayRemoveEntry(array, token), 0);
+    ExpectInt("empty", array->num_elements, 0);
+    array->tv[0].v.str = (char*)1; /* whatever is left there must not be freed again */
+    v.str = "second";
+    BrAssociativeArraySetEntry(array, token, v);
+    ExpectStr("second", array->tv[0].v.str, "second");
+    BrResFree(array);
+}
+
+/* Invariant: the search for lights notices the case of a single directional light in the space of the model, for which
+ * SurfaceIndexLit has a short way, and forgets it again. */
+static void test_single_light_is_noticed(void) {
+    static br_soft_renderer soft;
+    static_cache_soft saved = scache;
+
+    memset(&soft, 0, sizeof(soft));
+    soft.state.light[2].type = BRT_DIRECT;
+    soft.state.light[2].lighting_space = BRT_MODEL;
+    soft.state.light[2].attenuation_c = 1.f;
+    ActiveLightsFind(&soft);
+    ExpectInt("one light", scache.nlights_model, 1);
+    ExpectInt("the short way", scache.light_1md, 1);
+    soft.state.light[2].type = BRT_POINT;
+    ActiveLightsFind(&soft);
+    ExpectInt("not for a lamp", scache.light_1md, 0);
+    soft.state.light[2].type = BRT_DIRECT;
+    soft.state.light[2].lighting_space = BRT_VIEW;
+    ActiveLightsFind(&soft);
+    ExpectInt("not in the space of the view", scache.light_1md, 0);
+    soft.state.light[2].lighting_space = BRT_MODEL;
+    soft.state.light[3] = soft.state.light[2];
+    ActiveLightsFind(&soft);
+    ExpectInt("two lights", scache.nlights_model, 2);
+    ExpectInt("not for two", scache.light_1md, 0);
+    scache = saved;
+}
+
+/* Invariant: a directional light lights a surface by as much as the surface's material takes (kd), and a lamp does nothing
+ * for a point that is as good as in it. */
+static void test_light_on_a_surface(void) {
+    static br_soft_renderer soft;
+    static soft_state_light light;
+    active_light active;
+    br_scalar comp[NUM_COMPONENTS] = { 0 };
+    br_vector3 p = { { 0.f, 0.f, 0.f } };
+    br_vector3 n = { { 0.f, 1.f, 0.f } };
+
+    memset(&soft, 0, sizeof(soft));
+    memset(&active, 0, sizeof(active));
+    soft.state.surface.kd = .25f;
+    light.colour = BR_COLOUR_RGB(0x80, 0x80, 0x80);
+    light.attenuation_c = 1.f;
+    active.s = &light;
+    active.intensity = 1.f;
+    BrVector3Set(&active.direction, 0.f, 1.f, 0.f);
+    lightingColourDirectSpecular(&soft, &p, &n, BR_COLOUR_RGB(0x80, 0x80, 0x80), &active, comp);
+    ExpectNear("half of a half of a quarter", comp[C_R], .0625f, 1e-5f);
+    ExpectNear("green", comp[C_G], .0625f, 1e-5f);
+    ExpectNear("blue", comp[C_B], .0625f, 1e-5f);
+
+    BrVector3Set(&active.position, 0.f, 2e-7f, 0.f);
+    lightingIndexPointAttn(&soft, &p, &n, &active, comp);
+    ExpectNear("in the lamp", comp[C_I], 0.f, 0.f);
+    BrVector3Set(&active.position, 0.f, 1.f, 0.f);
+    lightingIndexPointAttn(&soft, &p, &n, &active, comp);
+    ExpectNear("under the lamp", comp[C_I], .25f, 1e-6f);
+}
+
+/* Keeps what the software renderer hands over for sorting. */
+static br_primitive* gSorted[3];
+static int gSorted_count;
+
+static void C2_HOOK_CDECL keep_primitive(br_primitive* p, void* arg1, void* arg2, void* arg3, br_order_table* order_table, br_scalar* z) {
+
+    (void)arg1;
+    (void)arg2;
+    (void)arg3;
+    (void)order_table;
+    (void)z;
+    gSorted[gSorted_count++] = p;
+}
+
+/* Invariant: two sorted triangles share the copies of the corners that they have in common, except the first corner of
+ * each, which carries the colour of a flat face. */
+static void test_sorted_faces_share_corners(void) {
+    static br_soft_renderer soft;
+    static union {
+        br_uint_8 bytes[4096];
+        double align;
+    } memory;
+    rend_block_soft saved = rend;
+    br_primitive_heap heap = { 0 };
+    br_order_table table = { 0 };
+    brp_vertex vertices[4];
+    brp_vertex* copies[4] = { 0 };
+    brp_block block = { 0 };
+
+    memset(&soft, 0, sizeof(soft));
+    memset(vertices, 0, sizeof(vertices));
+    heap.base = heap.current = memory.bytes;
+    heap.size = sizeof(memory.bytes);
+    soft.state.hidden.heap = &heap;
+    soft.state.hidden.order_table = &table;
+    soft.state.hidden.insert_fn = keep_primitive;
+    rend.renderer = &soft;
+    rend.block = &block;
+    rend.temp_vertices = vertices;
+    rend.nvertices = 4;
+    rend.vertex_heap_pointers = copies;
+    block.constant_components = 1;
+    gSorted_count = 0;
+    OpHeapAddTriangle(&block, &vertices[0], &vertices[1], &vertices[2]);
+    OpHeapAddTriangle(&block, &vertices[3], &vertices[1], &vertices[2]);
+    ExpectInt("two faces", gSorted_count, 2);
+    ExpectTrue("the second corner", gSorted[0]->v[1] == gSorted[1]->v[1]);
+    ExpectTrue("the third corner", gSorted[0]->v[2] == gSorted[1]->v[2]);
+    ExpectTrue("the first is its own", copies[0] == NULL && copies[3] == NULL);
+
+    /* a block that writes into the corners as it draws gets its own */
+    block.flags = 0x2;
+    OpHeapAddTriangle(&block, &vertices[0], &vertices[1], &vertices[2]);
+    ExpectTrue("not shared", gSorted[2]->v[1] != gSorted[0]->v[1] && gSorted[2]->v[2] != gSorted[0]->v[2]);
+    rend = saved;
+}
+
+/* A file reader that fills a structure with nothing. */
+static br_uint_32 C2_HOOK_STDCALL read_no_struct(br_datafile* df, br_file_struct* str, void* base) {
+
+    (void)df;
+    (void)str;
+    (void)base;
+    return 1;
+}
+
+/* Invariant: old model files give the names of their materials one after another; there are as many materials as names.
+ * The model of such a file goes to the reader's stack, and what is read next is not allocated with it. */
+static void test_old_model_files(void) {
+    static const char* const name = "c2_brender_tests.dat";
+    static char names[] = "first\0second"; /* and a zero */
+    br_file_primitives prims = { 0 };
+    br_datafile df = { 0 };
+    br_material* first = BrMaterialAllocate("first");
+    br_material* second = BrMaterialAllocate("second");
+    br_material** index;
+    br_model* model;
+    FILE* f;
+    int count = 0;
+    int mode = BR_FS_MODE_BINARY;
+
+    BrMaterialAdd(first);
+    BrMaterialAdd(second);
+    f = fopen(name, "wb");
+    fwrite(names, 1, sizeof(names), f);
+    fclose(f);
+    df.prims = &prims;
+    df.h = BrFileOpenRead(name, 0, NULL, &mode);
+    FopRead_OLD_MATERIAL_INDEX(&df, DF_MATERIAL_INDEX, sizeof(names), 0);
+    BrFileClose(df.h);
+    remove(name);
+    index = DfPop(DF_MATERIAL_INDEX, &count);
+    ExpectInt("two materials", count, 2);
+    ExpectTrue("the first", index[0] == first);
+    ExpectTrue("the second", index[1] == second);
+    BrResFree(index);
+    BrMaterialRemove(first);
+    BrMaterialRemove(second);
+    BrMaterialFree(first);
+    BrMaterialFree(second);
+
+    prims.struct_read = read_no_struct;
+    FopRead_OLD_MODEL_1(&df, DF_MODEL, 0, 0);
+    model = DfPop(DF_MODEL, NULL);
+    ExpectTrue("a model", model != NULL);
+    ExpectTrue("and nothing open", df.res == NULL);
+    BrModelFree(model);
+}
+
+/* Invariant: a scene that is sorted without a depth buffer gives the renderer the scene's order table itself. */
+static void test_sorted_scene_has_its_order_table(void) {
+    static br_uint_8 memory[256];
+    br_v1db_state saved_v1db = v1db;
+    tMock_renderer mr;
+    br_pixelmap* screen = BrPixelmapAllocate(BR_PMT_RGB_565, 64, 48, NULL, 0);
+    br_order_table table = { 0 };
+    br_actor* world = BrActorAllocate(BR_ACTOR_NONE, NULL);
+    br_actor* camera = BrActorAdd(world, BrActorAllocate(BR_ACTOR_CAMERA, NULL));
+
+    init_mock_renderer(&mr);
+    v1db.renderer = (br_renderer*)&mr;
+    v1db.default_order_table = &table;
+    v1db.heap.base = memory;
+    v1db.heap.size = sizeof(memory);
+    BrZsSceneRenderBegin(world, camera, screen);
+    ExpectPtr("the order table", (void*)mock_told(&mr, BRT_V1ORDER_TABLE_P), &table);
+    ExpectPtr("the heap", (void*)mock_told(&mr, BRT_V1PRIMITIVE_HEAP_P), &v1db.heap);
+    v1db = saved_v1db;
+    BrActorFree(world);
+    BrPixelmapFree(screen);
+}
+
+/* Invariant: a coloured spotlight whose light gets weaker with the distance lights what is in its cone, which its direction
+ * gives and not its place, and only surfaces that face it. */
+static void test_spotlight_has_a_cone(void) {
+    static br_soft_renderer soft;
+    static soft_state_light light;
+    active_light active;
+    br_scalar comp[NUM_COMPONENTS] = { 0 };
+    br_vector3 below = { { 4.f, 0.f, 0.f } };
+    br_vector3 beside = { { 8.f, 0.f, 0.f } };
+    br_vector3 up = { { 0.f, 1.f, 0.f } };
+    br_vector3 down = { { 0.f, -1.f, 0.f } };
+    const br_colour grey = BR_COLOUR_RGB(0x80, 0x80, 0x80);
+
+    memset(&soft, 0, sizeof(soft));
+    memset(&active, 0, sizeof(active));
+    soft.state.surface.kd = 1.f;
+    light.colour = grey;
+    light.attenuation_c = 1.f;
+    light.spot_inner = .95f;
+    light.spot_outer = .9f;
+    active.s = &light;
+    active.intensity = 1.f;
+    BrVector3Set(&active.position, 4.f, .5f, 0.f);
+    BrVector3Set(&active.direction, 0.f, 1.f, 0.f);
+    lightingColourSpotAttnSpecular(&soft, &below, &up, grey, &active, comp);
+    ExpectNear("under the lamp", comp[C_R], .25f, 1e-5f);
+    lightingColourSpotAttnSpecular(&soft, &below, &down, grey, &active, comp);
+    ExpectNear("the other side stays dark", comp[C_R], .25f, 1e-5f);
+    lightingColourSpotAttnSpecular(&soft, &beside, &up, grey, &active, comp);
+    ExpectNear("and so does what is outside the cone", comp[C_R], .25f, 1e-5f);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(actsupt_search_and_bounds),
     C2_TEST(camera_to_screen_matrix4_all_types),
@@ -2074,6 +2443,18 @@ static const tC2_test g_tests[] = {
     C2_TEST(asm_pixelmap_mem_line),
     C2_TEST(asm_pixelmap_and_fw),
 #endif
+    C2_TEST(dim_blending_is_told),
+    C2_TEST(blend_table_is_transparent),
+    C2_TEST(tokens_are_compared),
+    C2_TEST(find_many_tokens_in_little_room),
+    C2_TEST(keywords_in_any_case),
+    C2_TEST(string_after_a_removed_one),
+    C2_TEST(single_light_is_noticed),
+    C2_TEST(light_on_a_surface),
+    C2_TEST(sorted_faces_share_corners),
+    C2_TEST(old_model_files),
+    C2_TEST(sorted_scene_has_its_order_table),
+    C2_TEST(spotlight_has_a_cone),
 };
 
 static const tC2_test_hooks g_hooks = {

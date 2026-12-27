@@ -21,8 +21,13 @@ port game/world3.c DodgyModelUpdate 1
 port include/c2_fn.h - 1
 port include/c2_hooks.h - 6
 port include/carpocalypse2_macros.h - 1
+fix brender/core/fw/assocarr.c BrAssociativeArrayRemoveEntry 1
+fix brender/core/fw/assocarr.c BrAssociativeArraySetEntry 1
+fix brender/core/fw/brlists.c BrRemHead 1
+fix brender/core/fw/brlists.c BrRemTail 1
 fix brender/core/fw/brprintf.c BrSprintfN 1
 fix brender/core/fw/datafile.c - 2
+fix brender/core/fw/devlist.c BrDevFindMany 1
 fix brender/core/fw/diag.c BrFailure 1
 fix brender/core/fw/image.c BrImageDereference 1
 fix brender/core/fw/lexer.c BrParseMatrixFixed 1
@@ -32,8 +37,11 @@ fix brender/core/fw/lexer.c BrParseVectorFloat 1
 fix brender/core/fw/loader.c ImageLoad 2
 fix brender/core/fw/objectc.c _M_br_object_container_find 1
 fix brender/core/fw/resource.c BrResDump 1
+fix brender/core/fw/resource.c ResSizeTotal 1
 fix brender/core/fw/resource.c UserToRes 1
+fix brender/core/fw/tokenval.c BrTokenValueCompare 2
 fix brender/core/pixelmap/pmfile.c WritePixelmap 1
+fix brender/core/std/brstddiag.c BrStdioFailure 1
 fix brender/core/std/brstdlib.c BrMemSet 1
 fix brender/core/v1db/otable.c BrZsPrimitiveBucketSelect 1
 fix brender/core/v1db/render.c actorRender 1
@@ -69,11 +77,11 @@ fix game/opponent.c WeightedFindNearestNodeAndSection 1
 fix game/options.c StripControls 2
 fix game/packfile.c PFfread 1
 fix game/packfile.h - 1
+fix game/pedestrn.c AcceleratePed 1
 fix game/pedestrn.c PutOutNapalmedPed 1
 fix game/pedestrn.c ReadMove 1
 fix game/pedestrn.c ScalePedForm 1
 fix game/pedestrn.c SetPedMove 1
-fix game/pedestrn.c SpawnPedsOnFace 1
 fix game/physics.c - 3
 fix game/physics.c PHILMungeObjects 1
 fix game/physics.h - 1
@@ -91,6 +99,8 @@ fix game/timer.c Timers_Init 1
 fix game/tintedpoly.c - 1
 fix game/tintedpoly.c TurnTintedPolyOff 1
 fix game/utility.c PathCat 1
+fix game/world.c AddFunkotronics 3
+fix game/world.c DropActor 1
 fix game/world.c FindSpecialVolume 1
 fix game/world.c FunkThoseTronics 1
 fix game/world2.c DisposeSuffixedMaterials 1
@@ -720,7 +730,6 @@ helper game/drone.c StartProcessingThisDrone
 helper game/drone.c UnPauseDroneState
 helper game/drone.c UpdateEditModels
 helper game/explosions.c PointOutOfSightNotAR
-helper game/finteray.c ActorIsPowerup
 helper game/finteray.c BadDiv__finteray
 helper game/finteray.c BoundsTransformTest
 helper game/finteray.c ClipToPlaneGE
@@ -1126,8 +1135,6 @@ helper game/smash.c AddRepairAnimationToQueue
 helper game/smash.c InitDecals
 helper game/smash.c InitExplosions
 helper game/smash.c InitGlassFragments
-helper game/smashing.c ActorCollectibleIndex
-helper game/smashing.c CollectibleIndexOf
 helper game/smashing.c DoDelayedNonCar
 helper game/smashing.c DoDelayedSmash
 helper game/smashing.c FlushPowerupQueue
@@ -1135,7 +1142,6 @@ helper game/smashing.c KillFragment
 helper game/smashing.c MungeAnimationRepairs
 helper game/smashing.c MungeInternalCarGlass
 helper game/smashing.c SplondificatalizeIdentifier
-helper game/smashing.c TouchCollectibleActor
 helper game/sound.c BuggerModelName
 helper game/sound.c DRS3StopCDA
 helper game/spark.c DrawTheGlow

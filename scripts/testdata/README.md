@@ -25,6 +25,10 @@ The track also has things to hit and collect:
   fence along the bottom straight. All break into shards.
 - **Collectibles:** spinning coins on the road and in the barns (cash, powerup 66), and toolboxes in
   the shops (repair, powerup 67).
+- **Small things need open edges.** A car touches a collectible or a breakable by its edges. When the game
+  loads a track it shuts the edges of flat and hollow surfaces, and it takes everything on a very small thing
+  for flat. `Mesh.open_edges` (`brfile.py`) tells which edges are left, and the tests check it for both
+  tracks. That is why the faces of the coins stand out over their edge by a hair.
 - **Detachable car parts:** every vehicle has chrome bumpers and four pale window panes, each its own
   model actor named in the car's `.WAM`. Cars, pickups and the off-roader also have a bonnet, a trunk or
   tailgate, and two side doors (`doorl`, `doorr`). Bumpers and windows are `detach` entries; the new panels

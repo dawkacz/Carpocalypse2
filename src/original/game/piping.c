@@ -115,7 +115,7 @@ volatile br_scalar gUNK_0069410c;
 const double gDouble_0058a908 = 468099.99999999994;
 
 // GLOBAL: CARMA2_HW 0x0058ab98
-const double gDouble_0058ab98 = 0.000004;
+const double gDouble_0058ab98 = 4.000000000000001e-06; /* 0.000004, off by the last bit */
 
 
 // GLOBAL: CARMA2_HW 0x00676908
@@ -785,7 +785,7 @@ void C2_HOOK_FASTCALL AddCarToPipingSession(int pCar_id, br_matrix34* pMatrix, b
         SIZE_OFFSET_PIPING(tPipe_car_chunk, v), pV,
         SIZE_OFFSET_PIPING(tPipe_car_chunk, speedo_speed), (int)(pSpeedo_speed * 468100.f),
         SIZE_OFFSET_PIPING(tPipe_car_chunk, flags), chunk.flags,
-        SIZE_OFFSET_PIPING(tPipe_car_chunk, field_0x40), chunk.flags);
+        SIZE_OFFSET_PIPING(tPipe_car_chunk, field_0x40), pArg7);
 }
 
 void C2_HOOK_FASTCALL AddDamageToPipingSession(int pCar_id, tU8 *pDamage_deltas) {

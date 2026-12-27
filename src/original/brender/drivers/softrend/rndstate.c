@@ -47,7 +47,7 @@ br_error C2_HOOK_CDECL _M_br_soft_renderer_partSet(br_soft_renderer* self, br_to
     if (tp != NULL) {
         r = BrTokenValueSet(sp, &m, t, value, tp);
         if (m != 0) {
-            TemplateActions(sp, part, index, m);
+            TemplateActions(&self->state, part, index, m); /* not sp: FindStateTemplate has moved it to the part */
         }
     } else {
         r = CheckPrimitiveState(self);
@@ -78,7 +78,7 @@ br_error C2_HOOK_CDECL _M_br_soft_renderer_partSetMany(br_soft_renderer* self, b
     if (tp != NULL) {
         r = BrTokenValueSetMany(sp, pcount, &m, tv, tp);
         if (m != 0) {
-            TemplateActions(sp, part, index, m);
+            TemplateActions(&self->state, part, index, m); /* not sp: FindStateTemplate has moved it to the part */
         }
     } else {
         r = CheckPrimitiveState(self);

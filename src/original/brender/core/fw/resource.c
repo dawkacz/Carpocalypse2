@@ -217,11 +217,13 @@ br_uint_32 C2_HOOK_CDECL BrResSize(void* vres) {
 #else
 // FUNCTION: CARMA2_C 0x00527ad0
 br_uint_32 C2_HOOK_CDECL ResSizeTotal(void* vres, br_uint_32* ptotal) {
-    /* Intentional fix over CARMA2_HW.EXE: the original x86 binary added the block
-     * size to the pointer value `ptotal` in a register instead of `*ptotal`,
-     * leaving the caller's total at 0. */
+#ifdef BRENDER_FIX_BUGS
     *ptotal += BrResSize(vres);
     BrResChildEnum(vres, (br_resenum_cbfn*)ResSizeTotal, ptotal);
+#else
+    /* moves the pointer by the size, and leaves the caller's total at 0 */
+    BrResChildEnum(vres, (br_resenum_cbfn*)ResSizeTotal, ptotal + BrResSize(vres));
+#endif
     return 0;
 }
 #endif

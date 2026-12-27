@@ -118,9 +118,9 @@ void C2_HOOK_STDCALL lightingColourDirectSpecular(br_soft_renderer* self, br_vec
         return;
     }
 
-    red = BrFixedToFloat(BR_RED(colour) << 8) * dot;
-    grn = BrFixedToFloat(BR_GRN(colour) << 8) * dot;
-    blu = BrFixedToFloat(BR_BLU(colour) << 8) * dot;
+    red = BrFixedToFloat(BR_RED(colour) << 8) * self->state.surface.kd * dot;
+    grn = BrFixedToFloat(BR_GRN(colour) << 8) * self->state.surface.kd * dot;
+    blu = BrFixedToFloat(BR_BLU(colour) << 8) * self->state.surface.kd * dot;
 
     if (self->state.surface.ks != 0.f) {
         dot = BrVector3Dot(&alp->half, n);
@@ -241,7 +241,7 @@ void C2_HOOK_STDCALL lightingColourPointAttnSpecular(br_soft_renderer* self, br_
 
     BrVector3Sub(&dirn, &alp->position, p);
     dist = BrVector3Length(&dirn);
-    if (dist <= BR_SCALAR_EPSILON) {
+    if (dist <= 2 * BR_SCALAR_EPSILON) {
         return;
     }
     dist2 = (dist < 180.f) ? dist * dist : 32767.f;
@@ -342,15 +342,18 @@ void C2_HOOK_STDCALL lightingColourSpotAttnSpecular(br_soft_renderer* self, br_v
 
     BrVector3Sub(&dirn, &alp->position, p);
     dist = BrVector3Length(&dirn);
-    if (dist <= BR_SCALAR_EPSILON) {
+    if (dist <= 2 * BR_SCALAR_EPSILON) {
         return;
     }
     BrVector3InvScale(&dirn, &dirn, dist);
-    dot_spot = BrVector3Dot(&dirn, &alp->position);
+    dot_spot = BrVector3Dot(&dirn, &alp->direction);
     if (dot_spot < alp->s->spot_outer) {
         return;
     }
     dot = BrVector3Dot(&dirn, n);
+    if (dot <= 0.f) {
+        return;
+    }
     dist2 = (dist < 180.f) ? dist * dist : 32767.f;
 
     l = self->state.surface.kd * dot;
