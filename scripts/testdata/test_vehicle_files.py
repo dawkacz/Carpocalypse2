@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import brfile  # noqa: E402
-from vehicles.carfile import car_actor_children, car_text  # noqa: E402
+from vehicles.carfile import FIRE_POINTS, car_actor_children, car_text, fire_vertices  # noqa: E402
 from vehicles.crush import crush_text  # noqa: E402
 from vehicles.skinned import vehicle_mesh, vehicle_parts  # noqa: E402
 from vehicles.specs import VEHICLES  # noqa: E402
@@ -432,6 +432,25 @@ class TailLampTests(unittest.TestCase):
                 path = os.path.join(tmp, "DATA", "CARS", spec["name"], "PIX16",
                                     tail_map_name(spec, frame) + ".PIX")
                 self.assertTrue(os.path.isfile(path), path)
+
+
+class FirePointTests(unittest.TestCase):
+    def test_a_burning_car_shows_its_flames(self):
+        """Twelve vertices of the body, one per damage unit, with no bodywork over them. LoadCar takes a 0 for "none"."""
+        self.assertEqual(len(FIRE_POINTS), 12)
+        for spec in VEHICLES:
+            points = vehicle_mesh(spec).vertices
+            chosen = fire_vertices(spec)
+            text = [str(ln).split("\t")[0] for ln in car_text(spec) if "burns here" in str(ln)]
+            self.assertEqual(text, [str(i) for i in chosen])
+            width = max(p[0] for p in points) - min(p[0] for p in points)
+            for i in chosen:
+                self.assertTrue(0 < i < len(points), spec["name"])
+                x, y, z = points[i]
+                above = [q for q in points if abs(q[0] - x) < 0.05 * width and abs(q[2] - z) < 0.05 * width and q[1] > y + 0.05 * width]
+                self.assertEqual(above, [], (spec["name"], i))
+            # the engine is in front (-z) and the gearbox at the back
+            self.assertLess(points[chosen[0]][2], points[chosen[1]][2], spec["name"])
 
 
 class MeshWriterTests(unittest.TestCase):

@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 import brfile
+import effects
 import glyphs
 import hud
 import loadscrn
@@ -22,6 +23,7 @@ from datatree import (
     repeat,
     v,
 )
+from lakeside.assets import write_texture
 from track.constants import COLLECTIBLE_CASH, COLLECTIBLE_REPAIR
 from vehicles.specs import GRAF_DIRS, PLAYER_VEHICLE
 
@@ -123,14 +125,14 @@ def gen_general(t):
         v(0, "percentage chance of car exploding"),
         v(sounds.EXPLOSION, "sound id"),
         v("EXPLODE.PIX", "pixelmap directory (COMMON/EXPLODE)"),
-        v(0, "number of explosion groups"),
     ]
+    lines += effects.explosion_lines("wasted car", effects.CAR_EXPLOSION)
     lines += empty_smashable_connotations("powerup pickup smashable", [sounds.POWERUP_PICKUP])
     lines += empty_smashable_connotations("powerup respawn smashable", [sounds.POWERUP_RESPAWN])
     i = lines.index("@@CRUSH_SETTINGS@@")
     lines[i:i + 1] = crush_settings_block()
     t.text("GENERAL.TXT", lines)
-    t.mkdir("COMMON/EXPLODE")
+    effects.write_explosion_pictures(t)
 
 
 def sound_entry(snd):
@@ -605,7 +607,6 @@ def gen_status_messages(t):
 # searches DATA/<graphics mode>/PIXELMAP. (name, width, height, colour);
 # sizes only need to be plausible for how each image is used.
 MISC_PIXELMAPS = [
-    ("SMOKE.PIX", 32, 32, "light_grey"),     # InitSmokeStuff (spark.c): smoke billboard texture
     ("ALTMETER.PIX", 16, 64, "green"),       # InitMap (graphics3.c): altitude meter
     ("CARICONS.PIX", 64, 64, "blue"),        # InitMap: map car icons
     ("REPULSE.PIX", 32, 32, "cyan"),         # InitPowerups (powerups.c): repulse beam texture
@@ -635,6 +636,8 @@ def gen_misc_pixelmaps(t):
         pix = d + "/PIXELMAP"
         for name, w, h, colour in MISC_PIXELMAPS:
             t.image(pix, name, w, h, fill=colour)
+        # InitSmokeStuff (spark.c): one puff, for the smoke of tyres, dust and engines and the glow of a fire.
+        write_texture(t, pix, "SMOKE.PIX", effects.picture_path("smoke"))
         for name, (w, h, px) in hud.hud_images().items():
             t.image(pix, name, w, h, rgb=px, argb4444=True)
         for name, (w, h, px) in (("CPNUMB.PIX", hud.checkpoint_digits()), ("SMASHY.PIX", hud.smash_dot())):

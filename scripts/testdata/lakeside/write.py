@@ -1,5 +1,6 @@
 """Write DATA/RACES/LAKEVIL, the lakeside village track."""
 import brfile
+import effects
 import sounds
 from datatree import v
 from lakeside import assets, layout as L, paths, props, scene
@@ -15,17 +16,20 @@ MAP_W, MAP_H, MAP_SCALE = 640, 480, 4
 
 # Grip by the material's first letter: entry 0 is every other name, entry k
 # the names that start with digit k - 1 (scene.GRIP). (wall friction, tyre
-# friction, down force, bumpiness, what it is)
+# friction, down force, bumpiness, dust that wheels raise (effects.DUST), what
+# it is)
 MODIFIERS = [
-    (1.0, 1.0, 1.0, 0.0, "asphalt, walls"),
-    (1.0, 0.95, 1.0, 0.0, "cobbles, slabs"),
-    (1.0, 0.80, 1.0, 0.0, "grass"),
-    (1.0, 0.74, 1.0, 0.0, "forest floor"),
-    (1.0, 0.82, 1.0, 0.0, "gravel, farm track"),
-    (1.0, 0.66, 1.0, 0.0, "sand"),
-    (1.0, 0.60, 1.0, 0.0, "wet bank"),
-    (1.0, 0.88, 1.0, 0.0, "planks"),
+    (1.0, 1.0, 1.0, 0.0, None, "asphalt, walls"),
+    (1.0, 0.95, 1.0, 0.0, None, "cobbles, slabs"),
+    (1.0, 0.80, 1.0, 0.0, "grass", "grass"),
+    (1.0, 0.74, 1.0, 0.0, "earth", "forest floor"),
+    (1.0, 0.82, 1.0, 0.0, "gravel", "gravel, farm track"),
+    (1.0, 0.66, 1.0, 0.0, "sand", "sand"),
+    (1.0, 0.60, 1.0, 0.0, "mud", "wet bank"),
+    (1.0, 0.88, 1.0, 0.0, None, "planks"),
 ]
+# Where pedestrians start, and how many per 100 square metres.
+PED_GROUND = (("SLABS", 1.2), ("COBBLE", 0.5))
 CHECKPOINT_TIMER = 30
 # Repeats per second of the water's ripples along x and z.
 WATER_ROLL = (0.020, 0.030)
@@ -202,7 +206,13 @@ def gen_lakeside(t):
                   v(1, "checkpoint %d: number of quads" % (k + 1))]
         lines += [v("%.3f,%.3f,%.3f" % p, "quad point %d" % i) for i, p in enumerate(quad)]
     lines += smashable_lines() + [
-        v(0, "number of ped spawn specs"),
+        # Pedestrians walk where the village is paved (ReadPedSpecs).
+        v(len(PED_GROUND), "number of ped spawn specs"),
+    ]
+    for texture, density in PED_GROUND:
+        lines += [scene.material(texture), v(0, "movement index"), v(0, "group index"), v(density, "peds per 100 square metres"),
+                  v(0, "exclusion materials"), v(0, "exception materials")]
+    lines += [
         v("LVADD.DAT", "additional models and actors (none exist)"),
         v("LVSKY", "sky texture"),
         v(SKY_REPETITIONS, "sky horizontal repetitions"),
@@ -249,18 +259,16 @@ def gen_lakeside(t):
         "END OF DRONE PATHS",
         v(len(MODIFIERS), "number of material modifiers"),
     ]
-    for wall, tyre, down, bump, what in MODIFIERS:
+    for wall, tyre, down, bump, dust, what in MODIFIERS:
         lines += [v(wall, "%s: car wall friction" % what), v(tyre, "tyre road friction"), v(down, "down force"), v(bump, "bumpiness"),
                   v(0, "tyre sound index"), v(0, "crash sound index"), v(0, "scrape noise index"), v(1.0, "sparkiness"),
-                  v(1, "smoke type"), v("NONE", "skid mark material")]
-    lines += write_non_cars(t) + [
-        v(0, "number of smoke shade tables"),
+                  v(effects.smoke_type(dust), "smoke type"), v("NONE", "skid mark material")]
+    lines += write_non_cars(t) + effects.shade_table_lines() + [
         v(len(starts), "number of network start points"),
     ]
     for at, direction in starts:
         lines += [v("%.3f,%.3f,%.3f" % at, "network start"), v(direction, "its direction (yaw, degrees)")]
-    lines += [
-        v(0, "number of splash types"),
+    lines += effects.splash_lines() + [
         v(1.0, "yon multiplier"),
         TRACK_NAME + ".TXT",
     ]

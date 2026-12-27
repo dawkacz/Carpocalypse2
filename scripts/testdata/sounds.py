@@ -574,7 +574,7 @@ def build_catalogue():
     # Pedestrian voice slots: ids 6000..6021.
     for i, fn in enumerate(_ped_voice_recipes()):
         slot, var = divmod(i, 2)
-        add(PED_SLOT_FIRST + i, "PED%02d%s" % (slot, "AB"[var]), "pedestrian voice slot %d variant %d (PEDS/SOUND/TESTPED.TXT)" % (slot, var),
+        add(PED_SLOT_FIRST + i, "PED%02d%s" % (slot, "AB"[var]), "pedestrian voice slot %d variant %d (PEDS/SOUND/PEOPLE.TXT)" % (slot, var),
             fn, priority=4, volume=210, pitch=(0, 0))
     # Map ambience (TESTTRK sound generator and loops).
     add(AMBIENT_WIND, "AMBWIND", "ambient wind loop", lambda g: r_wind(g), loop=True, priority=2, volume=110)

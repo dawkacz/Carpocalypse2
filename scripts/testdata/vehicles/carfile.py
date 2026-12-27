@@ -1,4 +1,6 @@
 """Car mechanics/cockpit text files and DATA/CARS writer."""
+import functools
+
 import brfile
 import hud
 import sounds
@@ -56,6 +58,38 @@ def damage_text():
             lines.append(v(len(effects), "systems"))
             lines += ["%s,%s" % (system, weakness) for system, weakness in effects]
     return lines
+
+
+# Where a car smokes and burns when a part of it is damaged, for each of the game's twelve damage units (tDamage_type):
+# across (-1 left .. 1 right) and along (0 nose .. 1 tail) the body.
+FIRE_POINTS = (
+    ("engine", (0.0, 0.14)), ("transmission", (0.0, 0.88)), ("driver", (-0.4, 0.45)), ("steering", (-0.45, 0.16)),
+    ("left front brake", (-0.8, 0.18)), ("right front brake", (0.8, 0.18)),
+    ("left rear brake", (-0.8, 0.82)), ("right rear brake", (0.8, 0.82)),
+    ("left front wheel", (-0.7, 0.10)), ("right front wheel", (0.7, 0.10)),
+    ("left rear wheel", (-0.7, 0.90)), ("right rear wheel", (0.7, 0.90)),
+)
+
+
+@functools.lru_cache(maxsize=None)
+def _fire_vertices(name):
+    points = vehicle_mesh(next(s for s in VEHICLES if s["name"] == name)).vertices
+    (x0, x1), (z0, z1) = ((min(p[k] for p in points), max(p[k] for p in points)) for k in (0, 2))
+    reach = 0.12 * (x1 - x0)
+    # The upper side of the body: no vertex is higher near it.
+    top = [i for i, (x, y, z) in enumerate(points)
+           if i and not any(q[1] > y + 0.15 * reach and abs(q[0] - x) < reach and abs(q[2] - z) < reach for q in points)]
+    out = []
+    for _, (across, along) in FIRE_POINTS:
+        x, z = (x0 + x1) / 2 + across * (x1 - x0) / 2, z0 + along * (z1 - z0)
+        out.append(min(top, key=lambda i: (points[i][0] - x) ** 2 + (points[i][2] - z) ** 2))
+    return tuple(out)
+
+
+def fire_vertices(spec):
+    """The vertices of the body model at FIRE_POINTS, each on the upper side: LoadCar (loading.c) takes any twelve
+    vertices of the body when the file has only zeros, and flames inside the bodywork or under the floor are not seen."""
+    return _fire_vertices(spec["name"])
 
 
 def car_text(spec, body_spec=None):
@@ -196,7 +230,7 @@ def car_text(spec, body_spec=None):
         v(1, "number of shrapnel materials"),
         "160,160,160",
     ]
-    lines += [v(0, "fire vertex %d" % i) for i in range(12)]
+    lines += [v(i, "smokes and burns here: %s" % name) for (name, _), i in zip(FIRE_POINTS, fire_vertices(body_spec))]
     bumper, cockpit = camera_positions(spec)
     lines += [
         # LoadCar's keyword loop: without this block the car-mounted camera

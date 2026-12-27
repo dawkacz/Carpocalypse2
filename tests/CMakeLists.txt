@@ -34,6 +34,13 @@ if(Python3_Interpreter_FOUND)
     # houses and trees clear of the roads, gates and opponent paths, engine limits, the files that are written.
     add_test(NAME lakeside_track_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_lakeside.py")
+    # Explosions, flames, smoke, splashes, blood and ripples (scripts/testdata/effects.py, assets/effects): sizes, soft
+    # edges, the engine's limits, and that every picture a text file names is written.
+    add_test(NAME testdata_effects_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_effects.py")
+    # The pedestrians (scripts/testdata/peds.py, assets/peds): bones, sizes, moves, where they stand and appear.
+    add_test(NAME testdata_peds_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_peds.py")
     # The vehicles in assets/vehicles/ (scripts/testdata/blender/cars): crush vertex limit, collision box, what comes
     # off, hinges, lamps, wheels against the car file, picture sizes. Reads the committed files without Blender.
     add_test(NAME vehicle_skin_tests

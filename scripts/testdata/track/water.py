@@ -3,9 +3,10 @@
 ``track.river`` lays out the water sheet. This module dresses it and keeps
 the underwater stretch behaving like water:
 
-- ``texture_pixels``: a tileable ripple texture (``TEXTURE``) for the sheet.
-  A flat translucent colour read as a sheet of blue plastic; the original
-  tracks use a textured, moving surface.
+- ``TEXTURE``: tileable wind ripples for the sheet, the picture ``water`` of
+  ``assets/effects`` (blender/effects/build.py). A flat translucent colour
+  read as a sheet of blue plastic; the original tracks use a textured,
+  moving surface.
 - ``funk_lines``: a FUNK entry that rolls the texture across the sheet
   (``eMatrix_mod_roll``: ProcessFunkotronics writes the material's
   map_transform translation every frame), so the surface drifts.
@@ -31,8 +32,7 @@ from . import river
 
 # Pixelmap identifier of the ripple texture (BrMapFind finds it by name).
 TEXTURE = "WATERTEX"
-TEXTURE_SIZE = 64
-# World units per texture repeat. About 10 m: ripples a few metres across.
+# World units per texture repeat, about 10 m.
 TEXTURE_TILE = 1.5
 # Texture repeats per second along u and v (FUNK "roll", linear). Slow and
 # not equal, so the drift is not a plain diagonal. A drift across one tile
@@ -57,49 +57,8 @@ VOLUME_STEP = 2.4
 # into it after a landing) is well inside.
 VOLUME_FLOOR = river.BED_Y - 0.3
 
-_BASE = (22, 74, 128)       # deep water between the ripples
-_SHALLOW = (38, 108, 160)   # lit side of a swell
-_CREST = (170, 215, 238)    # caustic highlight lines
-# Two sets of tileable waves; where each sum crosses zero it draws a thin
-# bright line, and the two line sets cross like caustics on moving water.
-_WAVES = (
-    ((2, 1, 0.0), (-1, 3, 1.3), (3, -2, 2.1)),
-    ((1, 2, 0.4), (3, 1, 2.2), (-2, 3, 1.0)),
-)
-# Half-width of a highlight line, in units of the wave sum. Wide enough that
-# the lines still read a few tiles away (the track textures have no mipmaps).
-_LINE = 0.2
-
-
-def _lerp(a, b, t):
-    return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
-
-
-def _wave(u, v, waves):
-    """Mean of ``waves`` (a, b, phase) at (u, v): in [-1, 1], tileable on the unit square."""
-    tau = 2.0 * math.pi
-    return sum(math.sin(tau * (a * u + b * v) + p) for a, b, p in waves) / len(waves)
-
-
-def texture_pixels(size=TEXTURE_SIZE):
-    """Row-major (r, g, b) pixels of the ripple texture, ``size`` square.
-
-    Every wave has whole-number frequencies over the tile, so the texture
-    wraps without a seam (the sampler repeats it, and the FUNK roll scrolls
-    it). The first wave set shades the swell; both sets draw a bright line
-    where they cross zero, a caustic network rather than spots.
-    """
-    out = []
-    for j in range(size):
-        for i in range(size):
-            u, v = i / size, j / size
-            h1 = _wave(u, v, _WAVES[0])
-            h2 = _wave(u, v, _WAVES[1])
-            colour = _lerp(_BASE, _SHALLOW, 0.5 + 0.5 * h1)
-            l1 = max(0.0, 1.0 - abs(h1) / _LINE)
-            l2 = max(0.0, 1.0 - abs(h2) / _LINE)
-            out.append(_lerp(colour, _CREST, min(1.0, 0.75 * (l1 * l1 + l2 * l2))))
-    return out
+# The sheet without its texture (0xRRGGBB): the mean of the ripples.
+COLOUR = 0x2C6C8E
 
 
 def sheet_uv(x, z):
@@ -119,7 +78,7 @@ def material():
     is visible from the bed. Lit, with the ripple texture.
     """
     from brfile import BR_MATF_LIGHT, BR_MATF_TWO_SIDED
-    return dict(name=river.WATER_MATERIAL, colour=_SHALLOW[0] << 16 | _SHALLOW[1] << 8 | _SHALLOW[2],
+    return dict(name=river.WATER_MATERIAL, colour=COLOUR,
                 colour_map=TEXTURE, flags=BR_MATF_LIGHT | BR_MATF_TWO_SIDED,
                 opacity=OPACITY, ka=0.75, kd=0.35)
 

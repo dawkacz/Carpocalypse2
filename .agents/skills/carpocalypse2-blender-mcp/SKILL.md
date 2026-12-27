@@ -129,6 +129,11 @@ Vehicles go through Blender end to end, and Blender is their only source: a new 
 - **Parts:** each `car.actor` of a design is its own crushable model with its own vertex budget — that is the
   legitimate way to spend more detail without touching the engine's limits.
 
+### Same path: pedestrians and effects
+
+`scripts/testdata/blender/peds/` → `assets/peds/` → `scripts/testdata/peds.py`, and `scripts/testdata/blender/effects/`
+(numpy and scipy, no `bpy`) → `assets/effects/` → `scripts/testdata/effects.py`. The READMEs in `assets/` describe both.
+
 ## What not to do with procedural generators
 
 - **Do not** rewrite cars, rich props, or track detailing as huge pure-Python mesh programs when Blender can produce the shape faster and more controllably.
