@@ -32,7 +32,6 @@ steered wheels' pivots and the unsteered wheels slide up and down with
 their springs (``suspension_refs``).
 """
 from vehicles import skinned
-from vehicles.body_asset import body_wheel_meshes
 
 # Actor-name prefix of each axle, front to back. The engine has names for
 # one front and two rear axles (FL/FR, RL/RR, IRL/IRR).
@@ -78,12 +77,12 @@ def wheel_model_name(corner):
 
 def vehicle_wheels(spec):
     """``{model name: brfile.Mesh}`` of ``spec``'s wheel models (``FLWHEEL`` ...)."""
-    meshes = skinned.wheel_meshes(spec) if "skin" in spec else body_wheel_meshes(spec)
+    meshes = skinned.wheel_meshes(spec)
     out = {}
     for w in wheel_layout(spec):
         key = (w["axle"], w["side"])
         if key not in meshes:
-            raise ValueError("%s: the Blender body has no wheel_%d%s object" % (spec["name"], w["axle"], w["side"]))
+            raise ValueError("%s: the design has no wheel_%d%s object" % (spec["name"], w["axle"], w["side"]))
         out[wheel_model_name(w["corner"])] = meshes[key]
     return out
 

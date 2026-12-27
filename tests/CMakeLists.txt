@@ -34,15 +34,14 @@ if(Python3_Interpreter_FOUND)
     # houses and trees clear of the roads, gates and opponent paths, engine limits, the files that are written.
     add_test(NAME lakeside_track_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_lakeside.py")
-    # The Blender-authored vehicle bodies in assets/vehicles/ (scripts/testdata/blender/build_vehicles.py):
-    # crush vertex limit, collision box, clear of flaps/bumpers/panes, outward winding. Reads the committed
-    # OBJ exports; Blender itself is not needed.
-    add_test(NAME vehicle_asset_tests
-             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_body_assets.py")
-    # The realistic vehicles in assets/vehicles/ (scripts/testdata/blender/cars): crush vertex limit, collision
-    # box, hinges, wheels against the car file, picture sizes. Reads the committed files without Blender.
+    # The vehicles in assets/vehicles/ (scripts/testdata/blender/cars): crush vertex limit, collision box, what comes
+    # off, hinges, lamps, wheels against the car file, picture sizes. Reads the committed files without Blender.
     add_test(NAME vehicle_skin_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_skinned.py")
+    # What the engine reads of a vehicle besides its shape: wheel actors, suspension grooves, scale, cockpit and grid
+    # pictures, far model, lamp animation.
+    add_test(NAME vehicle_file_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_vehicle_files.py")
     # The synthetic vehicles' tuned handling (scripts/testdata/vehicles/handling.py, written by
     # tools/autotune_handling.py): every stem tuned, power at the red-line top speed, grip split, turning
     # circles, car-file plumbing and the tuner's telemetry metrics. The tuning itself needs the game.

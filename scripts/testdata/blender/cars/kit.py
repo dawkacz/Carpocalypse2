@@ -204,7 +204,7 @@ class Atlas:
 
 class Low:
     """One actor's low-poly mesh: corners with one uv each, materials SKIN,
-    WINDOW or TAIL."""
+    LIT (headlamps: the photograph, under a name of its own), WINDOW or TAIL."""
 
     def __init__(self):
         self.index, self.v, self.t, self.f, self.m = {}, [], [], [], []
@@ -425,7 +425,7 @@ class Car:
         region = region or view
         if region == "R" and "R" not in self.atlas.regions:
             region = "L"                    # both sides wear one picture
-        r = self.atlas.regions[region] if material == "SKIN" else None
+        r = self.atlas.regions[region] if material in ("SKIN", "LIT") else None
         for t in tris:
             p = top[t]
             low.tri(p, [r.uv(q, self.atlas.size) if r else self._own_uv(material, view, v[i], outline) for q, i in zip(p, t)], material)

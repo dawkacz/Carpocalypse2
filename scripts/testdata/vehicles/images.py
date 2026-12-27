@@ -1,5 +1,4 @@
 """Menu car pictures, portraits, cockpit overlays, and grid art (#88)."""
-import carart
 import glyphs
 
 from track.write import rgb_tuple
@@ -44,35 +43,6 @@ class Canvas:
             for x in range(max(0, int(cx - rx)), min(self.width, int(cx + rx) + 1)):
                 if ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1.0:
                     self.px[y * self.width + x] = colour
-def car_picture_pixels(width, height, colour):
-    """RGB pixels for a car picture: a side view of a box car in body colour
-    ``colour`` (0xRRGGBB) with two-pane windows, lights and hubcaps, on a
-    slate card with a floor shadow. Drawn for 192 x 128 (the 3x2 grid of
-    64x64 tiles). A vehicle without a menu_style still uses this flat drawing."""
-    c = Canvas(width, height, (0, 0, 0))
-    c.gradient((44, 54, 78), (22, 28, 42))
-    c.rect(0, 108, width, height, (16, 20, 30))                    # floor
-    c.ellipse(96, 110, 88, 7, (8, 10, 16))                          # shadow
-    body = rgb_tuple(colour)
-    dark = tuple(c * 7 // 10 for c in body)
-    light = tuple(min(255, c + 60) for c in body)
-    c.rect(54, 34, 138, 62, body)                                   # cabin
-    c.rect(54, 34, 138, 36, light)
-    c.rect(62, 40, 94, 60, (150, 204, 238))                         # windows
-    c.rect(100, 40, 130, 60, (150, 204, 238))
-    c.rect(62, 40, 94, 44, (206, 234, 250))
-    c.rect(100, 40, 130, 44, (206, 234, 250))
-    c.rect(14, 62, 178, 96, body)                                   # body
-    c.rect(14, 62, 178, 65, light)
-    c.rect(14, 88, 178, 96, dark)
-    c.rect(170, 68, 178, 76, (255, 232, 140))                       # headlight
-    c.rect(14, 68, 20, 76, (255, 70, 60))                           # tail light
-    for cx in (52, 140):
-        c.ellipse(cx, 96, 16, 16, (18, 18, 22))                     # tyre
-        c.ellipse(cx, 96, 7, 7, (156, 162, 176))                    # hubcap
-    return c.px
-
-
 def placeholder_pixels():
     """RGB pixels for 64by64.tif, the stand-in for a missing car or driver
     picture: an empty slate card with a lighter one-pixel border."""
@@ -205,24 +175,12 @@ def gen_car_images(t):
     """DATA/INTRFACE/CARIMAGE/<car stem>CI/: the pictures MenuSetCarImage and
     MenuSetDriverImage (interface.c) show on the main and change-car menus.
     The car's picture is six 64x64 tiles, <stem>A..F (a 3x2 grid of one
-    192x128 image, left to right then top to bottom). A ``menu_style``
-    (a carart.STYLES key) draws the side elevation of that stem's race mesh
-    in ``menu_paint``. ``menu_livery`` is an optional mark inside the
-    outline (TESTCAR plain, COUPE a shoulder band). A vehicle with a
-    ``skin`` has its portrait from Blender. A stem with no style
-    keeps the flat box drawing. Each driver has a 64x64 portrait
-    <abbreviation>64. A missing file falls back to 64by64.tif."""
+    192x128 image, left to right then top to bottom): the design's portrait
+    from Blender. Each driver has a 64x64 portrait <abbreviation>64. A missing
+    file falls back to 64by64.tif."""
     for spec in VEHICLES:
         stem = spec["name"]
-        style = spec.get("menu_style")
-        if "skin" in spec:
-            pixels = skinned.menu_pixels(spec)
-        elif style:
-            pixels = carart.car_picture_pixels(
-                192, 128, spec.get("menu_paint", "red"), style,
-                livery=spec.get("menu_livery", 0), spec=spec)
-        else:
-            pixels = car_picture_pixels(192, 128, spec["colour"])
+        pixels = skinned.menu_pixels(spec)
         for tile in range(6):
             tx, ty = 64 * (tile % 3), 64 * (tile // 3)
             tile_px = [pixels[(ty + y) * 192 + tx + x] for y in range(64) for x in range(64)]

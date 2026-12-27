@@ -196,6 +196,9 @@ def build(car):
         car.box("body", (s * 0.82 - 0.05, 0.945, -0.785), (s * 0.82 + 0.05, 0.985, -0.735), "trim", 0.012, layer="extras", detail=True)
         car.box("body", (x - 0.064, 0.968, -0.722), (x + 0.064, 1.054, -0.716), "mirror", 0.02, layer="extras", detail=True, turn=s * -10)
     rack(car, v)
+    for s in (-1, 1):
+        for x in (0.542, 0.672):
+            parts.headlamp(car, "body", s * x, 0.660, 0.054, v(nose, x, 0.66) - 0.036)
     if car.quality != "lod":
         for s in (-1, 1):
             for z in (FRONT, REAR):

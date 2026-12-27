@@ -99,8 +99,9 @@ gameplay objects and checkpoint gate stay inside them; see `scripts/testdata/REA
 corner and brake in time, on the test map and in the lakeside village),
 `testdata_replay_controls_tests` (`scripts/testdata/test_replay_controls.py`: the synthetic Action Replay pictures
 against the names, places and click areas in `replay.c` and `grafdata.c`),
-`vehicle_asset_tests` (the classic vehicles' Blender bodies), `vehicle_skin_tests` (the realistic vehicles,
-`scripts/testdata/test_skinned.py`), `lakeside_track_tests` (the lakeside village,
+`vehicle_skin_tests` (the vehicles' Blender designs,
+`scripts/testdata/test_skinned.py`), `vehicle_file_tests` (their wheels, suspension, scale and lamp animation,
+`scripts/testdata/test_vehicle_files.py`), `lakeside_track_tests` (the lakeside village,
 `scripts/testdata/test_lakeside.py`), `vehicle_handling_tests` (the synthetic vehicles'
 tuned grip and power, `scripts/testdata/test_handling.py`), `compare_runs_tests` (what
 `scripts/testdata/tools/compare_runs.py` says about two builds of the game that drive the same or not; CI also runs the

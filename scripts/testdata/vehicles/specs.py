@@ -1,6 +1,8 @@
 """Vehicle stems, opponents, and shared colour tables."""
-from vehicles.body_asset import WORLD_SCALE
 from vehicles.handling import HANDLING
+
+# Metres per game model unit.
+WORLD_SCALE = 6.9
 
 # Data directories per graphics mode (gGraf_specs in grafdata.c).
 GRAF_DIRS = ("32X20X8", "64X48X8")
@@ -16,7 +18,6 @@ OPPONENTS = [
     ("Test Driver One", "ONE", "Test Pickup", "PICKUP.TXT"),
     ("Test Driver Two", "TWO", "Test Off-roader", "OFFROAD.TXT"),
     ("Test Driver Three", "THREE", "Test Lorry", "LORRY.TXT"),
-    # Extra vehicles that use the detailed two-door carart menu pictures.
     ("Test Driver Four", "FOUR", "Test Coupe", "COUPE.TXT"),
     ("Test Driver Five", "FIVE", "Test Hatchback", "HATCHBACK.TXT"),
     ("Test Driver Six", "SIX", "Test Flatbed", "FLATBED.TXT"),
@@ -38,17 +39,20 @@ OPPONENTS += [
 LAKE_OPPONENTS = list(range(RACE_OPPONENTS + 1, len(OPPONENTS)))
 
 
+def _cabin(low, high):
+    """Cabin corners given in metres, in design units."""
+    return tuple(tuple(round(q / WORLD_SCALE, 4) for q in p) for p in (low, high))
+
+
 # The synthetic vehicles, in design units: model units (WORLD_SCALE: 1 unit =
 # 6.9 m) before VEHICLE_SCALE (below), which the car files and models are
-# written with. Every size here, in the part builders (vehicles/mesh.py,
-# parts.py, lorry_cargo.py) and in the Blender OBJs is a design size. Each faces -z.
+# written with. Every size here and in the
+# Blender OBJs is a design size. Each faces -z.
 # Its design box starts at y = 0: SetInitialPosition puts the actor origin
 # on the ground, so anything below it starts inside the ground and the car sticks.
 # The car file lifts the collision box's bottom further (RIDE_CLEARANCE).
-#   name      vehicle directory, model, actor and body material (<name>.MAT)
-#   colour    body colour; extra: other named colours the parts use
+#   name      vehicle directory, model, actor and material (<name>.MAT)
 #   min, max  collision box (a polyhedron in the car file)
-#   body_x    half width of the body; tyres stick out beyond it
 #   radius    wheel radius; axles: z of each visible axle
 #   wheels    the four physics wheels (x, z, steerable); front wheels are at -z
 #   mass (tonnes), speed (red line in top gear, mph: ReadMechanics converts with 4/9)
@@ -60,67 +64,59 @@ LAKE_OPPONENTS = list(range(RACE_OPPONENTS + 1, len(OPPONENTS)))
 #             The tuned mechanics (accel, grip, traction) are merged in from
 #             vehicles/handling.py, which scripts/testdata/tools/autotune_handling.py
 #             writes; edit the targets here, not the tuned numbers there.
-# SmoothificateCarMaterial lights cars at ka 0.6 + kd 0.2, so colours are picked extra bright.
-# menu_style / menu_paint: gen_car_images draws the menu picture with carart.py.
-# The style's outline is the side elevation of this stem's race mesh.
-# menu_livery is a mark drawn inside that outline (0 plain, 1 shoulder band).
-#   body_asset  Blender design under assets/vehicles/ that is this stem's body
-#               actor (vehicles/body_asset.py); stems sharing one have equal sizes.
-# TESTCAR and COUPE share a mesh and a red paint; the band tells them apart.
+#   skin      Blender design under assets/vehicles/ that the stem looks like
+#             (vehicles/skinned.py; modelled by scripts/testdata/blender/cars).
+#   cabin     corners of the space round the driver, for the cockpit camera.
 VEHICLES = [
-    # Player default. Same deck-lid mesh as COUPE, plain livery.
-    dict(name="TESTCAR", body_asset="coupe", kind="car", colour=0xFF4030, extra={},
-         menu_style="coupe", menu_paint="red", menu_livery=0,
-         min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
+    # Player default: COUPE's car without the stripes.
+    dict(name="TESTCAR", skin="coupe", kind="car",
+         cabin=_cabin((-0.70, 0.35, -0.75), (0.70, 1.02, 0.80)),
+         min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), radius=0.045,
          axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
          mass=1.2, speed=150, turn=0.484, handling="car"),
-    # Older race opponents: same box meshes as before, now with carart menu pictures.
-    # PICKUP shares the pickup style with FLATBED but uses blue paint so the menus differ.
-    dict(name="PICKUP", body_asset="pickup", kind="pickup", colour=0x2F80ED, extra={},
-         menu_style="pickup", menu_paint="blue",
-         min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), body_x=0.125, radius=0.05,
+    # Older race opponents.
+    dict(name="PICKUP", skin="pickup", kind="pickup",
+         cabin=_cabin((-0.80, 0.60, -1.05), (0.80, 1.52, 0.45)),
+         min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), radius=0.05,
          axles=(-0.25, 0.25), wheels=[(-0.13, -0.25, 1), (0.13, -0.25, 1), (-0.13, 0.25, 0), (0.13, 0.25, 0)],
          mass=1.8, speed=150, turn=0.55, handling="pickup"),
-    dict(name="OFFROAD", body_asset="offroad", kind="offroad", colour=0xFF8A1E, extra={},
-         menu_style="offroad", menu_paint="orange",
-         min=(-0.19, 0.0, -0.33), max=(0.19, 0.29, 0.33), body_x=0.13, radius=0.068,
+    dict(name="OFFROAD", skin="offroad", kind="offroad",
+         cabin=_cabin((-0.88, 0.75, -0.75), (0.88, 1.80, 1.70)),
+         min=(-0.19, 0.0, -0.33), max=(0.19, 0.29, 0.33), radius=0.068,
          axles=(-0.21, 0.21), wheels=[(-0.14, -0.21, 1), (0.14, -0.21, 1), (-0.14, 0.21, 0), (0.14, 0.21, 0)],
          mass=2.0, speed=150, turn=0.462, handling="offroad"),
-    dict(name="LORRY", body_asset="lorry", kind="lorry", colour=0x8E5CD9, extra={"CARGO": 0xF4F4F4, "BARN": 0xD8D8E0},
-         menu_style="lorry", menu_paint="purple",
-         min=(-0.225, 0.0, -0.58), max=(0.225, 0.5, 0.58), body_x=0.16, radius=0.07,
+    dict(name="LORRY", skin="lorry", kind="lorry",
+         cabin=_cabin((-1.20, 1.25, -3.75), (1.20, 2.65, -2.15)),
+         min=(-0.225, 0.0, -0.58), max=(0.225, 0.5, 0.58), radius=0.07,
          axles=(-0.45, 0.3, 0.45), wheels=[(-0.16, -0.45, 1), (0.16, -0.45, 1), (-0.16, 0.38, 0), (0.16, 0.38, 0)],
          mass=5.0, speed=125, turn=1.66, handling="lorry"),
     # Extra stems, kept as separate models from PICKUP / OFFROAD / LORRY.
-    # COUPE matches TESTCAR's mesh; the shoulder band is menu-only.
-    dict(name="COUPE", body_asset="coupe", kind="car", colour=0xFF4030, extra={},
-         menu_style="coupe", menu_paint="red", menu_livery=1,
-         min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), body_x=0.12, radius=0.045,
+    # COUPE is TESTCAR's car with two stripes.
+    dict(name="COUPE", skin="coupegt", kind="car",
+         cabin=_cabin((-0.70, 0.35, -0.75), (0.70, 1.02, 0.80)),
+         min=(-0.16, 0.0, -0.3), max=(0.16, 0.16, 0.3), radius=0.045,
          axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
          mass=1.2, speed=155, turn=0.484, handling="sports"),
-    dict(name="HATCHBACK", body_asset="hatchback", kind="car", colour=0x2F80ED, extra={},
-         menu_style="hatchback", menu_paint="blue",
-         min=(-0.16, 0.0, -0.3), max=(0.16, 0.18, 0.3), body_x=0.12, radius=0.045,
+    dict(name="HATCHBACK", skin="hatchback", kind="car",
+         cabin=_cabin((-0.72, 0.38, -0.80), (0.72, 1.18, 1.30)),
+         min=(-0.16, 0.0, -0.3), max=(0.16, 0.18, 0.3), radius=0.045,
          axles=(-0.22, 0.22), wheels=[(-0.13, -0.22, 1), (0.13, -0.22, 1), (-0.13, 0.22, 0), (0.13, 0.22, 0)],
          mass=1.3, speed=145, turn=0.484, handling="hatch"),
-    dict(name="FLATBED", body_asset="pickup", kind="pickup", colour=0xF0C020, extra={},
-         menu_style="pickup", menu_paint="yellow",
-         min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), body_x=0.125, radius=0.05,
+    dict(name="FLATBED", skin="flatbed", kind="pickup",
+         cabin=_cabin((-0.80, 0.60, -1.05), (0.80, 1.52, 0.45)),
+         min=(-0.17, 0.0, -0.38), max=(0.17, 0.235, 0.38), radius=0.05,
          axles=(-0.25, 0.25), wheels=[(-0.13, -0.25, 1), (0.13, -0.25, 1), (-0.13, 0.25, 0), (0.13, 0.25, 0)],
          mass=1.8, speed=150, turn=0.55, handling="pickup"),
-    # Wheel loader: about 6 m long with the bucket, 1.45 m tyres. No flap
-    # panels (like the lorry); the bucket is its own Blender-authored detach
-    # actor (vehicles/loader.py) in front of the front bumper, which sits on
-    # the front frame (front_bumper_z) instead of at min z.
-    dict(name="LOADER", body_asset="loader", kind="loader", colour=0xF0A818, extra={},
-         menu_style="loader", menu_paint="amber", front_bumper_z=-0.31,
-         min=(-0.21, 0.0, -0.47), max=(0.21, 0.47, 0.42), body_x=0.105, radius=0.105,
+    # Wheel loader: about 6 m long with the bucket, 1.45 m tyres.
+    dict(name="LOADER", skin="loader", kind="loader",
+         cabin=_cabin((-0.66, 1.70, -0.46), (0.66, 2.80, 0.76)),
+         min=(-0.21, 0.0, -0.47), max=(0.21, 0.47, 0.42), radius=0.105,
          axles=(-0.17, 0.19), wheels=[(-0.15, -0.17, 1), (0.15, -0.17, 1), (-0.15, 0.19, 0), (0.15, 0.19, 0)],
          mass=7.0, speed=95, turn=0.72, handling="loader"),
 ]
 
 
-def _real(name, skin, kind, handling, width, height, front, rear, radius, axles, track, cabin, mass, speed, colour, **more):
+def _real(name, skin, kind, handling, width, height, front, rear, radius, axles, track, cabin, mass, speed, **more):
     """A realistic vehicle (``vehicles/skinned.py``), given in metres.
 
     ``width`` and ``height`` are those of its bodywork, without mirrors;
@@ -132,8 +128,8 @@ def _real(name, skin, kind, handling, width, height, front, rear, radius, axles,
     m = lambda q: round(q / WORLD_SCALE, 4)
     tracks = more.get("front_track", track), track
     wheels = [(sign * m(tracks[k]), m(z), int(k == 0)) for k, z in enumerate(axles) for sign in (-1, 1)]
-    spec = dict(name=name, skin=skin, kind=kind, handling=handling, colour=colour, extra={},
-                min=(-m(width / 2), 0.0, m(front)), max=(m(width / 2), m(height), m(rear)), body_x=m(width / 2 - 0.05), radius=m(radius),
+    spec = dict(name=name, skin=skin, kind=kind, handling=handling,
+                min=(-m(width / 2), 0.0, m(front)), max=(m(width / 2), m(height), m(rear)), radius=m(radius),
                 axles=tuple(map(m, axles)), wheels=wheels, cabin=tuple(tuple(map(m, p)) for p in cabin), mass=mass, speed=speed,
                 turn=round(TURN_WHEELBASES[kind] * m(axles[1] - axles[0]), 3))
     if "front_radius" in more:
@@ -150,17 +146,17 @@ TURN_WHEELBASES = {"car": 1.1, "pickup": 1.1, "offroad": 1.1, "lorry": 2.0, "loa
 # in scripts/testdata/blender/cars, one module per ``skin``.
 VEHICLES += [
     _real("ESTATE", "estate", "car", "hatch", 1.74, 1.52, -2.32, 2.32, 0.315, (-1.40, 1.30), 0.73, ((-0.70, 0.40, -0.90), (0.70, 1.38, 1.90)),
-          1.3, 145, 0x1F4A35),
+          1.3, 145),
     _real("MICRO", "micro", "car", "hatch", 1.40, 1.33, -1.53, 1.56, 0.258, (-0.98, 0.90), 0.58, ((-0.60, 0.32, -0.55), (0.60, 1.24, 1.00)),
-          0.7, 140, 0xE9B21C),
+          0.7, 140),
     _real("CAMPER", "camper", "van", "pickup", 1.79, 2.24, -2.34, 2.28, 0.325, (-1.30, 1.12), 0.74, ((-0.80, 0.45, -1.90), (0.80, 1.66, 1.90)),
-          1.7, 135, 0x2F8C88),
+          1.7, 135),
     _real("ROADSTER", "roadster", "car", "sports", 1.53, 1.14, -2.11, 2.05, 0.302, (-1.18, 1.12), 0.62, ((-0.55, 0.28, -0.40), (0.55, 1.08, 0.66)),
-          1.0, 155, 0x1B3A6B),
+          1.0, 155),
     _real("FIRETRK", "firetrk", "truck", "lorry", 2.31, 2.80, -3.42, 3.42, 0.470, (-2.05, 1.55), 0.96, ((-1.05, 1.06, -3.00), (1.05, 2.30, -0.80)),
-          6.0, 120, 0xB3150F),
+          6.0, 120),
     _real("TRACTOR", "tractor", "tractor", "lorry", 1.72, 1.78, -1.58, 1.47, 0.655, (-1.12, 0.74), 0.68, ((-0.30, 0.85, -0.10), (0.30, 1.60, 0.90)),
-          1.9, 100, 0xD2561B, front_radius=0.310, front_track=0.56),
+          1.9, 100, front_radius=0.310, front_track=0.56),
 ]
 
 # Design units -> game model units for every synthetic vehicle. Next to the
@@ -173,7 +169,7 @@ VEHICLES += [
 VEHICLE_SCALE = 1.3
 # Spec fields that are lengths (scalars, tuples of scalars, or for "wheels"
 # (x, z, steerable) triples whose x and z are lengths).
-LENGTH_KEYS = ("min", "max", "body_x", "radius", "axles", "turn", "front_bumper_z", "front_radius")
+LENGTH_KEYS = ("min", "max", "radius", "axles", "turn", "front_radius")
 
 
 def game_spec(spec):
@@ -281,45 +277,13 @@ for _spec in VEHICLES:
 
 PLAYER_VEHICLE = VEHICLES[0]
 assert OPPONENTS[0][3] == PLAYER_VEHICLE["name"] + ".TXT", "opponent 0 must drive the player's car"
-# Colours every vehicle shares; each gets its own copy (<name><part>.MAT) so
-# per-car material changes (damage, wasting) stay on that car.
-VEHICLE_PART_COLOURS = {"GLASS": 0x9BD7F5, "WINDOW": 0xDDF4FF, "TYRE": 0x202020, "HUB": 0xD0D0D0, "LIGHTS": 0xFFE14D,
-                       # Rear lamps on the Blender bodies (vehicles/body_asset.py).
-                       "TAIL": 0xE82A2A}
-
-
 def vehicle_colours(spec):
-    """Material name -> RGB for one vehicle: its body, the shared parts and
-    its extra colours, all named after the vehicle."""
-    if "skin" in spec:
-        # Everything but glass and lamps is on one picture.
-        return {spec["name"] + part + ".MAT": 0xFFFFFF for part in ("", "WINDOW", "TAIL")}
-    colours = {spec["name"] + ".MAT": spec["colour"]}
-    for part, colour in list(VEHICLE_PART_COLOURS.items()) + list(spec["extra"].items()):
-        colours["%s%s.MAT" % (spec["name"], part)] = colour
-    return colours
+    """Material name -> RGB for one vehicle: its photographs (on the body and,
+    under a name of their own, on the headlamps), its glass and its rear lamps.
+    Each car has its own copies, so per-car material changes (damage, wasting)
+    stay on that car."""
+    return {spec["name"] + part + ".MAT": 0xFFFFFF for part in ("", "LIT", "WINDOW", "TAIL")}
 
-
-# Height of the headlights' bottom edge, by kind; the bumpers sit below it.
-LIGHT_Y = {"car": 0.05, "pickup": 0.075, "offroad": 0.1, "lorry": 0.11, "loader": 0.1}
-# Detachable sub-parts of every vehicle: (identifier suffix, ease of
-# detachment, detach type). Each becomes its own model and model
-# actor (child of the car actor) and one "detach" entry in the .WAM file.
-# Bonnet, trunk/tailgate and side doors are not in this list: vehicles/mesh.py
-# flap_panels adds them for kind car/pickup/offroad. Lorry freight actors
-# live in vehicles/lorry_cargo.py.
-# Ease is one word. GetALineAndInterpretCommand splits on spaces, so "very easy"
-# matches nothing and the loader falls through to the normal (1x) force. "easy"
-# is 0.5x gNormal_force_to_detach, which crush_settings.txt puts under a light
-# wall hit (~0.16). Flaps use "normal" (vehicles/mesh.py, vehicles/lorry_cargo.py).
-VEHICLE_PARTS = [
-    ("fbmp", "easy", "fully_detach"),  # bumpers drop off on a wall hit
-    ("rbmp", "easy", "fully_detach"),
-    ("winf", "easy", "fully_detach"),  # glass pops with the bumpers
-    ("winb", "easy", "fully_detach"),
-    ("winl", "easy", "fully_detach"),
-    ("winr", "easy", "fully_detach"),
-]
 
 DAMAGE_UNITS = 12  # tCar_spec.damage_units; unit 2 (driver) has no image line
 

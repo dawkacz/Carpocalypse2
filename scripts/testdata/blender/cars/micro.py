@@ -196,6 +196,8 @@ def build(car):
         x = s * 0.735
         car.box("body", (x - 0.055, 0.845, -0.52), (x + 0.055, 0.925, -0.475), "chrome", 0.022, layer="extras", turn=s * -10)
         car.box("body", (s * 0.67 - 0.03, 0.830, -0.505), (s * 0.67 + 0.03, 0.852, -0.480), "chrome", 0.008, layer="extras", detail=True)
+    for s in (-1, 1):
+        parts.headlamp(car, "body", s * 0.415, 0.545, 0.075, float(nose(np.array([0.415]), np.array([0.545]))[0]) - 0.046)
     if car.quality != "lod":
         for s in (-1, 1):
             for z in (FRONT, REAR):

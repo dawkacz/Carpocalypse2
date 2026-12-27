@@ -267,6 +267,18 @@ def round_lamp(car, x, y, z, r, tilt=0.0, ring="chrome", layer="body", facing=-1
     car.lathe([(r, 0.0), (r * 0.8, f * 0.010), (r * 0.4, f * 0.017), (0.0, f * 0.019)], "lampglass", at, "z", layer=layer)
 
 
+def headlamp(car, actor, x, y, rx, z, ry=None, n=8):
+    """The glass of a headlamp as polygons of its own in the game's mesh: an
+    polygon of ``n`` corners at ``z``, just in front of the modelled lamp, wearing the front
+    photograph. Its material has "lit" in its name, which is how the lights
+    mod (src/mods/lights) finds where a car's headlights are."""
+    if car.quality != "low":
+        return
+    ry = rx if ry is None else ry
+    pts = [(x + rx * math.cos(math.pi * (2 * k + 1) / n), y + ry * math.sin(math.pi * (2 * k + 1) / n)) for k in range(n)]
+    car.panel(actor, "F", pts, lambda a, b: np.full_like(np.asarray(a, float), z), "clear", material="LIT", gap=0)
+
+
 def plate(car, view, x, y, lift, body, w=0.52, h=0.112, off=0.012, size=0.092, layer="body"):
     """A number plate of no particular country."""
     o = [(x - w / 2, y - h / 2, 0.012), (x + w / 2, y - h / 2, 0.012), (x + w / 2, y + h / 2, 0.012), (x - w / 2, y + h / 2, 0.012)]
