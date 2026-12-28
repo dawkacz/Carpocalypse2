@@ -387,6 +387,8 @@ static void test_passes_of_the_view_ahead(void) {
     ExpectTrue("then a map of depths alone", gPasses[1].colour == NULL && gPasses[1].depth != gVideo.depthTexture);
     ExpectInt("cleared", gPasses[1].depth_load, SDL_GPU_LOADOP_CLEAR);
     ExpectInt("and kept", gPasses[1].depth_store, SDL_GPU_STOREOP_STORE);
+    /* discarded, this buffer reset the driver of a GTX 1070 */
+    ExpectInt("the depth of ambient occlusion too", gPasses[2].depth_store, SDL_GPU_STOREOP_STORE);
     ExpectTrue("then the distances", gPasses[2].colour != NULL && gPasses[2].colour != gVideo.transferTexture);
     ExpectTrue("then the frame again", gPasses[3].colour == gVideo.transferTexture && gPasses[3].depth == gVideo.depthTexture);
     ExpectInt("its colours", gPasses[3].colour_load, SDL_GPU_LOADOP_LOAD);

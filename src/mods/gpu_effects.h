@@ -32,8 +32,8 @@ typedef int tGpu_draw_filter(const float bound[4], int part);
  * walls that face away), one sample, a D16 depth buffer that is tested and written. The caller sets the rest. */
 void C2_HOOK_FASTCALL GpuEffects_DepthPipeline(HVIDEO hVideo, SDL_GPUGraphicsPipelineCreateInfo* pInfo);
 
-/* A depth target that is cleared first. store: whether a shader looks at it later. */
-void C2_HOOK_FASTCALL GpuEffects_ClearedDepth(SDL_GPUDepthStencilTargetInfo* pTarget, SDL_GPUTexture* pTexture, int pStore);
+/* A depth target that is cleared first and stored at the end. */
+void C2_HOOK_FASTCALL GpuEffects_ClearedDepth(SDL_GPUDepthStencilTargetInfo* pTarget, SDL_GPUTexture* pTexture);
 
 /* Draws the solid draws of the scene into the depth map of the current pass, those that are cut out by their texture too
  * (fences, trees), but not see-through ones. pMode: SHADOW_MODE_*. pMatrix: view space -> clip of the map, or NULL for the

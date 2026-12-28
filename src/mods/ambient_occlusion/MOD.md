@@ -28,6 +28,8 @@ nothing like it.
     distance and at low angles. Without that, distant hillsides and lawns were striped.
   - The points turn from pixel to pixel by a fixed pattern, instead of a blur.
   - Blended draws, the sky and everything without a depth test (HUD) get none.
+- The depth buffer of that first drawing is stored although nothing reads it: discarding it reset the driver of a GTX 1070
+  at the start (`GpuEffects_ClearedDepth`, pinned by `passes_of_the_view_ahead`).
 - **Pinned by:** `viewport_in_the_texture` and `own_slope_is_not_buried` in `tests/mods/ambient_occlusion_tests.c`, and
   `passes_of_the_view_ahead` and `marks_of_the_view_ahead` in `tests/mods/gpu_effects_tests.c`.
 
