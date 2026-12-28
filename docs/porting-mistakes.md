@@ -230,6 +230,8 @@ And some are not in the C at all, because only the original's editors use them o
 | `NetOptions_Ok` 0x00473470 | saved the options for another kind of game |
 | `UpdateNetGameTypeScroller` | the kinds of game had the wrong names after scrolling |
 | `SortScores` 0x004743c0 | put the lowest score first |
+| `NetworkSummarySetup` in `NetSummary_Infunc` 0x00473f40 | the line about the game had its words in the opposite order |
+| `NetHostGame` 0x0049e210 | wrote the name of the host at the right place, but in a way that ends the program where the C library checks sizes: hosting a game was not possible in a build with `_FORTIFY_SOURCE`, which Ubuntu's compiler has by default |
 
 ## BRender and its software renderer
 

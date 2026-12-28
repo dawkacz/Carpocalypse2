@@ -124,14 +124,14 @@ void C2_HOOK_FASTCALL NetworkSummarySetup(tFrontend_spec* pFrontend) {
 
     if (gCurrent_net_game->options.open_game) {
         sprintf(pFrontend->items[78].text, "%s: %s (%s)",
-            GetMiscString(eMiscString_open),
+            GetMiscString(eMiscString_game_type),
             GetMiscString(eMiscString_network_type_start + gCurrent_net_game->type),
-            GetMiscString(eMiscString_game_type));
+            GetMiscString(eMiscString_open));
     } else {
         sprintf(pFrontend->items[78].text, "%s: %s (%s)",
-            GetMiscString(eMiscString_closed),
+            GetMiscString(eMiscString_game_type),
             GetMiscString(eMiscString_network_type_start + gCurrent_net_game->type),
-            GetMiscString(eMiscString_game_type));
+            GetMiscString(eMiscString_closed));
     }
 }
 

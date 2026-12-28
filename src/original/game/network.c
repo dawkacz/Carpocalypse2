@@ -810,8 +810,9 @@ tNet_game_details* C2_HOOK_FASTCALL NetHostGame(tNet_game_type pNet_type, tNet_g
     }
     gCurrent_net_game = game;
     gSynch_race_start = 0;
-    /* the host name lives after the 14-byte system address, see frontend_network.c */
-    strcpy(game->pd_net_info.addr + 14, pHost_name);
+    /* The host name lives after the 14-byte system address, see frontend_network.c. It goes on past pd_net_info, so its
+     * place counts from the start of the game: from pd_net_info, a C library that checks sizes ends the program. */
+    strcpy((char*)game + 14, pHost_name);
     game->host_ID = PDNetExtractPlayerID(game);
     game->num_players = 1;
     memcpy(&game->options, pOptions, sizeof(tNet_game_options));

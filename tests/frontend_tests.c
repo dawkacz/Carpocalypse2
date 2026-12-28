@@ -270,7 +270,12 @@ static void test_back_to_where_the_player_was(void) {
 }
 
 extern char* gMisc_strings[300];
+extern char* gInterface_strings[300];
+extern int gCount_interface_strings;
 extern int gNumber_of_races;
+extern tNet_game_details* gCurrent_net_game;
+extern int gNumber_of_net_players;
+extern void C2_HOOK_FASTCALL NetworkSummarySetup(tFrontend_spec* pFrontend);
 
 /* Invariant: the list of kinds of network game shows the names of the lines that it is scrolled to, without the kind that was
  * left out of the game (UpdateNetGameTypeScroller). The port showed the wrong ones as soon as it was scrolled. */
@@ -297,6 +302,43 @@ static void test_names_of_network_games(void) {
     for (i = 0; i < 8; i++) {
         gMisc_strings[eMiscString_network_type_start + i] = NULL;
     }
+}
+
+/* Invariant: the results of a network game say what was played as the menu before it does: the kind of game, and whether it
+ * was open (NetSummary_Infunc, 0x00473f40). The port had the words in the opposite order. */
+static void test_results_say_what_was_played(void) {
+    static const int used[] = { eMiscString_player, eMiscString_played, eMiscString_won, eMiscString_score, eMiscString_open,
+        eMiscString_closed, eMiscString_game_type, eMiscString_network_type_start + 1 };
+    static char* texts[] = { "PLAYER", "PLAYED", "WON", "SCORE", "OPEN", "CLOSED", "GAME TYPE", "CAR CRUSHER" };
+    static tFrontend_spec spec;
+    static tNet_game_details game;
+    char* before[8];
+    char* key_before = gInterface_strings[182];
+    int count_before = gCount_interface_strings;
+    int i;
+
+    gInterface_strings[182] = "KEY";
+    gCount_interface_strings = 300; /* IString_Get has nothing beyond this */
+    memset(&spec, 0, sizeof(spec));
+    memset(&game, 0, sizeof(game));
+    for (i = 0; i < 8; i++) {
+        before[i] = gMisc_strings[used[i]];
+        gMisc_strings[used[i]] = texts[i];
+    }
+    game.type = 1;
+    gCurrent_net_game = &game;
+    gNumber_of_net_players = 0;
+    NetworkSummarySetup(&spec);
+    ExpectStr("closed", spec.items[78].text, "GAME TYPE: CAR CRUSHER (CLOSED)");
+    game.options.open_game = 1;
+    NetworkSummarySetup(&spec);
+    ExpectStr("open", spec.items[78].text, "GAME TYPE: CAR CRUSHER (OPEN)");
+    gCurrent_net_game = NULL;
+    for (i = 0; i < 8; i++) {
+        gMisc_strings[used[i]] = before[i];
+    }
+    gInterface_strings[182] = key_before;
+    gCount_interface_strings = count_before;
 }
 
 /* Invariant: choosing an entry of the menu for a new game makes the sound of a choice, as in the other menus
@@ -346,6 +388,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(going_down_a_menu),
     C2_TEST(back_to_where_the_player_was),
     C2_TEST(names_of_network_games),
+    C2_TEST(results_say_what_was_played),
     C2_TEST(a_choice_can_be_heard),
 };
 

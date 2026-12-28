@@ -34,7 +34,9 @@
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <signal.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 extern int gSocket;                            /* sdl3_net.c */
@@ -1054,6 +1056,35 @@ static const tU8* SentChunk(int pType, int* pCount) {
     return *pCount != 0 ? found : NULL;
 }
 
+/* What the child of the next test ends with when it has come as far as the host's car. */
+static void SawTheHostsCar(int pSignal) {
+    (void)pSignal;
+    _exit(strcmp((char*)gCurrent_net_game + 14, "A HOST WITH A LONG NAME") == 0 ? 42 : 43);
+}
+
+/* Invariant: a game can be hosted. Its name is 14 bytes after its start, as the other players get it, and runs over the end
+ * of the address there. C libraries that check sizes took that for a mistake and ended the program (NetHostGame,
+ * 0x0049e210). The host's car comes next, for which a test has no files: a child process goes as far as that. */
+static void test_hosting_a_game(void) {
+    static tNet_game_options options;
+    int status = 0;
+    pid_t child;
+
+    fflush(NULL);
+    child = fork();
+    if (child == 0) {
+        gOpponents = NULL; /* where NetPlayersChanged reads the name of the car's file */
+        signal(SIGSEGV, SawTheHostsCar);
+        signal(SIGBUS, SawTheHostsCar);
+        NetHostGame(eNet_game_type_1, &options, 0, "A HOST WITH A LONG NAME", 0);
+        _exit(44);
+    }
+    if (ExpectTrue("child", child > 0) && ExpectTrue("waited", waitpid(child, &status, 0) == child)) {
+        ExpectTrue("came to an end by itself", WIFEXITED(status));
+        ExpectInt("the name was in its place", WEXITSTATUS(status), 42);
+    }
+}
+
 /* Invariant: a player tells the host the own status in a chunk of kind 0x0b, and the host tells all others everyone's in one
  * of kind 0x2e (BroadcastStatus, 0x004a4ac0), and each side understands what the other one sends. They were sent as kind 5,
  * which is only the end of a guaranteed message, so nobody heard of them. */
@@ -1354,6 +1385,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(net_message_shrapnel_non_car_layout),
     C2_TEST(net_message_chunk_offsets),
 #ifdef C2_TEST_SOCKETS
+    C2_TEST(hosting_a_game),
     C2_TEST(points_for_a_place),
     C2_TEST(statuses_are_told),
     C2_TEST(status_changes_the_car),
