@@ -1,6 +1,6 @@
 """The lettering of the race screen, drawn from strokes for the synthetic test data.
 
-The 5x7 bitmap font of ``glyphs.py`` is fine for menus, but three times its size it is a heap of blocks. The letters
+The 5x7 bitmap font of ``glyphs.py`` is a heap of blocks at three times its size. The letters
 here are lines: each one is a few polylines in a box of its own, with cut-off corners, so one drawing serves every size
 and slant with soft edges. Coordinates run from 0 to 1 across the box and from 0 to 1 down it, measured between the
 middles of the outermost strokes, so a letter fills its box exactly.

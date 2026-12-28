@@ -97,6 +97,8 @@ gameplay objects and checkpoint gate stay inside them; see `scripts/testdata/REA
 `testdata_track_tests` (`scripts/testdata/test_track.py`: that map's roads, gates, opponent paths, hills and river),
 `opponent_paths_tests` (`scripts/testdata/test_opponent_paths.py`: that opponents can find every node, hold every
 corner and brake in time, on the test map and in the lakeside village),
+`testdata_screens_tests` (`scripts/testdata/test_testdata.py`: the race screen, menus, loading screen, fonts, names
+and tables, and that they fit the numbers in the game),
 `testdata_replay_controls_tests` (`scripts/testdata/test_replay_controls.py`: the synthetic Action Replay pictures
 against the names, places and click areas in `replay.c` and `grafdata.c`),
 `vehicle_skin_tests` (the vehicles' Blender designs,

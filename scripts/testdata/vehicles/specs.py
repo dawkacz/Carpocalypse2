@@ -14,14 +14,14 @@ GRAF_DIRS = ("32X20X8", "64X48X8")
 # The rest are one per other vehicle kind in VEHICLES; RACE_OPPONENTS races
 # them all, so every race shows each kind.
 OPPONENTS = [
-    ("Test Player", "PLAYER", "Test Car", "TESTCAR.TXT"),  # PLAYER_VEHICLE
-    ("Test Driver One", "ONE", "Test Pickup", "PICKUP.TXT"),
-    ("Test Driver Two", "TWO", "Test Off-roader", "OFFROAD.TXT"),
-    ("Test Driver Three", "THREE", "Test Lorry", "LORRY.TXT"),
-    ("Test Driver Four", "FOUR", "Test Coupe", "COUPE.TXT"),
-    ("Test Driver Five", "FIVE", "Test Hatchback", "HATCHBACK.TXT"),
-    ("Test Driver Six", "SIX", "Test Flatbed", "FLATBED.TXT"),
-    ("Test Driver Seven", "SEVEN", "Test Loader", "LOADER.TXT"),
+    ("The Racer", "PLAYER", "Striga GT", "TESTCAR.TXT"),  # PLAYER_VEHICLE
+    ("The Rancher", "ONE", "Burza Pickup", "PICKUP.TXT"),
+    ("The Ranger", "TWO", "Kozica 4x4", "OFFROAD.TXT"),
+    ("The Trucker", "THREE", "Tytan 12", "LORRY.TXT"),
+    ("The Rival", "FOUR", "Zefir Coupe", "COUPE.TXT"),
+    ("The Student", "FIVE", "Pliszka 1100", "HATCHBACK.TXT"),
+    ("The Punk", "SIX", "Mulina Flatbed", "FLATBED.TXT"),
+    ("The Digger", "SEVEN", "Borsuk Loader", "LOADER.TXT"),
 ]
 # A race on the test track is against as many as these, whoever they are.
 # (ChooseOpponent loops forever when a race asks for more opponents than
@@ -334,6 +334,3 @@ DAMAGE_PROGRAMS = {
         ("x>0.7", _corner("rr")),
     ],
 }
-
-# Helmet colour per driver portrait (cycled).
-PORTRAIT_COLOURS = [(64, 200, 120), (250, 150, 40), (200, 90, 220), (240, 220, 60), (80, 150, 250)]

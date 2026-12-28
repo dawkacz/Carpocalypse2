@@ -414,20 +414,6 @@ POLY_FONTS = {
 POLY_FONT_FIRST = 32  # ASCII offset: space
 POLY_FONT_LAST = 90   # 'Z'; CharacterWidth folds lower case onto upper case
 POLY_FONT_SLOTS = 27  # entries in gPoly_font_border_colours
-# Glyph scale per poly font directory where it differs from "as large as
-# fits the cell": the 15pt and 10pt menu fonts draw their 5x7 glyphs at 2x
-# (14 px tall, cell 16) so menu text is readable at 640x480. 10pt labels are
-# told apart from items by colour (POLY_FONT_COLOURS) rather than size.
-POLY_FONT_SCALES = {"HAND15": 2, "HAND15U": 2, "HAND15lo": 2, "SERP15": 2, "HAND10": 2, "HAND10U": 2}
-
-
-def poly_font_scale(name, size):
-    """Integer glyph scale for poly font directory ``name`` with ``size`` px
-    cells: POLY_FONT_SCALES, else the largest that leaves a one-pixel margin
-    for the drop shadow."""
-    return POLY_FONT_SCALES.get(name, max(1, (size - 1) // (glyphs.GLYPH_H + 1)))
-
-
 # On-screen text colours, as (top, bottom) of each glyph: FontCol's top
 # corners tint the top of the cell and its bottom corners the bottom, giving
 # letters a slight vertical gradient. Chosen for contrast on the dark
@@ -460,36 +446,6 @@ POLY_FONT_COLOURS = [
 ]
 
 
-# Drop-shadow texel: opaque black. CreatePolyFont's tint multiplies it, so it
-# stays black in every font colour.
-SHADOW_TEXEL = 0xF000
-
-
-def poly_glyph_pixels(rows, size, scale):
-    """Render 5x7 glyph ``rows`` at integer ``scale`` into a ``size`` x
-    ``size`` RGBA_4444 cell: opaque white ink (0xFFFF, tinted at load by the
-    slot's FontCol colours), a one-pixel black drop shadow below and to the
-    right of the ink (so text stays readable on any backdrop), 0 (fully
-    transparent) elsewhere. The glyph sits on the top-left corner, as
-    FindCharacterWidth measures width from the left edge; the shadow column
-    counts towards the width."""
-    px = [0] * (size * size)
-    for gy, row in enumerate(rows):
-        for gx, cell in enumerate(row):
-            if cell != "#":
-                continue
-            for dy in range(scale):
-                for dx in range(scale):
-                    x, y = gx * scale + dx, gy * scale + dy
-                    if x < size and y < size:
-                        px[y * size + x] = 0xFFFF
-    for y in range(size - 1, 0, -1):
-        for x in range(size - 1, 0, -1):
-            if px[y * size + x] == 0 and px[(y - 1) * size + x - 1] == 0xFFFF:
-                px[y * size + x] = SHADOW_TEXEL
-    return px
-
-
 # DR (2D) font names: gFont_names in font.c.
 DR_FONTS = (
     "TYPEABLE", "ORANGHED", "BLUEHEAD", "GREENHED", "MEDIUMHD", "TIMER", "NEWHITE", "NEWRED",
@@ -516,35 +472,27 @@ def gen_poly_fonts(t):
     inter-character spacing, ASCII offset, height, blank width), BLANK.P16
     (sets the texture-page pixel type) and one <ascii>.P16 per glyph,
     each identified by its ASCII code, as CreatePolyFont (font.c) loads them
-    through DRLdImg when no PIXIES.P16 bundle is present. The race screen's
-    fonts (``hud.FACES``) are drawn from strokes, the menus' from the 5x7 glyphs.
+    through DRLdImg when no PIXIES.P16 bundle is present. The letters are drawn
+    from strokes: the race screen's (``hud.FACES``) and the menus' (``menus.FACES``).
 
     DATA/FontCol.TXT gives four corner colours (TL, TR, BL, BR) for each of
     the 27 poly font slots (InitPolyFonts), from POLY_FONT_COLOURS. They
     become the colours of the corners of each letter's quad, as they are."""
-    table = glyphs.glyph_table()
     count = POLY_FONT_LAST - POLY_FONT_FIRST + 1
     for name, size in POLY_FONTS.items():
-        scale = poly_font_scale(name, size)
+        if name in hud.FACES:
+            step, space = hud.FACES[name].height + 4, hud.SPACE_WIDTH[name]
+            cells = {ord(ch): hud.font_cell(name, ch, size) for ch in hudfont.CHARACTERS}
+        else:
+            step, space = menus.LINE_STEP[menus.face_name(name)], menus.SPACE_WIDTH[menus.face_name(name)]
+            cells = {ord(ch): menus.font_cell(name, ch, size) for ch in hudfont.CHARACTERS}
         info = [
             v(count, "number of characters"),
-            v(max(1, scale), "inter-character spacing"),
+            v(0, "inter-character spacing (the outlines keep the letters apart)"),
             v(POLY_FONT_FIRST, "ASCII offset"),
-            # The height is also the line step of wrapped and multi-line
-            # text (PolyFontHeight), so it includes 2 glyph rows of leading.
-            v((glyphs.GLYPH_H + 2) * scale, "character height (line step)"),
-            v(glyphs.GLYPH_W * scale, "blank width (space advance)"),
+            v(step, "character height (line step)"),
+            v(space, "blank width (space advance)"),
         ]
-        cells = {code: poly_glyph_pixels(rows, size, scale) for code, rows in table.items()}
-        if name in hud.FACES:
-            info = [
-                v(count, "number of characters"),
-                v(0, "inter-character spacing (the outlines keep the letters apart)"),
-                v(POLY_FONT_FIRST, "ASCII offset"),
-                v(hud.FACES[name].height + 4, "character height (line step)"),
-                v(hud.SPACE_WIDTH[name], "blank width (space advance)"),
-            ]
-            cells = {ord(ch): hud.font_cell(name, ch, size) for ch in hudfont.CHARACTERS}
         blank = brfile.pixelmap_file([("BLANK", size, size, [0] * (size * size), brfile.BR_PMT_RGBA_4444)])
         for d in GRAF_DIRS:
             base = "%s/FONTS/%s" % (d, name)

@@ -30,7 +30,7 @@ class LoadScrnTests(unittest.TestCase):
         b = loadscrn.loadscrn_pixels()
         self.assertEqual(len(a), loadscrn.LOADSCRN_W * loadscrn.LOADSCRN_H)
         self.assertEqual(a, b)
-        # Splash is not a flat fill: title, cars and map wash add colour variety.
+        # A photograph with a title, not a flat fill.
         self.assertGreater(len(set(a)), 500)
 
     def test_misc_pixelmaps_writes_loadscrn(self):
@@ -422,6 +422,232 @@ class MoodAndHudStringTests(unittest.TestCase):
         self.assertEqual(len(set(menus.CONTROL_NAMES)), count)
         for name in menus.CONTROL_NAMES:
             self.assertLessEqual(len(name), 14)
+
+
+def wrapped_lines(font, text, width):
+    """How many lines TransparentPolyFontTextInABox (font.c) makes of ``text`` in a box ``width`` pixels wide."""
+    import menus
+
+    lines, line = 1, ""
+    for word in text.split(" "):
+        longer = (line + " " + word).strip()
+        if line and menus.text_width(font, longer) > width:
+            lines, longer = lines + 1, word
+        line = longer
+    return lines
+
+
+def overlap(a, b):
+    """Whether two boxes (x, y, width, height) have a pixel in common."""
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+class MenuTests(unittest.TestCase):
+    """The menus: what they say fits where it stands, and the panels, pictures and backdrops belong together."""
+
+    # The strings an item shows are compiled into the game: item -> interface.txt line, for the menus with buttons.
+    BUTTONS = {"Main": {21: 14}, "Options": {16: 7, 17: 0x1c}, "Graphics": {1: 7}, "Controls": {67: 7}, "ChangeCar": {13: 7, 14: 8},
+               "newgame": {5: 7}, "LoadGame": {16: 8}, "Network": {16: 8}, "NetSync": {26: 14}, "NetworkOptions": {31: 7, 32: 8},
+               "Wrecks": {9: 0xdd, 10: 7}}
+
+    def setUp(self):
+        import menus
+
+        self.menus = {m["name"]: m for m in menus.all_menus()}
+
+    def test_strings_stay_on_the_screen(self):
+        """Every string of interface.txt that a menu's specification names ends before the edge of the screen and, in the
+        same row, before the next item."""
+        import menus
+
+        src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "original", "game")
+        seen = 0
+        for name in os.listdir(src):
+            if not name.startswith("interface"):
+                continue
+            with open(os.path.join(src, name), encoding="latin-1") as f:
+                specs = re.findall(r'\ntFrontend_spec \w+ = \{\s*"(\w+)",(.*?)\n\};', f.read(), re.S)
+            for title, body in specs:
+                # The second list in braces holds the items, each of which starts with its string's number.
+                numbers = [int(n, 0) for n in re.findall(r"\{ *(0x[0-9a-fA-F]+|\d+) *, *[A-Za-z_]\w* *,", body)]
+                items = self.menus[title]["items"]
+                self.assertEqual(len(numbers), len(items), title)
+                for i, (number, it) in enumerate(zip(numbers, items)):
+                    text = menus.interface_string(number) if number < 0x400 else None
+                    if text is None:
+                        continue
+                    seen += 1
+                    right = it["x"] + menus.text_width(it["unlit"], text)
+                    self.assertLessEqual(right, 640, (title, i, text))
+                    for j, other in enumerate(items):
+                        if other["y"] == it["y"] and other["x"] > it["x"]:
+                            self.assertLessEqual(right, other["x"], (title, i, j, text))
+        self.assertGreater(seen, 100)
+
+    def test_buttons_have_their_text_in_the_middle(self):
+        """The game starts a button's text at its left edge: what stands in front of it has the width of a space, and no
+        picture."""
+        import hudfont
+        import menus
+
+        self.assertNotIn(menus.PAD, hudfont.CHARACTERS)
+        for name, buttons in self.BUTTONS.items():
+            with_plate = {i for i, it in enumerate(self.menus[name]["items"]) if it["map"] == menus.IMAGE_SLOTS["MBUTTON"]}
+            self.assertEqual(with_plate, set(buttons), name)
+            for i, number in buttons.items():
+                self.assertIn(number, menus.BUTTON_STRINGS)
+                text = menus.interface_string(number)
+                left = menus.text_width(menus.FONT_BIG[0], menus.PAD * text.count(menus.PAD)) - menus.BUTTON_EDGE
+                right = menus.BUTTON_W - menus.text_width(menus.FONT_BIG[0], text)
+                self.assertGreaterEqual(min(left, right), 6, text)
+                self.assertLessEqual(abs(left - right), menus.SPACE_WIDTH["SERP30"], text)
+
+    def test_panels_leave_the_pictures_free(self):
+        """The game draws the panels over the items' pictures, which would be too dark to see."""
+        for name, menu in self.menus.items():
+            panels = [p for some in menu.get("panels", {}).values() for p in some]
+            for a, b in ((a, b) for n, a in enumerate(panels) for b in panels[:n]):
+                self.assertFalse(overlap(a, b), (name, a, b))
+            for i, it in enumerate(menu["items"]):
+                if it["map"]:
+                    box = (it["x"], it["y"], it["w"], it["h"])
+                    self.assertFalse(any(overlap(box, p) for p in panels), (name, i))
+
+    def test_panel_models_morph(self):
+        """All models have the same faces, no two corners in one place (BRender would make them one vertex, and the
+        panels of the first model would stay together for good), and land on the screen where the layout says."""
+        import menuart
+
+        shapes = []
+        for menu in self.menus.values():
+            for rects in menu.get("panels", {}).values():
+                verts, faces = menuart.panel_model(rects)
+                shapes.append(faces)
+                self.assertEqual(len(set(verts)), len(verts), menu["name"])
+                corners = [(300 + 1.25 * x, 250 - 1.25 * y) for x, y, _ in verts]
+                for n, (x, y, w, h) in enumerate(rects):
+                    xs, ys = zip(*corners[6 * n:6 * n + 6])
+                    for got, want in zip((min(xs), min(ys), max(xs), max(ys)), (x, y, x + w, y + h)):
+                        self.assertAlmostEqual(got, want)
+        verts, faces = menuart.panel_model(())
+        self.assertEqual(len(set(verts)), len(verts))
+        self.assertTrue(all(300 + 1.25 * x >= 640 for x, _, _ in verts))
+        self.assertTrue(all(f == faces for f in shapes))
+
+    def test_panel_models_are_those_the_menus_show(self):
+        """PANEL_MODELS has the three numbers that each specification ends its head with."""
+        import menus
+
+        src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "original", "game")
+        found = {"A": {}, "B": {}, "C": {}}
+        for name in os.listdir(src):
+            if name.startswith("interface"):
+                with open(os.path.join(src, name), encoding="latin-1") as f:
+                    for title, a, b, c in re.findall(r'\ntFrontend_spec \w+ = \{\s*"(\w+)",[^{]*?(\d+),\s*(\d+),\s*(\d+),\s*\{', f.read()):
+                        for which, n in zip("ABC", (a, b, c)):
+                            if int(n):
+                                found[which][int(n)] = title
+        for which, models in menus.PANEL_MODELS.items():
+            for n, title in models.items():
+                self.assertEqual(found[which].get(n), title, (which, n))
+        for name, menu in self.menus.items():
+            for which in menu.get("panels", {}):
+                self.assertIn(name, menus.PANEL_MODELS[which].values())
+
+    def test_backdrops(self):
+        """Each menu's backdrop is one of the four, a full screen in colours that RGB565 has. Frames are round the
+        pictures of the menu that has them."""
+        import menuart
+        import menus
+
+        used = {m.get("backdrop", menus.STREET) for m in self.menus.values()}
+        self.assertEqual(used, {menus.STREET, menus.DUSK, menus.GARAGE, menus.SHOWROOM})
+        for name in used:
+            px = menuart.backdrop(name[:-4], menus.FRAMES.get(name, ()))
+            self.assertEqual(len(px), 640 * 480)
+            self.assertGreater(len(set(px)), 1000)
+            self.assertTrue(all(r == (r * 31 // 255 + (r * 31 % 255 > 0)) * 255 // 31 for r, _, _ in px[::997]))
+        for name, backdrop in (("Main", menus.STREET), ("ChangeCar", menus.SHOWROOM)):
+            self.assertEqual(self.menus[name].get("backdrop"), backdrop)
+            for it in self.menus[name]["items"]:
+                if 1 <= it["map"] <= 7:
+                    self.assertTrue(any(x < it["x"] and y < it["y"] and it["x"] + 64 < x + w and it["y"] + 64 < y + h
+                                        for x, y, w, h in menus.FRAMES[backdrop]), name)
+
+    def test_images_have_their_size(self):
+        """The game repeats a picture that is smaller than its item, so arrows and buttons are as large as theirs."""
+        import menuart
+        import menus
+
+        for name, size in menus.IMAGES.items():
+            px = menuart.image_pixels(name, size)
+            self.assertEqual(len(px), size[0] * size[1])
+            self.assertTrue(any(p[3] > 200 for p in px), name)
+            self.assertTrue(all(n & (n - 1) == 0 for n in size), name)
+        for menu in self.menus.values():
+            for it in menu["items"]:
+                name = next((n for n, slot in menus.IMAGE_SLOTS.items() if slot == it["map"]), None)
+                if name and name[1:] in ("BUTTON", "PREV", "NEXT", "UP", "DOWN"):
+                    self.assertEqual((it["w"], it["h"]), menus.IMAGES[name])
+
+    def test_drivers_have_a_face_and_a_story(self):
+        """A portrait for each opponent and for both of the player's, and a description that fits its box."""
+        import menuart
+        from generators.races import DESCRIPTIONS, RACES
+        from vehicles.specs import OPPONENTS
+
+        names = [abbrev for _, abbrev, _, _ in OPPONENTS]
+        faces = [tuple(menuart.portrait(name)) for name in names + ["FRANK", "ANNIE"]]
+        self.assertEqual({len(f) for f in faces}, {64 * 64})
+        self.assertEqual(len(set(faces)), len(faces))
+        self.assertEqual(set(DESCRIPTIONS), set(names))
+        for texts, menu, item in ((DESCRIPTIONS.values(), "ChangeCar", 5), ([r[4] for r in RACES], "Main", 22)):
+            box = self.menus[menu]["items"][item]
+            for text in texts:
+                self.assertLessEqual(wrapped_lines(box["unlit"], text, box["w"]) * 17, box["h"], text)
+
+    def test_names_fit_the_main_menu(self):
+        """Races, cars and drivers end before what stands to their right."""
+        import menus
+        from generators.races import RACES
+        from vehicles.specs import OPPONENTS
+
+        main, car = self.menus["Main"]["items"], self.menus["ChangeCar"]["items"]
+        for text, it in [(r[0], main[4]) for r in RACES] + [(o[2], main[20]) for o in OPPONENTS] + [(o[2], car[2]) for o in OPPONENTS] \
+                + [(o[0], car[3]) for o in OPPONENTS]:
+            self.assertLessEqual(menus.text_width(it["unlit"], text), it["w"], text)
+
+    def test_control_names_fit_their_columns(self):
+        """An action's name ends before its key's, and that before the edge of the panel."""
+        import menus
+        from generators.world import key_names
+
+        items, (x, _, w, _) = self.menus["Controls"]["items"], self.menus["Controls"]["panels"]["A"][0]
+        for name in menus.CONTROL_NAMES:
+            self.assertLessEqual(items[43]["x"] + menus.text_width(0, name), items[53]["x"], name)
+        for name in key_names().values():
+            self.assertLessEqual(items[53]["x"] + menus.text_width(0, name), x + w, name)
+
+    def test_credits_fit_their_panel(self):
+        """The credits are centred at x = 320 (ScrollCredits), over the panel."""
+        import menus
+        from datatree import DataTree
+        from generators.world import gen_credits
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gen_credits(DataTree(tmp))
+            with open(os.path.join(tmp, "DATA", "INTRFACE", "creditslist.txt"), encoding="ascii") as f:
+                lines = f.read().split("\n")
+        x, _, w, _ = self.menus["Credits"]["panels"]["A"][0]
+        self.assertEqual(x + w / 2, 320)
+        font, texts = 0, 0
+        for line in lines[1:]:
+            if line.startswith("FONT "):
+                font = int(line[5:])
+            elif line and not line.startswith(("SPACE ", "THROB ")):
+                texts += 1
+                self.assertLess(menus.text_width(font, line), w, line)
+        self.assertEqual(texts, int(lines[0]))
 
 
 class RegistryTests(unittest.TestCase):

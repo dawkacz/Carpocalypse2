@@ -1,9 +1,9 @@
 """Menu car pictures, portraits, cockpit overlays, and grid art (#88)."""
-import glyphs
+import menuart
 
 from track.write import rgb_tuple
 from vehicles import skinned
-from vehicles.specs import OPPONENTS, PORTRAIT_COLOURS, VEHICLES
+from vehicles.specs import OPPONENTS, VEHICLES
 from vehicles.wheels import vehicle_wheels
 
 # Shared cockpit overlay stem (forward / left / right) in each graf PIXELMAP.
@@ -44,35 +44,6 @@ class Canvas:
             for x in range(max(0, int(cx - rx)), min(self.width, int(cx + rx) + 1)):
                 if ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1.0:
                     self.px[y * self.width + x] = colour
-def placeholder_pixels():
-    """RGB pixels for 64by64.tif, the stand-in for a missing car or driver
-    picture: an empty slate card with a lighter one-pixel border."""
-    c = Canvas(64, 64, (0, 0, 0))
-    c.rect(0, 0, 64, 64, (96, 110, 140))
-    c.rect(1, 1, 63, 63, (0, 0, 0))
-    inner = Canvas(62, 62, (0, 0, 0))
-    inner.gradient((44, 54, 78), (22, 28, 42))
-    for y in range(62):
-        c.px[(y + 1) * 64 + 1:(y + 1) * 64 + 63] = inner.px[y * 62:(y + 1) * 62]
-    return c.px
-
-
-# Helmet colour per driver portrait (cycled).
-PORTRAIT_COLOURS = [(64, 200, 120), (250, 150, 40), (200, 90, 220), (240, 220, 60), (80, 150, 250)]
-
-
-def portrait_pixels(colour):
-    """RGB pixels for a 64 x 64 driver portrait: a helmeted head and
-    shoulders in ``colour`` on a slate background."""
-    c = Canvas(64, 64, (0, 0, 0))
-    c.gradient((44, 54, 78), (22, 28, 42))
-    shade = tuple(v * 3 // 4 for v in colour)
-    c.ellipse(32, 64, 26, 18, shade)                                # shoulders
-    c.rect(26, 40, 38, 50, (196, 150, 116))                         # neck
-    c.ellipse(32, 26, 16, 18, colour)                               # helmet
-    c.rect(20, 22, 44, 32, (28, 36, 56))                            # visor
-    c.rect(20, 22, 44, 24, (120, 150, 190))
-    return c.px
 
 
 def cockpit_pixels(view):
@@ -231,14 +202,9 @@ def gen_car_icons(t):
 def write_car_view_pixelmaps(t, spec):
     """Grid portraits + windscreen reflection PIX under ``CARS/<name>/``."""
     d = "CARS/" + spec["name"]
-    colours = {
-        "OPP": PORTRAIT_COLOURS[0],
-        "FRK": (240, 200, 120),
-        "ANN": (220, 120, 180),
-    }
-    for which, colour in colours.items():
-        t.image(d, grid_portrait_name(spec, which), 64, 64,
-                rgb=portrait_pixels(colour), argb4444=True)
+    driver = next((abbrev for _, abbrev, _, car_file in OPPONENTS if car_file == spec["name"] + ".TXT"), "PLAYER")
+    for which, who in zip(GRID_PORTRAITS, (driver, "FRANK", "ANNIE")):
+        t.image(d, grid_portrait_name(spec, which), *menuart.PORTRAIT, rgb=menuart.portrait(who), argb4444=True)
     t.image(d, reflective_map_name(spec), 32, 32, rgb=reflective_pixels())
 
 
@@ -257,16 +223,16 @@ def gen_car_images(t):
     The car's picture is six 64x64 tiles, <stem>A..F (a 3x2 grid of one
     192x128 image, left to right then top to bottom): the design's portrait
     from Blender. Each driver has a 64x64 portrait <abbreviation>64. A missing
-    file falls back to 64by64.tif."""
+    file falls back to 64by64.tif. All are brighter than their originals, as
+    the menus show them half transparent."""
     for spec in VEHICLES:
         stem = spec["name"]
-        pixels = skinned.menu_pixels(spec)
+        pixels = menuart.lifted(skinned.menu_pixels(spec))
         for tile in range(6):
             tx, ty = 64 * (tile % 3), 64 * (tile // 3)
             tile_px = [pixels[(ty + y) * 192 + tx + x] for y in range(64) for x in range(64)]
             t.image("INTRFACE/CARIMAGE/%sCI" % stem, "%s%c.TIF" % (stem, "ABCDEF"[tile]), 64, 64, rgb=tile_px, argb4444=True)
-    for n, (_, abbrev, _, car_file) in enumerate(OPPONENTS):
+    for _, abbrev, _, car_file in OPPONENTS:
         pack = "INTRFACE/CARIMAGE/%sCI" % car_file.rsplit(".", 1)[0]
-        t.image(pack, "%s64.TIF" % abbrev, 64, 64, argb4444=True,
-                rgb=portrait_pixels(PORTRAIT_COLOURS[n % len(PORTRAIT_COLOURS)]))
+        t.image(pack, "%s64.TIF" % abbrev, *menuart.PORTRAIT, rgb=menuart.lifted(menuart.portrait(abbrev)), argb4444=True)
     write_cockpit_pixelmaps(t)
