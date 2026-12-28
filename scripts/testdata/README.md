@@ -32,9 +32,11 @@ The track also has things to hit and collect:
   contain `door` or `dor`, which is how the loader marks `is_door`. The lorry also has a cargo box
   (`lorrycargo`) with two barn doors on it (`lorryldor`, `lorryrdor`); the cab and chassis stay on the body
   actor. The loader's bucket (`loaderbckt`) is a `hard`, `normal`-ease `detach` entry.
-- **Pedestrians:** one boxy character (`PEDS/PEEPS/TESTPED`: purple shirt, dark trousers, pelvis,
-  torso, head, two arms and two legs) spawns on the grass all over the track. Peds walk with a
-  swinging-limb animation, dodge or panic when a car comes, and splatter when hit.
+- **Pedestrians:** eight people ([`assets/peds/README.md`](../../assets/peds/README.md)) walk about on the grass of
+  the test track and in the village's streets. They dodge or panic when a car comes, bleed and lose lumps when hit,
+  and get up again if they can.
+- **Effects:** cars blow up, burn and smoke, wheels raise dust, rivers and lakes splash
+  ([`assets/effects/README.md`](../../assets/effects/README.md)).
 
 ## Package layout (generators)
 
@@ -46,10 +48,12 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 | --- | --- |
 | `datatree.py` | `DataTree`, text-line helpers (`v`, `bunch`, crush settings splice) |
 | `vehicles/` | `specs`, `handling` (tuned grip and power, written by `tools/autotune_handling.py`), `skinned` (reads the Blender designs), `crush`, `carfile`, `textures`, `images`, `wheels`, `lod` |
-| `track/` | `layout.py` (centreline geometry), `surface.py` (arched road and pavement ribbons), `elevation.py` (hills, camber, verge ripple), `river.py` (river bed, water sheet, bridges), `water.py` (water texture, FUNK drift, underwater volumes), `constants`, `props`, `perimeter`, `mesh`, `write` |
+| `track/` | `layout.py` (centreline geometry), `surface.py` (arched road and pavement ribbons), `elevation.py` (hills, camber, verge ripple), `river.py` (river bed, water sheet, bridges), `water.py` (the sheet's texture size, FUNK drift, underwater volumes), `constants`, `props`, `perimeter`, `mesh`, `write` |
 | `lakeside/` | The lakeside village track, from `assets/tracks/lakeside` |
+| `effects.py` | Explosions, flames, smoke, dust, splashes and blood, from `assets/effects` |
+| `peds.py` | The pedestrians, from `assets/peds`, and their moves |
 | `generators/` | `core`, `races`, `world`, and the `GENERATORS` registry |
-| `blender/` | What needs Blender (bpy) and only writes to `assets/`: `cars/` (the vehicles), `lakeside/` (land, textures and models of the village) |
+| `blender/` | What needs Blender (bpy) and only writes to `assets/`: `cars/` (the vehicles), `lakeside/` (land, textures and models of the village), `peds/` (the pedestrians), `effects/` (explosions, smoke, water; needs numpy and scipy but not bpy) |
 | `opponent_paths.py` | Opponents' path nodes, sections and speed limits, from a track's roads |
 | `geom.py` | Vectors, arc/fillet sampling, `sample_arc_road`, `height_at`, `seeded_rng` |
 | `meshkit.py` | `loft_strip`, `panel_box` (flap hinge indices), `loft_road_edges`, `extrude_quad_ring` |
@@ -61,6 +65,7 @@ Leaf modules (`brfile.py`, `hud.py`, `menus.py`, `replay_controls.py`, `sounds.p
 `python3 scripts/testdata/test_vehicle_files.py` checks wheels, suspension, scale and lamp animation (also CTest
 `vehicle_file_tests`).
 `python3 scripts/testdata/test_lakeside.py` checks the lakeside village (also CTest `lakeside_track_tests`).
+`test_effects.py` and `test_peds.py` check the effects and the pedestrians (`testdata_effects_tests`, `testdata_peds_tests`).
 `python3 scripts/testdata/test_opponent_paths.py` checks the opponents' paths on both tracks (also CTest `opponent_paths_tests`).
 `python3 scripts/testdata/test_handling.py` checks the vehicles' tuned handling (also CTest `vehicle_handling_tests`).
 
@@ -170,7 +175,7 @@ fatal error. It can also save a screenshot (this needs `xwd` and ImageMagick):
 scripts/testdata/smoke_test.sh build/carpocalypse2 15 menu.png
 ```
 
-Generation takes about half a minute and writes about 130 MB (29 MB when compressed), so the output is not committed.
+Generation takes about half a minute and writes about 165 MB (35 MB when compressed), so the output is not committed.
 Two thirds of that are the textures of the lakeside village, which are written in both colour depths.
 
 ## Where the content comes from
@@ -188,6 +193,8 @@ strings, tables or images are copied from, converted from or derived from the or
 | Images, models, materials | Flat colours, gradients, quads and boxes |
 | Vehicles and their menu pictures (`assets/vehicles/`) | Own design, modelled and rendered in Blender by `blender/cars/`. Some look like their time but copy no make |
 | Lakeside village (`assets/tracks/lakeside/`) | Own design, modelled and rendered in Blender by `blender/lakeside/` |
+| Pedestrians (`assets/peds/`) | Own design, modelled and baked in Blender by `blender/peds/` |
+| Explosions, fire, smoke, splashes, blood, ripples (`assets/effects/`) | Simulated or drawn by `blender/effects/` |
 | Names | Made up for the village and its vehicles, else generic (`Test Race One`, `Test Driver One`, `TESTCAR.TXT`, `COUPE.TXT`, `FLATBED.TXT`…) |
 | Menu text and layouts (`menus.py`) | Labels named after what each item does; positions chosen for this data |
 | Key names (`KEYNAMES.TXT`) | The SDL3 port's own tables of keys (`sdl3_input.c`) and gamepad buttons (`joysticks.c`) |
@@ -249,18 +256,30 @@ Things worth knowing when extending it:
   `difficult` (0.60). The lightest car (1.2 t, softness and snappability
   1) splits at impulse 1.2, above all of those. A `.WAM` "bendability factor" of 0 turns crushing off
   completely, because `CrushBendFlapRend` multiplies every crush by it.
-- **Pedestrians.** `gen_ped_character` writes the form (`PEDS/FORMS/TESTFORM.TXT`: bones and moves),
-  the personality and its models (`PEDS/PEEPS/TESTPED/`), the default moves
-  (`PEDS/MOVES/TESTMOVE.TXT`), one binary animation per move (`PEDS/MOVES/M<id>.MOV`) and the sound
-  list (`PEDS/SOUND/TESTPED.TXT`). Things that are easy to get wrong:
+- **Pedestrians** (`peds.py`). All eight share a form (`PEDS/FORMS/PEOPLE.TXT`: bones and moves), the default moves
+  (`PEDS/MOVES/PEOPLE.TXT`), one binary animation per move (`PEDS/MOVES/M<id>.MOV`) and the sound list
+  (`PEDS/SOUND/PEOPLE.TXT`); each has a personality with models and a picture (`PEDS/PEEPS/<name>/`). The moves are
+  worked out from poses. Things that are easy to get wrong:
   - `BuildPedestrian` needs a texture called `<personality>B`, or loading stops with a fatal error.
   - The ped FSM falls back to a fixed set of core move IDs (0, 30, 40, 72, 74, 80, 81, 91, 94, 95,
     111, 112), so all of them must exist. Peds start on move 30, and only the travelling moves (30,
     40, 72, 74, 111, 112) move the ped, through the root bone's translation per frame.
   - Animations are stored in 3DS axes; the loader maps (x, y, z) to (x, z, −y). Only the root's
     translation and each bone's rotation are used.
-  - The engine stands the root bone's origin on the ground, so the body is modelled upwards from the
-    hips and the legs hang down from there.
+  - The root bone stands a "grounding offset" over the ground, and the ground is looked for from there down. With an
+    offset of 0 the search starts on the ground itself and misses it now and then: people fell over as they walked.
+    `peds.ROOT_HEIGHT` lifts the root by 14 cm and lowers the models by as much.
+- **Effects** (`effects.py`). Things that are easy to get wrong:
+  - An explosion sprite plays at most ten pictures, and is as many metres wide as its picture has pixels, divided by
+    128, times the "scaling". There are fifty sprites for everything. The opacity in the file is read and not used.
+  - The flames must be exactly twenty pictures of exactly the sizes in `gFlame_frame_size` (`spark.c`).
+  - Pictures with soft edges are ARGB4444, which the hardware renderers blend. The software renderer only knows clear
+    and solid, so there the edges are hard. A visible texel must not be pure black: that is the "clear" colour.
+  - Smoke and flames come out of twelve vertices of the body, one per damage unit, which the car file names. With
+    zeros there the game takes any vertex, often one inside the car; `carfile.fire_vertices` picks some on top.
+  - Dust depends on the first character of the material under the wheel: `0` is entry 1 of the track's "material
+    modifiers", whose smoke type (2 and up) is a shade table. The game draws dust thin, so
+    the colours in `effects.DUST` are much lighter than the ground; the ground's own colour cannot be seen in front of it.
 - **Race-load splash** (`loadscrn.py`). `StartLoadingScreen` (`cutscene.c`) calls
   `SplashScreenWith("LOADSCRN.PIX")`, which loads from `<graf>/PIXELMAP` via `LoadPixelmap`.
   Synthesised DATA writes a full-screen 640x480 splash (menu backdrop + dimmed `TESTMAP` wash +
@@ -328,7 +347,7 @@ Things worth knowing when extending it:
   engine off and the game is completely silent, so the generator writes a soundbank and a WAV for every
   id the game can ask for: the ids hard-coded in C (UI, crunches, scrapes, skids, siren, explosion,
   countdown and announcer, powerups), plus the ones the generated data files reference (car engine
-  noises `5100..5102` in `CARS/*.TXT`, `PEDS/SOUND/TESTPED.TXT` voice slots `6000..6021`, the wasted-car
+  noises `5100..5102` in `CARS/*.TXT`, `PEDS/SOUND/PEOPLE.TXT` voice slots `6000..6021`, the wasted-car
   explosion and powerup pickup/respawn ids in `GENERAL.TXT`, the underwater special volume splashes
   `5300/5301`, and the two ambient sound generators in `TESTTRK` that play drips, birds and wind).
   - Every sample is synthesised from sine/saw/noise oscillators, resonant filters and envelopes with fixed

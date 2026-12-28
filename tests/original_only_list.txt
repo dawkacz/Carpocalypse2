@@ -1253,6 +1253,7 @@ helper game/world2.c ShowTimerString
 helper game/world2.c SuffixedMaterial
 helper game/world3.c AddShadeTables
 helper game/world3.c MungeTrackModel
+helper game/world3.c SetTrackGroupMaterials
 helper include/c2_hooks.c carpocalypse2_error
 helper include/c2_hooks.c carpocalypse2_not_implemented
 helper include/c2_sys/c2_stat.c c2_stat32

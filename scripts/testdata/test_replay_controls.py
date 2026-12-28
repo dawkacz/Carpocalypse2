@@ -79,6 +79,9 @@ class ReplayPictureTests(unittest.TestCase):
             def image(self, folder, name, width, height, **pixels):
                 written[folder, name] = (width, height, pixels.get("rgb"))
 
+            def binary(self, path, data):
+                pass
+
         core.gen_misc_pixelmaps(Recorder())
         for folder in GRAF_DIRS:
             for name in NAMES:

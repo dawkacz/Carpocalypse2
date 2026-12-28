@@ -31,6 +31,8 @@ extern void C2_HOOK_FASTCALL InitTreeSurgery(void);
 
 extern void C2_HOOK_FASTCALL MungeTrackModel(br_model* pModel);
 
+extern void C2_HOOK_FASTCALL SetTrackGroupMaterials(br_model* pModel);
+
 extern void C2_HOOK_FASTCALL LoadTrack(const char* pFile_name, tTrack_spec* pTrack_spec, tRace_info* pRace_info);
 
 // RemoveBounds

@@ -777,25 +777,6 @@ class WaterTests(unittest.TestCase):
             y = geom.height_at(*track.BYPASS.point_at(s))
             self.assertLess(y + core.CAMERA_PUSH, river.WATER_Y - 0.1, s)
 
-    def test_texture_tiles_without_a_seam(self):
-        """Opposite edges of the ripple texture differ no more than neighbouring texels do."""
-        n = water.TEXTURE_SIZE
-        px = water.texture_pixels()
-        self.assertEqual(len(px), n * n)
-
-        def diff(a, b):
-            return max(abs(a[k] - b[k]) for k in range(3))
-        inner = max(max(diff(px[j * n + i], px[j * n + i + 1]) for i in range(n - 1)) for j in range(n))
-        wrap_u = max(diff(px[j * n + n - 1], px[j * n]) for j in range(n))
-        wrap_v = max(diff(px[(n - 1) * n + i], px[i]) for i in range(n))
-        self.assertLessEqual(wrap_u, inner)
-        self.assertLessEqual(wrap_v, inner * 1.5)
-        # Water, not a flat fill: some texels are highlights, most are blue.
-        blue = sum(1 for r, g, b in px if b > r + 40)
-        bright = sum(1 for r, g, b in px if r > 120)
-        self.assertGreater(blue, n * n // 2)
-        self.assertGreater(bright, n * n // 50)
-
     def test_sheet_is_textured_in_world_space(self):
         """Every water-sheet vertex maps (x, z) / TEXTURE_TILE; other vertices keep (0, 0)."""
         wet = 1 + self.mesh.materials.index(river.WATER_MATERIAL)

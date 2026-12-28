@@ -3,9 +3,11 @@ import math
 import struct
 
 import brfile
+import effects
 import glyphs
 import menus
 import palette
+import peds
 import sounds
 
 from datatree import v
@@ -18,21 +20,18 @@ def gen_ffb(t):
     t.text("FFB.TXT", [v(1.0, "force feedback upper limit"), v(0.0, "force feedback lower limit")])
 
 
-FLAME_FRAMES = 20  # gFlame_map (spark.c): InitFlame needs exactly this many
-
-
 def gen_race_effects(t):
     """Shared effect assets LoadInKevStuff (spark.c) loads with every track.
 
     LoadInShrapnel: MODELS/FRAG4.DAT and FRAG5.DAT through LoadModel (two
     small debris boxes, kept editable because DRScaleModel rescales them). InitFlame: FLAMES.PIX through
     LoadTextureTryAllLocations with the COMMON load directory, i.e. a
-    COMMON/FLAMES/ directory holding one image per animation frame; the
-    frame count must equal FLAME_FRAMES."""
+    COMMON/FLAMES/ directory holding one image per animation frame. InitSplash:
+    the directory that the track files name (effects.splash_lines)."""
     t.binary("MODELS/FRAG4.DAT", brfile.box_model("FRAG4", (-0.1, -0.02, -0.1), (0.1, 0.02, 0.1), flags=brfile.BR_MODF_KEEP_ORIGINAL))
     t.binary("MODELS/FRAG5.DAT", brfile.box_model("FRAG5", (-0.06, -0.06, -0.06), (0.06, 0.06, 0.06), flags=brfile.BR_MODF_KEEP_ORIGINAL))
-    for i in range(FLAME_FRAMES):
-        t.image("COMMON/FLAMES", "FLAME%02d" % i, 16, 16, fill="orange" if i % 2 else "yellow")
+    effects.write_flames(t)
+    effects.write_splashes(t)
 
 
 def gen_drones(t):
@@ -70,155 +69,22 @@ def gen_materials(t):
             dict(name=stem + ".MAT", colour_map=stem + ".PIX")]))
 
 
-# The one test pedestrian: a cartoon person built from boxes, about 1.75 m
-# (0.25 units) tall. PED_BONES lists (name, parent index or -1, model box
-# min, max in the bone's own space with the joint at the origin, joint
-# position in the parent's space, mass in kg, material). The pelvis is the
-# root; the engine stands its origin on the ground, so the pelvis box and
-# the joints hung from it sit PED_HIP above that origin.
-PED_NAME, PED_FORM, PED_MOVES = "TESTPED", "TESTFORM", "TESTMOVE"
-PED_HIP = 0.13
-PED_BONES = [
-    ("PELVIS", -1, (-0.022, PED_HIP - 0.012, -0.012), (0.022, PED_HIP + 0.02, 0.012), None, 20, "PEDPANTS"),
-    ("TORSO", 0, (-0.025, 0.0, -0.014), (0.025, 0.075, 0.014), (0.0, PED_HIP + 0.02, 0.0), 25, "PEDSHIRT"),
-    ("HEAD", 1, (-0.015, 0.0, -0.015), (0.015, 0.032, 0.015), (0.0, 0.077, 0.0), 6, "PEDSKIN"),
-    ("LLEG", 0, (-0.008, -PED_HIP, -0.009), (0.008, 0.0, 0.009), (-0.012, PED_HIP, 0.0), 10, "PEDPANTS"),
-    ("RLEG", 0, (-0.008, -PED_HIP, -0.009), (0.008, 0.0, 0.009), (0.012, PED_HIP, 0.0), 10, "PEDPANTS"),
-    ("LARM", 1, (-0.006, -0.075, -0.006), (0.006, 0.0, 0.006), (-0.032, 0.07, 0.0), 4, "PEDSHIRT"),
-    ("RARM", 1, (-0.006, -0.075, -0.006), (0.006, 0.0, 0.006), (0.032, 0.07, 0.0), 4, "PEDSKIN"),
-]
-PED_COLOURS = {"PEDSHIRT": 0x7E57C2, "PEDPANTS": 0x1565C0, "PEDSKIN": 0xFFD54F}
-# Every move id the ped code can end up at: the ids whose gPed_move_fsm
-# (pedestrn.c) fallback is -2, "core move missing", which is fatal. Each
-# other id falls back to one of these. The ids whose first gPed_move_fsm
-# column is 1 are travelling moves (30 is the walk peds start on, 111/112
-# run): they step forward; the rest hold a standing pose.
-PED_CORE_MOVES = [0, 30, 40, 72, 74, 80, 81, 91, 94, 95, 111, 112]
-PED_STEPPING = {30: 0.02, 40: 0.02, 72: 0.02, 74: 0.02, 111: 0.04, 112: 0.04}  # forward travel per frame (units)
-
-
-def ped_move_file(step, frames=8):
-    """Bytes of one PEDS/MOVES animation, as ReadMove (pedestrn.c) reads it
-    (little-endian): bone count, frame count, then per bone a 33-byte name
-    and an empty S32-counted list, then per frame per bone a 4x3 matrix in
-    3D Studio axes (z up; Flip3DStoBRaxes turns it into BRender's y up).
-    Only the root's translation and each bone's rotation are used. With
-    ``step`` the root moves 3DS -y (BRender +z) by that much per frame while
-    the legs and arms swing about x, opposite each other; without it every
-    frame is the same standing pose."""
-    import struct
-    out = struct.pack("<ii", len(PED_BONES), frames)
-    for name, *_ in PED_BONES:
-        out += name.encode("ascii").ljust(33, b"\0") + struct.pack("<i", 0)
-    for f in range(frames):
-        swing = math.radians(25) * math.sin(2 * math.pi * f / frames) if step else 0.0
-        for name, *_ in PED_BONES:
-            a = {"LLEG": swing, "RLEG": -swing, "LARM": -swing, "RARM": swing}.get(name, 0.0)
-            c, s = math.cos(a), math.sin(a)
-            t = (0.0, -step * f, 0.0) if name == "PELVIS" else (0.0, 0.0, 0.0)
-            out += struct.pack("<12f", 1, 0, 0, 0, c, s, 0, -s, c, *t)
-    return out
-
-
-def gen_ped_character(t):
-    """The test pedestrian's files under DATA/PEDS, for ReadPersonality,
-    SetUpCharacterForm, ReadMove and CBLoadForm/CBLoadPersonality
-    (pedestrn.c):
-
-    - FORMS/TESTFORM.TXT: render/physics pool sizes, no axis remap, the
-      bones (mass, box collision, ball-and-socket joint with no limits to
-      the parent), the core moves (id, frame rate, looping flags,
-      direction, animation file, flags), then the humanoid line, head bone
-      and lying-down axes.
-    - MOVES/*.MOV: one animation per move (ped_move_file).
-    - MOVES/TESTMOVE.TXT: per-move scale and grounding.
-    - PEEPS/TESTPED/: the bone models and materials, bulk loaded, and
-      TESTPED.TXT, the personality: form, moves file, bone models and joint
-      points, bounding box, centre of mass, sound file, jump height.
-    - SOUND/TESTPED.TXT: two voice/splat sounds (sounds.py) for each of the 11 sound slots."""
-    form = [
-        v(4, "max simple physicing at once"),
-        v(2, "max boned physicing at once"),
-        v(16, "max rendering at once"),
-        v(4, "max stored dismembered characters"),
-        "NONE",
-        "START OF BONES",
-    ]
-    for i, (name, parent, _, _, _, mass, _) in enumerate(PED_BONES):
-        if i:
-            form.append("NEXT BONE")
-        form += [name, v(mass, "mass (kg)"), "BOX"]
-        form += ["NONE"] if parent < 0 else ["BALLNSOCKET", v(parent, "parent bone"), v(0, "number of limits")]
-    form += ["END OF BONES", "START OF MOVES"]
-    for move in PED_CORE_MOVES:
-        form += [v(move, "move id"), v(10, "frame rate"), v("NONE", "looping reset flags"),
-                 v("0,0,0", "direction of movement"), "M%03d.MOV" % move, v(0, "flags")]
-        anim = ped_move_file(PED_STEPPING.get(move, 0.0))
-        # header + 37 bytes per bone name entry + 48 bytes per bone per frame
-        assert len(anim) == 8 + 37 * len(PED_BONES) + 8 * 48 * len(PED_BONES), len(anim)
-        t.binary("PEDS/MOVES/M%03d.MOV" % move, anim)
-    form += ["END OF MOVES", v("HUMANOID", "not NONHUMANOID"), v(2, "head bone"),
-             v(1, "axis when lying down A"), v(2, "axis when lying down B")]
-    t.text("PEDS/FORMS/%s.TXT" % PED_FORM, form)
-
-    moves = ["START OF MOVES"]
-    for move in PED_CORE_MOVES:
-        moves += [v(move, "move id"), v(1.0, "scale"), "GROUND", v(0.0, "grounding offset")]
-    t.text("PEDS/MOVES/%s.TXT" % PED_MOVES, moves + ["END OF MOVES"])
-
-    d = "PEDS/PEEPS/" + PED_NAME
-    meshes = {}
-    for name, _, mn, mx, _, _, mat in PED_BONES:
-        mesh = brfile.Mesh()
-        mesh.box(mn, mx, mat + ".MAT")
-        meshes["P" + name] = mesh
-    t.binary(d + "/%s.DAT" % PED_NAME, brfile.file_info(brfile.FILE_TYPE_MODEL)
-             + b"".join(m.chunks(k) for k, m in meshes.items()))
-    t.binary(d + "/%s.MAT" % PED_NAME, brfile.material_file(
-        [dict(name=k + ".MAT", colour=c, flags=brfile.BR_MATF_LIGHT, ka=0.7, kd=0.5) for k, c in PED_COLOURS.items()]))
-    # BuildPedestrian needs a texture "<ped>B"; it is only put on a material
-    # "<ped>1.MAT", which this ped doesn't have, so it is never seen.
-    t.image(d, PED_NAME + "B", 16, 16, fill="white")
-    peep = [PED_FORM, PED_MOVES, "START OF BONES"]
-    for name, parent, _, _, joint, _, _ in PED_BONES:
-        peep += [name, "P" + name]
-        if parent >= 0:
-            peep += [v("0,0,0", "joint in this bone"), v("%s,%s,%s" % joint, "joint in parent")]
-    peep += [
-        "END OF BONES", "START OF MOVES", "END OF MOVES",
-        v("-0.03,0,-0.02", "bounding box min"),
-        v("0.03,0.26,0.02", "bounding box max"),
-        v("0,0.15,0", "centre of mass"),
-        v(PED_NAME + ".TXT", "sound file"),
-        "JUMPHEIGHT", v(0.05, "jump height"),
-    ]
-    t.text(d + "/%s.TXT" % PED_NAME, peep)
-    ped_sounds = []
-    for i in range(sounds.PED_SLOT_COUNT):
-        ped_sounds += [v(2, "sounds in slot %d" % i)]
-        ped_sounds += [v(sounds.PED_SLOT_FIRST + 2 * i + k, "sound id") for k in range(2)]
-    t.text("PEDS/SOUND/%s.TXT" % PED_NAME, ped_sounds)
-
-
 def gen_peds(t):
     """DATA/PEDS, read by InitPolyPedSystem and ReadPedGiblets (pedestrn.c).
 
     SETTINGS.TXT holds general pedestrian tuning, giblet specs, blood-cloud
-    and napalm explosions (all with 0 groups), one movement profile, one empty
-    ped group and no animals. No giblet sizes are defined, but the spurting
-    stump model is mandatory: it is looked up with BrModelFind after
-    PEDS/GIBLETS is bulk loaded, and its first face's material is written to,
-    so the model must carry a material (GIBLET). GIBSLICK (texture) and
-    PEDSMEAR (material) are looked up by identifier too, so they live in the
-    same directory, as does the burning-ped texture Ex00006."""
-    t.binary("PEDS/GIBLETS/GIBLET.MAT", brfile.material_file([dict(name="GIBLET", colour=0xA02020)]))
+    and napalm explosions (effects.py), one movement profile, one group with
+    everybody in it and no animals. Each lump, and the spurting stump, is
+    looked up with BrModelFind after PEDS/GIBLETS is bulk loaded, and its
+    first face's material is written to, so every model has a material of its
+    own. The pictures of the blood clouds, GIBSLICK and the burning-ped
+    texture Ex00006, and the material PEDSMEAR, are looked up by identifier
+    too, so they live in the same directory."""
+    for name, size, long, colour in peds.LUMPS:
+        t.binary("PEDS/GIBLETS/%s.MAT" % name, brfile.material_file([dict(name=name, colour=colour)]))
+        t.binary("PEDS/GIBLETS/%s.DAT" % name, brfile.file_info(brfile.FILE_TYPE_MODEL) + peds.lump_mesh(name, size, long).chunks(name))
     t.binary("PEDS/GIBLETS/PEDSMEAR.MAT", brfile.material_file([dict(name="PEDSMEAR", colour_map="GIBSLICK")]))
-    t.binary("PEDS/GIBLETS/GIBLET.DAT",
-             brfile.box_model("GIBLET", (-0.02, -0.02, -0.02), (0.02, 0.02, 0.02), material="GIBLET"))
-    t.image("PEDS/GIBLETS", "GIBSLICK", 16, 16, fill="dark_red")
-    # InitNapalmNolts: every burning-ped billboard uses the map "Ex00006"
-    # (gBurning_ped_map_names), found with BrMapFind.
-    t.image("PEDS/GIBLETS", "Ex00006", 16, 16, fill="orange")
+    effects.write_blood(t, "PEDS/GIBLETS")
     t.text("PEDS/SETTINGS.TXT", [
         "// Synthetic pedestrian settings (copyright-free test data)",
         v("50", "max process distance"),
@@ -245,10 +111,9 @@ def gen_peds(t):
         v("0", "random normal velocity max"),
         v("1", "random spin rate max"),
         v("0.5,1", "min,max lifetime (s)"),
-        v("0", "number of giblet sizes"),
-        v("0", "small blood cloud: explosion groups"),
-        v("0", "medium blood cloud: explosion groups"),
-        v("0", "large blood cloud: explosion groups"),
+    ] + peds.lump_size_lines() + effects.explosion_lines("small blood cloud", effects.BLOOD_SMALL)
+           + effects.explosion_lines("medium blood cloud", effects.BLOOD_MEDIUM)
+           + effects.explosion_lines("large blood cloud", effects.BLOOD_LARGE) + [
         v("none", "gib slick"),
         v("1", "spurty lumps at a time"),
         v("100", "spurting period (ms)"),
@@ -267,7 +132,7 @@ def gen_peds(t):
         v("2", "spurt model palette index"),
         v("160,32,32", "spurt model colour"),
         v("GIBLET", "spurt model"),
-        v("0", "napalmed ped: explosion groups"),
+    ] + effects.explosion_lines("napalmed ped", effects.NAPALMED) + [
         "// movement",
         v("1", "number of movements"),
         v("1", "min time between random turns (s)"),
@@ -277,11 +142,19 @@ def gen_peds(t):
         v("1", "max walk speed multiplier"),
         "// groups",
         v("1", "number of ped groups"),
-        v("1", "group 0: ped types"),
-        PED_NAME,
+        v(len(peds.PEOPLE), "group 0: ped types"),
+        *peds.PEOPLE,
         v("0", "number of animals"),
     ])
-    gen_ped_character(t)
+    peds.write_form(t)
+    for name in peds.PEOPLE:
+        peds.write_person(t, name)
+    # Two sounds for each of the 11 slots of voices and splats, the same for everybody.
+    voices = []
+    for i in range(sounds.PED_SLOT_COUNT):
+        voices += [v(2, "sounds in slot %d" % i)]
+        voices += [v(sounds.PED_SLOT_FIRST + 2 * i + k, "sound id") for k in range(2)]
+    t.text("PEDS/SOUND/%s.TXT" % peds.VOICES, voices)
 
 
 def gen_interface_strings(t):

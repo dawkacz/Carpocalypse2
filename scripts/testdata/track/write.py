@@ -1,7 +1,9 @@
 """Assemble and write DATA/RACES/TESTTRK and NONCARS specs."""
 import brfile
+import effects
 import geom
 import sounds
+from lakeside.assets import write_texture
 from track import elevation, layout as track_layout, water
 
 from datatree import v
@@ -30,6 +32,17 @@ from track.constants import (
 from track.mesh import track_materials, track_mesh
 from track.perimeter import track_ground_material
 from track.props import mesh_bounds, prop_mesh
+
+# A material whose name starts with the digit k uses entry k + 1, every other one entry 0. All of them drive like the
+# road, which is what a track without a list gives; only the dust behind the wheels differs. (dust, what it is)
+MODIFIERS = ((None, "road and walls"), ("grass", "grass"))
+DUSTY = ("GRASS.MAT", "GRASS2.MAT")
+
+
+def ground_name(material):
+    """The name of a ground material in the game's files."""
+    return "0" + material if material in DUSTY else material
+
 
 def non_car_text(spec):
     """Lines of NONCARS/<model>.TXT for one NON_CARS entry."""
@@ -177,16 +190,18 @@ def gen_track(t):
     ExtractColumns scans them before LoadTrack prepares the track models.
     TESTTRK.TXT follows LoadTrack's read order. It lists the smashable specs
     (SMASHABLES) and the non-car files (NON_CARS, written to DATA/NONCARS);
-    the other optional lists (peds, groove, sounds, material modifiers,
-    splashes) are empty. FUNK scrolls the water texture; BOX special volumes
-    fill the river under the sheet and one DEFAULT special volume is the
+    the grass gets a name that raises dust (MODIFIERS), and the river splashes
+    (effects.py); the other optional lists (groove, sounds) are empty. FUNK scrolls the
+    water texture; BOX special volumes fill the river under the sheet and one DEFAULT special volume is the
     behaviour at the water face (see track/river.py and track/water.py). PROPS.DAT holds the models of
     every placed prop: hittable non-cars, breakables and collectibles."""
     elevation.install()
     d = "RACES/" + TRACK_NAME
+    ground = track_mesh()
+    ground.materials = [ground_name(m) for m in ground.materials]
     t.binary(d + "/GROUND.DAT", brfile.file_info(brfile.FILE_TYPE_MODEL)
-             + track_mesh().chunks("GROUND", flags=brfile.BR_MODF_KEEP_ORIGINAL))
-    t.binary(d + "/GROUND.MAT", brfile.material_file(track_materials()))
+             + ground.chunks("GROUND", flags=brfile.BR_MODF_KEEP_ORIGINAL))
+    t.binary(d + "/GROUND.MAT", brfile.material_file([dict(m, name=ground_name(m["name"])) for m in track_materials()]))
     # Every .DAT in the track directory is loaded, so the prop models sit
     # beside the ground. Smashables are found by a model identifier ending
     # ".DAT" (a model trigger in ReadSmashableEnvironment).
@@ -207,7 +222,7 @@ def gen_track(t):
     t.image(d, "TESTMAP", MAP_W, MAP_H, rgb=map_pixels())
     t.image(d, "TESTSKY", SKY_SIZE[0], SKY_SIZE[1], rgb=sky_pixels(*SKY_SIZE))
     # The water sheet's ripple texture (GROUND.MAT's water material maps it).
-    t.image(d, water.TEXTURE, water.TEXTURE_SIZE, water.TEXTURE_SIZE, rgb=water.texture_pixels())
+    write_texture(t, d, water.TEXTURE, effects.picture_path("water"))
 
     water_boxes = water.underwater_volumes()
     quads = track_layout.checkpoint_quads()
@@ -241,7 +256,7 @@ def gen_track(t):
         # profile 0, ped group 0, density per 100 square metres, no
         # exclusion or exception materials, so they wander onto the road.
         v(1, "number of ped spawn specs"),
-        "GRASS2.MAT", v(0, "movement index"), v(0, "group index"), v(1.0, "peds per 100 square metres"),
+        ground_name("GRASS2.MAT"), v(0, "movement index"), v(0, "group index"), v(1.0, "peds per 100 square metres"),
         v(0, "exclusion materials"), v(0, "exception materials"),
         v("TESTADD.DAT", "additional models and actors (none exist)"),
         v("TESTSKY", "sky texture"),
@@ -314,14 +329,19 @@ def gen_track(t):
         "START OF DRONE PATHS",
         v(0, "drone path version (0 = none)"),
         "END OF DRONE PATHS",
-        v(0, "number of material modifiers"),
+        v(len(MODIFIERS), "number of material modifiers"),
+    ]
+    for dust, what in MODIFIERS:
+        lines += [v(1.0, "%s: car wall friction" % what), v(1.0, "tyre road friction"), v(1.0, "down force"), v(0.0, "bumpiness"),
+                  v(0, "tyre sound index"), v(0, "crash sound index"), v(0, "scrape noise index"), v(1.0, "sparkiness"),
+                  v(effects.smoke_type(dust), "smoke type"), v("NONE", "skid mark material")]
+    lines += [
         v(len(NON_CARS), "number of non-car objects"),
     ]
     lines += ["%s.TXT" % s["model"] for s in NON_CARS]
-    lines += [
-        v(0, "number of smoke shade tables"),
+    lines += effects.shade_table_lines() + [
         v(0, "number of network start points"),
-        v(0, "number of splash types"),
+    ] + effects.splash_lines() + [
         v(1.0, "yon multiplier"),
         TRACK_NAME + ".TXT",
     ]
