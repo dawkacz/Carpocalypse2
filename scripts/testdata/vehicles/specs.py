@@ -29,7 +29,7 @@ OPPONENTS = [
 RACE_OPPONENTS = len(OPPONENTS) - 1
 # The villagers, who race round the lake: by their numbers in the list.
 OPPONENTS += [
-    ("The Schoolteacher", "TEACHER", "Viator Estate", "ESTATE.TXT"),
+    ("The Teacher", "TEACHER", "Viator Estate", "ESTATE.TXT"),
     ("The Pensioner", "GRANDPA", "Kropka 650", "MICRO.TXT"),
     ("The Kayaker", "KAYAKER", "Wanderer Camper", "CAMPER.TXT"),
     ("The Painter", "PAINTER", "Lagune Roadster", "ROADSTER.TXT"),
@@ -334,12 +334,6 @@ DAMAGE_PROGRAMS = {
         ("x>0.7", _corner("rr")),
     ],
 }
-
-# HUD message slots (LoadHeadups, loading.c), external then internal view:
-# 15 slots each, stacked down the left side below the rev dial (hud.py,
-# 128 px tall at the top left), left-justified, no dimmed box.
-HEADUP_SLOTS = 15
-HEADUP_TOP = 136
 
 # Helmet colour per driver portrait (cycled).
 PORTRAIT_COLOURS = [(64, 200, 120), (250, 150, 40), (200, 90, 220), (240, 220, 60), (80, 150, 250)]

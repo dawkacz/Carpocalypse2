@@ -12,8 +12,6 @@ from vehicles.wheels import groove_text, suspension_refs, vehicle_wheels, wheel_
 from vehicles.specs import (
     DAMAGE_UNITS,
     GRAF_DIRS,
-    HEADUP_SLOTS,
-    HEADUP_TOP,
     BRAKE_RAMP,
     CENTRE_OF_MASS_HEIGHT,
     DAMAGE_PROGRAMS,
@@ -292,12 +290,12 @@ def car_screen_text():
         v("480,8,632,64", "mirror rectangle"),
         v("8,380,104,472", "pratcam rectangle"),
     ]
-    # Damage lights sit on the car outline in greytop5.tif (DoDamageScreen
-    # paints them into the damage texture).
+    # The parts of the car in greytop5.tif that show their damage
+    # (DoDamageScreen paints them into the damage texture).
     for i in range(DAMAGE_UNITS):
         if i == 2:
             continue
-        lines.append(v("%d,%d,2,3,4,6,8,DAMAGE.PIX" % hud.DAMAGE_UNIT_POS[i],
+        lines.append(v("%d,%d,2,3,4,6,8,%s.PIX" % hud.DAMAGE_DIAGRAM[i],
                        "damage unit %d: x, y, flash rates, image" % i))
     lines += [
         v("0,0,0,0,none", "damage diagram offset, background offset, background"),
@@ -322,6 +320,16 @@ def car_actor_children(spec, meshes):
     children = nest_barn_doors(n, children)
     # Wheel actors carry the engine's fixed names (FLWHEEL.ACT, FLPIVOT.ACT ...).
     return children + wheel_actors(spec)
+
+
+def headup_text():
+    """Lines of HEADUP.TXT (LoadHeadups, loading.c): where each kind of text goes on the race screen
+    (``hud.HEADUP_SLOTS``), from outside the car and then from inside. No slot dims its background."""
+    lines = []
+    for view in ("external", "internal"):
+        lines.append(v(len(hud.HEADUP_SLOTS), "number of headups (%s)" % view))
+        lines += [v("1,%d,%d,1,%s,-1" % slot, "slot %d" % i) for i, slot in enumerate(hud.HEADUP_SLOTS)]
+    return lines
 
 
 def gen_car(t):
@@ -378,16 +386,11 @@ def gen_car(t):
             t.text("%s/%s/%s.TXT" % (d, g, n), car_screen_text())
     write_cockpit_pixelmaps(t)
     for g in GRAF_DIRS:
-        headups = [v(HEADUP_SLOTS, "number of headups (external)")]
-        headups += [v("1,8,%d,1,l,-1" % (HEADUP_TOP + 14 * i), "slot %d" % i) for i in range(HEADUP_SLOTS)]
-        headups.append(v(HEADUP_SLOTS, "number of headups (internal)"))
-        headups += [v("1,8,%d,1,l,-1" % (HEADUP_TOP + 14 * i), "slot %d" % i) for i in range(HEADUP_SLOTS)]
-        t.text("%s/HEADUP.TXT" % g, headups)
+        t.text("%s/HEADUP.TXT" % g, headup_text())
         pix = "%s/PIXELMAP" % g
         # Painted into the RGBA_4444 rev dial and damage textures byte for
         # byte, so they are RGBA_4444 too. TACHO is loaded but not drawn by
         # the hardware HUD's analogue tacho.
-        for name, (w, h, px) in (("SPEEDO", hud.speedo_image()), ("GEARS", hud.gears_image()),
-                                 ("DAMAGE", hud.damage_lights())):
+        for name, (w, h, px) in hud.cockpit_images().items():
             t.image(pix, name, w, h, rgb=px, argb4444=True)
         t.image(pix, "TACHO", 40, 40, fill="dark_grey")

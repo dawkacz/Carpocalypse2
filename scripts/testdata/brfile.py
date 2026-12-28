@@ -175,14 +175,6 @@ def model_file(models):
     return out
 
 
-def quad_model(name, width=1.0, height=1.0):
-    """A flat width x height rectangle in the XY plane (4 vertices, 2 faces)
-    with 0..1 UVs, the shape the engine uses for 2D/HUD overlays."""
-    verts = [(0.0, 0.0, 0.0), (0.0, height, 0.0), (width, height, 0.0), (width, 0.0, 0.0)]
-    uvs = [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)]
-    return model_file([dict(name=name, vertices=verts, faces=[(0, 1, 2), (0, 2, 3)], uvs=uvs)])
-
-
 def box_model_chunks(name, min_xyz, max_xyz, material=None, flags=0):
     """Chunks for an axis-aligned box (8 vertices, 12 outward-facing
     triangles) spanning ``min_xyz``..``max_xyz`` in model space."""

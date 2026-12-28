@@ -4,6 +4,7 @@ import glyphs
 from track.write import rgb_tuple
 from vehicles import skinned
 from vehicles.specs import OPPONENTS, PORTRAIT_COLOURS, VEHICLES
+from vehicles.wheels import vehicle_wheels
 
 # Shared cockpit overlay stem (forward / left / right) in each graf PIXELMAP.
 COCKPIT_VIEWS = ("COCKPITF", "COCKPITL", "COCKPITR")
@@ -146,6 +147,85 @@ def reflective_pixels(size=32):
                 sky = tuple(min(255, c + 25) for c in sky)
             out.append(sky)
     return out
+
+
+# ConvertCarIcons (graphics3.c) cuts CARICONS.PIX into pictures of car_icon_height rows for 640x480 (grafdata.c), one per
+# opponent in the order of OPPONENT.TXT. It shows them on 16x16 quads, whose last rows stay black, like everything
+# around the car.
+ICON_W, ICON_H = 16, 12
+ICON_CAR_H = 10  # rows for the tallest car
+_ICON_FINE = 4  # samples across a pixel
+
+
+def paint_colour(spec):
+    """The (r, g, b) that most of the car's bodywork has in its menu picture, a little brighter."""
+    count = {}
+    pixels = skinned.menu_pixels(spec)
+    for y in range(45, 110):  # below the sky
+        for r, g, b in pixels[y * 192:(y + 1) * 192]:
+            if max(r, g, b) - min(r, g, b) > 0.3 * max(r, g, b) > 15:
+                key = (r // 32, g // 32, b // 32)
+                n, *total = count.get(key, (0, 0, 0, 0))
+                count[key] = (n + 1, total[0] + r, total[1] + g, total[2] + b)
+    n, *total = max(count.values())
+    return tuple(min(255, int(1.25 * q / n)) for q in total)
+
+
+def car_icon_pixels(spec):
+    """A small picture of the car from its left side, from its own model: paint, glass and wheels, in the middle
+    of the quad that shows it, or as low in it as the picture goes."""
+    paint, glass, tyre = paint_colour(spec), (170, 210, 240), (110, 114, 124)
+    parts = [(skinned.shell_mesh(spec), None)] + [(mesh, tyre) for mesh in vehicle_wheels(spec).values()]
+    points = [p for mesh, _ in parts for p in mesh.vertices]
+    z0, z1 = min(p[2] for p in points), max(p[2] for p in points)
+    top = max(p[1] for p in points)
+    w, h = ICON_W * _ICON_FINE, ICON_H * _ICON_FINE
+    scale = min((w - 1) / (z1 - z0), ICON_CAR_H * _ICON_FINE / top)
+    left = (w - scale * (z1 - z0)) / 2
+    ground = min(h, _ICON_FINE * round((16 + scale * top / _ICON_FINE) / 2))
+    fine = [None] * (w * h)
+
+    def triangle(corners, colour):
+        (ax, ay), (bx, by), (cx, cy) = corners
+        area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+        if abs(area) < 1e-9:
+            return
+        for y in range(max(0, int(min(ay, by, cy))), min(h, int(max(ay, by, cy)) + 1)):
+            for x in range(max(0, int(min(ax, bx, cx))), min(w, int(max(ax, bx, cx)) + 1)):
+                px, py = x + 0.5, y + 0.5
+                u = ((bx - px) * (cy - py) - (by - py) * (cx - px)) / area
+                v = ((cx - px) * (ay - py) - (cy - py) * (ax - px)) / area
+                if u >= 0 and v >= 0 and u + v <= 1:
+                    fine[y * w + x] = colour
+
+    for mesh, colour in parts:
+        # Glass after the paint: the picture has no depth.
+        for panes in (False, True):
+            for face, material in zip(mesh.faces, mesh.face_materials):
+                if ("WINDOW" in mesh.materials[material - 1]) == panes:
+                    triangle([(left + (mesh.vertices[i][2] - z0) * scale, ground - mesh.vertices[i][1] * scale) for i in face],
+                             colour or (glass if panes else paint))
+    out = []
+    for y in range(ICON_H):
+        for x in range(ICON_W):
+            seen = [c for j in range(_ICON_FINE) for c in fine[(y * _ICON_FINE + j) * w + x * _ICON_FINE:][:_ICON_FINE] if c]
+            if 2 * len(seen) >= _ICON_FINE ** 2:
+                out.append(tuple(sum(c[k] for c in seen) // len(seen) for k in range(3)) + (255,))
+            else:
+                out.append((0, 0, 0, 0))
+    return out
+
+
+def gen_car_icons(t):
+    """CARICONS.PIX: a picture of each opponent's car, which the race screen shows beside the opponent's name
+    (DoOpponentStatusHeadup, displays.c) and network games beside the players'. The game does not check that an
+    opponent has one: without, it draws a cube one pixel wide."""
+    from vehicles.specs import GRAF_DIRS
+    cars = {spec["name"] + ".TXT": spec for spec in VEHICLES}
+    icons = {name: car_icon_pixels(spec) for name, spec in cars.items()}
+    pixels = [p for *_, car_file in OPPONENTS for p in icons[car_file]]
+    for g in GRAF_DIRS:
+        t.image("%s/PIXELMAP" % g, "CARICONS.PIX", ICON_W, ICON_H * len(OPPONENTS), rgb=pixels)
 
 
 def write_car_view_pixelmaps(t, spec):
