@@ -100,11 +100,11 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `powerup_spark_tests.c`: powerups, repulse links, sparks, flames, smoke, and splashes (`powerups.c`, `powerup.c`, `spark.c`).
    - `smash_tests.c`: smash targets, glass, repair animations, and collectibles (`smashing.c`, `smash.c`).
    - `world_fx_tests.c`: world/actor helpers, oil, depth/sky, explosions, skid marks, lighting, graphics, and frame timing (`world*.c`, `oil.c`, `depth.c`, `explosions.c`, `skidmark.c`, `lighting.c`, `graphics.c`, `mainloop.c`).
-   - `net_tests.c`: network message layouts, what is sent to whom (through sockets of this computer, not on Windows), guaranteed messages, scores, headups, and player bookkeeping (`network.c`, `netgame.c`, `win95net.c`).
+   - `net_tests.c`: network message layouts, what is sent to whom (through sockets of this computer, not on Windows), guaranteed messages, hosting a game, scores, headups, and player bookkeeping (`network.c`, `netgame.c`, `win95net.c`).
    - `replay_tests.c`: action-replay pipe chunks, sessions, and replay workers (`piping.c`, `replay*.c`).
    - `controls_tests.c`: controls, key polling, and joystick helpers (`controls.c`, `input.c`, `joystick.c`).
    - `hud_tests.c`: headups, cockpit hands, fonts, graf data, 2D pixelmap copies/fades, shadow clip planes, and frame timers (`displays.c`, `font.c`, `grafdata.c`, `graphics.c`/`graphics2.c` 2D leaves, `timer.c`).
-   - `frontend_tests.c`: front-end menu specs, links between menus, going through a menu and back to one, and menu handler helpers (`interface-*.c`, `frontend_*.c`).
+   - `frontend_tests.c`: front-end menu specs, links between menus, going through a menu and back to one, the results of a network game, and menu handler helpers (`interface-*.c`, `frontend_*.c`).
    - `port/directx_tests.c`: what the original did through DirectX, but for joysticks: force feedback (there is none), and playing a sound (`src/port/sdl3/force_feedback.c`, `sdl3_audio.c`).
    - `port/joysticks_tests.c`: gamepads: the table of them, the stick and the buttons as the game reads them, and their settings in `JOYSTICK.TXT` (`src/original/include/c2_dinput.h`, `src/port/sdl3/joysticks.c`).
    - `port/display_tests.c`: what the display settings in environment variables stand for, which part of the window menus and races fill, and a computer's answers to `host.h` (`src/port/sdl3`, `src/port/render/glrend/display_layout.c`).
@@ -114,8 +114,8 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `port/movie_tests.c`: Action Replay movie export, i.e. the SDL3 QuickTime `.MOV` writer (Animation/raw codec, container, sample tables) the recorder on top of it (`src/port/movie`), and the game's state machine around both (`video.c`, `movie.c`).
    - `port/network_tests.c`: where the messages in a packet of a network game begin (`src/port/network`).
    - `port/winapi_tests.c`: what the original code asks Windows for: memory, the registry, ini files and DLLs, the same on every system, and where the game's data is (`src/original/include/c2_windows.h`, `src/port/winapi`, `src/port/files/source_location.c`).
-   - `port/scene_tests.c`: what BRender tells the hardware renderers about a scene and its models, the rule for the palette of a texture, and the numbers of our BRender tokens (`src/port/render/scene`, `src/port/render/commonrend/port_tokens.h`).
-   - `port/software_tests.c`: the software renderer, drawing into memory: which faces and texels it draws, a film as the game shows it (`cutscene.c`), the faces of a car's shadow, and the end of the game after it has drawn (BRender's `softrend`, `src/port/sdl3/sdl3_plib.c`, `sdl3_rend.c`).
+   - `port/scene_tests.c`: what BRender tells the hardware renderers about a scene and its models, the rule for the palette of a texture, the numbers of our BRender tokens, and the projection for the SDL3 GPU renderer (`src/port/render/scene`, `src/port/render/commonrend/port_tokens.h`, `clip_space.h`).
+   - `port/software_tests.c`: the software renderer, drawing into memory: which faces and texels it draws, faces side by side without a gap or a pixel drawn twice, a film as the game shows it (`cutscene.c`), the faces of a car's shadow, and the end of the game after it has drawn (BRender's `softrend`, `src/port/sdl3/sdl3_plib.c`, `sdl3_rend.c`).
    - `s3_tests.c`: S3 audio engine and sound dispatch (`s3/src/*.c`, `sound.c`).
    - `math_util_tests.c`: fast trig, matrix rotations, BRender math, and string/path/random helpers (`trig.c`, `utility.c`, BRender core math).
    - `brender_v1db_tests.c`: BRender scene graph, mesh prep, order tables, pixelmap clipping/memops, and fw/std leaves (`brender/core/v1db`, `brender/core/pixelmap`, `brender/core/fw`, `brender/core/std`).

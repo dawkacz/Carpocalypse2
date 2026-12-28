@@ -3,8 +3,10 @@
 #include "carpocalypse2_macros.h"
 #include "c2_hooks.h"
 #include "core/fw/token.h"
+#include "core/math/matrix4.h"
 #include "core/v1db/modrend.h"
 #include "core/v1db/render.h"
+#include "render/commonrend/clip_space.h"
 #include "render/commonrend/port_tokens.h"
 #include "render/scene/scene.h"
 
@@ -260,6 +262,36 @@ static void test_our_tokens(void) {
     ExpectInt("too close to the original's", low, 0);
 }
 
+/* Invariant: for SDL3's GPU interface each point has the same x and w as in BRender's own matrix, and the opposite y and z,
+ * also when the middle of the picture is not in the middle of its pixelmap. The wreck gallery's is 36 lines above it, and its
+ * cars were drawn 72 lines too low. */
+static void test_clip_space(void) {
+    static const br_vector4 points[] = { BR_VECTOR4(0, 0, -1, 1), BR_VECTOR4(0.5, -0.25, -3, 1), BR_VECTOR4(-2, 1, -20, 1) };
+    br_matrix4 matrix;
+    br_matrix4 gpu;
+    int i;
+
+    BrMatrix4Perspective(&matrix, BR_ANGLE_DEG(55), 1.6f, -1.f, -100.f);
+    matrix.m[2][0] = 0.1f;
+    matrix.m[2][1] = -36.f / 156.f;
+    gpu = matrix;
+    ClipSpaceFromScreen(&gpu, 1);
+    for (i = 0; i < (int)BR_ASIZE(points); i++) {
+        br_vector4 screen;
+        br_vector4 clip;
+
+        BrMatrix4Apply(&screen, (br_vector4*)&points[i], &matrix);
+        BrMatrix4Apply(&clip, (br_vector4*)&points[i], &gpu);
+        ExpectNear("x", clip.v[0], screen.v[0], 1e-5f);
+        ExpectNear("y", clip.v[1], -screen.v[1], 1e-5f);
+        ExpectNear("z", clip.v[2], -screen.v[2], 1e-4f);
+        ExpectNear("w", clip.v[3], screen.v[3], 1e-5f);
+    }
+    gpu = matrix;
+    ClipSpaceFromScreen(&gpu, 0);
+    ExpectNear("the depth is left alone", gpu.m[2][2], matrix.m[2][2], 0.f);
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(a_scene_starts),
     C2_TEST(other_renderers),
@@ -268,6 +300,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(default_state_of_a_model),
     C2_TEST(palette_of_a_texture),
     C2_TEST(our_tokens),
+    C2_TEST(clip_space),
 };
 
 int main(int argc, char** argv) {
