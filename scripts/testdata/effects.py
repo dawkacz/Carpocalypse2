@@ -31,13 +31,14 @@ SPLASH_DIR = "SPLASH"
 SEQUENCES = {"boom": ("BOOM", 10), "blast": ("BLAST", 10), "cloud": ("CLOUD", 10), "spark": ("SPARK", 8), "blood": ("BLOOD", 6)}
 
 # Dust colours of the "smoke shade tables" and the smoke type of a material that raises each: types 2 and up are dust
-# (GenerateContinuousSmoke, car.c), 1 is tyre smoke. There is room for eight.
+# (GenerateContinuousSmoke, car.c), 1 is tyre smoke. There is room for eight. The game draws dust thin, so
+# the colours are those of dry dust in the sun, much lighter than the ground: darker ones cannot be seen in front of it.
 DUST = (
-    ("grass", (128, 122, 88)),
-    ("earth", (118, 96, 70)),
-    ("gravel", (176, 164, 142)),
-    ("sand", (206, 184, 138)),
-    ("mud", (92, 78, 60)),
+    ("grass", (214, 204, 160)),
+    ("earth", (196, 170, 134)),
+    ("gravel", (226, 216, 196)),
+    ("sand", (240, 220, 176)),
+    ("mud", (150, 128, 100)),
 )
 TYRE_SMOKE = 1
 

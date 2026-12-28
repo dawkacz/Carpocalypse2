@@ -278,8 +278,8 @@ Things worth knowing when extending it:
   - Smoke and flames come out of twelve vertices of the body, one per damage unit, which the car file names. With
     zeros there the game takes any vertex, often one inside the car; `carfile.fire_vertices` picks some on top.
   - Dust depends on the first character of the material under the wheel: `0` is entry 1 of the track's "material
-    modifiers", whose smoke type (2 and up) is a shade table. At present the game does not get that far: `LoadTrack`
-    (`world3.c`) puts the material in the wrong place, and every wheel is on entry 0. The files are ready for when it does.
+    modifiers", whose smoke type (2 and up) is a shade table. The game draws dust thin, so
+    the colours in `effects.DUST` are much lighter than the ground; the ground's own colour cannot be seen in front of it.
 - **Race-load splash** (`loadscrn.py`). `StartLoadingScreen` (`cutscene.c`) calls
   `SplashScreenWith("LOADSCRN.PIX")`, which loads from `<graf>/PIXELMAP` via `LoadPixelmap`.
   Synthesised DATA writes a full-screen 640x480 splash (menu backdrop + dimmed `TESTMAP` wash +

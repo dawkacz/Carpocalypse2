@@ -11,6 +11,7 @@
 #include "carpocalypse2_macros.h"
 #include "depth.h"
 #include "explosions.h"
+#include "finteray.h"
 #include "brucetrk.h"
 #include "globvars.h"
 #include "globvrpb.h"
@@ -1716,6 +1717,77 @@ static void test_shared_edges_of_the_track(void) {
     BrMaterialFree(material);
 }
 
+/* Invariant: each group of a track model knows the material of its faces, and so do the faces under a wheel: their first
+ * letter is the grip and the dust (LoadTrack at 0x0050646e, FindFacesInBox). The port put the material in place of the
+ * pointer to it, so every wheel was on entry 0 of the material modifiers. One face for each material is the hard case
+ * on 64-bit: the pointer takes the room of two face colours, and must not touch the next group or what follows. */
+static void test_track_faces_know_their_material(void) {
+    enum { kFaces = 8 };
+    static const char* const names[kFaces] = { "ROAD", "0GRASS", "1EARTH", "2GRAVEL", "3SAND", "4MUD", "5PLANKS", "WALL" };
+    br_model* model = BrModelAllocate("STRIP", kFaces + 2, kFaces);
+    br_material* materials[kFaces];
+    br_uint_16 users[kFaces][3];
+    br_matrix34 identity;
+    tFace_ref faces[kFaces];
+    tBounds bounds;
+    v11model* prepared;
+    int found;
+    int i;
+
+    /* a strip on the ground, turned up: face i has its middle at x = (i + 1) / 2 */
+    for (i = 0; i < kFaces + 2; i++) {
+        BrVector3Set(&model->vertices[i].p, i * .5f, 0.f, (float)(i & 1));
+    }
+    for (i = 0; i < kFaces; i++) {
+        materials[i] = BrMaterialAllocate(names[i]);
+        BrMaterialAdd(materials[i]);
+        model->faces[i].vertices[0] = (br_uint_16)i;
+        model->faces[i].vertices[1] = (br_uint_16)((i & 1) ? i + 2 : i + 1);
+        model->faces[i].vertices[2] = (br_uint_16)((i & 1) ? i + 1 : i + 2);
+        model->faces[i].material = materials[i];
+        model->faces[i].smoothing = 1;
+    }
+    model->flags |= BR_MODF_KEEP_ORIGINAL;
+    BrModelAdd(model);
+    prepared = V11MODEL(model);
+    ExpectInt("a group for each material", prepared->ngroups, kFaces);
+    for (i = 0; i < prepared->ngroups; i++) {
+        memcpy(users[i], prepared->groups[i].vertex_user, sizeof(users[i]));
+    }
+
+    SetTrackGroupMaterials(model);
+
+    for (i = 0; i < prepared->ngroups; i++) {
+        v11group* group = &prepared->groups[i];
+
+        ExpectInt("room for a pointer", (int)((uintptr_t)group->face_colours.materials % sizeof(br_material*)), 0);
+        ExpectPtr("the material of the group", *group->face_colours.materials, model->faces[group->face_user[0]].material);
+        ExpectInt("the corners are left alone", memcmp(users[i], group->vertex_user, sizeof(users[i])), 0);
+    }
+
+    BrMatrix34Identity(&identity);
+    memset(&bounds, 0, sizeof(bounds));
+    bounds.mat = &identity;
+    BrVector3Set(&bounds.original_bounds.min, -1.f, -1.f, -1.f);
+    BrVector3Set(&bounds.original_bounds.max, 10.f, 1.f, 2.f);
+    FillInBounds(&bounds);
+    memset(faces, 0, sizeof(faces));
+    found = kFaces - ModelPickBox(NULL, &bounds, model, NULL, faces, kFaces, NULL);
+    ExpectInt("all faces found", found, kFaces);
+    for (i = 0; i < found; i++) {
+        int face = (int)((faces[i].v[0].v[0] + faces[i].v[1].v[0] + faces[i].v[2].v[0]) / 1.5f + .5f) - 1;
+
+        ExpectPtr("the material of the face", faces[i].material, materials[face]);
+    }
+
+    BrModelRemove(model);
+    BrModelFree(model);
+    for (i = 0; i < kFaces; i++) {
+        BrMaterialRemove(materials[i]);
+        BrMaterialFree(materials[i]);
+    }
+}
+
 /* The number of edges of a cube with sides of pSize that MungeTrackModel leaves unmarked. */
 static int UnmarkedEdgesOfCube(float pSize) {
     static const br_uint_16 corners[12][3] = {
@@ -1866,6 +1938,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(textures_flash_in_time),
     C2_TEST(highest_special_actor),
     C2_TEST(shared_edges_of_the_track),
+    C2_TEST(track_faces_know_their_material),
     C2_TEST(small_things_have_no_edges),
     C2_TEST(mirrors_reflect),
 };

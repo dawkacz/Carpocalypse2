@@ -448,6 +448,27 @@ void C2_HOOK_FASTCALL MungeTrackModel(br_model* pModel) {
     BrModelUpdate(pModel, BR_MODU_FACES);
 }
 
+/* Gives each group of a track model the material of its faces, a part of LoadTrack (0x0050646e). FindFacesInBox and the
+ * rays read it from there, so it says what the wheels are on: grip, bumps, dust, noise. The material is also made ready
+ * for lighting. pModel is prepared and still has its faces. */
+void C2_HOOK_FASTCALL SetTrackGroupMaterials(br_model* pModel) {
+    int i;
+
+    for (i = 0; i < V11MODEL(pModel)->ngroups; i++) {
+        v11group* group = &V11MODEL(pModel)->groups[i];
+        br_material* material = pModel->faces[*group->face_user].material;
+
+        *group->face_colours.materials = material;
+        if (material != NULL) {
+            SmoothificateWorldMaterial(material);
+            if (material->index_shade == NULL) {
+                material->index_shade = BrTableFind("DRRENDER.TAB");
+                BrMaterialUpdate(material, BR_MATU_ALL);
+            }
+        }
+    }
+}
+
 #ifdef C2_USE_ASM
 #include "asm/game/world3/00504bf0_LoadTrack.c"
 #else
@@ -826,17 +847,7 @@ void C2_HOOK_FASTCALL LoadTrack(const char* pFile_name, tTrack_spec* pTrack_spec
             if (model->identifier != NULL && model->identifier[0] != '-') {
                 model->flags &= ~(BR_MODF_KEEP_ORIGINAL | BR_MODF_UPDATEABLE);
             }
-            for (j = 0; j < V11MODEL(model)->ngroups; j++) {
-                v11group* v11_group = &V11MODEL(model)->groups[j];
-                v11_group->face_colours.material = model->faces[*v11_group->face_user].material;
-                if (v11_group->face_colours.material != NULL) {
-                    SmoothificateWorldMaterial(v11_group->face_colours.material);
-                    if (v11_group->face_colours.material->index_shade == NULL) {
-                        v11_group->face_colours.material->index_shade = BrTableFind("DRRENDER.TAB");
-                        BrMaterialUpdate(v11_group->face_colours.material, BR_MATU_ALL);
-                    }
-                }
-            }
+            SetTrackGroupMaterials(model);
             if (model->flags & BR_MODF_UPDATEABLE) {
                 BrModelUpdate(model, BR_MODU_ALL);
             } else {

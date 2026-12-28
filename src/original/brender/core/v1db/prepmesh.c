@@ -48,6 +48,13 @@ static int num_edges;
 #define PREP_BOUNDARY 32
 #define PREP_ALIGN(x) (((x)+(PREP_BOUNDARY-1)) & ~(PREP_BOUNDARY-1))
 
+/* Entries that the face colours of a group take. The game keeps the group's material in the first of them
+ * (v11group.face_colours.materials: LoadTrack, DRModelUpdateAndKevificateMaterials), and a pointer can be as big as two
+ * colours. So each group starts at a whole pointer and has room for one. With 32-bit pointers it is one entry for each
+ * face, as in the original. */
+#define COLOURS_IN_POINTER (sizeof(br_material*) / sizeof(br_colour))
+#define GROUP_COLOURS(nfaces) (((nfaces) + COLOURS_IN_POINTER - 1) / COLOURS_IN_POINTER * COLOURS_IN_POINTER)
+
 int C2_HOOK_STDCALL addEdge(br_uint_16 first, br_uint_16 last) {
     struct pm_temp_edge *tep;
 
@@ -420,6 +427,8 @@ void C2_HOOK_STDCALL PrepareGroups(br_model* model) {
     int ntemps;
     int count;
     int nf;
+    int nc;
+    int c;
     int nv;
     int ng;
     int old_count;
@@ -506,6 +515,8 @@ void C2_HOOK_STDCALL PrepareGroups(br_model* model) {
     }
 
     nf = model->nfaces;
+    /* the most that rounding up the colours of each group adds */
+    nc = nf + ng * (COLOURS_IN_POINTER - 1);
 
     block_size = 0
         + PREP_ALIGN(sizeof(v11model))
@@ -513,7 +524,7 @@ void C2_HOOK_STDCALL PrepareGroups(br_model* model) {
         + PREP_ALIGN(nf * sizeof(v11face))
         + PREP_ALIGN(nv * sizeof(*v11g->vertices))
         + PREP_ALIGN(nv * sizeof(br_colour))
-        + PREP_ALIGN(nf * sizeof(br_colour))
+        + PREP_ALIGN(nc * sizeof(br_colour))
         + nv * sizeof(br_int_16)
         + nf * sizeof(br_int_16);
 
@@ -536,7 +547,7 @@ void C2_HOOK_STDCALL PrepareGroups(br_model* model) {
     v11v = (void*)cp; cp += PREP_ALIGN(nv * sizeof(*v11g->vertices));
 
     v11vcolours = (void*)cp; cp += PREP_ALIGN(nv * sizeof(br_colour));
-    v11fcolours = (void*)cp; cp += PREP_ALIGN(nf * sizeof(br_colour));
+    v11fcolours = (void*)cp; cp += PREP_ALIGN(nc * sizeof(br_colour));
 
     v11vuser = (void*)cp; cp += nv * sizeof(br_uint_16);
     v11fuser = (void*)cp; cp += nf * sizeof(br_uint_16);
@@ -546,11 +557,11 @@ void C2_HOOK_STDCALL PrepareGroups(br_model* model) {
 
     model->flags &= ~BR_MODF_USED_PREPARED_USER;
 
-    for (f = 0, g = 0; f < model->nfaces; g++) {
+    for (f = 0, g = 0, c = 0; f < model->nfaces; g++) {
         v11group* gp = &v11g[g];
 
         gp->faces = &v11f[f];
-        gp->face_colours.colours = &v11fcolours[f];
+        gp->face_colours.colours = &v11fcolours[c];
         gp->face_user = &v11fuser[f];
         if (sorted_faces[f]->material == NULL) {
             gp->stored = NULL;
@@ -569,6 +580,7 @@ void C2_HOOK_STDCALL PrepareGroups(br_model* model) {
             CopyFace(gp, gp->nfaces, sorted_faces[i], model);
             gp->nfaces++;
         }
+        c += GROUP_COLOURS(gp->nfaces);
         f = i;
     }
 

@@ -149,6 +149,8 @@ class TrackTests(unittest.TestCase):
     def test_dust_names_a_shade_table(self):
         """Smoke types from 2 up are numbers of shade tables, of which the game holds eight."""
         self.assertLessEqual(len(effects.DUST), 8)
+        for name, rgb in effects.DUST:  # it is drawn thin: a dark one does not show in front of the ground
+            self.assertGreater(sum(rgb) / 3, 120, name)
         self.assertEqual(effects.smoke_type(None), 1)
         self.assertEqual([effects.smoke_type(name) - 2 for name, _ in effects.DUST], list(range(len(effects.DUST))))
         self.assertEqual(int(values(effects.shade_table_lines())[0]), len(effects.DUST))
