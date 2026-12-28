@@ -206,7 +206,7 @@ def gen_frontend(t):
             t.binary("INTRFACE/%s.DAT" % model, brfile.model_file([dict(name=model, vertices=verts, faces=faces)]))
             lines.append(model)
     t.text("INTRFACE/MENUMODELS.TXT", lines)
-    for backdrop in (menus.STREET, menus.DUSK, menus.GARAGE, menus.SHOWROOM):
+    for backdrop in (menus.STREET, menus.DUSK, menus.GARAGE, menus.SHOWROOM, menus.GALLERY):
         stem = backdrop.rsplit(".", 1)[0]
         t.image("INTRFACE/BACKDROP/%s" % stem, stem, 640, 480, rgb=menuart.backdrop(stem, menus.FRAMES.get(backdrop, ())))
     for menu in layouts.values():

@@ -6,8 +6,8 @@ on them, and `scripts/testdata/menus.py` says which menu shows which.
 | File | Shown | Picture |
 | --- | --- | --- |
 | `street.png` | Main menu | The village street at dusk after rain, the opponents' headlights |
-| `chase.png` | Options, new game, quit, credits | The same street from behind the player's car, sky for the logo |
-| `garage.png` | Change car, controls, graphics, load game, network | A brick workshop with cars at both sides |
+| `chase.png` | Options, new game, quit | The same street from behind the player's car, sky for the logo |
+| `garage.png` | Change car, controls, graphics, load game, network, wreck gallery, credits | A brick workshop with cars at both sides |
 | `loading.png` | While a race loads | The cars coming down the street |
 | `<driver>.png` | Main menu, change car, start grid | 64x64 portraits, named after the driver's abbreviation in `vehicles/specs.py`. `frank` and `annie` are the player's |
 

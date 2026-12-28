@@ -325,7 +325,8 @@ Things worth knowing when extending it:
   - The letters come from `hudfont.py`: strokes, drawn with soft edges at each font's size. `text_width` measures like
     the engine, and the tests use it to check that the longest counters, names and moods fit.
   - `TEXT.TXT` holds readable labels for the
-    strings a race shows (`MISC_STRINGS`); the rest stay `TEXT <n>`. Opponent mood lines live in
+    strings that a race and the menus show (`MISC_STRINGS`, of which a test checks that none is missing);
+    the rest stay `TEXT <n>`. Opponent mood lines live in
     `STATUS.TXT` (`MOOD_MESSAGES`, one block per `tOpponent_Status` 0..8) with clear racing labels
     such as `HUNTING YOU` / `FROZEN` / `WASTED`; `%` / `&` expand to the HE/SHE and HIM/HER misc
     strings (indices 256..259). No line may start with `%`: the game's line reader skips it as a

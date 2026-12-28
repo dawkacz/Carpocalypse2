@@ -85,12 +85,15 @@ def gen_general(t):
         v(0, "engine noise index"),
         v(0, "material index"),
     ]
-    for name in ("initial armour", "initial power", "initial offensive",
-                 "initial potential armour", "initial potential power", "initial potential offensive",
-                 "max armour", "max power", "max offensive",
-                 "APO cost", "trade-in APO value", "APO substitution value",
-                 "APO potential substitution value"):
-        lines += bunch((1, 1, 1), 1, name)
+    # Armour, power and offensive: a car starts at the first of 30 levels, which its handling is tuned for, and has room
+    # for nine more. Without room the bars in the main menu are empty and nothing can be bought in a race. A network
+    # game raises each car to all of its room (netgame.c), so there it stays at one.
+    for name, single in (("initial %s", 1), ("initial potential %s", 10), ("max %s", 30)):
+        for kind in ("armour", "power", "offensive"):
+            lines += bunch((single,) * 3, 1, name % kind)
+    for name, single in (("APO cost", 500), ("trade-in APO value", 250), ("APO substitution value", 250),
+                         ("APO potential substitution value", 500)):
+        lines += bunch((single,) * 3, 1, name)
     lines += [
         v(1.0, "armour starting value"),
         v(1.0, "power starting value"),
@@ -297,34 +300,57 @@ def gen_keymaps(t):
 # specifier: where the engine passes extra sprintf arguments they are unused.
 MISC_STRINGS = {
     1: "TIMER FROZEN", 2: "MINI MAP ON", 3: "MINI MAP OFF", 4: "FREE REPAIR",
-    5: "REPAIR COST:", 7: "RECOVERY COST:", 10: "ALL OPPONENTS WRECKED",
+    5: "REPAIR COST:", 6: "NO ROOM TO REPAIR", 7: "RECOVERY COST:", 10: "ALL OPPONENTS WRECKED",
     12: "CREDITS", 13: "CREDIT", 14: "LOST", 16: "CREDITS", 17: "CR LOST",
     18: "KILLS", 19: "WASTED", 20: "LAP", 21: "CP",
-    22: "FINISH BONUS:", 23: "TIME BONUS:", 37: "NO REPLAY HERE",
+    22: "FINISH BONUS:", 23: "TIME BONUS:", 26: "EVERY PEDESTRIAN KILLED", 37: "NO REPLAY HERE",
     41: "INSTANT REPAIR", 42: "FINAL LAP", 43: "WRONG CHECKPOINT", 44: "BAD BOY",
     45: "FINE", 46: "WASTED", 47: "CR", 48: "FREE RECOVERY",
     58: "HAS JOINED", 59: "DRIVEN TO DESTRUCTION", 60: "CAR CRUSHER",
     61: "SMASHY THINGS", 62: "CHECKPOINT STAMPEDE", 63: "SUDDEN DEATH",
     64: "LAP ME", 65: "CURSE OF THE VAMPIRE", 66: "FOX AND HOUNDS",
-    68: "STARTING", 69: "READY", 70: "PLAYING", 71: "CLOSED", 72: "OPEN",
+    68: "STARTING", 69: "READY", 70: "PLAYING", 71: "CLOSED", 72: "OPEN", 73: "THE HOST HAS LEFT THE GAME", 74: "HAS LEFT THE GAME",
     77: "UNKNOWN", 78: "READY", 79: "LOADING", 80: "IN WRECKS GALLERY",
     81: "IN RACE SUMMARY", 82: "NOT RESPONDING", 83: "RACING",
     84: "IN MAIN MENU", 85: "RECOVERING", 86: "IN ACTION REPLAY",
-    87: "HOST ABANDONED RACE", 88: "HOST",
+    87: "HOST ABANDONED RACE", 88: "HOST", 89: "THIS GAME IS CLOSED", 90: "HAS DISAPPEARED", 91: "THE HOST DOES NOT ANSWER",
+    92: "ALIVE", 93: "OUT", 94: "CREDITS",   # 92 and 93: Sudden Death's score board
     96: "NOT ENOUGH CREDITS TO RECOVER",
     97: "RECOVERING IN", 98: "SECOND", 99: "SECONDS",
     100: "TRACK APPEARS VERY QUICKLY", 101: "TRACK APPEARS QUITE QUICKLY",
     102: "TRACK APPEARS QUITE LATE", 103: "TRACK APPEARS VERY LATE",
+    104: "NO SHADOWS", 105: "ONLY MY SHADOW", 106: "SHADOWS OF RACERS", 107: "ALL SHADOWS",
     108: "SKY ON", 109: "SKY OFF",
     110: "NO SKY ON THIS TRACK", 111: "FOG ON", 112: "FOG OFF", 113: "NO FOG ON THIS TRACK",
     114: "VIEW DISTANCE UP", 115: "VIEW DISTANCE DOWN", 116: "FEWEST SOUNDS",
     117: "SOME SOUNDS", 118: "ALL SOUNDS", 119: "CAR DETAIL CHANGED",
     120: "ACCESSORIES ON", 121: "ACCESSORIES OFF",
     124: "NET GAMES ALWAYS ACCESSORIZED", 125: "RECOVERY CANCELLED",
+    126: "AND", 127: "WASTED EACH OTHER",   # between and after two players' names
+    128: "THIS RACE HAS STARTED WITHOUT YOU",
     139: "TASK SWITCHED",
+    # After a player's name, except 180..182, 186, 188 and the descriptions of the network games, 194..201.
+    170: "THIS CAR IS NOW YOURS", 171: "WAS WASTED BY", 172: "IS WASTED", 173: "OUT",
     174: "ALREADY AT MAX - NEED MORE SLOTS",
     175: "ARMOUR UPGRADED", 176: "POWER UPGRADED", 177: "OFFENCE UPGRADED",
     179: "CANNOT AFFORD IT",
+    180: "TARGETS TO WIN:", 181: "KILLS TO WIN:", 182: "TIME TO WIN:",
+    184: "IS OUT", 185: "IS A VAMPIRE", 186: "YOU ARE A VAMPIRE", 187: "IS THE FOX", 188: "YOU ARE THE FOX",
+    189: "WINS", 190: "GOT", 192: "ALIVE", 193: "VAMPIRE",
+    194: "The last car that still drives wins.",
+    195: "Wreck the others. The first with enough wrecks wins.",
+    196: "Smash the targets. The first with enough of them wins.",
+    197: "Drive through all checkpoints, in any order.",
+    198: "The one in the last place is out, again and again.",
+    199: "Race round the track. The first to finish all laps wins.",
+    200: "One is a vampire, and whoever gets bitten is one too.",
+    201: "Be the fox, and stay it for as long as you can.",
+    207: "GAME TYPE", 210: "PLAYER", 211: "PLAYED", 212: "WON", 213: "SCORE",
+    214: "A FOX CANNOT DO THAT", 216: "SOMEBODY", 217: "WATCHING", 218: "RACE LEADER",
+    # What a player hears who has just come back.
+    219: "SMASH THE TARGETS", 220: "ON TO THE CHECKPOINTS", 221: "DO NOT BE THE LAST", 222: "CATCH THE FOX",
+    224: "TRIED TO CHEAT", 225: "IS CHEATING", 226: "MESSAGE SENT", 227: "MESSAGE:", 228: "THE HOST HAS PAUSED THE GAME",
+    241: "LAPS TO WIN", 242: "TOO LATE TO CANCEL", 243: "THE GAME DISC IS MISSING",
     246: "OPPONENT", 247: "PLAYER", 248: "HEALTH", 249: "STATE", 250: "NO TARGET",
     251: "LOCKED ON", 252: "LOCK OFF", 253: "LOCKED", 254: "CHECKPOINT FINDER OFF",
     255: "CHECKPOINT FINDER ON",
@@ -333,7 +359,7 @@ MISC_STRINGS = {
     262: "STANDARD CAMERA", 263: "PANNING CAMERA",
     264: "ACTION CAMERA", 265: "MANUAL CAMERA", 266: "RIGID CAMERA", 267: "PED CAMERA",
     268: "DRONE CAMERA", 269: "REVERSE CAMERA", 270: "COCKPIT CAMERA", 271: "CAMERA",
-    274: "PEDS CALMED DOWN", 276: "TARGETS",
+    273: "HAS REPAIRED THE CAR", 274: "PEDS CALMED DOWN", 275: "MUTANT TAIL", 276: "TARGETS",
     277: "INITIALISING MOVIE", 279: "RECORDING MOVIE", 280: "PLEASE WAIT",
     282: "POST PROCESSING", 284: "MOVIE ERROR", 285: "ABORTING",
     286: "PRESS RETURN TO GIVE UP",
