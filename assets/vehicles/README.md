@@ -5,14 +5,14 @@ race round the [lakeside village](../tracks/lakeside/README.md):
 
 | Folder | Stem (`scripts/testdata/vehicles/specs.py`) | Name in the game | Look |
 | --- | --- | --- | --- |
-| `coupe/` | `TESTCAR` | | Low two-door coupe with flared arches and a boot lid |
-| `coupegt/` | `COUPE` | | The same coupe with two stripes |
-| `hatchback/` | `HATCHBACK` | | Tall two-door hatchback |
-| `pickup/` | `PICKUP` | | Long-nose pickup with an open bed and a tailgate |
-| `flatbed/` | `FLATBED` | | Yellow works truck with a wooden deck |
-| `offroad/` | `OFFROAD` | | Upright 4x4: flares, bull bar, snorkel, roof rack, spare wheel on the tailgate |
-| `lorry/` | `LORRY` | | Cab-over lorry with a cargo box and two barn doors |
-| `loader/` | `LOADER` | | Articulated wheel loader with lugged tyres and a bucket |
+| `coupe/` | `TESTCAR` | Striga GT | Low two-door coupe with flared arches and a boot lid |
+| `coupegt/` | `COUPE` | Zefir Coupe | The same coupe with two stripes |
+| `hatchback/` | `HATCHBACK` | Pliszka 1100 | Tall two-door hatchback |
+| `pickup/` | `PICKUP` | Burza Pickup | Long-nose pickup with an open bed and a tailgate |
+| `flatbed/` | `FLATBED` | Mulina Flatbed | Yellow works truck with a wooden deck |
+| `offroad/` | `OFFROAD` | Kozica 4x4 | Upright 4x4: flares, bull bar, snorkel, roof rack, spare wheel on the tailgate |
+| `lorry/` | `LORRY` | Tytan 12 | Cab-over lorry with a cargo box and two barn doors |
+| `loader/` | `LOADER` | Borsuk Loader | Articulated wheel loader with lugged tyres and a bucket |
 | `estate/` | `ESTATE` | Viator Estate | Boxy dark green family estate of the eighties with a roof rack |
 | `micro/` | `MICRO` | Kropka 650 | Tiny yellow rear-engined runabout of the seventies |
 | `camper/` | `CAMPER` | Wanderer Camper | Two-tone camper van with curtains and a kayak on the roof |

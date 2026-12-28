@@ -20,7 +20,18 @@ There is no half-transparent colour here.
 """
 import math
 
-from hud import AMBER, BORDER, BORDER_DIM, Canvas, GREEN, LABEL, PANEL, RED, TRANSPARENT, UNLIT, WHITE
+import glyphs
+
+TRANSPARENT = (0, 0, 0, 0)
+OPAQUE_PANEL = (14, 22, 40, 255)
+BORDER = (120, 190, 255, 255)
+BORDER_DIM = (70, 110, 160, 255)
+LABEL = (200, 220, 245, 255)
+WHITE = (255, 255, 255, 255)
+AMBER = (255, 200, 50, 255)
+GREEN = (70, 235, 100, 255)
+RED = (255, 70, 55, 255)
+UNLIT = (36, 48, 68, 255)
 
 # Offsets in tGraf_data for 640x480 (grafdata.c: field_0x300 and on).
 PANEL_POS = (430, 350)
@@ -44,8 +55,48 @@ PANEL_RECT = (0, 8, 200, 120)
 PANEL_SIZE = (200, 128)
 
 FACE = (30, 46, 78, 255)  # a button that is not in use
-OPAQUE_PANEL = PANEL[:3] + (255,)
 ICON_DARK = (10, 14, 26, 255)  # the icon on a lit button
+
+
+class Canvas:
+    """A small RGBA raster with hard edges."""
+
+    def __init__(self, w, h):
+        self.w, self.h = w, h
+        self.px = [TRANSPARENT] * (w * h)
+
+    def set(self, x, y, c):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            self.px[y * self.w + x] = c
+
+    def rect(self, x, y, w, h, c):
+        for yy in range(y, y + h):
+            for xx in range(x, x + w):
+                self.set(xx, yy, c)
+
+    def panel(self, x, y, w, h, r, fill, edge):
+        """Rounded rectangle (corner radius r) with a 1-px edge."""
+        for yy in range(y, y + h):
+            for xx in range(x, x + w):
+                # Distance outside the inner (un-rounded) rectangle.
+                dx = max(x + r - xx - 0.5, 0, xx + 0.5 - (x + w - r))
+                dy = max(y + r - yy - 0.5, 0, yy + 0.5 - (y + h - r))
+                d = math.hypot(dx, dy)
+                if d <= r:
+                    on_edge = d > r - 1.2 or xx in (x, x + w - 1) or yy in (y, y + h - 1)
+                    self.set(xx, yy, edge if on_edge else fill)
+
+    def text(self, x, y, s, c, scale=1):
+        """5x7 test-font text, top-left at (x, y)."""
+        table = glyphs.glyph_table()
+        for n, ch in enumerate(s):
+            for gy, row in enumerate(table.get(ord(ch), table[ord(" ")])):
+                for gx, ink in enumerate(row):
+                    if ink == "#":
+                        self.rect(x + (n * (glyphs.GLYPH_W + 1) + gx) * scale, y + gy * scale, scale, scale, c)
+
+    def image(self):
+        return self.w, self.h, self.px
 
 
 def _triangle(c, x, cy, size, direction, colour):

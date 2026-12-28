@@ -4,14 +4,13 @@ import struct
 
 import brfile
 import effects
-import glyphs
+import menuart
 import menus
 import palette
 import peds
 import sounds
 
 from datatree import v
-from vehicles.images import placeholder_pixels
 from vehicles.specs import GRAF_DIRS
 
 def gen_ffb(t):
@@ -164,99 +163,53 @@ def gen_interface_strings(t):
     naming what the item does (menus.MENU_STRINGS); every other line names
     its own index, so a screenshot shows which slot a widget reads."""
     t.text("INTRFACE/interface.txt",
-           [menus.MENU_STRINGS.get(i, "STR%d" % i) for i in range(300)])
+           [menus.interface_string(i) or "STR%d" % i for i in range(300)])
 
 
 # Backdrop panel models per morph set; index 0 means "no panel", so slot 0
-# is never drawn but is still loaded (gFrontend_[ABC]_models).
+# is never drawn but is still loaded (gFrontend_[ABC]_models). The panels
+# are black and let 31 % of the backdrop through (FRONTEND_Setup2D).
 MENU_MODEL_SETS = (("A", 13), ("B", 11), ("C", 6))
-# Model-space x of the panels' left edge. LoadMenuModels (interface.c) puts
-# the panel actors (gFrontend_backdrop_actors) at x = 300 + 1.25 * model x
-# behind the menu, and FRONTEND_Setup2D gives them a black material that
-# relies on blending to be translucent. The
-# software renderer draws them opaque, which covers the dark item plates
-# and slider tracks, so this data places them past the right edge of the
-# 640-px screen (300 + 1.25 * 400 = 800) instead.
-MENU_PANEL_X = 400.0
-
-
-# Backdrop colours: a dark slate gradient (top, bottom), a faint 32-px grid
-# and the caption. Dark and low in saturation so every font colour stands
-# out against it.
-BACKDROP_TOP = (10, 14, 24)
-BACKDROP_BOTTOM = (30, 38, 58)
-BACKDROP_GRID = (8, 10, 14)   # added to the gradient on grid lines
-BACKDROP_CAPTION = (104, 116, 136)
-# 4x4 ordered-dither thresholds (0..15): break up RGB565 banding in the
-# gradient.
-_BAYER4 = (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
-
-
-def backdrop_pixels(width, height):
-    """RGB colours (row-major (r, g, b) tuples) for the menu backdrop: a
-    vertical BACKDROP_TOP -> BACKDROP_BOTTOM gradient, ordered-dithered to
-    RGB565 steps, with a faint grid every 32 px and "CARPOCALYPSE2 TEST DATA"
-    in 5x7 glyphs centred along the bottom edge, below the menus' bottom row
-    of buttons (y 424-456)."""
-    px = []
-    for y in range(height):
-        f = y / (height - 1)
-        base = [a + (b - a) * f for a, b in zip(BACKDROP_TOP, BACKDROP_BOTTOM)]
-        for x in range(width):
-            line = x % 32 == 0 or y % 32 == 0
-            # Dither by up to one RGB565 step (8 levels in red/blue, 4 in green).
-            d = (_BAYER4[(y % 4) * 4 + x % 4] + 0.5) / 16.0
-            c = [base[k] + (BACKDROP_GRID[k] if line else 0) for k in range(3)]
-            px.append((min(255, int(c[0] + 8 * d)), min(255, int(c[1] + 4 * d)), min(255, int(c[2] + 8 * d))))
-    table = glyphs.glyph_table()
-    caption = "CARPOCALYPSE2 TEST DATA"
-    scale = 1
-    x0 = (width - len(caption) * (glyphs.GLYPH_W + 1) * scale) // 2
-    y0 = height - 4 - glyphs.GLYPH_H * scale
-    for n, ch in enumerate(caption):
-        rows = table.get(ord(ch), table[ord(" ")])
-        for gy, row in enumerate(rows):
-            for gx, cell in enumerate(row):
-                if cell == "#":
-                    for dy in range(scale):
-                        for dx in range(scale):
-                            x = x0 + n * (glyphs.GLYPH_W + 1) * scale + gx * scale + dx
-                            px[(y0 + gy * scale + dy) * width + x] = BACKDROP_CAPTION
-    return px
 
 
 def gen_frontend(t):
     """Front-end data read by FRONTEND_Setup and FRONTEND_CreateMenu
     (interface.c):
 
-    * PIXELMAP/64by64.tif: placeholder for the car/driver picture slots 1-7
-      (placeholder_pixels).
-    * INTRFACE/MENUIMAGES.TXT: extra button images (none).
+    * PIXELMAP/64by64.tif: what the car/driver picture slots 1-7 start with.
+      The main menu never loads a driver's picture, so this is the player's.
+    * INTRFACE/MENUIMAGES.TXT + PIXELMAP/<name>.TIF: buttons, arrows and the
+      parts of sliders (menus.IMAGES), from slot 8.
+    * POWERUPS/mse_line and mse_cros: the mouse pointer. The game looks for
+      them when it makes the pointer, and LoadPowerups is what has loaded a
+      whole directory of pictures by then.
     * INTRFACE/MENUMODELS.TXT + <set><n>.DAT: the backdrop panels the menus
-      morph between (Morph_Initialise, vertex by vertex, so all share one
-      topology: a quad). They are kept off screen (MENU_PANEL_X).
-    * INTRFACE/BACKDROP/TESTBACK/: the full-screen 640x480 backdrop.
+      morph between (Morph_Initialise), at the places that the layouts in
+      menus.py ask for (menuart.panel_model).
+    * INTRFACE/BACKDROP/<name>/: the full-screen 640x480 backdrops.
     * INTRFACE/<name>.TXT: one layout per menu (menus.py)."""
     for d in GRAF_DIRS:
-        t.image("%s/PIXELMAP" % d, "64by64.tif", 64, 64, rgb=placeholder_pixels(), argb4444=True)
-    t.text("INTRFACE/MENUIMAGES.TXT", [v(0, "number of images")])
+        t.image("%s/PIXELMAP" % d, "64by64.tif", 64, 64, rgb=menuart.lifted(menuart.portrait("PLAYER")), argb4444=True)
+        for name, size in menus.IMAGES.items():
+            t.image("%s/PIXELMAP" % d, name + ".TIF", *size, rgb=menuart.image_pixels(name, size), argb4444=True)
+        for name in ("mse_line", "mse_cros"):
+            t.image("%s/POWERUPS" % d, name, 16, 16, rgb=menuart.cursor_pixels(name), argb4444=True)
+    t.text("INTRFACE/MENUIMAGES.TXT", [v(len(menus.IMAGES), "number of images")] + list(menus.IMAGES))
+    layouts = {menu["name"]: menu for menu in menus.all_menus()}
     lines = []
     for set_name, count in MENU_MODEL_SETS:
         lines.append(v(count, "number of %s models" % set_name))
         for n in range(count):
             model = "%s%02d" % (set_name, n)
-            # Kept out of view (see MENU_PANEL_X). Real quads, not zero-area
-            # ones, so the renderer never sees a degenerate face; heights
-            # differ per index only so morphs still have something to move.
-            x0, x1, half_h = MENU_PANEL_X, MENU_PANEL_X + 16.0, 120.0 + 8 * n
-            verts = [(x0, -half_h, 0.0), (x0, half_h, 0.0), (x1, half_h, 0.0), (x1, -half_h, 0.0)]
-            t.binary("INTRFACE/%s.DAT" % model, brfile.model_file([
-                dict(name=model, vertices=verts, faces=[(0, 1, 2), (0, 2, 3)])]))
+            shown = menus.PANEL_MODELS[set_name].get(n)
+            verts, faces = menuart.panel_model(layouts[shown]["panels"].get(set_name, ()) if shown else ())
+            t.binary("INTRFACE/%s.DAT" % model, brfile.model_file([dict(name=model, vertices=verts, faces=faces)]))
             lines.append(model)
     t.text("INTRFACE/MENUMODELS.TXT", lines)
-    stem = menus.BACKDROP.rsplit(".", 1)[0]
-    t.image("INTRFACE/BACKDROP/%s" % stem, stem, 640, 480, rgb=backdrop_pixels(640, 480))
-    for menu in menus.all_menus():
+    for backdrop in (menus.STREET, menus.DUSK, menus.GARAGE, menus.SHOWROOM):
+        stem = backdrop.rsplit(".", 1)[0]
+        t.image("INTRFACE/BACKDROP/%s" % stem, stem, 640, 480, rgb=menuart.backdrop(stem, menus.FRAMES.get(backdrop, ())))
+    for menu in layouts.values():
         t.text("INTRFACE/%s.TXT" % menu["name"], menus.menu_file(menu))
 
 
@@ -322,10 +275,12 @@ def gen_credits(t):
     apply to the following text. It reads one line past the last text
     line, so the file ends with a directive."""
     body = [
-        "FONT 5", "THROB ON", "CARPOCALYPSE2", "THROB OFF",
-        "FONT 2", "SPACE 2", "SYNTHETIC TEST DATA",
-        "FONT 0", "SPACE 1", "GENERATED BY SCRIPTS/TESTDATA",
-        "FONT 2", "SPACE 3", "NO ORIGINAL GAME FILES",
+        "FONT 7", "THROB ON", "CARPOCALYPSE 2", "THROB OFF",
+        "FONT 4", "SPACE 2", "A VILLAGE BY A LAKE",
+        "FONT 0", "SPACE 1", "ITS HOUSES, ITS PEOPLE", "AND WHAT IS LEFT OF THEIR CARS",
+        "FONT 4", "SPACE 2", "MADE FROM NOTHING",
+        "FONT 0", "SPACE 1", "MODELLED IN BLENDER", "PUT TOGETHER IN PYTHON", "DRAWN WITH STRAIGHT LINES",
+        "FONT 4", "SPACE 2", "NO ORIGINAL GAME FILES",
         "FONT 0", "SPACE 1", "WERE USED TO MAKE THIS SCREEN",
         "THROB OFF",
     ]

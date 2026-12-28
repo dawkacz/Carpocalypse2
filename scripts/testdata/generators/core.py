@@ -1,5 +1,4 @@
 """Generators for general settings, fonts, audio, powerups, and opponents' models."""
-import math
 import os
 import shutil
 import subprocess
@@ -9,6 +8,7 @@ import brfile
 import effects
 import glyphs
 import hud
+import hudfont
 import loadscrn
 import menus
 import palette
@@ -298,7 +298,7 @@ def gen_keymaps(t):
 MISC_STRINGS = {
     1: "TIMER FROZEN", 2: "MINI MAP ON", 3: "MINI MAP OFF", 4: "FREE REPAIR",
     5: "REPAIR COST:", 7: "RECOVERY COST:", 10: "ALL OPPONENTS WRECKED",
-    12: "CREDITS", 13: "CREDIT", 14: "LOST", 16: "CR", 17: "CR LOST",
+    12: "CREDITS", 13: "CREDIT", 14: "LOST", 16: "CREDITS", 17: "CR LOST",
     18: "KILLS", 19: "WASTED", 20: "LAP", 21: "CP",
     22: "FINISH BONUS:", 23: "TIME BONUS:", 37: "NO REPLAY HERE",
     41: "INSTANT REPAIR", 42: "FINAL LAP", 43: "WRONG CHECKPOINT", 44: "BAD BOY",
@@ -366,9 +366,10 @@ def gen_options(t):
     """DATA/OPTIONS.TXT: read by RestoreOptions (loading2.c), which only
     overrides the defaults it finds. Without the file the minimap sits at
     the engine's default (228, 150), in the middle of the view; this puts it
-    in the bottom-right corner, clear of the status panel bottom left. The
+    in the bottom-right corner, next to the opponent's plate (``hud.MAP_PLACE``). The
     map is drawn 8 px right of HeadupMapX, and InitMap caps it at 64x64."""
-    t.text("OPTIONS.TXT", ["HeadupMapX 560", "HeadupMapY 400", "HeadupMapW 64", "HeadupMapH 64"])
+    x, y, w, h = hud.MAP_PLACE
+    t.text("OPTIONS.TXT", ["HeadupMapX %d" % (x - 8), "HeadupMapY %d" % y, "HeadupMapW %d" % w, "HeadupMapH %d" % h])
 
 
 def gen_misc_strings(t):
@@ -413,39 +414,15 @@ POLY_FONTS = {
 POLY_FONT_FIRST = 32  # ASCII offset: space
 POLY_FONT_LAST = 90   # 'Z'; CharacterWidth folds lower case onto upper case
 POLY_FONT_SLOTS = 27  # entries in gPoly_font_border_colours
-# Glyph scale per poly font directory where it differs from "as large as
-# fits the cell": the 15pt and 10pt menu fonts draw their 5x7 glyphs at 2x
-# (14 px tall, cell 16) so menu text is readable at 640x480. 10pt labels are
-# told apart from items by colour (POLY_FONT_COLOURS) rather than size.
-POLY_FONT_SCALES = {"HAND15": 2, "HAND15U": 2, "HAND15lo": 2, "SERP15": 2, "HAND10": 2, "HAND10U": 2}
-
-
-def poly_font_scale(name, size):
-    """Integer glyph scale for poly font directory ``name`` with ``size`` px
-    cells: POLY_FONT_SCALES, else the largest that leaves a one-pixel margin
-    for the drop shadow."""
-    return POLY_FONT_SCALES.get(name, max(1, (size - 1) // (glyphs.GLYPH_H + 1)))
-
-
-def font_tint(rgb):
-    """FontCol.TXT value (\"r,g,b\") that makes text show as ``rgb`` on screen.
-
-    The engine applies a slot's colour twice: CreatePolyFont (font.c)
-    multiplies the glyph texels by it, and the renderer multiplies by it
-    again through the text quads' vertex colours. The screen therefore shows
-    tint * tint / 255 per channel, so the stored tint is sqrt(c * 255)."""
-    return ",".join(str(min(255, int(round(math.sqrt(c * 255))))) for c in rgb)
-
-
 # On-screen text colours, as (top, bottom) of each glyph: FontCol's top
 # corners tint the top of the cell and its bottom corners the bottom, giving
 # letters a slight vertical gradient. Chosen for contrast on the dark
 # backdrop: off-white for items, amber for the highlighted item, orange for
 # headings and a cool blue-grey for static labels.
-_TEXT = ((232, 238, 246), (184, 194, 210))
-_HILITE = ((255, 222, 96), (246, 156, 40))
-_HEADING = ((255, 168, 88), (232, 104, 56))
-_LABEL = ((160, 204, 232), (118, 158, 192))
+_TEXT = ((243, 246, 250), (217, 222, 231))
+_HILITE = ((255, 238, 156), (250, 199, 101))
+_HEADING = ((255, 207, 150), (243, 163, 119))
+_LABEL = ((202, 228, 243), (173, 201, 221))
 
 
 def _flat(r, g, b):
@@ -460,42 +437,13 @@ POLY_FONT_COLOURS = [
     _TEXT, _HILITE, _HEADING, _HILITE,                  # 0-3 hand 15pt
     _HEADING, _HEADING, _TEXT, _HILITE,                 # 4-7 serp 15/30pt
     _TEXT, _HILITE, _LABEL, _HILITE,                    # 8-11 serp 38pt, hand 10pt
-    _flat(255, 224, 64), _flat(96, 160, 255), _flat(255, 80, 80), _flat(96, 224, 96),   # 12-15 tiny
-    _flat(255, 224, 64),                                # 16 big timer
-    _flat(255, 80, 80), _flat(96, 160, 255), _flat(255, 160, 32), _flat(96, 224, 96),   # 17-20 medium
-    _flat(255, 224, 64), _flat(96, 224, 96), _flat(96, 160, 255), _flat(255, 80, 80),   # 21-24 italic
+    _flat(255, 224, 64), _flat(160, 204, 255), _flat(255, 112, 96), _flat(128, 240, 128),   # 12-15 tiny
+    ((255, 238, 128), (255, 187, 34)),                  # 16 big timer
+    _flat(255, 96, 80), _flat(136, 187, 255), _flat(255, 176, 48), _flat(96, 232, 104),   # 17-20 medium
+    ((255, 240, 136), (255, 176, 24)), ((176, 255, 160), (48, 208, 80)),                # 21-22 italic yellow, green
+    ((184, 216, 255), (72, 136, 255)), ((255, 160, 112), (240, 40, 32)),                # 23-24 italic blue, red
     _flat(255, 255, 255), _flat(255, 255, 255),         # 25 netpos, 26 highlighter
 ]
-
-
-# Drop-shadow texel: opaque black. CreatePolyFont's tint multiplies it, so it
-# stays black in every font colour.
-SHADOW_TEXEL = 0xF000
-
-
-def poly_glyph_pixels(rows, size, scale):
-    """Render 5x7 glyph ``rows`` at integer ``scale`` into a ``size`` x
-    ``size`` RGBA_4444 cell: opaque white ink (0xFFFF, tinted at load by the
-    slot's FontCol colours), a one-pixel black drop shadow below and to the
-    right of the ink (so text stays readable on any backdrop), 0 (fully
-    transparent) elsewhere. The glyph sits on the top-left corner, as
-    FindCharacterWidth measures width from the left edge; the shadow column
-    counts towards the width."""
-    px = [0] * (size * size)
-    for gy, row in enumerate(rows):
-        for gx, cell in enumerate(row):
-            if cell != "#":
-                continue
-            for dy in range(scale):
-                for dx in range(scale):
-                    x, y = gx * scale + dx, gy * scale + dy
-                    if x < size and y < size:
-                        px[y * size + x] = 0xFFFF
-    for y in range(size - 1, 0, -1):
-        for x in range(size - 1, 0, -1):
-            if px[y * size + x] == 0 and px[(y - 1) * size + x - 1] == 0xFFFF:
-                px[y * size + x] = SHADOW_TEXEL
-    return px
 
 
 # DR (2D) font names: gFont_names in font.c.
@@ -524,23 +472,26 @@ def gen_poly_fonts(t):
     inter-character spacing, ASCII offset, height, blank width), BLANK.P16
     (sets the texture-page pixel type) and one <ascii>.P16 per glyph,
     each identified by its ASCII code, as CreatePolyFont (font.c) loads them
-    through DRLdImg when no PIXIES.P16 bundle is present.
+    through DRLdImg when no PIXIES.P16 bundle is present. The letters are drawn
+    from strokes: the race screen's (``hud.FACES``) and the menus' (``menus.FACES``).
 
     DATA/FontCol.TXT gives four corner colours (TL, TR, BL, BR) for each of
-    the 27 poly font slots (InitPolyFonts), from POLY_FONT_COLOURS via
-    font_tint."""
-    table = glyphs.glyph_table()
+    the 27 poly font slots (InitPolyFonts), from POLY_FONT_COLOURS. They
+    become the colours of the corners of each letter's quad, as they are."""
     count = POLY_FONT_LAST - POLY_FONT_FIRST + 1
     for name, size in POLY_FONTS.items():
-        scale = poly_font_scale(name, size)
+        if name in hud.FACES:
+            step, space = hud.FACES[name].height + 4, hud.SPACE_WIDTH[name]
+            cells = {ord(ch): hud.font_cell(name, ch, size) for ch in hudfont.CHARACTERS}
+        else:
+            step, space = menus.LINE_STEP[menus.face_name(name)], menus.SPACE_WIDTH[menus.face_name(name)]
+            cells = {ord(ch): menus.font_cell(name, ch, size) for ch in hudfont.CHARACTERS}
         info = [
             v(count, "number of characters"),
-            v(max(1, scale), "inter-character spacing"),
+            v(0, "inter-character spacing (the outlines keep the letters apart)"),
             v(POLY_FONT_FIRST, "ASCII offset"),
-            # The height is also the line step of wrapped and multi-line
-            # text (PolyFontHeight), so it includes 2 glyph rows of leading.
-            v((glyphs.GLYPH_H + 2) * scale, "character height (line step)"),
-            v(glyphs.GLYPH_W * scale, "blank width (space advance)"),
+            v(step, "character height (line step)"),
+            v(space, "blank width (space advance)"),
         ]
         blank = brfile.pixelmap_file([("BLANK", size, size, [0] * (size * size), brfile.BR_PMT_RGBA_4444)])
         for d in GRAF_DIRS:
@@ -548,19 +499,19 @@ def gen_poly_fonts(t):
             t.text(base + "/FONT.TXT", info)
             t.binary(base + "/BLANK.P16", blank)
             for ascii_code in range(POLY_FONT_FIRST, POLY_FONT_LAST + 1):
-                rows = table.get(ascii_code)
+                cell = cells.get(ascii_code)
                 # No glyph for space: an empty glyph would measure 1 px wide
                 # (FindCharacterWidth), so words would run together. Without
                 # one, the text code advances by the blank width instead.
-                if rows is None or ascii_code == ord(" "):
+                if cell is None or ascii_code == ord(" "):
                     continue
                 t.binary("%s/%d.P16" % (base, ascii_code), brfile.pixelmap_file([
-                    (str(ascii_code), size, size, poly_glyph_pixels(rows, size, scale), brfile.BR_PMT_RGBA_4444)]))
+                    (str(ascii_code), size, size, cell, brfile.BR_PMT_RGBA_4444)]))
     lines = ["// Poly font corner colours: TL, TR, BL, BR per font slot (R,G,B 0..255)"]
     assert len(POLY_FONT_COLOURS) == POLY_FONT_SLOTS
     for i, (top, bottom) in enumerate(POLY_FONT_COLOURS):
         for corner, rgb in (("TL", top), ("TR", top), ("BL", bottom), ("BR", bottom)):
-            lines.append(v(font_tint(rgb), "slot %d corner %s" % (i, corner)))
+            lines.append(v("%d,%d,%d" % rgb, "slot %d corner %s" % (i, corner)))
     t.text("FontCol.TXT", lines)
 
 
@@ -608,7 +559,6 @@ def gen_status_messages(t):
 # sizes only need to be plausible for how each image is used.
 MISC_PIXELMAPS = [
     ("ALTMETER.PIX", 16, 64, "green"),       # InitMap (graphics3.c): altitude meter
-    ("CARICONS.PIX", 64, 64, "blue"),        # InitMap: map car icons
     ("REPULSE.PIX", 32, 32, "cyan"),         # InitPowerups (powerups.c): repulse beam texture
     ("OIL.PIX", 32, 32, "dark_grey"),        # InitOilSpills (oil.c)
     ("OILSMEAR.PIX", 16, 16, "black"),       # InitSkids (skidmark.c): tyre smear textures
@@ -650,21 +600,48 @@ def gen_misc_pixelmaps(t):
 
 
 def gen_interface_models(t):
-    """DATA/INTRFACE/BOTHUP.DAT: the head-up backdrop quad loaded with
-    BrModelLoad in Init2DStuff (init.c); the engine rewrites its UVs and
-    positions, it only needs four vertices and two faces."""
-    t.binary("INTRFACE/BOTHUP.DAT", brfile.quad_model("BOTHUP"))
+    """DATA/INTRFACE/BOTHUP.DAT: the plate behind the opponent's status at the
+    bottom of the race screen (``hud.oppo_plate``), in pixels. Init2DStuff (init.c)
+    loads it, places it and colours it like the strips at the top; of the
+    shape, it only rewrites the UVs of the first four vertices."""
+    vertices, faces = hud.oppo_plate_mesh()
+    t.binary("INTRFACE/BOTHUP.DAT", brfile.model_file([dict(
+        name="BOTHUP", vertices=vertices, faces=faces, uvs=[(0.0, 0.0)] * len(vertices))]))
+
+
+# The messages that slide across the race screen, by DoFancyHeadup's number (displays.c), with their colour. Each says
+# what the code that shows it has just found out (pedestrn.c, crush.c, car.c, structur.c, network.c).
+SLIDING_MESSAGES = {
+    0: ("yellow", "MOVING TARGET BONUS"), 1: ("yellow", "WALL SPLAT BONUS"), 2: ("yellow", "DOUBLE BONUS"),
+    3: ("yellow", "SUPER BONUS"), 4: ("yellow", "BITS AND PIECES"), 5: ("yellow", "FLYING SCRAP BONUS"),
+    6: ("yellow", "HIGH HIT BONUS"),
+    8: ("yellow", "2 IN A ROW"), 9: ("yellow", "3 IN A ROW"), 10: ("yellow", "4 IN A ROW"),
+    11: ("yellow", "5 IN A ROW"), 12: ("yellow", "6 IN A ROW"), 13: ("yellow", "7 IN A ROW"),
+    14: ("yellow", "8 IN A ROW"), 15: ("yellow", "9 IN A ROW"), 16: ("yellow", "10 IN A ROW"),
+    17: ("yellow", "QUADRUPLE BONUS"), 18: ("green", "STUNT BONUS"), 19: ("yellow", "HEAD ON BONUS"),
+    20: ("green", "OPPONENT WASTED"), 21: ("green", "CHECKPOINT"), 22: ("red", "OUT OF TIME"),
+    23: ("green", "RACE COMPLETED"), 24: ("red", "YOUR CAR IS WASTED"), 25: ("red", "BOTH WASTED"),
+    26: ("red", "RACE OVER"), 27: ("red", "NOT ENOUGH CREDITS"), 28: ("red", "KNOCKED OUT"),
+    29: ("green", "YOU WIN"), 30: ("yellow", "DOUBLE BONUS"), 31: ("yellow", "FIVE TIMES BONUS"),
+    32: ("yellow", "TWENTY TIMES BONUS"), 33: ("red", "MISSION FAILED"), 34: ("green", "MISSION COMPLETED"),
+    35: ("red", "GAME OVER"),
+}
+SLIDING_MESSAGES_FIRST = 10  # DoFancyHeadup adds this to its number
+SLIDING_MESSAGES_COUNT = 46  # entries in gHud_messages
+# The big italic font of each colour: the DR font that the game measures with (gDRFont_to_polyfont_mapping, font.c), and
+# the polygon font that it draws with (tPolyfont).
+SLIDING_FONTS = {"yellow": (4, 21), "green": (19, 22), "red": (17, 24)}
 
 
 def gen_scrollers(t):
     """DATA/SCROLLERS.TXT: InitHeadups (displays.c) reads a count of
     head-up scrolling messages, then 'font1 font2 text' per line, with '_'
-    standing for a space in the text."""
-    t.text("SCROLLERS.TXT", [
-        v(2, "number of head-up scrolling messages"),
-        "0 0 SMOKE_DATA_READY",
-        "0 0 RACE_HUD_ONLINE",
-    ])
+    standing for a space in the text. Nothing shows the ones without a meaning."""
+    lines = [v(SLIDING_MESSAGES_COUNT, "number of head-up scrolling messages")]
+    for i in range(SLIDING_MESSAGES_COUNT):
+        colour, text = SLIDING_MESSAGES.get(i - SLIDING_MESSAGES_FIRST, ("yellow", "BONUS"))
+        lines.append("%d %d %s" % (SLIDING_FONTS[colour] + (text.replace(" ", "_"),)))
+    t.text("SCROLLERS.TXT", lines)
 
 
 def gen_powerups(t):

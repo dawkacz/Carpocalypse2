@@ -3,7 +3,7 @@ from generators import core, races, world
 from lakeside.write import gen_lakeside
 from track.write import gen_track
 from vehicles.carfile import gen_car
-from vehicles.images import gen_car_images
+from vehicles.images import gen_car_icons, gen_car_images
 
 GENERATORS = [
     core.gen_prog_act,
@@ -37,6 +37,7 @@ GENERATORS = [
     world.gen_frontend,
     world.gen_credits,
     gen_car_images,
+    gen_car_icons,
     core.gen_sound,
 ]
 

@@ -37,6 +37,8 @@ The track also has things to hit and collect:
   and get up again if they can.
 - **Effects:** cars blow up, burn and smoke, wheels raise dust, rivers and lakes splash
   ([`assets/effects/README.md`](../../assets/effects/README.md)).
+- **Menus:** the village at dusk and its workshop behind dark panels, a face for every driver, and a loading screen
+  ([`assets/menu/README.md`](../../assets/menu/README.md)).
 
 ## Package layout (generators)
 
@@ -52,13 +54,14 @@ files without merge conflicts. The CLI entry is still `make_boot_data.py`; it re
 | `lakeside/` | The lakeside village track, from `assets/tracks/lakeside` |
 | `effects.py` | Explosions, flames, smoke, dust, splashes and blood, from `assets/effects` |
 | `peds.py` | The pedestrians, from `assets/peds`, and their moves |
+| `menuart.py` | Backdrops, loading screen and portraits from `assets/menu`; the logo, buttons, arrows, mouse pointer and panels |
 | `generators/` | `core`, `races`, `world`, and the `GENERATORS` registry |
-| `blender/` | What needs Blender (bpy) and only writes to `assets/`: `cars/` (the vehicles), `lakeside/` (land, textures and models of the village), `peds/` (the pedestrians), `effects/` (explosions, smoke, water; needs numpy and scipy but not bpy) |
+| `blender/` | What needs Blender (bpy) and only writes to `assets/`: `cars/` (the vehicles), `lakeside/` (land, textures and models of the village), `peds/` (the pedestrians), `menu/` (the pictures behind the menus, the drivers), `effects/` (explosions, smoke, water; needs numpy and scipy but not bpy) |
 | `opponent_paths.py` | Opponents' path nodes, sections and speed limits, from a track's roads |
 | `geom.py` | Vectors, arc/fillet sampling, `sample_arc_road`, `height_at`, `seeded_rng` |
 | `meshkit.py` | `loft_strip`, `panel_box` (flap hinge indices), `loft_road_edges`, `extrude_quad_ring` |
 
-Leaf modules (`brfile.py`, `hud.py`, `menus.py`, `replay_controls.py`, `sounds.py`, …) are unchanged.
+Leaf modules (`brfile.py`, `hud.py`, `hudfont.py`, `menus.py`, `replay_controls.py`, `sounds.py`, …) are unchanged.
 
 `python3 scripts/testdata/test_geom_meshkit.py` exercises the geometry helpers only.
 `python3 scripts/testdata/test_skinned.py` checks the vehicles' designs (also CTest `vehicle_skin_tests`).
@@ -187,15 +190,17 @@ strings, tables or images are copied from, converted from or derived from the or
 | --- | --- |
 | Text files (`GENERAL.TXT`, `RACES.TXT`, menus…) | Placeholder values chosen only to be valid: zero counts where a list may be empty |
 | Palette (`palette.py`) | Own layout: named colours, a 6×6×6 cube and a grey ramp. Indices 4, 0x34, 0x84 and 0xff are the map arrows (player red, live opponent yellow, cop blue, white border) because the engine addresses them by number |
-| Menu colour scheme, backdrop, driver pictures | Own design, drawn from rectangles, ellipses and gradients |
+| Menu backdrops, loading screen, driver portraits (`assets/menu/`) | Own design, modelled and rendered in Blender by `blender/menu/`, with the vehicles from `assets/vehicles/` |
+| Logo, buttons, arrows, panels, mouse pointer (`menuart.py`) | Own design, drawn from the letters of `hudfont.py`, polygons and gradients |
 | Crush settings (`crush_settings.txt`) | Synthetic race force scale (wall hit ≈ 0.16–0.26): flaps open before they detach, and both happen before the car splits |
-| Fonts (`glyphs.py`) | A hand-drawn 5×7 bitmap font, used for the `.FNT` fonts and the polygon fonts |
+| Fonts (`glyphs.py`, `hudfont.py`) | A hand-drawn 5×7 bitmap font for the `.FNT` fonts; own letters made of lines for the menus and the race screen |
+| Race screen (`hud.py`) | Own design, drawn from circles, boxes and polygons. Only the quads' places and sizes, which the engine fixes, are given |
 | Images, models, materials | Flat colours, gradients, quads and boxes |
 | Vehicles and their menu pictures (`assets/vehicles/`) | Own design, modelled and rendered in Blender by `blender/cars/`. Some look like their time but copy no make |
 | Lakeside village (`assets/tracks/lakeside/`) | Own design, modelled and rendered in Blender by `blender/lakeside/` |
 | Pedestrians (`assets/peds/`) | Own design, modelled and baked in Blender by `blender/peds/` |
 | Explosions, fire, smoke, splashes, blood, ripples (`assets/effects/`) | Simulated or drawn by `blender/effects/` |
-| Names | Made up for the village and its vehicles, else generic (`Test Race One`, `Test Driver One`, `TESTCAR.TXT`, `COUPE.TXT`, `FLATBED.TXT`…) |
+| Names and descriptions of races, drivers and cars (`races.py`, `vehicles/specs.py`) | Made up. The files keep generic names (`TESTCAR.TXT`, `COUPE.TXT`, `FLATBED.TXT`…) |
 | Menu text and layouts (`menus.py`) | Labels named after what each item does; positions chosen for this data |
 | Key names (`KEYNAMES.TXT`) | The SDL3 port's own tables of keys (`sdl3_input.c`) and gamepad buttons (`joysticks.c`) |
 | Names in the Controls menu (`menus.py`) | Named after what each action does in `controls.c` |
@@ -236,9 +241,18 @@ Things worth knowing when extending it:
   RGBA_4444 textures, so their 16-bit files are written as ARGB4444 (`DataTree.image(..., argb4444=True)`),
   not RGB565.
 - **Clicking.** The front end shrinks each item's hit box to its text, so click on the label itself.
-- **Backdrop panels** (`MENUMODELS.TXT`) are kept off screen. The engine draws them in black behind the
-  menu and expects blending to make them translucent. The software renderer draws them opaque, which
-  hides the dark item plates and slider tracks.
+- **Menu panels** (`MENUMODELS.TXT`). Each menu names up to three models, drawn in translucent black. On the way to the
+  next menu the game moves every vertex to its place in that menu's model, so all models have the same faces: five
+  panels, of which those that a menu does not need wait beside the screen. They wait in different places, because BRender
+  makes one vertex of two that are at the same point.
+- **Panels cover pictures.** The game draws the items' pictures, then the panels, then the text. So pictures, buttons,
+  arrows and sliders are beside the panels, and the dark frames of the pictures (`menus.FRAMES`) are part of the backdrop.
+- **Item pictures** are shown pixel for pixel and at half strength, at full strength when the item is selected. That is why
+  `menuart.lifted` gives the pictures of cars and drivers more light.
+- **Button text.** The game starts a text at the left edge of its item and drops spaces at the start of a line in
+  `interface.txt`. `menus.PAD`, a character without a glyph, is as wide as a space and stays.
+- **Mouse pointer.** The game looks for the maps `mse_line` and `mse_cros` when it makes the pointer. They are in
+  `<graf>/POWERUPS`, a directory that it has loaded as a whole by then.
 - **Race start.** A race with no opponents never starts (the cars don't move), so test races keep at
   least one. The race starts about 15 s after launch, so input sent before then is ignored.
 - **Non-car props.** A prop is a direct child of the `"0 0"` column actor, named `&NNx####` (NN =
@@ -282,8 +296,8 @@ Things worth knowing when extending it:
     the colours in `effects.DUST` are much lighter than the ground; the ground's own colour cannot be seen in front of it.
 - **Race-load splash** (`loadscrn.py`). `StartLoadingScreen` (`cutscene.c`) calls
   `SplashScreenWith("LOADSCRN.PIX")`, which loads from `<graf>/PIXELMAP` via `LoadPixelmap`.
-  Synthesised DATA writes a full-screen 640x480 splash (menu backdrop + dimmed `TESTMAP` wash +
-  menu pictures of five cars + "LOADING" caption) into both PIX8 and PIX16 under every `GRAF_DIRS` mode.
+  Synthesised DATA writes a full-screen 640x480 splash (`assets/menu/loading.png`, the logo and a "LOADING" caption)
+  into both PIX8 and PIX16 under every `GRAF_DIRS` mode.
   `prepare-android-assets.sh` packs that tree into the APK, so sideload smoke builds show the
   splash instead of freezing on the last frontend frame. Retail installs still need their own
   `LOADSCRN.PIX`.
@@ -291,15 +305,26 @@ Things worth knowing when extending it:
   (`globvrbm.c`), so each image is the size of its quad. They are RGBA_4444 with real alpha, because
   the engine paints images into each other byte for byte (`DRPixelmapRectangleMaskedCopy` skips 0,
   so transparent pixels are exactly 0). An RGB565 image there turns into stripes of wrong colours.
+  - **Layout.** The top of the screen is one panel: rev dial, strip, timer, strip, damage diagram. The engine fills
+    the two strips itself with a translucent blue; the images at their ends carry the same blue on (`GLASS`, rows
+    10 to 48), so nothing floats. `HEADUP_SLOTS` puts the counters on the strips (checkpoints, laps and wasted
+    opponents on the left, credits and kills on the right) and the messages in the middle under them.
+    `python3 hud.py out.png` draws the whole race screen with everything in its place, without running the game.
   - The rev dial (`rev1..13.tif`, 128x128, top left) is also the speedometer: `DoInstruments` paints
     the speedo digits and the gear into it, so their positions in the cockpit file are dial pixels.
-    The digit cells are opaque, because the dial texture is reused every frame. Segments, rim ticks
-    and centred digit glyphs are drawn for readability at 640x480; `python3 hud.py out.png` writes a
-    contact sheet of the main pieces.
-  - The damage diagram (`greytop5.tif`, 64x128, top right) is a top-down car silhouette whose wheel /
-    brake pads sit on the cockpit damage-light positions; `DAMAGE.PIX` lights paint over them.
+    The digit cells are opaque, because the dial texture is reused every frame.
+  - The damage diagram (`greytop5.tif`, 64x128, top right) is the car from above. `DAMAGE_DIAGRAM` says where the
+    engine, gearbox, steering, brakes and wheels sit on it; each kind has its own image (`DAMENGIN.PIX`…) with ten
+    pictures, from green to flashing red.
   - The APO meters (`powerbar.tif` plus icon and block images) are drawn by `DoTestPowerHeadup`.
-  - HUD text slots (`HEADUP.TXT`) start below the dial. `TEXT.TXT` holds readable labels for the
+  - The opponent's status at the bottom left stands on `INTRFACE/BOTHUP.DAT`, a model in pixels (`oppo_plate`). The game
+    draws it over the health bar and the picture of the opponent's car, so it has windows there.
+    `CARICONS.PIX` holds those pictures, 16x12 each, one per opponent (`vehicles/images.py`, from the cars' models).
+  - `SCROLLERS.TXT` holds the messages that slide across the screen (`SLIDING_MESSAGES`): `DoFancyHeadup` shows entry
+    number + 10.
+  - The letters come from `hudfont.py`: strokes, drawn with soft edges at each font's size. `text_width` measures like
+    the engine, and the tests use it to check that the longest counters, names and moods fit.
+  - `TEXT.TXT` holds readable labels for the
     strings a race shows (`MISC_STRINGS`); the rest stay `TEXT <n>`. Opponent mood lines live in
     `STATUS.TXT` (`MOOD_MESSAGES`, one block per `tOpponent_Status` 0..8) with clear racing labels
     such as `HUNTING YOU` / `FROZEN` / `WASTED`; `%` / `&` expand to the HE/SHE and HIM/HER misc
@@ -308,7 +333,7 @@ Things worth knowing when extending it:
 - **Minimap.** `MapOverlay` copies a window around the player out of the track's map image, using
   the map matrix in the track file, and blanks it when the player is off the image. So the map
   image (`TESTMAP`, 640x480) covers the whole track at `MAP_SCALE` pixels per unit. Its screen
-  position comes from `OPTIONS.TXT` (`HeadupMapX/Y/W/H`). Without that file the engine puts it at
+  position comes from `OPTIONS.TXT` (`HeadupMapX/Y/W/H`, `hud.MAP_PLACE`: right of the opponent's plate). Without that file the engine puts it at
   (228, 150), in the middle of the view.
 - **Perimeter blockers** (`add_perimeter` in `track/perimeter.py`). The test map's ground is a
   square with an edge a car would fall off, so a square ring of scenery closes it, in rings measured
@@ -335,14 +360,11 @@ Things worth knowing when extending it:
     inside the woods.
   - To check the cliff alone in game, run with `perimeter_pines` returning an empty list (see the
     validation notes in the PR); a full-speed car stops at ring 27.7, half a car length short of the cliff face.
-- **Text colours are applied twice.** A poly font slot's FontCol colour tints the glyph texels and then
-  the text quads' vertex colours, so the screen shows tint²/255. `POLY_FONT_COLOURS` holds the colours
-  meant for the screen and `font_tint` stores their square roots.
-- **Font metrics.** The menu fonts draw the 5x7 glyphs at 2x with a 1-px drop shadow. FONT.TXT's
+- **Text colours are applied once.** A poly font slot's colours in `FontCol.TXT` become the vertex colours of each
+  letter's quad (top and bottom may differ), so `POLY_FONT_COLOURS` holds what the screen shows of a white letter.
+- **Font metrics.** The menu fonts (`menus.FACES`) are strokes from `hudfont.py`, as on the race screen. FONT.TXT's
   height is also the line step of multi-line text, so it includes leading. There is no space glyph: an
-  empty glyph would measure 1 px wide, while a missing one advances by the blank width. Word wrap
-  measures lines without the inter-character spacing, so wrapped boxes are narrowed
-  (`menus.wrap_width`).
+  empty glyph would measure 1 px wide, while a missing one advances by the blank width.
 - **Sound** (`sounds.py`, `gen_sound`). Without `DATA/SOUND/SOUND.TXT`, `InitSound` leaves the S3 audio
   engine off and the game is completely silent, so the generator writes a soundbank and a WAV for every
   id the game can ask for: the ids hard-coded in C (UI, crunches, scrapes, skids, siren, explosion,

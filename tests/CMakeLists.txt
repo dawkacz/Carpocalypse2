@@ -34,6 +34,10 @@ if(Python3_Interpreter_FOUND)
     # houses and trees clear of the roads, gates and opponent paths, engine limits, the files that are written.
     add_test(NAME lakeside_track_tests
              COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_lakeside.py")
+    # The race screen, the menus, the loading screen, fonts, names and tables (scripts/testdata/hud.py, menus.py, menuart.py,
+    # assets/menu): what they say fits where it stands, and the pictures go with the numbers in the game.
+    add_test(NAME testdata_screens_tests
+             COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/testdata/test_testdata.py")
     # Explosions, flames, smoke, splashes, blood and ripples (scripts/testdata/effects.py, assets/effects): sizes, soft
     # edges, the engine's limits, and that every picture a text file names is written.
     add_test(NAME testdata_effects_tests

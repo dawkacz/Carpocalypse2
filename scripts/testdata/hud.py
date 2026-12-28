@@ -7,61 +7,135 @@ DRPixelmapRectangleMaskedCopy, which skips pixels equal to 0. So every image
 here is RGBA: ``(r, g, b, a)`` per pixel, with ``TRANSPARENT`` (all zero)
 where the quad should show the world behind it.
 
+The quads meet edge to edge across the top of the screen (``PLACES``):
+
+    rev dial | strip | timer | strip | damage diagram
+
+The engine fills the two strips itself with one translucent blue and writes
+the counters on them. The images at their ends carry that blue on (``GLASS``,
+from ``STRIP_TOP`` to ``STRIP_BOTTOM``), so the five read as one panel, and the
+instruments sit in it. ``HEADUP_SLOTS`` puts the counters on the strips.
+
 Each ``*_image`` function returns ``(width, height, pixels)``; the sizes match
 the quads they are mapped onto (globvrbm.c ``g*_dim_w`` / ``g*_dim_h``) so
-textures land 1:1 on screen.
+textures land 1:1 on screen. ``python3 hud.py out.png`` draws the whole screen.
 """
+import functools
 import math
 import struct
 import zlib
 
-import glyphs
+import hudfont
+from hudfont import coverage
 
 TRANSPARENT = (0, 0, 0, 0)
-DIAL = (12, 18, 36, 255)  # opaque: digit cells are painted over it every frame
-PANEL = (14, 22, 40, 220)
-PANEL_INNER = (22, 34, 58, 230)
-BORDER = (120, 190, 255, 255)
-BORDER_DIM = (70, 110, 160, 255)
-LABEL = (200, 220, 245, 255)
+# The strips are BR_COLOUR_RGB(4, 14, 74) at an opacity of 0x70 (Init2DStuff, init.c). GLASS is that in 4 bits a channel.
+STRIP_COLOUR = (4, 14, 74, 0x70)
+GLASS = (0, 17, 68, 0x77)
+FACE = (0, 17, 34, 0xCC)  # behind an instrument, dark enough to read it against the sky
+RIM_LIGHT = (204, 221, 238, 255)
+RIM_DARK = (51, 68, 85, 255)
 WHITE = (255, 255, 255, 255)
-AMBER = (255, 200, 50, 255)
-GREEN = (70, 235, 100, 255)
-RED = (255, 70, 55, 255)
-UNLIT = (36, 48, 68, 255)
-CAR_BODY = (48, 62, 92, 240)
-CAR_EDGE = (150, 175, 210, 255)
-WHEEL = (28, 32, 40, 255)
+YELLOW = (255, 221, 68, 255)
+GREEN = (68, 238, 85, 255)
+AMBER = (255, 187, 34, 255)
+RED = (255, 51, 34, 255)
+LABEL = (153, 187, 221, 255)
+
+# x, y, width and height of each quad on the 640x480 screen (globvrbm.c).
+PLACES = {
+    "rev": (0, 0, 128, 128),        # gStatbarHUD1
+    "strip_left": (128, 10, 142, 38),   # gStatbarHUD3
+    "timer_left": (270, 0, 64, 64),     # gTimerLeftHUD
+    "timer_right": (334, 0, 64, 64),    # gTimerRightHUD
+    "strip_right": (398, 10, 178, 38),  # gStatbarRightHUD
+    "damage": (576, 0, 64, 128),    # gStatbarHUD5
+    "armour": (149, 49, 128, 16),   # gArmour
+    "power": (298, 49, 128, 16),    # gPower
+    "offence": (448, 49, 128, 16),  # gOffence
+}
+STRIP_TOP, STRIP_BOTTOM = 10, 48
+
+# The lettering: the race screen's polygon fonts by directory (InitPolyFonts, font.c). Speedo and gear are images.
+FACES = {
+    "TINYFONT": hudfont.Face(5, 7, 1, 1),
+    "MEDIUM_HEADUP": hudfont.Face(6, 12, 2, 2),
+    "NETPOSFONT": hudfont.Face(8, 13, 2, 2),
+    "BIG_ITALIC": hudfont.Face(12, 22, 4, 4, slant=0.18),
+    "BIGYELLOWTIMER": hudfont.Face(20, 26, 4, 5),
+}
+SPEEDO_FACE = hudfont.Face(14, 22, 4, 4)
+GEAR_FACE = hudfont.Face(10, 14, 2, 3)
+SMALL_FACE = FACES["TINYFONT"]
+SPACE_WIDTH = {"TINYFONT": 4, "MEDIUM_HEADUP": 5, "NETPOSFONT": 6, "BIG_ITALIC": 9, "BIGYELLOWTIMER": 11}
+# CreatePolyFontWithTimerFix gives every timer character this advance, whatever its picture.
+TIMER_ADVANCE, TIMER_COLON_ADVANCE = 27, 11
 
 REV_SEGMENTS = 12  # DoInstruments picks gRevs[0..11] for an analogue tacho
 REV_FRAMES = 13  # InitHeadups loads rev1.tif .. rev13.tif
 REV_SIZE = 128  # gStatbarHUD1_dim_w / _h
+REV_TICKS = 3  # thin bars per segment
+REV_RADIUS = 62.0  # of the dial's outer edge
 
 # Where the cockpit file puts the digital speedo and the gear indicator, in
 # rev-dial pixels: DoInstruments paints both into the current rev image.
-DIGIT_W, DIGIT_H = 12, 16
-SPEEDO_X, SPEEDO_Y, SPEEDO_PITCH = 46, 44, DIGIT_W
-GEAR_X, GEAR_Y = 58, 78
+DIGIT_W, DIGIT_H = 18, 24
+SPEEDO_X, SPEEDO_Y, SPEEDO_PITCH = 64 - 3 * DIGIT_W // 2, 46, DIGIT_W
+GEAR_W, GEAR_H = 14, 18
+GEAR_X, GEAR_Y = 57, 95
 GEAR_LABELS = "RN123456"  # cell = gear + 1, reverse is -1
 
-# Damage diagram (greytop5.tif, gStatbarHUD5: 64x128) and its unit lights.
+# Damage diagram (greytop5.tif, gStatbarHUD5: 64x128): the car seen from above, nose up.
 DAMAGE_W, DAMAGE_H = 64, 128
-DAMAGE_CELL = 8  # DAMAGE.PIX: 5 steps x (steady, flash) cells of 8x8
-# (x, y) of each damage unit's light, top-left, by tCar_spec.damage_units
-# index; the driver (2) has no light.
-DAMAGE_UNIT_POS = {
-    0: (28, 22),   # engine
-    1: (28, 72),   # transmission
-    3: (28, 42),   # steering
-    4: (20, 30),   # left-front brake
-    5: (36, 30),   # right-front brake
-    6: (20, 92),   # left-rear brake
-    7: (36, 92),   # right-rear brake
-    8: (8, 30),    # left-front wheel
-    9: (48, 30),   # right-front wheel
-    10: (8, 92),   # left-rear wheel
-    11: (48, 92),  # right-rear wheel
+# (x, y, image) of each damage unit's part, top-left, by tCar_spec.damage_units
+# index; the driver (2) has none.
+DAMAGE_DIAGRAM = {
+    0: (25, 24, "DAMENGIN"),    # engine
+    1: (28, 62, "DAMTRANS"),    # transmission
+    3: (24, 44, "DAMSTEER"),    # steering
+    4: (18, 27, "DAMBRAKE"),    # left-front brake
+    5: (42, 27, "DAMBRAKE"),    # right-front brake
+    6: (18, 87, "DAMBRAKE"),    # left-rear brake
+    7: (42, 87, "DAMBRAKE"),    # right-rear brake
+    8: (8, 22, "DAMWHEEL"),     # left-front wheel
+    9: (48, 22, "DAMWHEEL"),    # right-front wheel
+    10: (8, 82, "DAMWHEEL"),    # left-rear wheel
+    11: (48, 82, "DAMWHEEL"),   # right-rear wheel
 }
+# Size of each part's picture. A picture file has ten of them above each other.
+DAMAGE_PARTS = {"DAMENGIN": (14, 14), "DAMTRANS": (8, 34), "DAMSTEER": (16, 5), "DAMBRAKE": (4, 8), "DAMWHEEL": (8, 18)}
+DAMAGE_STEPS = [(68, 187, 85, 255), (170, 204, 51, 255), (255, 204, 34, 255), (255, 119, 17, 255), (238, 34, 17, 255)]
+
+# x, y and justification (l, c, r) of each HUD text slot; loading.c's LoadHeadups lists what each is for. The timer's
+# place is also in DoHeadups, which moves it there, but the justification comes from here.
+STRIP_LINES = (14, 30)
+STRIP_LEFT_X, STRIP_RIGHT_X = 134, 570
+HEADUP_SLOTS = [
+    (8, 136, "l"),                              # 0 development information
+    (STRIP_RIGHT_X, STRIP_LINES[0], "r"),       # 1 credits
+    (STRIP_RIGHT_X, STRIP_LINES[1], "r"),       # 2 pedestrians killed
+    (320, 172, "c"),                            # 3 pedestrian warning
+    (320, 78, "c"),                             # 4 messages: up to two lines, always centred
+    (320, 172, "c"),                            # 5 countdown
+    (320, 138, "c"),                            # 6 bonuses that slide across the screen
+    (389, 13, "r"),                             # 7 timer
+    (STRIP_LEFT_X, STRIP_LINES[0], "l"),        # 8 checkpoints and laps
+    (320, 172, "c"),                            # 9 bonus at the end of the race
+    (320, 202, "c"),                            # 10 time bonus
+    (334, 68, "c"),                             # 11 time won, under the timer
+    (STRIP_LEFT_X, STRIP_LINES[1], "l"),        # 12 opponents wasted
+    (430, 60, "l"),                             # 13 cash in a network game (netgame.c moves these two)
+    (430, 20, "l"),                             # 14 score in a network game
+]
+
+# The opponent's plate at the bottom left. DoOpponentStatusHeadup writes on it at fixed places (gGraf_data), from
+# x = 32 to the minimap; Init2DStuff puts the model's origin at OPPO_ORIGIN and gives it the strips' colour.
+OPPO_ORIGIN = (270, 454)
+OPPO_PLATE = (22, 433, 534, 40)  # x, y, width, height
+OPPO_CUT = 8  # its corners
+OPPO_BAR = (108, 460, 100, 7)  # the health bar at its longest (BuildOppoBar)
+OPPO_ICON = (236, 438, 16, 16)  # the picture of the opponent's car (vehicles.images.gen_car_icons)
+MAP_PLACE = (568, 409, 64, 64)  # the minimap, with its bottom edge on the plate's
 
 
 def _blend(a, b, t):
@@ -69,318 +143,337 @@ def _blend(a, b, t):
     return tuple(int(round(x + (y - x) * t)) for x, y in zip(a, b))
 
 
+def _over(top, share, below):
+    """``top`` covering ``share`` (0 to 1) of a pixel that showed ``below``: straight RGBA, like the images."""
+    a = top[3] / 255.0 * share
+    b = below[3] / 255.0 * (1 - a)
+    if a + b <= 0:
+        return TRANSPARENT
+    return tuple(int(round((t * a + u * b) / (a + b))) for t, u in zip(top[:3], below[:3])) + (int(round((a + b) * 255)),)
+
+
+def _box(x, y, w, h, r):
+    """Distance function (pixels, negative inside) of a rectangle with corners of radius ``r``."""
+    cx, cy = x + w / 2.0, y + h / 2.0
+
+    def at(px, py):
+        dx, dy = abs(px - cx) - w / 2.0 + r, abs(py - cy) - h / 2.0 + r
+        return math.hypot(max(dx, 0), max(dy, 0)) + min(max(dx, dy), 0) - r
+
+    return at
+
+
+def _circle(cx, cy, r):
+    return lambda x, y: math.hypot(x - cx, y - cy) - r
+
+
+def _polygon(points):
+    """Distance function of a convex polygon, its corners clockwise on the screen."""
+    edges = []
+    for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1]):
+        d = math.hypot(x1 - x0, y1 - y0)
+        edges.append((x0, y0, (y1 - y0) / d, -(x1 - x0) / d))
+    return lambda x, y: max((x - x0) * nx + (y - y0) * ny for x0, y0, nx, ny in edges)
+
+
 class Canvas:
-    """A small RGBA raster with the few drawing helpers the HUD needs."""
+    """A small RGBA raster that shapes are painted on with soft edges. A shape is a function (x, y) -> distance from
+    its edge in pixels, negative inside."""
 
     def __init__(self, w, h, fill=TRANSPARENT):
         self.w, self.h = w, h
         self.px = [fill] * (w * h)
 
-    def set(self, x, y, c):
-        if 0 <= x < self.w and 0 <= y < self.h:
-            self.px[y * self.w + x] = c
+    def copy(self):
+        c = Canvas(self.w, self.h)
+        c.px = list(self.px)
+        return c
 
-    def get(self, x, y):
-        if 0 <= x < self.w and 0 <= y < self.h:
-            return self.px[y * self.w + x]
-        return TRANSPARENT
-
-    def rect(self, x, y, w, h, c):
-        for yy in range(y, y + h):
-            for xx in range(x, x + w):
-                self.set(xx, yy, c)
-
-    def outline(self, x, y, w, h, c):
-        for xx in range(x, x + w):
-            self.set(xx, y, c)
-            self.set(xx, y + h - 1, c)
-        for yy in range(y, y + h):
-            self.set(x, yy, c)
-            self.set(x + w - 1, yy, c)
-
-    def panel(self, x, y, w, h, r, fill, edge):
-        """Rounded rectangle (corner radius r) with a 1-px edge."""
-        for yy in range(y, y + h):
-            for xx in range(x, x + w):
-                # Distance outside the inner (un-rounded) rectangle.
-                dx = max(x + r - xx - 0.5, 0, xx + 0.5 - (x + w - r))
-                dy = max(y + r - yy - 0.5, 0, yy + 0.5 - (y + h - r))
-                d = math.hypot(dx, dy)
-                if d <= r:
-                    on_edge = d > r - 1.2 or xx in (x, x + w - 1) or yy in (y, y + h - 1)
-                    self.set(xx, yy, edge if on_edge else fill)
-
-    def disc(self, cx, cy, radius, fill, edge=None, edge_w=1.4):
-        """Filled disc with optional rim for sharper on-screen edges."""
-        r0 = int(math.floor(cx - radius - 2))
-        r1 = int(math.ceil(cx + radius + 2))
-        for y in range(max(0, r0), min(self.h, r1 + 1)):
-            for x in range(max(0, r0), min(self.w, r1 + 1)):
-                d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
-                if d > radius:
+    def fill(self, shape, colour, replace=False):
+        """Paint ``shape``. ``colour`` is RGBA or a function (x, y) -> RGBA. ``replace`` puts it in place of what is
+        there instead of over it: a translucent colour stays as translucent as it is."""
+        for y in range(self.h):
+            for x in range(self.w):
+                share = coverage(shape(x + 0.5, y + 0.5))
+                if share <= 0:
                     continue
-                if edge is not None and d > radius - edge_w:
-                    t = (d - (radius - edge_w)) / edge_w
-                    self.set(x, y, _blend(fill, edge, t))
+                c = colour(x + 0.5, y + 0.5) if callable(colour) else colour
+                i = y * self.w + x
+                if replace and share >= 1:
+                    self.px[i] = c
+                elif replace and self.px[i][3]:
+                    self.px[i] = _blend(self.px[i], c, share)
                 else:
-                    self.set(x, y, fill)
+                    self.px[i] = _over(c, share, self.px[i])
 
-    def text(self, x, y, s, c, scale=1, shadow=None):
-        """5x7 test-font text, top-left at (x, y). Optional 1-px drop shadow."""
-        table = glyphs.glyph_table()
-        for n, ch in enumerate(s):
-            rows = table.get(ord(ch), table[ord(" ")])
-            ox = x + n * (glyphs.GLYPH_W + 1) * scale
-            if shadow is not None:
-                for gy, row in enumerate(rows):
-                    for gx, cell in enumerate(row):
-                        if cell == "#":
-                            self.rect(ox + gx * scale + scale // 2, y + gy * scale + scale // 2,
-                                      scale, scale, shadow)
-            for gy, row in enumerate(rows):
-                for gx, cell in enumerate(row):
-                    if cell == "#":
-                        self.rect(ox + gx * scale, y + gy * scale, scale, scale, c)
+    def ring(self, shape, inset, width, colour):
+        """Paint a line of ``width`` pixels along the inside of ``shape``, ``inset`` pixels from its edge."""
+        self.fill(lambda x, y: max(shape(x, y) + inset, -shape(x, y) - inset - width), colour)
 
-    def centred_text(self, cx, y, s, c, scale=1, shadow=None):
-        width = (len(s) * (glyphs.GLYPH_W + 1) - 1) * scale
-        self.text(cx - width // 2, y, s, c, scale, shadow)
+    def text(self, face, s, x, y, colour, outline=0.0):
+        """Write ``s`` with its first box at (x, y)."""
+        def put(px, py, ink, alpha):
+            if 0 <= px < self.w and 0 <= py < self.h:
+                i = py * self.w + px
+                self.px[i] = _over(_blend((0, 0, 0, 255), colour, ink), alpha, self.px[i])
+
+        for ch in s:
+            if ch != " ":
+                hudfont.paint(face, ch, put, x, y, outline)
+                x += face.ink_width(ch) + 1
+            else:
+                x += face.width // 2 + 1
+
+    def paste(self, image, x, y):
+        """Draw ``image`` over this one as the renderer blends a quad."""
+        w, h, px = image
+        for j in range(h):
+            for i in range(w):
+                if 0 <= x + i < self.w and 0 <= y + j < self.h:
+                    at = (y + j) * self.w + x + i
+                    self.px[at] = _over(px[j * w + i], 1, self.px[at])
 
     def image(self):
         return self.w, self.h, self.px
 
 
-def _segment_colour(i):
-    """Tacho segment colour: green, then amber, then red at the top end."""
-    return GREEN if i < 7 else AMBER if i < 10 else RED
+def _metal(x, y, h):
+    """The colour of an instrument's rim: light from above."""
+    return _blend(RIM_LIGHT, RIM_DARK, min(1.0, max(0.0, y / h)))
+
+
+def _strip_end(side, w):
+    """The strip's continuation into a ``w`` pixel wide image, from its left or right edge to the middle."""
+    x0 = -8 if side == "l" else w / 2.0
+    return _box(x0, STRIP_TOP, w / 2.0 + 8, STRIP_BOTTOM - STRIP_TOP, 0)
+
+
+def _tick_colour(t):
+    """Colour of the rev counter at ``t`` (0 idle .. 1 red line): green, then amber, then red."""
+    if t < 0.55:
+        return _blend(GREEN, YELLOW, t / 0.55)
+    return _blend(YELLOW, RED, min(1.0, (t - 0.55) / 0.25))
+
+
+@functools.lru_cache(maxsize=None)
+def _rev_dial():
+    """The dial without its bars, and per pixel of the ring of bars its (bar number, share of the pixel)."""
+    c = Canvas(REV_SIZE, REV_SIZE)
+    cx = cy = REV_SIZE / 2.0
+    dial = _circle(cx, cy, REV_RADIUS)
+    c.fill(lambda x, y: max(_strip_end("r", REV_SIZE)(x, y), -dial(x, y)), GLASS, replace=True)
+    c.fill(dial, FACE, replace=True)
+    c.ring(dial, 0, 2.5, lambda x, y: _metal(x, y, REV_SIZE))
+    c.ring(dial, 2.5, 1, (0, 0, 0, 255))
+
+    start, sweep = 225.0, 270.0  # degrees, clockwise from lower left
+    count = REV_SEGMENTS * REV_TICKS
+    step = sweep / count
+    bars = {}
+    for y in range(REV_SIZE):
+        for x in range(REV_SIZE):
+            dx, dy = x + 0.5 - cx, cy - (y + 0.5)
+            r = math.hypot(dx, dy)
+            if not 38 < r < 60:
+                continue
+            a = (start - math.degrees(math.atan2(dy, dx))) % 360.0
+            n = min(count - 1, int(a // step))
+            if a > sweep + 5:
+                continue
+            # The bars grow towards the red line.
+            inner = 49.0 - 6.0 * n / (count - 1)
+            off = abs(a - (n + 0.5) * step) * math.pi / 180.0 * r - (step * math.pi / 180.0 * r / 2 - 0.8)
+            share = coverage(max(off, inner - r, r - 56.5))
+            if share > 0:
+                bars[y * REV_SIZE + x] = (n, share)
+    label = "MPH"
+    width = sum(SMALL_FACE.ink_width(ch) + 1 for ch in label) - 1
+    c.text(SMALL_FACE, label, int(cx - width / 2), 76, LABEL)
+    return c, bars
 
 
 def rev_image(frame):
     """rev<frame+1>.tif: the round tacho dial with segments 0..frame lit.
     The speedo digits and gear are painted over it at run time."""
-    c = Canvas(REV_SIZE, REV_SIZE)
-    cx = cy = REV_SIZE / 2
-    # Soft outer rim, then face.
-    for y in range(REV_SIZE):
-        for x in range(REV_SIZE):
-            dx, dy = x + 0.5 - cx, cy - (y + 0.5)
-            r = math.hypot(dx, dy)
-            if r > 63.2:
-                continue
-            if r > 60.0:
-                t = (63.0 - r) / 3.0
-                c.set(x, y, _blend(TRANSPARENT, BORDER, max(0.0, min(1.0, t))))
-                continue
-            if r > 58.2:
-                c.set(x, y, BORDER)
-                continue
-            # Slight radial darkening toward the hub so digits stay readable.
-            shade = 0.85 + 0.15 * (r / 58.0)
-            face = tuple(min(255, int(v * shade)) if i < 3 else v for i, v in enumerate(DIAL))
-            c.set(x, y, face)
-
-    sweep_start, sweep = 225.0, 270.0  # degrees, clockwise from lower left
-    step = sweep / REV_SEGMENTS
-    for y in range(REV_SIZE):
-        for x in range(REV_SIZE):
-            dx, dy = x + 0.5 - cx, cy - (y + 0.5)
-            r = math.hypot(dx, dy)
-            if not (42.5 <= r <= 56.5):
-                continue
-            a = (sweep_start - math.degrees(math.atan2(dy, dx))) % 360.0
-            if a > sweep:
-                continue
-            i = int(a // step)
-            if i >= REV_SEGMENTS:
-                continue
-            # Narrow gap between segments keeps the lit arc crisp.
-            if a - i * step < 2.2:
-                continue
-            # Soft radial edges on the arc band.
-            if r < 43.5 or r > 55.5:
-                base = _segment_colour(i) if i <= frame else UNLIT
-                edge_t = 0.55 if (r < 43.5 or r > 55.5) else 1.0
-                colour = _blend(DIAL, base, edge_t)
-            else:
-                colour = _segment_colour(i) if i <= frame else UNLIT
-            c.set(x, y, colour)
-
-    # Tick marks at each segment boundary (readable at a glance).
-    for i in range(REV_SEGMENTS + 1):
-        a = math.radians(sweep_start - i * step)
-        for rr in (57.0, 58.0, 59.0):
-            x = int(cx + rr * math.cos(a))
-            y = int(cy - rr * math.sin(a))
-            c.set(x, y, BORDER if i % 3 == 0 else BORDER_DIM)
-
-    # Inner hub ring behind the speedo / gear paint targets.
-    c.disc(64, 58, 22, PANEL_INNER, BORDER_DIM, edge_w=1.5)
-    c.centred_text(64, 64, "MPH", LABEL, shadow=(8, 12, 20, 200))
-    c.rect(GEAR_X - 3, GEAR_Y - 3, DIGIT_W + 6, DIGIT_H + 6, PANEL)
-    c.outline(GEAR_X - 3, GEAR_Y - 3, DIGIT_W + 6, DIGIT_H + 6, BORDER)
-    c.centred_text(64, 106, "RPM", LABEL, shadow=(8, 12, 20, 200))
+    dial, bars = _rev_dial()
+    c = dial.copy()
+    lit = (frame + 1) * REV_TICKS
+    for i, (n, share) in bars.items():
+        colour = _tick_colour(n / float(REV_SEGMENTS * REV_TICKS - 1))
+        c.px[i] = _over(colour if n < lit else _blend(colour, (17, 34, 51, 255), 0.8), share, c.px[i])
     return c.image()
 
 
-def digit_strip(labels, colour):
-    """A vertical strip of DIGIT_W x DIGIT_H cells, one per label, on the
-    opaque dial colour (the cells replace what was painted last frame)."""
-    c = Canvas(DIGIT_W, DIGIT_H * len(labels), DIAL)
-    table = glyphs.glyph_table()
+def digit_strip(labels, colour, face, w, h):
+    """A vertical strip of w x h cells, one per label, on the dial's own
+    background (the cells replace what was painted last frame)."""
+    c = Canvas(w, h * len(labels), FACE)
     for n, ch in enumerate(labels):
-        rows = table.get(ord(ch), table[ord(" ")])
-        # Scale-2 glyph is 10x14; centre it in the 12x16 cell.
-        ox = (DIGIT_W - glyphs.GLYPH_W * 2) // 2
-        oy = n * DIGIT_H + (DIGIT_H - glyphs.GLYPH_H * 2) // 2
-        # Dark under-stroke then bright ink: stays sharp on the dial face.
-        for gy, row in enumerate(rows):
-            for gx, cell in enumerate(row):
-                if cell == "#":
-                    c.rect(ox + gx * 2 + 1, oy + gy * 2 + 1, 2, 2, (0, 0, 0, 255))
-        for gy, row in enumerate(rows):
-            for gx, cell in enumerate(row):
-                if cell == "#":
-                    c.rect(ox + gx * 2, oy + gy * 2, 2, 2, colour)
+        c.text(face, ch, (w - face.ink_width(ch)) // 2, n * h + (h - face.height) // 2, colour)
     return c.image()
 
 
 def speedo_image():
     """SPEEDO.PIX: digits 0-9 (DrawNumberAt takes the cell height as h / 10)."""
-    return digit_strip("0123456789", WHITE)
+    return digit_strip("0123456789", WHITE, SPEEDO_FACE, DIGIT_W, DIGIT_H)
 
 
 def gears_image():
     """GEARS.PIX: R, N, 1-6 (DoInstruments: cell height = h / 8)."""
-    return digit_strip(GEAR_LABELS, AMBER)
-
-
-def _draw_car_topdown(c):
-    """Top-down silhouette whose wheel/brake lights land on DAMAGE_UNIT_POS."""
-    # Body (nose at top of the panel).
-    c.panel(18, 18, 28, 96, 5, CAR_BODY, CAR_EDGE)
-    # Cabin
-    c.panel(22, 40, 20, 28, 3, (30, 42, 70, 255), (100, 130, 170, 255))
-    # Bonnet / boot stripes for orientation.
-    c.rect(24, 22, 16, 3, BORDER_DIM)
-    c.rect(24, 104, 16, 3, BORDER_DIM)
-    # Wheel wells (dark pads under the damage lights).
-    for x, y in (DAMAGE_UNIT_POS[8], DAMAGE_UNIT_POS[9], DAMAGE_UNIT_POS[10], DAMAGE_UNIT_POS[11]):
-        c.panel(x, y, DAMAGE_CELL, DAMAGE_CELL, 2, WHEEL, (10, 10, 12, 255))
-    # Brake pads sit just inboard of the wheels.
-    for x, y in (DAMAGE_UNIT_POS[4], DAMAGE_UNIT_POS[5], DAMAGE_UNIT_POS[6], DAMAGE_UNIT_POS[7]):
-        c.rect(x + 1, y + 2, DAMAGE_CELL - 2, DAMAGE_CELL - 4, (40, 48, 60, 255))
-    # Engine / transmission / steering markers (centrelines).
-    for x, y in (DAMAGE_UNIT_POS[0], DAMAGE_UNIT_POS[1], DAMAGE_UNIT_POS[3]):
-        c.outline(x, y, DAMAGE_CELL, DAMAGE_CELL, BORDER_DIM)
+    return digit_strip(GEAR_LABELS, YELLOW, GEAR_FACE, GEAR_W, GEAR_H)
 
 
 def damage_background():
-    """greytop5.tif: panel with a top-down car outline; DoDamageScreen copies
-    it into the damage texture and paints each unit's light on top."""
+    """greytop5.tif: the diagram's panel with the car's outline; DoDamageScreen copies
+    it into the damage texture and paints each unit's part on top."""
     c = Canvas(DAMAGE_W, DAMAGE_H)
-    c.panel(0, 0, DAMAGE_W, DAMAGE_H, 8, PANEL, BORDER)
-    c.centred_text(32, 4, "DAMAGE", LABEL, shadow=(6, 10, 18, 220))
-    _draw_car_topdown(c)
+    panel = _box(2, 2, 60, 124, 16)
+    c.fill(lambda x, y: max(_strip_end("l", DAMAGE_W)(x, y), -panel(x, y)), GLASS, replace=True)
+    c.fill(panel, FACE, replace=True)
+    c.ring(panel, 0, 2.5, lambda x, y: _metal(x, y, DAMAGE_H))
+    c.ring(panel, 2.5, 1, (0, 0, 0, 255))
+    # The body: narrower at the nose, then bumpers, bonnet, glass, roof and boot lid.
+    body, line, glass = (51, 68, 102, 255), (136, 170, 204, 255), (17, 34, 68, 255)
+
+    def shell(x, y):
+        taper = max(0.0, 26 - y) * 0.12 + max(0.0, y - 100) * 0.08
+        return _box(17 + taper, 13, 30 - 2 * taper, 102, 7)(x, y)
+
+    c.fill(shell, body)
+    c.fill(_polygon([(21, 53), (43, 53), (40, 60), (24, 60)]), glass)     # windscreen
+    c.fill(_polygon([(24, 90), (40, 90), (42, 96), (22, 96)]), glass)     # rear window
+    c.ring(_box(23, 59, 18, 32, 3), 0, 1, line)                           # roof
+    c.ring(shell, 0, 1.2, line)
+    c.fill(_box(20, 16, 5, 2, 0.5), YELLOW)
+    c.fill(_box(39, 16, 5, 2, 0.5), YELLOW)
+    c.fill(_box(19, 111, 6, 2, 0.5), RED)
+    c.fill(_box(39, 111, 6, 2, 0.5), RED)
     return c.image()
 
 
-def damage_lights():
-    """DAMAGE.PIX: 10 cells of 8x8; step s (0 = fine .. 4 = wrecked) uses
-    cell 2s steadily and alternates with 2s+1 at the unit's flash rate."""
-    steps = [GREEN, (190, 230, 70, 255), AMBER, (255, 130, 35, 255), RED]
-    c = Canvas(DAMAGE_CELL, DAMAGE_CELL * 10)
-    for s, colour in enumerate(steps):
-        dim = tuple(max(0, v // 2) for v in colour[:3]) + (255,)
-        for k, fill in enumerate((colour, colour if s == 0 else dim)):
-            y0 = (2 * s + k) * DAMAGE_CELL
-            c.panel(0, y0, DAMAGE_CELL, DAMAGE_CELL, 2, fill, (8, 8, 10, 255))
-            # Inner highlight so steady/flash cells stay distinct when scaled.
-            c.rect(2, y0 + 2, DAMAGE_CELL - 4, 1, _blend(fill, WHITE, 0.35))
+def _damage_part(name, c, top, colour):
+    """Draw part ``name`` in ``colour`` with its cell's top at ``top``. The masked copy puts its pixels in place of the
+    car's, so there are no soft edges."""
+    w, h = DAMAGE_PARTS[name]
+    dark, light = _blend(colour, (0, 0, 0, 255), 0.55), _blend(colour, WHITE, 0.35)
+
+    def rect(x, y, rw, rh, col):
+        for j in range(y, y + rh):
+            for i in range(x, x + rw):
+                c.px[(top + j) * w + i] = col
+
+    if name == "DAMWHEEL":       # a tyre with its tread
+        rect(1, 0, w - 2, h, dark)
+        rect(0, 1, w, h - 2, dark)
+        rect(1, 1, w - 2, h - 2, colour)
+        for y in range(3, h - 2, 3):
+            rect(1, y, w - 2, 1, dark)
+    elif name == "DAMBRAKE":     # a disc on its edge
+        rect(0, 0, w, h, colour)
+        rect(1, 1, 1, h - 2, light)
+    elif name == "DAMENGIN":     # a block with four cylinders
+        rect(0, 1, w, h - 2, dark)
+        rect(1, 0, w - 2, h, dark)
+        rect(1, 1, w - 2, h - 2, colour)
+        for x, y in ((3, 3), (8, 3), (3, 8), (8, 8)):
+            rect(x, y, 3, 3, dark)
+            rect(x + 1, y + 1, 1, 1, light)
+    elif name == "DAMSTEER":     # the rack
+        rect(0, 1, w, 3, colour)
+        rect(6, 0, 4, h, colour)
+        rect(7, 1, 2, 3, light)
+    else:                        # the gearbox, the prop shaft and the axle's gears
+        rect(0, 0, w, 10, colour)
+        rect(2, 2, w - 4, 6, dark)
+        rect(3, 10, 2, h - 16, colour)
+        rect(1, h - 6, w - 2, 6, colour)
+
+
+def damage_part_image(name):
+    """<name>.PIX: 10 pictures of a part; step s (0 = fine .. 4 = wrecked) uses
+    picture 2s steadily and alternates with 2s+1 at the unit's flash rate."""
+    w, h = DAMAGE_PARTS[name]
+    c = Canvas(w, h * 10)
+    for s, colour in enumerate(DAMAGE_STEPS):
+        _damage_part(name, c, 2 * s * h, colour)
+        _damage_part(name, c, (2 * s + 1) * h, colour if s == 0 else _blend(colour, (0, 0, 0, 255), 0.5))
     return c.image()
+
+
+@functools.lru_cache(maxsize=None)
+def timer_panel():
+    """The panel behind the race timer, 128x64: the strips with a raised middle, and a dark window for the digits."""
+    c = Canvas(128, 64)
+    c.fill(lambda x, y: min(_box(-8, STRIP_TOP, 144, STRIP_BOTTOM - STRIP_TOP, 0)(x, y),
+                            _polygon([(12, 3), (116, 3), (128, 10), (128, 12), (0, 12), (0, 10)])(x, y)),
+           GLASS, replace=True)
+    window = _box(2, 7, 124, 39, 7)
+    c.fill(window, FACE, replace=True)
+    c.ring(window, 0, 1.5, lambda x, y: _metal(x, y - 7, 39))
+    return c
 
 
 def timer_half(side):
-    """timerlhs.tif / timerrhs.tif: the two 64x64 halves of a panel behind
-    the race timer, rounded on the outer corners and transparent below."""
-    c = Canvas(64, 64)
-    full = Canvas(128, 64)
-    full.panel(0, 0, 128, 30, 8, PANEL, BORDER)
-    full.rect(8, 6, 112, 18, PANEL_INNER)
-    full.centred_text(64, 10, "TIME", LABEL)
+    """timerlhs.tif / timerrhs.tif: the two 64x64 halves of the timer's panel."""
+    full = timer_panel()
     x0 = 0 if side == "l" else 64
-    for y in range(64):
-        for x in range(64):
-            c.set(x, y, full.px[y * 128 + x0 + x])
-    return c.image()
+    return 64, 64, [full.px[y * 128 + x0 + x] for y in range(64) for x in range(64)]
 
 
 def power_bar():
-    """powerbar.tif: the 128x16 plate behind one APO meter."""
+    """powerbar.tif: the 128x16 plate behind one APO meter. Its ends lean like the
+    rows of blocks, which DoTestPowerHeadup starts 2 px further left each time."""
     c = Canvas(128, 16)
-    c.panel(0, 0, 128, 16, 4, PANEL, BORDER)
-    c.rect(4, 4, 120, 8, PANEL_INNER)
-    # Subtle tick marks every 8 px so filled blocks read as a meter.
-    for x in range(8, 120, 8):
-        c.rect(4 + x, 5, 1, 6, BORDER_DIM)
+    c.fill(_polygon([(5, 0), (127, 0), (121, 16), (0, 16)]), FACE, replace=True)
     return c.image()
 
 
 def apo_icon(kind):
-    """iconarmour / iconpower / iconoffense.tif: 16x16 symbols on a
-    transparent background (painted into the bar with a masked copy)."""
+    """iconarmour / iconpower / iconoffense.tif: 16x16 symbols. The masked copy puts them in
+    place of the meter's plate, so their soft edges are mixed with its colour here."""
     c = Canvas(16, 16)
-    if kind == "armour":  # shield with a bright boss, not a vertical bar
-        for y in range(1, 15):
-            half = 7 if y < 9 else max(0, 7 - (y - 8))
-            c.rect(8 - half, y, 2 * half, 1, (90, 210, 255, 255))
-            if half > 2:
-                c.rect(8 - half + 1, y, 2 * half - 2, 1, (40, 120, 180, 255))
-        c.rect(6, 5, 4, 4, WHITE)
-        c.rect(7, 6, 2, 2, (90, 210, 255, 255))
-    elif kind == "power":  # lightning bolt with outline
-        for y, (x0, x1) in enumerate([(10, 14), (9, 13), (8, 12), (7, 11), (6, 14), (9, 13),
-                                      (8, 12), (7, 11), (6, 10), (5, 9), (4, 8)]):
-            c.rect(x0 - 1, 2 + y, x1 - x0 + 2, 1, (40, 30, 0, 255))
-            c.rect(x0, 2 + y, x1 - x0, 1, AMBER)
-    else:  # crosshair
-        for r in range(16):
-            for s in range(16):
-                d = math.hypot(r - 7.5, s - 7.5)
-                if 5.2 <= d <= 7.0:
-                    c.set(r, s, RED)
-                elif 4.4 <= d < 5.2:
-                    c.set(r, s, (120, 20, 20, 255))
-        c.rect(7, 0, 2, 16, RED)
-        c.rect(0, 7, 16, 2, RED)
-        c.rect(7, 7, 2, 2, WHITE)
+    if kind == "armour":  # a shield, its left half in the light
+        def shield(x, y):
+            return max(abs(x - 7.5) - 6, 1 - y, (abs(x - 7.5) + (y - 15) * 0.9) * 0.74)
+
+        c.fill(shield, (204, 221, 238, 255))
+        c.fill(lambda x, y: shield(x, y) + 1.6, lambda x, y: (68, 153, 238, 255) if x < 7.5 else (34, 85, 170, 255))
+    elif kind == "power":  # a lightning bolt
+        c.fill(lambda x, y: min(_polygon([(8.5, 0), (12.5, 0), (7.5, 9), (2, 9)])(x, y),
+                                _polygon([(8, 6.5), (13.5, 6.5), (4, 16)])(x, y)), YELLOW)
+    else:  # a burst with a hot core
+        def burst(x, y):
+            a = math.atan2(y - 8, x - 7.5)
+            return math.hypot(x - 7.5, y - 8) - 5.2 - 2.4 * math.cos(8 * a)
+
+        c.fill(burst, RED)
+        c.fill(_circle(7.5, 8, 2.6), YELLOW)
+    c.px = [TRANSPARENT if p[3] < 64 else _over(p, 1, FACE) for p in c.px]
     return c.image()
 
 
+APO_BLOCK_W, APO_BLOCK_H = 10, 4
+
+
 def apo_block(colour):
-    """greybloc1 / grnblock1 / litbloc1.tif: one 8x4 meter cell (rows are
-    5 px apart in DoTestPowerHeadup) with a transparent 1-px gap."""
-    c = Canvas(8, 4)
-    c.rect(0, 0, 7, 4, colour)
-    c.rect(0, 0, 7, 1, _blend(colour, WHITE, 0.25))
-    c.rect(6, 0, 1, 4, _blend(colour, (0, 0, 0, 255), 0.35))
+    """greybloc1 / grnblock1 / litbloc1.tif: one leaning meter block (rows are
+    5 px apart in DoTestPowerHeadup, blocks as far as they are wide)."""
+    c = Canvas(APO_BLOCK_W, APO_BLOCK_H)
+    for y in range(APO_BLOCK_H):
+        lean = (APO_BLOCK_H - y) // 2
+        for x in range(lean, lean + APO_BLOCK_W - 2):
+            c.px[y * APO_BLOCK_W + x] = _blend(colour, WHITE, 0.35) if y == 0 else colour
     return c.image()
 
 
 def corner_curve():
-    """hudcurve1-3.tif: a translucent quarter-round corner piece."""
+    """hudcurve1-3.tif: a quarter-round corner of the strips' glass. The game loads it but never draws it."""
     c = Canvas(32, 32)
-    for y in range(32):
-        for x in range(32):
-            d = math.hypot(x + 0.5, y + 0.5)
-            if d <= 30.5:
-                if d > 28.5:
-                    c.set(x, y, BORDER)
-                else:
-                    t = d / 30.5
-                    c.set(x, y, _blend(PANEL_INNER, PANEL, t))
+    c.fill(_circle(0, 0, 30.5), GLASS, replace=True)
     return c.image()
 
 
+@functools.lru_cache(maxsize=None)
 def hud_images():
     """Every HUD image InitHeadups (displays.c) loads by name:
     ``{file name: (w, h, rgba pixels)}``."""
@@ -397,10 +490,19 @@ def hud_images():
         "iconarmour.tif": apo_icon("armour"),
         "iconpower.tif": apo_icon("power"),
         "iconoffense.tif": apo_icon("offense"),
-        "greybloc1.tif": apo_block((110, 124, 150, 255)),  # lighter than UNLIT: it sits on PANEL
-        "grnblock1.tif": apo_block(GREEN),
-        "litbloc1.tif": apo_block((255, 235, 100, 255)),
+        "greybloc1.tif": apo_block((68, 85, 102, 255)),    # a slot that is not there yet
+        "grnblock1.tif": apo_block((34, 119, 68, 255)),    # an empty slot
+        "litbloc1.tif": apo_block((255, 204, 34, 255)),    # a filled one
     })
+    return images
+
+
+@functools.lru_cache(maxsize=None)
+def cockpit_images():
+    """The images that a car's cockpit file names (``vehicles.carfile``) and the
+    engine paints into the dial and the diagram: ``{stem: (w, h, rgba pixels)}``."""
+    images = {"SPEEDO": speedo_image(), "GEARS": gears_image()}
+    images.update((name, damage_part_image(name)) for name in DAMAGE_PARTS)
     return images
 
 
@@ -409,9 +511,8 @@ def checkpoint_digits():
     onto the map at each checkpoint (InitMap: cell height = h / 10)."""
     c = Canvas(8, 80)
     for n in range(10):
-        # Centre the 5x7 glyph in the 8x8 cell with a dark under-stroke.
-        c.text(1, n * 8 + 1, str(n), (0, 0, 0, 255))
-        c.text(1, n * 8, str(n), WHITE)
+        c.text(SMALL_FACE, str(n), 2, n * 8 + 1, (0, 0, 0, 255))
+        c.text(SMALL_FACE, str(n), 1, n * 8, WHITE)
     return c.image()
 
 
@@ -422,25 +523,151 @@ def smash_dot():
         for x in range(8):
             d = math.hypot(x - 3.5, y - 3.5)
             if d <= 2.8:
-                c.set(x, y, (255, 170, 40, 255))
+                c.px[y * 8 + x] = (255, 170, 40, 255)
             elif d <= 3.7:
-                c.set(x, y, (200, 90, 20, 255))
+                c.px[y * 8 + x] = (200, 90, 20, 255)
     return c.image()
 
 
-def _rgba_to_rgb(px):
-    """Composite RGBA over a dark HUD backdrop for previews."""
-    out = []
-    bg = (8, 12, 20)
-    for r, g, b, a in px:
-        if a == 0:
-            out.append(bg)
-        elif a >= 255:
-            out.append((r, g, b))
-        else:
-            t = a / 255.0
-            out.append(tuple(int(round(bg[i] * (1 - t) + c * t)) for i, c in enumerate((r, g, b))))
-    return out
+def font_cell(name, ch, size):
+    """The ``size`` x ``size`` RGBA_4444 cell of ``ch`` in the race font ``name`` (``FACES``)."""
+    face = FACES[name]
+    left = 1
+    if name == "BIGYELLOWTIMER":
+        # The engine's advance leaves room on both sides: the middle is where digits look evenly spaced.
+        left = max(1, ((TIMER_COLON_ADVANCE if ch == ":" else TIMER_ADVANCE) - face.ink_width(ch)) // 2)
+    # The tiny letters fill their cell from top to bottom but for one row, and go without the outline above them.
+    return hudfont.cell(face, ch, size, left=left, top=0 if name == "TINYFONT" else 1)
+
+
+def text_width(name, s):
+    """Pixels that ``s`` takes in the race font ``name``, as PolyFontTextWidth (font.c) adds them up. The bytes from
+    0x80 up change the colour and take none."""
+    if name == "BIGYELLOWTIMER":
+        return sum(TIMER_COLON_ADVANCE if ch in " :" else TIMER_ADVANCE for ch in s)
+    # One pixel of outline on either side of the ink.
+    return sum(SPACE_WIDTH[name] if ch == " " else FACES[name].ink_width(ch) + 2 for ch in s if ord(ch) < 0x80)
+
+
+def oppo_plate():
+    """The plate behind the opponent's status, as convex pieces that do not overlap: lists of
+    (x, y) on the screen, clockwise. The game draws the plate over the health bar and the car's
+    picture, which it would dim, so there are windows around them."""
+    x0, y0, w, h = OPPO_PLATE
+    x1, y1, cut = x0 + w, y0 + h, OPPO_CUT
+    x, y, bw, bh = OPPO_BAR
+    windows = [(x - 1, y - 1, x + bw + 1, y + bh + 1)]
+    x, y, iw, ih = OPPO_ICON
+    windows.append((x, y, x + iw, y + ih))
+    pieces = [[(x0, y0), (windows[0][0], y0), (windows[0][0], y1), (x0 + cut, y1), (x0, y1 - cut)]]
+    for n, (left, top, right, bottom) in enumerate(windows):
+        pieces.append([(left, y0), (right, y0), (right, top), (left, top)])
+        pieces.append([(left, bottom), (right, bottom), (right, y1), (left, y1)])
+        if n + 1 < len(windows):
+            after = windows[n + 1][0]
+            pieces.append([(right, y0), (after, y0), (after, y1), (right, y1)])
+    left = windows[-1][2]
+    pieces.append([(left, y0), (x1 - cut, y0), (x1, y0 + cut), (x1, y1), (left, y1)])
+    return pieces
+
+
+def oppo_plate_mesh():
+    """``oppo_plate`` as a BRender model's vertices, in pixels from ``OPPO_ORIGIN`` with y up, and its faces,
+    anticlockwise like the engine's own HUD quads."""
+    vertices, faces = [], []
+    for piece in oppo_plate():
+        first = len(vertices)
+        vertices += [(x - OPPO_ORIGIN[0], OPPO_ORIGIN[1] - y, 0.0) for x, y in piece]
+        faces += [(first, first + i + 1, first + i) for i in range(1, len(piece) - 1)]
+    return vertices, faces
+
+
+def _write(c, name, s, x, y, just, colour):
+    """Text in a race font at a slot's place, as DRPixelmapCleverText draws it. ``s`` is a list of (text, colour)
+    pairs, or one text in ``colour``."""
+    parts = s if isinstance(s, list) else [(s, colour)]
+    width = sum(text_width(name, part) for part, _ in parts)
+    x -= width if just == "r" else width // 2 if just == "c" else 0
+    size = 32 if name.startswith("BIG") else 8 if name == "TINYFONT" else 16
+    for part, tint in parts:
+        for ch in part:
+            if ch != " ":
+                cell = font_cell(name, ch, size)
+                c.paste((size, size, [(tint[0] * (p & 15) // 15, tint[1] * (p & 15) // 15, tint[2] * (p & 15) // 15,
+                                       (p >> 12) * 17) for p in cell]), x, y)
+            x += text_width(name, ch)
+
+
+def screen():
+    """The race screen with everything in its place: what the engine puts together from these images."""
+    images, parts = hud_images(), cockpit_images()
+    blue, orange, yellow = (136, 187, 255), (255, 170, 51), (255, 221, 68)
+    c = Canvas(640, 480)
+    for y in range(480):  # a sky and a road to see the glass against
+        c.px[y * 640:(y + 1) * 640] = [_blend((90, 150, 220, 255), (200, 215, 225, 255), y / 230.0) if y < 230
+                                       else _blend((120, 120, 116, 255), (92, 92, 90, 255), (y - 230) / 250.0)] * 640
+    for name in ("strip_left", "strip_right"):
+        x, y, w, h = PLACES[name]
+        c.paste((w, h, [STRIP_COLOUR] * (w * h)), x, y)
+    for piece in oppo_plate():
+        c.fill(_polygon(piece), STRIP_COLOUR)
+    x, y, w, h = OPPO_BAR
+    c.fill(_box(x, y, w * 0.72, h, 0), lambda px, py: _blend(RED, GREEN, (px - x) / w))
+    c.fill(_box(*OPPO_ICON, 0), (0, 0, 0, 255))
+
+    dial = Canvas(REV_SIZE, REV_SIZE)
+    dial.px = list(images["rev8.tif"][2])
+    for source, index, x, y, cells in (("SPEEDO", 0, SPEEDO_X, SPEEDO_Y, 10), ("SPEEDO", 8, SPEEDO_X + SPEEDO_PITCH, SPEEDO_Y, 10),
+                                       ("SPEEDO", 7, SPEEDO_X + 2 * SPEEDO_PITCH, SPEEDO_Y, 10), ("GEARS", 4, GEAR_X, GEAR_Y, 8)):
+        _masked_copy(dial, parts[source], index, cells, x, y)
+    c.paste(dial.image(), *PLACES["rev"][:2])
+    damage = Canvas(DAMAGE_W, DAMAGE_H)
+    damage.px = list(images["greytop5.tif"][2])
+    for unit, (x, y, name) in DAMAGE_DIAGRAM.items():
+        _masked_copy(damage, parts[name], 2 * {0: 2, 8: 4, 4: 1}.get(unit, 0), 10, x, y)
+    c.paste(damage.image(), *PLACES["damage"][:2])
+    c.paste(images["timerlhs.tif"], *PLACES["timer_left"][:2])
+    c.paste(images["timerrhs.tif"], *PLACES["timer_right"][:2])
+
+    for name, icon, level, slots in (("armour", "iconarmour.tif", 7, 15), ("power", "iconpower.tif", 12, 20),
+                                     ("offence", "iconoffense.tif", 3, 10)):
+        bar = Canvas(128, 16)
+        bar.px = list(images["powerbar.tif"][2])
+        _masked_copy(bar, images[icon], 0, 1, 2, 0)
+        for n in range(30):
+            block = "litbloc1.tif" if n < level else "grnblock1.tif" if n < slots else "greybloc1.tif"
+            _masked_copy(bar, images[block], 0, 1, 20 - 2 * (n // 10) + n % 10 * APO_BLOCK_W, n // 10 * 5)
+        c.paste(bar.image(), *PLACES[name][:2])
+
+    for slot, name, s, colour in (
+            (8, "MEDIUM_HEADUP", [("CP ", blue), ("2", orange), ("/", blue), ("5 ", orange), ("LAP ", blue),
+                                  ("1", orange), ("/", blue), ("3", orange)], blue),
+            (12, "MEDIUM_HEADUP", [("WASTED ", blue), ("1", orange), ("/", blue), ("6", orange)], blue),
+            (1, "MEDIUM_HEADUP", [("12450", orange), (" CREDITS", blue)], blue),
+            (2, "MEDIUM_HEADUP", [("37", orange), ("/", blue), ("420", orange), (" KILLS", blue)], blue),
+            (7, "BIGYELLOWTIMER", "2:45", yellow),
+            (11, "TINYFONT", "+0:30", (160, 204, 255)),
+            (4, "BIG_ITALIC", "1500 CREDITS", yellow)):
+        x, y, just = HEADUP_SLOTS[slot]
+        _write(c, name, s, x, y, just, colour)
+    for x, y, s in ((32, 438, "OPPONENT"), (108, 438, "THE FIRE CHIEF"), (32, 454, "HEALTH"), (236, 454, "72%"),
+                    (290, 454, "STATE"), (352, 454, "HEADING YOUR WAY")):
+        _write(c, "MEDIUM_HEADUP", s, x, y, "l", blue)
+    x, y, w, h = MAP_PLACE
+    c.fill(_box(x, y, w, h, 0), (70, 130, 60, 255))
+    return c
+
+
+def _masked_copy(c, image, index, cells, x, y):
+    """DRPixelmapRectangleMaskedCopy: cell ``index`` of a column of ``cells`` in place of what ``c`` has at (x, y),
+    but for the pixels that are 0."""
+    w, h, px = image
+    h //= cells
+    for j in range(h):
+        for i in range(w):
+            p = px[(index * h + j) * w + i]
+            if p != TRANSPARENT and 0 <= x + i < c.w and 0 <= y + j < c.h:
+                c.px[(y + j) * c.w + x + i] = p
 
 
 def _png(width, height, pixels, scale=1):
@@ -462,62 +689,17 @@ def _png(width, height, pixels, scale=1):
             + chunk(b"IEND", b""))
 
 
-def contact_sheet(scale=3):
-    """PNG bytes of the main HUD pieces laid out for a quick visual check."""
-    imgs = hud_images()
-    tiles = [
-        imgs["rev7.tif"],
-        imgs["rev13.tif"],
-        imgs["greytop5.tif"],
-        imgs["powerbar.tif"],
-        imgs["timerlhs.tif"],
-        imgs["timerrhs.tif"],
-        imgs["iconarmour.tif"],
-        imgs["iconpower.tif"],
-        imgs["iconoffense.tif"],
-        speedo_image(),
-        gears_image(),
-        damage_lights(),
-    ]
-    cols = 4
-    rows_n = (len(tiles) + cols - 1) // cols
-    # Cell fits the tallest tile (damage diagram / digit strips).
-    cell_w = max(t[0] for t in tiles) + 16
-    cell_h = max(t[1] for t in tiles) + 16
-    sheet_w, sheet_h = cell_w * cols, cell_h * rows_n
-    sheet = [(8, 12, 20)] * (sheet_w * sheet_h)
-    for i, (w, h, px) in enumerate(tiles):
-        col, row = i % cols, i // cols
-        rgb = _rgba_to_rgb(px)
-        ox = col * cell_w + (cell_w - w) // 2
-        oy = row * cell_h + (cell_h - h) // 2
-        for y in range(h):
-            for x in range(w):
-                sheet[(oy + y) * sheet_w + ox + x] = rgb[y * w + x]
-    return _png(sheet_w, sheet_h, sheet, scale)
+def screen_png(scale=1):
+    """PNG bytes of ``screen()``."""
+    c = screen()
+    return _png(c.w, c.h, [p[:3] for p in c.px], scale)
 
 
 if __name__ == "__main__":
     import sys
 
-    # Self-check: sizes match the quads, and transparent pixels are exactly 0.
-    imgs = hud_images()
-    assert imgs["rev1.tif"][:2] == (REV_SIZE, REV_SIZE)
-    assert imgs["greytop5.tif"][:2] == (DAMAGE_W, DAMAGE_H)
-    assert imgs["powerbar.tif"][:2] == (128, 16)
-    assert speedo_image()[:2] == (DIGIT_W, DIGIT_H * 10) and gears_image()[:2] == (DIGIT_W, DIGIT_H * 8)
-    for x, y in DAMAGE_UNIT_POS.values():
-        assert 0 <= x <= DAMAGE_W - DAMAGE_CELL and 0 <= y <= DAMAGE_H - DAMAGE_CELL
-    assert imgs["rev1.tif"][2][0] == TRANSPARENT
-    # Lit tacho has more saturated pixels than the empty dial.
-    def mean_sat(name):
-        px = imgs[name][2]
-        return sum(max(p[0], p[1], p[2]) for p in px if p[3]) / max(1, sum(1 for p in px if p[3]))
-
-    assert mean_sat("rev13.tif") > mean_sat("rev1.tif")
-    if len(sys.argv) == 2:
-        with open(sys.argv[1], "wb") as f:
-            f.write(contact_sheet())
-        print("wrote", sys.argv[1])
-    else:
-        print("hud.py ok")
+    if len(sys.argv) != 2:
+        sys.exit("usage: hud.py <out.png>")
+    with open(sys.argv[1], "wb") as f:
+        f.write(screen_png(2))
+    print("wrote", sys.argv[1])
