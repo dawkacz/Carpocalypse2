@@ -120,6 +120,7 @@ elseif(CARPOCALYPSE2_PLATFORM_SDL3)
         port/sdl3/joysticks.c
         port/sdl3/joysticks.h
         port/sdl3/second_screen_hud.c
+        port/sdl3/second_screen_hud.h
         port/sdl3/sdl3_hwrend.h
         port/sdl3/sdl3_input.c
         port/sdl3/sdl3_input.h

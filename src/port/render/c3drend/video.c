@@ -16,7 +16,7 @@
 #define COMMAND_BYTES 0x180000
 /* No draw needs more words than this. */
 #define COMMAND_WORDS_PER_DRAW 1024
-#define RING_BYTES 0x180000
+#define RING_BYTES 0x400000
 
 /* The shader's bools: b0 to b4 in the order of model.v.pica. */
 #define MODEL_BOOLS 5

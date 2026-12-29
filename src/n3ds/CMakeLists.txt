@@ -5,6 +5,7 @@
 target_sources(c2_platform PRIVATE
     console.c
     controls.c
+    file_index.c
     host.c
     hwrend.c
     libc.c
@@ -16,4 +17,4 @@ target_sources(c2_platform PRIVATE
 target_include_directories(c2_platform PRIVATE "${PROJECT_SOURCE_DIR}/src/port/render/glrend/include")
 target_link_libraries(c2_platform PRIVATE BRender::Drivers::C3DREND)
 # See libc.c.
-target_link_options(c2_platform INTERFACE "-Wl,--wrap=fopen")
+target_link_options(c2_platform INTERFACE "-Wl,--wrap=fopen,--wrap=fseek,--wrap=stat,--wrap=mkdir,--wrap=rename,--wrap=chdir")

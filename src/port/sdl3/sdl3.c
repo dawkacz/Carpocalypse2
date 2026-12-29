@@ -696,7 +696,12 @@ static const char* PDResolvePathCase(const char* pThe_path) {
 #ifndef _WIN32
     extern const char* carpocalypse2_fix_path_case(const char* pPath);
     static char resolved[256];
+    SDL_PathInfo info;
 
+    /* Most names are right, and the search reads every folder on the way. */
+    if (SDL_GetPathInfo(pThe_path, &info)) {
+        return pThe_path;
+    }
     strcpy(resolved, carpocalypse2_fix_path_case(pThe_path));
     return resolved;
 #else

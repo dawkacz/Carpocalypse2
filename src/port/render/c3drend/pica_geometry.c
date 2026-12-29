@@ -4,16 +4,6 @@
 
 #define MAX_CUT_CORNERS 16
 
-int8_t C2PicaNormalByte(float n) {
-    if (!(n > -1.f)) { /* also for a value that is no number */
-        return -127;
-    }
-    if (n > 1.f) {
-        return 127;
-    }
-    return (int8_t)(n * 127.f + (n < 0.f ? -.5f : .5f));
-}
-
 /* The vertex at t (0..1) of the way from a to b. */
 static void Between(const tPica_vertex* a, const tPica_vertex* b, float t, tPica_vertex* out) {
     int i;

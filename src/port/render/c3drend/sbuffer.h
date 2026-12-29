@@ -23,6 +23,7 @@ typedef struct br_buffer_stored {
 
     struct br_tv_template* templates;
 
+    br_boolean table_changed;           /* to upload when something is drawn with it */
     br_boolean paletted_source_dirty;
     br_uint_32 palette_revision;
     struct br_device_clut* palette_pointer;

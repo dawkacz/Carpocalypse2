@@ -18,7 +18,15 @@ typedef struct tPica_vertex {
 #define C2_PICA_CUT_CORNERS(planes) (3 + (planes))
 
 /* A component of a normal (-1..1) as a byte. */
-int8_t C2PicaNormalByte(float n);
+static inline int8_t C2PicaNormalByte(float n) {
+    if (!(n > -1.f)) { /* also for a value that is no number */
+        return -127;
+    }
+    if (n > 1.f) {
+        return 127;
+    }
+    return (int8_t)(n * 127.f + (n < 0.f ? -.5f : .5f));
+}
 
 /* Cuts away what lies behind any of the planes. The chip has one clip plane, but the shadow of a car has up to six.
  * triangle: three vertices. planes: x, y, z, w in the space of transform's result; what gives a positive product stays.

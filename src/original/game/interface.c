@@ -1,5 +1,6 @@
 #include "interface.h"
 
+#include "c2_fn.h"
 #include "drmem.h"
 #include "loading1.h"
 #include "loading2.h"
@@ -2727,7 +2728,7 @@ void C2_HOOK_FASTCALL FrontendRedrawMenu(void) {
 }
 
 // FUNCTION: CARMA2_HW 0x0046d8e0
-int C2_HOOK_FASTCALL FrontEndProcessMenus(tFrontendMenuType pFrontendType) {
+int C2_HOOK_FASTCALL C2_FN(FrontEndProcessMenus)(tFrontendMenuType pFrontendType) {
     // GLOBAL: CARMA2_HW 0x0076370c
     static int back_screen_base_x;
     // GLOBAL: CARMA2_HW 0x00763710

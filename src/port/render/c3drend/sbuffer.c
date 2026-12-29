@@ -14,6 +14,13 @@ void BufferStoredC3DInitFields(struct br_buffer_stored* self) {
     memset(&self->texture, 0, sizeof(self->texture));
     self->blended = BR_FALSE;
     self->cut_out = BR_FALSE;
+    self->table_changed = BR_FALSE;
+}
+
+/* Nonzero for a pixelmap that looks like a shade table: a colour in each column. The software renderer reads those. The game
+ * changes them twice for the shadow of each car in each picture, and here nothing is drawn with them. */
+static int IsShadeTable(const br_pixelmap* pm) {
+    return pm->type == BR_PMT_INDEX_8 && pm->width == 256;
 }
 
 /* Makes the texture show a picture (R, G, B, A bytes). levels: with smaller copies. */
@@ -85,6 +92,7 @@ static br_error UploadPixelmap(struct br_buffer_stored* self, br_pixelmap* pm) {
     if ((pm->flags & BR_PMF_NO_ACCESS) || pm->pixels == NULL) {
         return BRE_FAIL;
     }
+    self->table_changed = BR_FALSE;
     self->palette_pointer = NULL;
     self->paletted_source_dirty = BR_FALSE;
     if (pm->type == BR_PMT_INDEX_8) {
@@ -133,7 +141,7 @@ void BufferStoredC3DRefresh(struct br_buffer_stored* self) {
         free(rgba);
         return;
     }
-    if (self->palette_pointer != NULL && self->palette_pointer->revision != self->palette_revision) {
+    if (self->table_changed || (self->palette_pointer != NULL && self->palette_pointer->revision != self->palette_revision)) {
         UploadPixelmap(self, pm);
     }
 }
@@ -148,7 +156,9 @@ br_error BREND_CMETHOD_DECL(BREND_CLASS(br_buffer_stored_), update)(struct br_bu
         return BRE_FAIL;
     }
     device = ObjectDevice(pm);
-    if (device == NULL) {
+    if (device == NULL && self->source == (br_pixelmap*)pm && IsShadeTable(self->source)) {
+        self->table_changed = BR_TRUE;
+    } else if (device == NULL) {
         error = UploadPixelmap(self, (br_pixelmap*)pm);
         if (error != BRE_OK) {
             return error;

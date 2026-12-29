@@ -109,6 +109,10 @@ void C2_HOOK_FASTCALL C2_BY_DEVTOOLS(DoCollisions)(tPhysics_object** pObject_lis
 #define C2_FN_RenderAFrame C2_BY_SDL3(RenderAFrame)
 void C2_HOOK_FASTCALL C2_BY_SDL3(RenderAFrame)(int pDepth_mask_on);
 
+/* interface.c, 0x0046d8e0: whether a menu is open, for a second screen (port/sdl3/second_screen_hud.c). */
+#define C2_FN_FrontEndProcessMenus C2_BY_SDL3(FrontEndProcessMenus)
+int C2_HOOK_FASTCALL C2_BY_SDL3(FrontEndProcessMenus)(tFrontendMenuType pFrontendType);
+
 /* graphics.c, 0x004e5680: each view of the race. The view ahead fills a wide window, and it and the mirror reach
  * further (mods/attach.c). */
 #define C2_FN_DoARenderPass C2_BY_MODS(DoARenderPass)

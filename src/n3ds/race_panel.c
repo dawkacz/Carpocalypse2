@@ -8,6 +8,7 @@
 #include "opponent.h"
 #include "pedestrn.h"
 #include "powerups.h"
+#include "sdl3/second_screen_hud.h"
 #include "smashing.h"
 #include "utility.h"
 
@@ -34,7 +35,7 @@ int RacePanel_IsUp(void) {
 
         wanted = setting == NULL || setting[0] != '0';
     }
-    return wanted && gProgram_state.racing && !gAction_replay_mode && gMap_view != 2 && gProgram_state.current_car.car_master_actor != NULL;
+    return wanted && gProgram_state.racing && !SecondScreen_MenuIsOpen() && !gAction_replay_mode && gMap_view != 2 && gProgram_state.current_car.car_master_actor != NULL;
 }
 
 void RacePanel_ChangeZoom(void) {
