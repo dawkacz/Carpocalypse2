@@ -45,6 +45,9 @@ static br_error Upload(struct br_buffer_stored* self, const br_uint_8* rgba, int
             break;
         }
         memset(&self->texture, 0, sizeof(self->texture));
+        if (C3DREND_ReclaimMemory(video)) {
+            continue;
+        }
         /* Memory is short: a coarse texture is better than none. */
         if (tw <= 2 * C2_PICA_MIN_TEXTURE || th <= 2 * C2_PICA_MIN_TEXTURE) {
             BrWarning("c3drend: no memory for a texture (%dx%d)", w, h);

@@ -3,10 +3,13 @@
 #
 # These files are part of c2_platform, because that is where they are called from.
 target_sources(c2_platform PRIVATE
+    console.c
     controls.c
     host.c
     hwrend.c
     libc.c
+    race_panel.c
+    second_screen.c
     # Which part of the screen a race and a menu fill is the same question as on a computer.
     ../port/render/glrend/display_layout.c
 )

@@ -2,6 +2,11 @@
  * screen for the game, and the lower one. */
 #include "sdl3/sdl3_hwrend.h"
 
+#include "console.h"
+#include "controls.h"
+#include "race_panel.h"
+#include "second_screen.h"
+
 #include "sdl3/host.h"
 
 #include "c2_fn.h"
@@ -83,8 +88,30 @@ static void LimitFrames(void) {
     }
 }
 
+/* In a race the lower screen has its own picture, and 15 times a second are enough for it: drawing it takes the time of a
+ * few milliseconds, which the game needs. Menus are the same on both screens, so that a finger can touch them. */
+#define PANEL_PERIOD_MS 66
+
 static void FrameDrawn(void) {
-    C3DREND_MirrorToLowerScreen();
+    static uint16_t pixels[SECOND_SCREEN_W * SECOND_SCREEN_H];
+    static tSecond_screen_view view;
+    static Uint64 drawn;
+    static unsigned drawn_pressed;
+    static int was_up;
+    int up = RacePanel_IsUp();
+    unsigned pressed = Controls_PressedPanelButtons();
+    Uint64 now = SDL_GetTicks();
+
+    if (!up) {
+        C3DREND_MirrorToLowerScreen();
+    } else if (!was_up || pressed != drawn_pressed || now - drawn >= PANEL_PERIOD_MS) {
+        RacePanel_Fill(&view);
+        SecondScreen_Draw(pixels, &view, pressed);
+        Console_ShowOnLowerScreen(pixels);
+        drawn = now;
+        drawn_pressed = pressed;
+    }
+    was_up = up;
 }
 
 static void FrameShown(void) {
@@ -102,6 +129,7 @@ static const tC3DREND_callbacks g_callbacks = {
 br_error carpocalypse2_OpenHardwareScreen(br_pixelmap** screen) {
     br_error r;
 
+    Console_OpenLowerScreen();
     C3DREND_SetCallbacks(&g_callbacks);
     BrDevAddStatic(NULL, BrDrv1C3DBegin, NULL);
     r = BrDevBeginVar(screen, "c3drend",

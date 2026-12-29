@@ -159,6 +159,9 @@ void* C3DREND_LinearAllocate(u32 bytes);
 /* Frees such memory, or a texture, once the chip does not need it for a frame that it still draws. */
 void C3DREND_FreeLater(HVIDEO video, void* linear);
 void C3DREND_FreeTextureLater(HVIDEO video, C3D_Tex* texture);
+/* Frees all of that at once, when memory is short between two frames: on the way from a race to the menus the game draws no
+ * frame for long, but replaces hundreds of textures. Returns nonzero when there is more memory than before. */
+int C3DREND_ReclaimMemory(HVIDEO video);
 
 /* Where the models of a scene go. */
 void C3DREND_SetViewport(HVIDEO video, const tC3d_rect* rect);

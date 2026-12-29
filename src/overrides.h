@@ -104,6 +104,11 @@ void C2_HOOK_FASTCALL C2_BY_DEVTOOLS(FillInRaceInfo)(tRace_info* pThe_race);
 #define C2_FN_DoCollisions C2_BY_DEVTOOLS(DoCollisions)
 void C2_HOOK_FASTCALL C2_BY_DEVTOOLS(DoCollisions)(tPhysics_object** pObject_list, tWorld_callbacks* pWorld_callbacks);
 
+/* graphics.c, 0x004e4e40: a picture of the race, with less on it when the device has a second screen for the map and the
+ * numbers (port/sdl3/second_screen_hud.c). */
+#define C2_FN_RenderAFrame C2_BY_SDL3(RenderAFrame)
+void C2_HOOK_FASTCALL C2_BY_SDL3(RenderAFrame)(int pDepth_mask_on);
+
 /* graphics.c, 0x004e5680: each view of the race. The view ahead fills a wide window, and it and the mirror reach
  * further (mods/attach.c). */
 #define C2_FN_DoARenderPass C2_BY_MODS(DoARenderPass)
@@ -139,6 +144,10 @@ br_model* C2_HOOK_FASTCALL C2_BY_PORT(CreateFontCharacterModel)(int pIndex, int 
  * (port/speed/track_edges.c). */
 #define C2_FN_MungeTrackModel C2_BY_PORT(MungeTrackModel)
 void C2_HOOK_FASTCALL C2_BY_PORT(MungeTrackModel)(br_model* pModel);
+
+/* car.c, 0x00416340: the physics also start in a race whose first picture takes long (port/speed/race_start.c). */
+#define C2_FN_ApplyPhysicsToCars C2_BY_PORT(ApplyPhysicsToCars)
+void C2_HOOK_FASTCALL C2_BY_PORT(ApplyPhysicsToCars)(tU32 pLast_tick_time, tU32 pFrame_period);
 
 /* port/sdl3/sdl3_hwrend.c, when a hardware renderer has opened: it can draw a view across a wide window
  * (mods/widescreen/widescreen.c). */

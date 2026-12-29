@@ -685,7 +685,7 @@ void C2_HOOK_FASTCALL CalculateWobblitude(tU32 pThe_time) {
 #include "asm/game/graphics/004e4e40_RenderAFrame.c"
 #else
 // FUNCTION: CARMA2_C 0x004e4e40
-void C2_HOOK_FASTCALL RenderAFrame(int pDepth_mask_on) {
+void C2_HOOK_FASTCALL C2_FN(RenderAFrame)(int pDepth_mask_on) {
     int i;
     int x_shift;
     int y_shift;

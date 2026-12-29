@@ -88,7 +88,6 @@ br_error BR_CMETHOD_DECL(br_geometry_v1_buckets_c3d, render)(br_geometry_v1_buck
                                                                      br_primitive** buckets, br_int_32 nbuckets)
 {
     br_primitive* p;
-    br_renderer_state_stored* stored;
 
     (void)self;
 
@@ -100,8 +99,7 @@ br_error BR_CMETHOD_DECL(br_geometry_v1_buckets_c3d, render)(br_geometry_v1_buck
      */
     for (buckets += nbuckets - 1; nbuckets--; buckets--) {
         for (p = *buckets; p; p = p->next) {
-            stored = (br_renderer_state_stored*)p->stored;
-            ASSERT(stored == NULL || ObjectIsType((br_object*)stored, BRT_RENDERER_STATE_STORED));
+            ASSERT(p->stored == NULL || ObjectIsType((br_object*)p->stored, BRT_RENDERER_STATE_STORED));
 
             if (p->type == BRT_GEOMETRY_STORED) {
                 br_geometry_stored* geom = (br_geometry_stored*)p->v[0];

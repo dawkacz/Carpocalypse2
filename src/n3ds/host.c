@@ -1,6 +1,8 @@
 /* What the port asks of the device it runs on (src/port/sdl3/host.h), answered for the Nintendo 3DS. */
 #include "sdl3/host.h"
 
+#include "race_panel.h"
+
 #include <3ds.h>
 
 #include <stdio.h>
@@ -71,6 +73,25 @@ static void PrepareSound(void) {
     SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
 }
 
+/* The circle pad steers, and is all that the game gets to know of SDL's gamepad: controls.c reads the buttons, and
+ * otherwise each would count twice. Pushing the pad up or down does nothing, because a thumb that steers does that too. */
+static void PrepareCirclePad(void) {
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetJoysticks(&count);
+    char guid[64];
+    char mapping[128];
+    int i;
+
+    for (i = 0; i < count; i++) {
+        SDL_GUIDToString(SDL_GetJoystickGUIDForID(ids[i]), guid, sizeof(guid));
+        SDL_snprintf(mapping, sizeof(mapping), "%s,Circle Pad,leftx:a0,", guid);
+        if (!SDL_SetGamepadMapping(ids[i], mapping)) {
+            SDL_Log("Circle pad: %s", SDL_GetError());
+        }
+    }
+    SDL_free(ids);
+}
+
 int Host_PrepareData(void) {
     struct stat info;
 
@@ -87,6 +108,7 @@ int Host_PrepareData(void) {
     }
     ReadSettings();
     PrepareSound();
+    PrepareCirclePad();
     return 1;
 }
 
@@ -99,4 +121,8 @@ void Host_LaunchWindow(int* pWidth, int* pHeight, SDL_WindowFlags* pFlags) {
 
 void Host_WindowCreated(SDL_Window* pWindow) {
     (void)pWindow;
+}
+
+int Host_ShowsRacePanel(void) {
+    return RacePanel_IsUp();
 }

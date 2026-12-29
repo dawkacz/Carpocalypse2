@@ -107,8 +107,24 @@ static void EmptyGarbage(void) {
     g_garbage.texture_count = 0;
 }
 
+int C3DREND_ReclaimMemory(HVIDEO video) {
+    if (video == NULL || !video->open || video->in_frame || g_garbage.linear_count + g_garbage.texture_count == 0) {
+        return 0;
+    }
+    /* The start of a frame waits until the chip has finished the last one. This frame stays empty and does not show. */
+    C3D_FrameBegin(0);
+    EmptyGarbage();
+    C3D_FrameEnd(0);
+    return 1;
+}
+
 void* C3DREND_LinearAllocate(u32 bytes) {
-    return linearAlloc(bytes);
+    void* result = linearAlloc(bytes);
+
+    if (result == NULL && C3DREND_ReclaimMemory(g_live)) {
+        result = linearAlloc(bytes);
+    }
+    return result;
 }
 
 void C3DREND_FreeLater(HVIDEO video, void* linear) {
