@@ -150,7 +150,7 @@ void C2_HOOK_FASTCALL GpuAmbientOcclusion_DrawDepth(HVIDEO hVideo) {
     distance.clear_color.r = 1.0e6f; /* nothing in front: far beyond any far plane */
     distance.load_op = SDL_GPU_LOADOP_CLEAR;
     distance.store_op = SDL_GPU_STOREOP_STORE;
-    GpuEffects_ClearedDepth(&depth, gDepth, 0);
+    GpuEffects_ClearedDepth(&depth, gDepth);
     hVideo->currentPass = SDL3_BeginGPURenderPass(hVideo->commandBuffer, &distance, 1, &depth);
     if (hVideo->currentPass == NULL) {
         return;

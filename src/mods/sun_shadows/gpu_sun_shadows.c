@@ -251,7 +251,7 @@ void C2_HOOK_FASTCALL GpuSunShadows_Aimed(shader_data_mods* pMods) {
 int C2_HOOK_FASTCALL GpuSunShadows_BeginMap(HVIDEO hVideo) {
     SDL_GPUDepthStencilTargetInfo depth;
 
-    GpuEffects_ClearedDepth(&depth, gMap, 1);
+    GpuEffects_ClearedDepth(&depth, gMap);
     hVideo->currentPass = SDL3_BeginGPURenderPass(hVideo->commandBuffer, NULL, 0, &depth);
     return hVideo->currentPass != NULL;
 }

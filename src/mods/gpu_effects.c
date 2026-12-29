@@ -39,12 +39,14 @@ void C2_HOOK_FASTCALL GpuEffects_DepthPipeline(HVIDEO hVideo, SDL_GPUGraphicsPip
     pInfo->target_info.has_depth_stencil_target = true;
 }
 
-void C2_HOOK_FASTCALL GpuEffects_ClearedDepth(SDL_GPUDepthStencilTargetInfo* pTarget, SDL_GPUTexture* pTexture, int pStore) {
+void C2_HOOK_FASTCALL GpuEffects_ClearedDepth(SDL_GPUDepthStencilTargetInfo* pTarget, SDL_GPUTexture* pTexture) {
     memset(pTarget, 0, sizeof(*pTarget));
     pTarget->texture = pTexture;
     pTarget->clear_depth = 1.0f;
     pTarget->load_op = SDL_GPU_LOADOP_CLEAR;
-    pTarget->store_op = pStore ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
+    /* Also when nothing reads it: with DONT_CARE the pass of ambient occlusion reset the driver (GTX 1070, 3D WIDTH ZT
+     * Violation). */
+    pTarget->store_op = SDL_GPU_STOREOP_STORE;
     pTarget->stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     pTarget->stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
 }
