@@ -6,6 +6,7 @@
 #include "shortcut.h"
 
 #include "vecifns.h"
+#include "clip_space.h"
 #include <string.h>
 
 /*
@@ -70,26 +71,6 @@ static void ProcessClipPlanes(state_cache* cache, const state_clip* clips) {
     }
 }
 
-#if defined(BREND_DRIVER_SDL3GPUREND)
-/* Vulkan clip space has Z in [0, w] and Y down, so the BRender projection
- * matrix needs a z-column flip (perspective only) and a y-row flip. SDL3 GPU
- * uses the same NDC conventions. */
-static void negate_z_column(br_matrix4* m) {
-    m->m[0][2] = -m->m[0][2];
-    m->m[1][2] = -m->m[1][2];
-    m->m[2][2] = -m->m[2][2];
-    m->m[3][2] = -m->m[3][2];
-}
-
-static void negate_y_row(br_matrix4* m) {
-    m->m[1][0] = -m->m[1][0];
-    m->m[1][1] = -m->m[1][1];
-    m->m[1][2] = -m->m[1][2];
-    m->m[1][3] = -m->m[1][3];
-    m->m[3][1] = -m->m[3][1];
-}
-#endif
-
 /*
 ** Update the per-model matrices.
 **
@@ -116,10 +97,8 @@ static void UpdateMatrices(state_cache* cache, state_matrix* matrix) {
      * plane to z = +1 and yon to -1, so unflipped, the nearest parallel geometry got the farthest depth. The
      * tinted-poly camera (replay cursor, screen tints) then lost the depth test to the scene. The winding
      * test in modelrender.c compensates for this flip. */
-    if (matrix->view_to_screen_hint == BRT_PERSPECTIVE || matrix->view_to_screen_hint == BRT_PARALLEL) {
-        negate_z_column(&cache->model.p);
-    }
-    negate_y_row(&cache->model.p);
+    ClipSpaceFromScreen(&cache->model.p,
+        matrix->view_to_screen_hint == BRT_PERSPECTIVE || matrix->view_to_screen_hint == BRT_PARALLEL);
 #endif
 
     /*

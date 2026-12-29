@@ -819,7 +819,7 @@ static void C2_HOOK_CDECL sdlTriangleRender(brp_block* block, brp_vertex* v0, br
         return;
     }
 
-    /* Rows by pixel centre, like the x span below; see SdlRasterRowRange. */
+    /* Rows by pixel centre, like the x span below (SdlRasterColumnRange); see SdlRasterRowRange. */
     SdlRasterRowRange(fmin(y0, fmin(y1, y2)), fmax(y0, fmax(y1, y2)), &y_start, &y_end);
     if (y_start < by) y_start = by;
     if (y_end > by + ch - 1) y_end = by + ch - 1;
@@ -855,8 +855,7 @@ static void C2_HOOK_CDECL sdlTriangleRender(brp_block* block, brp_vertex* v0, br
                             if (e1 > xb) xb = e1;
                         }
                     } else {
-                        double t = (py - ey0) / (ey1 - ey0);
-                        double xi = ex0 + (ex1 - ex0) * t;
+                        double xi = SdlRasterEdgeX(ex0, ey0, ex1, ey1, py);
                         if (!have) { xa = xi; xb = xi; have = 1; }
                         else {
                             if (xi < xa) xa = xi;
@@ -870,8 +869,7 @@ static void C2_HOOK_CDECL sdlTriangleRender(brp_block* block, brp_vertex* v0, br
             }
         }
 
-        x_start = (int)ceil(xa - 0.5);
-        x_end = (int)floor(xb - 0.5);
+        SdlRasterColumnRange(xa, xb, &x_start, &x_end);
         if (x_start < bx) x_start = bx;
         if (x_end > bx + cw - 1) x_end = bx + cw - 1;
         if (x_start > x_end) {

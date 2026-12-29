@@ -145,7 +145,7 @@ CAPTION = hudfont.Face(12, 18, 3, 4)
 def backdrop(name, frames=()):
     """The pixels of the backdrop ``name`` (``menus.STREET`` and the others, without the extension), with dark ``frames``
     (x, y, width, height) for pictures."""
-    px = photograph({"STREET": "street", "DUSK": "chase", "GARAGE": "garage", "SHOWROOM": "garage"}[name])
+    px = photograph({"STREET": "street", "DUSK": "chase", "GARAGE": "garage", "SHOWROOM": "garage", "GALLERY": "garage"}[name])
     for x0, y0, w, h in frames:
         for y in range(y0, y0 + h):
             for x in range(x0, x0 + w):

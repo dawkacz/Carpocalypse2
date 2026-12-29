@@ -477,6 +477,8 @@ class MenuTests(unittest.TestCase):
                     if text is None:
                         continue
                     seen += 1
+                    if (title, i) == ("NetworkSummary", 61):    # off the screen on purpose
+                        continue
                     right = it["x"] + menus.text_width(it["unlit"], text)
                     self.assertLessEqual(right, 640, (title, i, text))
                     for j, other in enumerate(items):
@@ -555,19 +557,19 @@ class MenuTests(unittest.TestCase):
                 self.assertIn(name, menus.PANEL_MODELS[which].values())
 
     def test_backdrops(self):
-        """Each menu's backdrop is one of the four, a full screen in colours that RGB565 has. Frames are round the
+        """Each menu's backdrop is one of the five, a full screen in colours that RGB565 has. Frames are round the
         pictures of the menu that has them."""
         import menuart
         import menus
 
         used = {m.get("backdrop", menus.STREET) for m in self.menus.values()}
-        self.assertEqual(used, {menus.STREET, menus.DUSK, menus.GARAGE, menus.SHOWROOM})
+        self.assertEqual(used, {menus.STREET, menus.DUSK, menus.GARAGE, menus.SHOWROOM, menus.GALLERY})
         for name in used:
             px = menuart.backdrop(name[:-4], menus.FRAMES.get(name, ()))
             self.assertEqual(len(px), 640 * 480)
             self.assertGreater(len(set(px)), 1000)
             self.assertTrue(all(r == (r * 31 // 255 + (r * 31 % 255 > 0)) * 255 // 31 for r, _, _ in px[::997]))
-        for name, backdrop in (("Main", menus.STREET), ("ChangeCar", menus.SHOWROOM)):
+        for name, backdrop in (("Main", menus.STREET), ("ChangeCar", menus.SHOWROOM), ("Wrecks", menus.GALLERY)):
             self.assertEqual(self.menus[name].get("backdrop"), backdrop)
             for it in self.menus[name]["items"]:
                 if 1 <= it["map"] <= 7:
@@ -605,6 +607,37 @@ class MenuTests(unittest.TestCase):
             box = self.menus[menu]["items"][item]
             for text in texts:
                 self.assertLessEqual(wrapped_lines(box["unlit"], text, box["w"]) * 17, box["h"], text)
+
+    def test_wreck_gallery_texts_fit(self):
+        """The gallery shows a car's name and, from the next line on, its description in one box, and a price with a
+        remark."""
+        import menus
+        from generators.core import MISC_STRINGS
+        from generators.races import DESCRIPTIONS
+        from vehicles.specs import OPPONENTS
+
+        items = self.menus["Wrecks"]["items"]
+        text, price = items[2], items[8]
+        for n, (_, abbrev, car, _) in enumerate(OPPONENTS):
+            self.assertLessEqual(menus.text_width(text["unlit"], car), text["w"])
+            lines = 1 + wrapped_lines(text["unlit"], DESCRIPTIONS[abbrev], text["w"])
+            self.assertLessEqual(lines * 17, text["h"], abbrev)
+            for shown in ("%d.000 - %s" % (n + 1, MISC_STRINGS[291]), MISC_STRINGS[292]):
+                self.assertLessEqual(menus.text_width(price["unlit"], shown), price["w"], shown)
+
+    def test_network_texts_fit(self):
+        """The descriptions of the network games fit their box, and the line about the game fits both menus that have it."""
+        import menus
+        from generators.core import MISC_STRINGS
+
+        box = self.menus["Network"]["items"][30]
+        for n in range(8):
+            text = MISC_STRINGS[194 + n]
+            self.assertLessEqual(wrapped_lines(box["unlit"], text, box["w"]) * 17, box["h"], text)
+        for name in (MISC_STRINGS[59 + n] for n in range(8)):
+            line = "%s: %s (%s)" % (MISC_STRINGS[207], name, MISC_STRINGS[71])
+            for it in (self.menus["NetSync"]["items"][1], self.menus["NetworkSummary"]["items"][78]):
+                self.assertLessEqual(menus.text_width(it["unlit"], line), it["w"], line)
 
     def test_names_fit_the_main_menu(self):
         """Races, cars and drivers end before what stands to their right."""
@@ -648,6 +681,53 @@ class MenuTests(unittest.TestCase):
                 texts += 1
                 self.assertLess(menus.text_width(font, line), w, line)
         self.assertEqual(texts, int(lines[0]))
+
+
+class GeneralTests(unittest.TestCase):
+    """What the game reads from TEXT.TXT and GENERAL.TXT."""
+
+    def test_no_placeholder_is_shown(self):
+        """Each line of TEXT.TXT that the game asks for by a number or a name of eMiscString says something."""
+        from generators.core import MISC_STRINGS
+
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "original")
+        with open(os.path.join(root, "include", "carpocalypse2_types.h"), encoding="latin-1") as f:
+            names = dict(re.findall(r"\b([ek]MiscString_\w+)\s*=\s*(0x[0-9a-fA-F]+|\d+)", f.read()))
+        asked = {}
+        for name in sorted(os.listdir(os.path.join(root, "game"))):
+            if name.endswith(".c"):
+                with open(os.path.join(root, "game", name), encoding="latin-1") as f:
+                    text = f.read()
+                for m in re.finditer(r"(?:GetMiscString|NetFullScreenMessage)\((0x[0-9a-fA-F]+|\d+)[,)]|\b([ek]MiscString_\w+)", text):
+                    number = m.group(1) or names.get(m.group(2))
+                    if number is not None:
+                        asked[int(number, 0)] = name
+        self.assertGreater(len(asked), 100)
+        self.assertEqual({n: name for n, name in asked.items() if n not in MISC_STRINGS}, {})
+        for text in MISC_STRINGS.values():
+            self.assertNotIn("%", text)
+
+    def test_upgrades_can_be_bought(self):
+        """A car starts at level 1 of 30, for which its handling is tuned, with room for more at a price that the
+        starting money pays, but in a network game, which would raise it to all of its room."""
+        from datatree import DataTree
+        from generators.core import gen_general
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gen_general(DataTree(tmp))
+            with open(os.path.join(tmp, "DATA", "GENERAL.TXT"), encoding="ascii") as f:
+                lines = f.read().split("\n")
+
+        def values(comment):
+            line = next(line for line in lines if line.endswith(comment))
+            return {int(n) for n in line.split("//")[0].strip().split(",")}
+
+        for kind in ("armour", "power", "offensive"):
+            self.assertEqual(values("// initial %s, each skill level" % kind), {1})
+            self.assertEqual(values("// initial potential %s, each skill level" % kind), {10})
+            self.assertEqual(values("// max %s, each skill level" % kind), {30})
+            self.assertEqual(values("// initial potential %s, each network game type" % kind), {1})
+        self.assertLessEqual(max(values("// APO cost, each skill level")), min(values("// starting money, each skill level")))
 
 
 class RegistryTests(unittest.TestCase):

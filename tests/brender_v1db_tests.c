@@ -1039,6 +1039,27 @@ static void test_sdl_raster_row_range(void) {
     ExpectTrue("sliver covers no row", a_first > a_last);
 }
 
+/* Invariant: a pixel whose centre is on the edge that two triangles share belongs to the right one only, whichever end of
+ * the edge each names first. The edge's x is the same number for both. */
+static void test_sdl_raster_columns_cover_shared_edges(void) {
+    int a_first, a_last, b_first, b_last, y;
+
+    SdlRasterColumnRange(100.0, 120.5, &a_first, &a_last);
+    SdlRasterColumnRange(120.5, 164.0, &b_first, &b_last);
+    ExpectInt("left triangle first", a_first, 100);
+    ExpectInt("centre on edge: left stops before it", a_last, 119);
+    ExpectInt("centre on edge: right takes it", b_first, 120);
+    ExpectInt("right triangle last", b_last, 163);
+    SdlRasterColumnRange(5.6, 6.4, &a_first, &a_last);
+    ExpectTrue("sliver covers no pixel", a_first > a_last);
+
+    ExpectTrue("half way", SdlRasterEdgeX(10.0, 0.0, 20.0, 10.0, 5.0) == 15.0);
+    for (y = 0; y < 100; y++) {
+        ExpectTrue("same from both ends",
+            SdlRasterEdgeX(0.1, -0.3, 77.7, 101.9, y + 0.5) == SdlRasterEdgeX(77.7, 101.9, 0.1, -0.3, y + 0.5));
+    }
+}
+
 /* Projected 16-bit depth of a point at eye depth pW (near 0.1, far 150): 32767 - 32767 * z_ndc,
  * the C_SZ convention of sdl3_plib.c. Affine in 1/pW. */
 static double raster_test_sz(double pW) {
@@ -2433,6 +2454,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(softrend_faceclip_near_plane),
     C2_TEST(softrend_clip_slots_from_cm_masks),
     C2_TEST(sdl_raster_row_range),
+    C2_TEST(sdl_raster_columns_cover_shared_edges),
     C2_TEST(sdl_raster_depth_step),
     C2_TEST(fw_and_std_leaves),
     C2_TEST(sdl3gpu_mipgen_colour_key),

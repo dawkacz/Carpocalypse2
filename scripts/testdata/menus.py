@@ -21,10 +21,11 @@ import hudfont
 
 # The backdrops: INTRFACE/BACKDROP/<name>/. The first two show the street at dusk (assets/menu/street.png and chase.png),
 # the others a workshop (garage.png). DUSK has the logo in its sky.
-STREET, DUSK, GARAGE, SHOWROOM = "STREET.TIF", "DUSK.TIF", "GARAGE.TIF", "SHOWROOM.TIF"
+STREET, DUSK, GARAGE, SHOWROOM, GALLERY = "STREET.TIF", "DUSK.TIF", "GARAGE.TIF", "SHOWROOM.TIF", "GALLERY.TIF"
 # The dark frames for a menu's pictures (x, y, width, height), painted on its backdrop. The game draws the panels after the
 # items, over a half transparent picture as well, so whatever has an image is beside the panels and not on them.
-FRAMES = {STREET: [(16, 260, 68, 68), (428, 260, 196, 132)], SHOWROOM: [(222, 102, 196, 132), (16, 260, 68, 68)]}
+FRAMES = {STREET: [(16, 260, 68, 68), (428, 260, 196, 132)], SHOWROOM: [(222, 102, 196, 132), (16, 260, 68, 68)],
+          GALLERY: [(16, 376, 68, 68)]}
 
 # Poly font slots (kPolyfont_*): menu text pairs an unlit and a lit slot.
 # Colours come from make_boot_data.POLY_FONT_COLOURS: off-white items, amber
@@ -514,10 +515,11 @@ def network_summary_menu():
     """gFrontend_NETWORK_SUMMARY, 80 items: five columns of 12 (0-59: name,
     races, wins, score, share), title 60, headers 61-64 and 77, car pictures
     65-76, what was played 78 and next 79. NetSummary_MenuHandler puts the
-    cars' icons at (88, 112 + 24 * row)."""
+    cars' icons at (88, 112 + 24 * row). The header of the share is the line
+    that the Controls menu shows above its keys, so it is off the screen."""
     columns = (112, 312, 388, 448, 520)
     items = [item(x, 109 + 24 * row, 60, 19) for x in columns for row in range(12)]
-    items += [item(28, 14, 580, 32, font=FONT_BIG), item(520, 88, 40, 17, font=FONT_STATIC)]    # 60 title, 61 share
+    items += [item(28, 14, 580, 32, font=FONT_BIG), item(700, 88, 40, 17, font=FONT_STATIC)]    # 60 title, 61 share
     items += [item(x, 88, 60, 17, font=FONT_STATIC) for x in (112, 388, 448)]                   # 62 name, 63 wins, 64 score
     items += [item(88, 112 + 24 * row, 16, 16) for row in range(12)]
     items += [item(312, 88, 60, 17, font=FONT_STATIC), item(28, 46, 580, 17, font=FONT_STATIC), # 77 races, 78 game
@@ -527,22 +529,23 @@ def network_summary_menu():
 
 def wrecks_menu():
     """gFrontend_WRECKS, 12 items (frontend_wrecks.c): title, the window with
-    the wrecks (1: 510 x 312 at (65, 55)), name, prev/next arrows, credits
-    label/value, price label/value, buy, ok, driver picture."""
+    the wrecks (1: 510 x 312 at (65, 55)), name and description of the car
+    in the middle, prev/next arrows, credits label/value, price label/value
+    or why it is not for sale, buy, ok, driver picture."""
     items = [
         item(76, 12, 480, 32, font=FONT_BIG),               # 0 title
         item(65, 55, 510, 312),                             # 1 the wrecks
-        item(104, 382, 220, 20, font=FONT_HEADING),         # 2 name
+        item(104, 382, 364, 51, font=FONT_STATIC, wrap=1),  # 2 name, and the description from the next line on
         arrow("MPREV", 24, 180),                            # 3
         arrow("MNEXT", 584, 180),                           # 4
-        item(104, 408, 90, 17, font=FONT_STATIC),           # 5 "credits"
-        item(200, 408, 110, 19),                            # 6
-        item(104, 430, 90, 17, font=FONT_STATIC),           # 7 "price"
-        item(200, 430, 110, 19),                            # 8
-        button(344, 420), button(488, 420),                 # 9 buy, 10 ok
-        item(16, 386, 64, 64, image=7),                     # 11 driver picture
+        item(104, 445, 66, 17, font=FONT_STATIC),           # 5 "credits"
+        item(172, 444, 70, 19),                             # 6
+        item(242, 445, 48, 17, font=FONT_STATIC),           # 7 "price"
+        item(292, 444, 184, 19),                            # 8
+        button(496, 384), button(496, 432),                 # 9 buy, 10 ok
+        item(18, 378, 64, 64, image=7),                     # 11 driver picture
     ]
-    return dict(name="Wrecks", items=items, backdrop=GARAGE, panels=dict(B=[(65, 55, 510, 312), (92, 376, 244, 84)]))
+    return dict(name="Wrecks", items=items, backdrop=GALLERY, panels=dict(B=[(65, 55, 510, 312), (92, 376, 392, 92)]))
 
 
 # Single-player menus, then the network and wreck-gallery ones.

@@ -78,6 +78,7 @@ static void OpenScreen(void) {
     gPaint = BrMaterialAllocate("paint");
     gPaint->colour_map = gTexture;
     gModel = BrModelAllocate("quad", 4, 2);
+    gModel->flags |= BR_MODF_KEEP_ORIGINAL;
     for (i = 0; i < 4; i++) {
         BrVector3Set(&gModel->vertices[i].p, i & 1 ? 164.f : 100.f, i & 2 ? -164.f : -100.f, -2.f);
         BrVector2Set(&gModel->vertices[i].map, i & 1 ? .99f : .01f, i & 2 ? .99f : .01f);
@@ -152,6 +153,61 @@ static void test_palette_of_the_texture(void) {
     Draw(BR_MATF_ALWAYS_VISIBLE);
     ExpectInt("black at 0", Texel(0, 0), BEHIND_565);
     ExpectInt("black at 1", Texel(1, 0), 0);
+}
+
+/* Invariant: each pixel of a half transparent picture is drawn once, wherever the picture stands. Where the edge between
+ * its two faces ran through the middles of pixels both drew them, and the pictures in the menus had bright lines. */
+static void test_faces_side_by_side(void) {
+    static br_token_value half[] = {
+        { BRT_BLEND_B, { .b = 1 } },
+        { BRT_OPACITY_X, { .x = BR_FIXED_INT(128) } },
+        { BR_NULL_TOKEN },
+    };
+    static const br_uint_16 diagonals[2][2][3] = {
+        { { 0, 1, 2 }, { 1, 3, 2 } },
+        { { 0, 1, 3 }, { 0, 3, 2 } },
+    };
+    const br_uint_16* pixels = gScreen_in_memory->pixels;
+    int stride = gScreen_in_memory->row_bytes / 2;
+    int place, d, f, x, y;
+
+    ((br_uint_32*)gPalette->pixels)[1] = ((br_uint_32*)gPalette->pixels)[2] = ((br_uint_32*)gPalette->pixels)[3] = RED;
+    gPaint->extra_prim = half;
+    for (d = 0; d < 2; d++) {
+        for (f = 0; f < 2; f++) {
+            memcpy(gModel->faces[f].vertices, diagonals[d][f], sizeof(diagonals[d][f]));
+        }
+        BrModelUpdate(gModel, BR_MODU_ALL);
+        /* At first on whole pixels, one of them where the main menu has the player's car, y = 262, which BRender's
+         * arithmetic hits to the last bit. Then half a pixel further: the sides also run through middles of pixels. */
+        for (place = 0; place < 12; place++) {
+            int left = 100 + 40 * place;
+            int top = 100 + 54 * (place % 6);
+            float part = place < 6 ? 0.f : .5f;
+            int drawn = 0;
+            int other = 0;
+
+            BrVector3Set(&gQuad->t.t.translate.t, (float)(left - 100) + part, (float)(100 - top) - part, 0.f);
+            Draw(BR_MATF_ALWAYS_VISIBLE);
+            for (y = 0; y < gScreen_in_memory->height; y++) {
+                for (x = 0; x < gScreen_in_memory->width; x++) {
+                    drawn += pixels[y * stride + x] != BEHIND_565;
+                    other += pixels[y * stride + x] != BEHIND_565 && pixels[y * stride + x] != pixels[(top + 32) * stride + left + 20];
+                }
+            }
+            if (place < 6) {
+                ExpectInt("pixels", drawn, 64 * 64);
+            }
+            ExpectInt("drawn twice", other, 0);
+        }
+    }
+    /* as before */
+    gPaint->extra_prim = NULL;
+    BrVector3Set(&gQuad->t.t.translate.t, 0.f, 0.f, 0.f);
+    for (f = 0; f < 2; f++) {
+        memcpy(gModel->faces[f].vertices, diagonals[0][f], sizeof(diagonals[0][f]));
+    }
+    BrModelUpdate(gModel, BR_MODU_ALL);
 }
 
 /* What a film showed: two pixels of each frame, at the places of a black block of frame 0 and of the block below it. */
@@ -386,6 +442,7 @@ static void test_the_end(void) {
 static const tC2_test g_tests[] = {
     C2_TEST(faces_from_the_back),
     C2_TEST(palette_of_the_texture),
+    C2_TEST(faces_side_by_side),
     C2_TEST(film_on_the_screen),
     C2_TEST(faces_of_a_shadow),
     C2_TEST(the_end),
