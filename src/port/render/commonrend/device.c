@@ -9,6 +9,10 @@
 #define DEVICE_TITLE "OpenGL v3.2"
 #define DEVICE_CREATOR "Zane van Iperen"
 #define DEVICE_PRODUCT "OpenGL"
+#elif defined(BREND_DRIVER_C3D)
+#define DEVICE_TITLE "Nintendo 3DS"
+#define DEVICE_CREATOR "Carpocalypse2"
+#define DEVICE_PRODUCT "PICA200"
 #else
 #define DEVICE_TITLE "SDL3 GPU"
 #define DEVICE_CREATOR "dethrace"
@@ -78,7 +82,7 @@ static const br_token insignificantMatchTokens[] = {
     BRT_OPENGL_CALLBACKS_P,
     BRT_OPENGL_VERTEX_SHADER_STR,
     BRT_OPENGL_FRAGMENT_SHADER_STR,
-#else
+#elif defined(BREND_DRIVER_SDL3GPUREND)
     BRT_SDL3GPU_CALLBACKS_P,
     BRT_SDL3GPU_DEBUG_MODE,
 #endif

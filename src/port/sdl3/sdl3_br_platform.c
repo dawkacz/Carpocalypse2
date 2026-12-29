@@ -6,8 +6,9 @@
 
 #ifdef SDL_PLATFORM_WINDOWS
 #include <windows.h>
-#else
+#elif __has_include(<sys/mman.h>)
 #include <sys/mman.h>
+#define HAS_MPROTECT
 #endif
 
 void PDMapImageSection(void *base, size_t size, br_uint_32 flags) {
@@ -37,7 +38,7 @@ void PDMapImageSection(void *base, size_t size, br_uint_32 flags) {
     if (VirtualProtect(base, size, new_protect, &prev_protect) == 0) {
         abort();
     }
-#else
+#elif defined(HAS_MPROTECT)
     int new_protect = 0;
     if (flags & kMemory_section_read) {
         new_protect |= PROT_READ;
@@ -51,5 +52,10 @@ void PDMapImageSection(void *base, size_t size, br_uint_32 flags) {
     if (mprotect(base, size, new_protect) != 0) {
         abort();
     }
+#else
+    /* A game console does not let a program change this. Only DLLs of BRender need it, and the drivers are linked in. */
+    (void)base;
+    (void)size;
+    (void)flags;
 #endif
 }

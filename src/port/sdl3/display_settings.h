@@ -15,6 +15,7 @@ typedef enum {
     C2_RENDERER_SOFTWARE = 0,
     C2_RENDERER_GL,
     C2_RENDERER_SDL3GPU,
+    C2_RENDERER_C3D, /* the Nintendo 3DS, which has no other */
 } carpocalypse2_renderer;
 
 /* Whether two names are the same in any mix of upper and lower case (ASCII). */

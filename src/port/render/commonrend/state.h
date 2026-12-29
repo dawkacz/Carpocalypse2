@@ -215,7 +215,7 @@ typedef struct state_stack {
     state_hidden hidden;
 
     br_uint_32 valid;
-#if defined(__vita__) && defined(BREND_DRIVER_GL)
+#if defined(BREND_LIGHT_REVISIONS)
     /* Internal renderer state only; not a retail/game ABI field. Zero means
      * no known light contents. Every light writer assigns a fresh revision. */
     uint64_t light_revision;

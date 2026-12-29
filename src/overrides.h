@@ -135,6 +135,11 @@ void C2_HOOK_FASTCALL C2_BY_MODS(CreatePolyFont)(const char* pName, int pSize, i
 #define C2_FN_CreateFontCharacterModel C2_BY_PORT(CreateFontCharacterModel)
 br_model* C2_HOOK_FASTCALL C2_BY_PORT(CreateFontCharacterModel)(int pIndex, int pAscii, int pWidth, int pHeight, const char* pName);
 
+/* world3.c, a part of LoadTrack (0x0050646e): the edges between the faces of a track model, with less work
+ * (port/speed/track_edges.c). */
+#define C2_FN_MungeTrackModel C2_BY_PORT(MungeTrackModel)
+void C2_HOOK_FASTCALL C2_BY_PORT(MungeTrackModel)(br_model* pModel);
+
 /* port/sdl3/sdl3_hwrend.c, when a hardware renderer has opened: it can draw a view across a wide window
  * (mods/widescreen/widescreen.c). */
 #define C2_SEAM_HardwareScreenOpened C2_IN_MODS(Widescreen_ScreenOpened(PDSetWidescreenWorld))

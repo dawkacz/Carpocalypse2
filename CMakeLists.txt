@@ -116,6 +116,12 @@ if(NOT MSVC)
     add_compile_options(-fsigned-char)
 endif()
 
+if(NINTENDO_3DS)
+    # Its C library has int32_t as long, which is as large as an int but not the same type to the compiler. The original
+    # mixes both, as everybody did, and every other system that we build for has int32_t as int.
+    add_compile_options(-U__INT32_TYPE__ -D__INT32_TYPE__=int -U__UINT32_TYPE__ "-D__UINT32_TYPE__=unsigned int")
+endif()
+
 if(CARPOCALYPSE2_VENDORED)
     add_subdirectory(external/libtiff EXCLUDE_FROM_ALL)
     add_subdirectory(external/zlib EXCLUDE_FROM_ALL)

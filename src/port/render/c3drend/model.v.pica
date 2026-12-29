@@ -1,0 +1,198 @@
+; The vertex shader of BRender's models on the Nintendo 3DS: what commonrend/brender.vert.glsl does, and those parts of
+; brender.frag.glsl that this graphics chip cannot do for each pixel (fog, environment maps). video.c sets the uniforms.
+
+.fvec mvp[4]          ; model to the screen, which lies on its side; z from -w (near) to 0 (far)
+.fvec normal_rows[3]  ; model to view, for normals
+.fvec view_rows[3]    ; model to view, for the point lights
+.fvec uv_rows[2]      ; the material's map transform, on (u, v, 1); the second row counts from the bottom
+.fvec fog_row         ; the part of the surface's own colour that the fog leaves, as a function of the position
+.fvec base_colour     ; what the light falls on
+.fvec post_colour     ; the lit colour times this
+.fvec ambient         ; the light that is everywhere; w: kd
+.fvec sun_dir[4]      ; unit vectors, in view space
+.fvec sun_colour[4]   ; times kd
+.fvec lamp_pos[4]     ; in view space
+.fvec lamp_colour[4]  ; times kd and intensity
+.fvec lamp_reach[4]   ; x: fades from this distance, y: by this much for each unit, z: ends here
+.fvec eye             ; the eye in model space (w = 1), or the direction to it (w = 0)
+.fvec env_rows[3]     ; model to the environment
+
+.ivec sun_loop        ; x: the number of suns less one
+.ivec lamp_loop
+
+.bool has_vertex_colour
+.bool is_lit
+.bool has_sun
+.bool has_lamp
+.bool has_environment
+
+.constf consts(0.0, 1.0, 0.5, 0.00392156862745098)
+.constf tiny(0.000001, 0.25, 0.0, 0.0)
+; atan(t) / (2 pi) for t from 0 to 1, as t * (x + t^2 * (y + t^2 * z))
+.constf arc(0.15838, -0.04588, 0.01260, 0.0)
+.alias zero consts.xxxx
+.alias one  consts.yyyy
+.alias half consts.zzzz
+
+.out outpos position
+.out outuv  texcoord0
+.out outclr color
+
+.alias inpos v0
+.alias inuv  v1
+.alias innrm v2
+.alias inclr v3
+
+.proc main
+	mov r0.xyz, inpos
+	mov r0.w, one
+
+	dp4 r1.x, mvp[0], r0
+	dp4 r1.y, mvp[1], r0
+	dp4 r1.z, mvp[2], r0
+	dp4 r1.w, mvp[3], r0
+	; The sky lies right on the far plane. Without this, a strip of it at the horizon is cut away at some angles.
+	min r1.z, zero, r1.z
+	mov outpos, r1
+
+	ifu has_environment
+		call environment_uv
+	.else
+		mov r2.xy, inuv
+	.end
+	mov r2.z, one
+	dp3 outuv.x, uv_rows[0], r2
+	dp3 outuv.y, uv_rows[1], r2
+
+	; r4: the colour
+	mov r4, one
+	ifu has_vertex_colour
+		mul r4.xyz, consts.wwww, inclr
+	.else
+		ifu is_lit
+			call light
+		.end
+	.end
+	mul r4.xyz, post_colour, r4
+
+	; The colour's alpha is what the fog leaves: a texture combiner mixes with the fog's colour by it.
+	dp4 r4.w, fog_row, r0
+	max r4, zero, r4
+	min outclr, one, r4
+	end
+.end
+
+; r4.xyz = the light on the vertex times base_colour. Uses r5 to r9.
+.proc light
+	; Some models (road, sky) have no normals.
+	dp3 r5.x, normal_rows[0], innrm
+	dp3 r5.y, normal_rows[1], innrm
+	dp3 r5.z, normal_rows[2], innrm
+	dp3 r6.x, r5, r5
+	max r6.x, tiny.xxxx, r6.x
+	rsq r6.x, r6.x
+	mul r5.xyz, r5.xyz, r6.xxx
+
+	mov r9.xyz, ambient
+	ifu has_sun
+		for sun_loop
+			dp3 r6.x, sun_dir[lcnt], r5
+			max r6.x, zero, r6.x
+			mov r7, sun_colour[lcnt]
+			mad r9.xyz, r7.xyz, r6.xxx, r9.xyz
+		.end
+	.end
+	ifu has_lamp
+		dp4 r8.x, view_rows[0], r0
+		dp4 r8.y, view_rows[1], r0
+		dp4 r8.z, view_rows[2], r0
+		for lamp_loop
+			add r6.xyz, lamp_pos[lcnt], -r8
+			dp3 r7.x, r6, r6
+			max r7.x, tiny.xxxx, r7.x
+			rsq r7.y, r7.x            ; 1 / distance
+			mul r7.x, r7.x, r7.y      ; distance
+			dp3 r6.x, r6, r5
+			mul r6.x, r6.x, r7.y
+			max r6.x, zero, r6.x
+			; 1 up to the inner distance, then less by the slope, and nothing from the outer distance on
+			mov r10, lamp_reach[lcnt]
+			add r7.z, r7.x, -r10.x
+			max r7.z, zero, r7.z
+			mul r7.z, r7.z, r10.y
+			add r7.z, one, -r7.z
+			max r7.z, zero, r7.z
+			sge r7.w, r10.z, r7.x
+			mul r7.z, r7.z, r7.w
+			mul r6.x, r6.x, r7.z
+			mov r7, lamp_colour[lcnt]
+			mad r9.xyz, r7.xyz, r6.xxx, r9.xyz
+		.end
+	.end
+	mul r4.xyz, base_colour, r9
+	min r4.xyz, one, r4
+.end
+
+; r2.xy = where the reflected eye looks on the environment map. Uses r3, r5 to r7.
+.proc environment_uv
+	; to the eye
+	mov r5, eye
+	mul r3.xyz, r5.www, inpos.xyz
+	add r5.xyz, r5.xyz, -r3.xyz
+	dp3 r6.x, r5, r5
+	max r6.x, tiny.xxxx, r6.x
+	rsq r6.x, r6.x
+	mul r5.xyz, r5.xyz, r6.xxx
+	mov r3.xyz, innrm
+	dp3 r6.x, r3, r3
+	max r6.x, tiny.xxxx, r6.x
+	rsq r6.x, r6.x
+	mul r3.xyz, r3.xyz, r6.xxx
+	; r3 = reflected
+	dp3 r6.x, r5, r3
+	add r6.x, r6.x, r6.x
+	mul r3.xyz, r3.xyz, r6.xxx
+	add r3.xyz, r5.xyz, -r3.xyz
+	dp3 r5.x, env_rows[0], r3
+	dp3 r5.y, env_rows[1], r3
+	dp3 r5.z, env_rows[2], r3
+	dp3 r6.x, r5, r5
+	max r6.x, tiny.xxxx, r6.x
+	rsq r6.x, r6.x
+	mul r5.xyz, r5.xyz, r6.xxx
+	; v = 0.5 - y / 2
+	mov r6.xyz, consts.xyz
+	mul r7.y, r6.z, -r5.y
+	add r2.y, half, r7.y
+	; u = 0.5 + atan2(x, -z) / (2 pi). The shader has no arctangent: a polynomial for one eighth of the circle.
+	mov r5.z, -r5.z
+	max r6.x, r5.x, -r5.x       ; |x|
+	max r6.y, r5.z, -r5.z       ; |z|
+	min r7.x, r6.x, r6.y
+	max r7.y, r6.x, r6.y
+	max r7.y, tiny.xxxx, r7.y
+	rcp r7.y, r7.y
+	mul r7.x, r7.x, r7.y        ; t
+	mul r7.y, r7.x, r7.x        ; t^2
+	mov r3, arc
+	mad r7.z, r7.y, r3.z, r3.y
+	mad r7.z, r7.z, r7.y, r3.x
+	mul r7.z, r7.z, r7.x
+	; beyond the diagonal: a quarter less that
+	slt r7.w, r6.y, r6.x
+	mov r3, tiny
+	add r6.z, r3.y, -r7.z
+	add r6.z, r6.z, -r7.z
+	mad r7.z, r7.w, r6.z, r7.z
+	; behind: a half less that
+	slt r7.w, r5.z, r3.z
+	mov r3.w, half
+	add r6.z, r3.w, -r7.z
+	add r6.z, r6.z, -r7.z
+	mad r7.z, r7.w, r6.z, r7.z
+	; to the left: negative
+	slt r7.w, r5.x, r3.z
+	add r6.z, -r7.z, -r7.z
+	mad r7.z, r7.w, r6.z, r7.z
+	add r2.x, half, r7.z
+.end

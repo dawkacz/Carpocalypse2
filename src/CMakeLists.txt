@@ -47,6 +47,7 @@ if(NOT CARPOCALYPSE2_MATCHING)
     add_subdirectory(port/fonts)
     add_subdirectory(port/movie)
     add_subdirectory(port/network)
+    add_subdirectory(port/speed)
     add_subdirectory(port/winapi)
 endif()
 if(CARPOCALYPSE2_MODS OR CARPOCALYPSE2_DEVTOOLS)
@@ -118,7 +119,6 @@ elseif(CARPOCALYPSE2_PLATFORM_SDL3)
         port/sdl3/host.h
         port/sdl3/joysticks.c
         port/sdl3/joysticks.h
-        port/sdl3/sdl3_hwrend.c
         port/sdl3/sdl3_hwrend.h
         port/sdl3/sdl3_input.c
         port/sdl3/sdl3_input.h
@@ -133,13 +133,19 @@ elseif(CARPOCALYPSE2_PLATFORM_SDL3)
     )
     # "sdl3/host.h" and "render/glrend/include/brgl_display.h" are in port
     target_include_directories(c2_platform PRIVATE port)
-    # One file answers port/sdl3/host.h: this one, or android/host.c.
-    if(NOT ANDROID)
-        target_sources(c2_platform PRIVATE port/sdl3/host_desktop.c)
+    if(NINTENDO_3DS)
+        # Answers port/sdl3/host.h, touch.h and sdl3_hwrend.h.
+        add_subdirectory(n3ds)
+    else()
+        target_sources(c2_platform PRIVATE port/sdl3/sdl3_hwrend.c)
+        # One file answers port/sdl3/host.h: this one, or android/host.c.
+        if(NOT ANDROID)
+            target_sources(c2_platform PRIVATE port/sdl3/host_desktop.c)
+        endif()
+        add_subdirectory(android)
     endif()
-    add_subdirectory(android)
     target_link_libraries(c2_platform PRIVATE SDL3::SDL3)
-    if(NOT CARPOCALYPSE2_MATCHING)
+    if(NOT CARPOCALYPSE2_MATCHING AND NOT NINTENDO_3DS)
         # BRender hardware drivers for the retail 3dfx path. sdl3gpurend is the
         # default; glrend is opt-in with C2_RENDERER=gl. Both share
         # render/commonrend.
@@ -153,7 +159,7 @@ elseif(CARPOCALYPSE2_PLATFORM_SDL3)
     endif()
     # sdl3_rend.c uses BRender DDI internals (core headers)
     target_link_libraries(c2_platform PRIVATE BRender::ddi)
-    if(UNIX)
+    if(UNIX OR NINTENDO_3DS)
         # Case-insensitive file name resolution (see port/sdl3/sdl3_casefix.c).
         # macOS gets the resolver too: its case-sensitive volumes need it even
         # though Apple's linker cannot interpose fopen()/open(). There
