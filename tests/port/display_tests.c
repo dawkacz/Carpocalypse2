@@ -170,6 +170,7 @@ static void test_desktop_answers(void) {
     ExpectInt("frame cap", gHost.frame_cap, 100);
     ExpectInt("no cap on the lines", gHost.render_max_height, 0);
     ExpectInt("no on-screen controls", gHost.touch_controls, 0);
+    ExpectInt("race information stays in the game window", Host_ShowsRacePanel(), 0);
     ExpectInt("any case of a path", gHost.match_path_case, 1);
     ExpectTrue("no window flag for the GPU renderer", gHost.sdl3gpu_window_flags == 0);
     ExpectInt("data is where the game starts", Host_PrepareData(), 1);
