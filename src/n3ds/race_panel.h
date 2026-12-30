@@ -5,12 +5,15 @@
 
 #include <stddef.h>
 
+/* Nonzero when the physical buttons should drive the car, even with the panel disabled. */
+int RacePanel_IsDriving(void);
+
 /* Nonzero while the lower screen shows the race panel (second_screen.h). Otherwise it shows the middle of the upper one:
  * menus, loading screens, the action replay with its buttons, and the game's own large map. With
  * C2_SECOND_SCREEN=0 in SETTINGS.TXT that is all it shows. */
 int RacePanel_IsUp(void);
 
-/* The race as it is now. Reads the game, and changes nothing in it. */
+/* Snapshot the active race without changing it. The last marker is always the player's car. */
 void RacePanel_Fill(tSecond_screen_view* view);
 
 /* The next zoom of the map. */

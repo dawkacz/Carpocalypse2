@@ -174,8 +174,13 @@ c2_add_test_suite(port/fonts)
 c2_add_test_suite(port/movie)
 target_link_libraries(c2_movie_tests PRIVATE c2_movie)
 c2_add_test_suite(port/network)
+# Pixel conversion and shadow clipping are plain C, independent of citro3d.
+c2_add_test_suite(port/pica_pixels)
+target_sources(c2_pica_pixels_tests PRIVATE
+    ../src/port/render/c3drend/pica_pixels.c ../src/port/render/c3drend/pica_geometry.c)
 c2_add_test_suite(port/scene)
 target_link_libraries(c2_scene_tests PRIVATE BRender::DDI)
+c2_add_test_suite(port/speed)
 c2_add_test_suite(port/winapi)
 target_link_libraries(c2_winapi_tests PRIVATE BRender::DDI)
 
@@ -196,6 +201,20 @@ if(CARPOCALYPSE2_PLATFORM_SDL3)
     target_link_libraries(c2_films_tests PRIVATE c2_films SDL3::SDL3)
     c2_add_test_suite(port/software)
     target_link_libraries(c2_software_tests PRIVATE c2_platform SDL3::SDL3)
+
+    # Run the actual 3DS input and lower screen code without libctru. Give touch.h a second
+    # set of names so that the host's own implementation can still be linked.
+    c2_add_test_suite(n3ds/panel)
+    target_sources(c2_panel_tests PRIVATE ../src/n3ds/controls.c ../src/n3ds/race_panel.c ../src/n3ds/second_screen.c)
+    target_include_directories(c2_panel_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
+    target_link_libraries(c2_panel_tests PRIVATE c2_platform SDL3::SDL3)
+    target_compile_definitions(c2_panel_tests PRIVATE
+        SDL3TouchInit=Panel_Init SDL3TouchControlsEnabled=Panel_Enabled SDL3TouchHandleEvent=Panel_HandleEvent
+        SDL3TouchApplyKeys=Panel_ApplyKeys SDL3TouchDrawOverlay=Panel_DrawOverlay)
+    # The console reads SETTINGS.TXT once per launch.
+    set_tests_properties(panel_tests PROPERTIES ENVIRONMENT "C2_SECOND_SCREEN=1")
+    add_test(NAME mirrored_screen_tests COMMAND c2_panel_tests driving)
+    set_tests_properties(mirrored_screen_tests PROPERTIES ENVIRONMENT "C2_SECOND_SCREEN=0")
 
     # Suites of the Android app's code, in tests/android. They run on computers.
     c2_add_test_suite(android/touch)

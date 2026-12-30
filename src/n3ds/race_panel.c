@@ -27,6 +27,13 @@
 
 static int g_zoom = kSecond_screen_zoom_middle;
 
+/* A paused race still has a car. Menus, the large map and replay need their navigation keys. */
+int RacePanel_IsDriving(void) {
+    return gProgram_state.racing && !SecondScreen_MenuIsOpen() && !gAction_replay_mode
+        && gMap_view != 2 && gProgram_state.current_car.car_master_actor != NULL;
+}
+
+/* SETTINGS.TXT controls what is drawn on the lower screen independently of the physical buttons. */
 int RacePanel_IsUp(void) {
     static int wanted = -1;
 
@@ -35,7 +42,7 @@ int RacePanel_IsUp(void) {
 
         wanted = setting == NULL || setting[0] != '0';
     }
-    return wanted && gProgram_state.racing && !SecondScreen_MenuIsOpen() && !gAction_replay_mode && gMap_view != 2 && gProgram_state.current_car.car_master_actor != NULL;
+    return wanted && RacePanel_IsDriving();
 }
 
 void RacePanel_ChangeZoom(void) {
@@ -67,12 +74,15 @@ static void SetImage(tSecond_screen_image* image, const br_pixelmap* map) {
     image->pixels = (const char*)map->pixels + map->base_y * map->row_bytes + map->base_x * 2;
 }
 
+/* Project a world position to map pixels. Return NULL when the panel has no space for this marker. */
 static tSecond_screen_marker* AddMarker(tSecond_screen_view* view, tSecond_screen_marker_kind kind, const br_vector3* position,
     uint16_t colour) {
     tSecond_screen_marker* m;
     br_vector3 p;
+    /* A smash race alone can have 300 targets. RacePanel_Fill centres the map on the player, drawn last. */
+    int limit = kind == kSecond_screen_player ? SECOND_SCREEN_MARKERS : SECOND_SCREEN_MARKERS - 1;
 
-    if (view->marker_count >= SECOND_SCREEN_MARKERS) {
+    if (view->marker_count >= limit) {
         return NULL;
     }
     BrMatrix34ApplyP(&p, position, &gCurrent_race.map_transformation);

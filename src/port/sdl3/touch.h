@@ -2,9 +2,9 @@
 #define C2_TOUCH_H
 
 /*
- * On-screen controls for touch screens. src/android/touch.c defines these. They
- * are part of every SDL3 build: on where the device has them (gHost.touch_controls),
- * and with C2_TOUCH_CONTROLS=1 anywhere else.
+ * src/n3ds/controls.c handles the console's buttons and lower screen. The other
+ * SDL3 builds use src/android/touch.c, enabled by gHost.touch_controls or
+ * C2_TOUCH_CONTROLS=1.
  *
  * In a race, pads press the same keys that the player's KEYMAP_*.TXT assigns to
  * steering, gas, brake and so on. Everywhere else a finger is the mouse.

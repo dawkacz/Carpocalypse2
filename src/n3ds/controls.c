@@ -98,7 +98,7 @@ static struct {
     int reads_left[kSecond_screen_button_count];
 } g_finger;
 
-/* Whether the panel was up at the last read, and the buttons that were down when it went: they press nothing until they
+/* Whether the player was driving at the last read, and the buttons held when leaving the car. They press nothing until they
  * are let go. Otherwise the gas pedal would choose the first line of the menu that comes after a race. */
 static int g_was_racing;
 static unsigned g_ignored;
@@ -161,9 +161,11 @@ static int FingerDown(float x, float y) {
     return 1;
 }
 
+/* Return nonzero for a handled touch. SDL's 3DS driver divides by the last pixel index
+ * (319 or 239). Round back to the same pixel for both panel buttons and menu clicks. */
 int SDL3TouchHandleEvent(const SDL_Event* event) {
-    float x = event->tfinger.x * SECOND_SCREEN_W;
-    float y = event->tfinger.y * SECOND_SCREEN_H;
+    float x = SDL_roundf(event->tfinger.x * (SECOND_SCREEN_W - 1));
+    float y = SDL_roundf(event->tfinger.y * (SECOND_SCREEN_H - 1));
 
     switch (event->type) {
     case SDL_EVENT_FINGER_DOWN:
@@ -193,9 +195,9 @@ static void PressKey(int* pKeys, int pMark, int key) {
     }
 }
 
+/* Mark the keys for this poll in pKeys. Mirroring the upper screen changes touch, never the driving buttons. */
 void SDL3TouchApplyKeys(int* pKeys, int pMark) {
-    /* The replay and the large map of a race are used like menus. */
-    int racing = RacePanel_IsUp();
+    int racing = RacePanel_IsDriving();
     unsigned held = Console_Buttons();
     const tButton_key* keys = racing ? kRace_keys : kMenu_keys;
     size_t count = racing ? SDL_arraysize(kRace_keys) : SDL_arraysize(kMenu_keys);
@@ -203,6 +205,11 @@ void SDL3TouchApplyKeys(int* pKeys, int pMark) {
 
     if (g_was_racing && !racing) {
         g_ignored = held;
+        /* A touch that began on a race button cannot resume its action after a menu or replay.
+         * Keep a new menu click if SDL has already delivered it before this poll. */
+        if (!g_finger.is_mouse) {
+            g_finger.down = 0;
+        }
         memset(g_finger.reads_left, 0, sizeof(g_finger.reads_left));
     }
     g_was_racing = racing;

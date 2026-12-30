@@ -37,6 +37,28 @@ These change no original function, only the pictures of our renderers for graphi
 
 ## Entries
 
+### Nintendo 3DS screens and controls
+
+- **Where** — `RenderAFrame` (0x004e4e40), `FrontEndProcessMenus` (0x0046d8e0) and `PDSetKeysFromJoystick`, through
+  `src/port/sdl3/second_screen_hud.c` and `src/n3ds`.
+- **What differs** — [The 3DS port](../packaging/3ds/README.md) draws through citro3d, moves race information
+  to the touch screen and maps hardware buttons to the player's configured actions. Mirroring keeps the original
+  race display. Menus use both screens and a touch acts as the mouse.
+- **Why** — The 400 by 240 upper screen has little space for the original HUD. The lower screen can display a
+  larger map and accept input without obscuring the road.
+- **Pinned by** — `tests/n3ds/panel_tests.c`, `tests/port/pica_pixels_tests.c`, `tests/port/display_tests.c` and
+  `tests/android/startup_tests.c`. The console checks in the build instructions cover the physical displays.
+
+### Starting a race on slower hardware
+
+- **Where** — `MungeTrackModel` in `LoadTrack` (0x0050646e) and `ApplyPhysicsToCars` (0x00416340), in `src/port/speed`.
+- **What differs** — The port finds nearby vertices and shared edges with hash tables. It treats a first frame
+  timestamp preceding the start of the race as zero.
+- **Why** — Comparing every face with every other face delays track loading. When the first camera update takes
+  long enough, unsigned subtraction puts the physics clock far ahead of the race and the cars cannot move.
+- **Pinned by** — `track_edges` compares the flags with the original on both sides of the distance threshold.
+  `first_tick` checks the clock after a delayed start and a normal frame. Both are in `tests/port/speed_tests.c`.
+
 ### Polygon-font quads cut to the letter
 
 - **Where:** around `CreateFontCharacterModel` (part of `CreatePolyFont`, 0x004643f0, `src/original/game/font.c`), in `src/port/fonts/glyph_quads.c`.
