@@ -104,11 +104,14 @@ confirmation stays manual — see the automated table in
 
 `carpocalypse2-launcher` is a small window that sets the renderer, the size of
 the window, full screen, the original look and the opening films, remembers
-them, and starts the game. Keep it next to the game. It is optional: the game
-also starts without it. The Windows zip has it, the AppImage does not yet. To
-build it, add `-DCARPOCALYPSE2_LAUNCHER=ON`: that needs a C++ compiler, and
-CMake downloads [FLTK](https://www.fltk.org) and links it statically. On Linux
-it also needs the X11 and Xft headers (`libx11-dev libxft-dev` on Ubuntu,
+them, and starts the game. Behind the settings runs a small demo in the spirit
+of 1998: the processor alone calculates every pixel, without picture files. The
+**Original 1998 look** switch shows there what it is about. Tab and the arrow
+keys work, Enter plays, Escape quits. Keep the launcher next to the game. It is
+optional: the game also starts without it. The Windows zip has it, the AppImage
+does not yet. To build it, add `-DCARPOCALYPSE2_LAUNCHER=ON`: that needs a C++
+compiler, and CMake downloads [FLTK](https://www.fltk.org) and links it
+statically. On Linux it also needs the X11 and Xft headers (`libx11-dev libxft-dev` on Ubuntu,
 `libx11 libxft` on Arch).
 
 ### Gamepads
