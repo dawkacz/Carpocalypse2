@@ -56,6 +56,10 @@ static inline void Blend(uint8_t* pPixel, int pR, int pG, int pB, int pAlpha) {
     pPixel[2] = (uint8_t)(pPixel[2] + (((pB - pPixel[2]) * pAlpha) >> 8));
 }
 
+/* How much of the way to its goal something goes in this frame, 0 to 1. It is as fast with few frames per second as with
+ * many, and stands still when the time does. pSpeed: the larger, the faster. */
+float Approach(float pSpeed);
+
 /* Clouds of 0 to 255 that repeat every 256 units. The coordinates have 8 bits of fraction. */
 int Noise(int pU, int pV);
 

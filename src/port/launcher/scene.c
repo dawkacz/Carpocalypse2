@@ -32,6 +32,8 @@ static struct {
     double start; /* below 0: with the next frame */
 } gBursts[BURSTS];
 static int gNext_burst;
+/* The time between the last frame and this one, in seconds. */
+static float gElapsed;
 
 float Hash(int pSeed) {
     uint32_t h = (uint32_t)pSeed * 0x9E3779B1u;
@@ -39,6 +41,10 @@ float Hash(int pSeed) {
     h = (h ^ (h >> 15)) * 0x85EBCA77u;
     h = (h ^ (h >> 13)) * 0xC2B2AE3Du;
     return (float)((h ^ (h >> 16)) >> 8) / 16777216.0f;
+}
+
+float Approach(float pSpeed) {
+    return 1 - expf(-pSpeed * gElapsed);
 }
 
 int Noise(int pU, int pV) {
@@ -458,6 +464,7 @@ void Scene_Draw(uint8_t* pPixels, const tScene_view* pView) {
     gScene_pixels = pPixels;
     /* After a pause, such as a minimised window, the fire goes on from where it was. */
     steps = Clamp((int)(time * FIRE_RATE) - (int)(previous * FIRE_RATE), 0, 4);
+    gElapsed = (float)(time - previous);
     previous = time;
     for (i = 0; i < steps; i++) {
         StepFire();

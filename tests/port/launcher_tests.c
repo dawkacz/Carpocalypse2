@@ -77,13 +77,10 @@ static void test_controls_show_their_state(void) {
         { "play held down", 3, offsetof(tScene_control, on) },
     };
     size_t i;
-    int frame_number;
 
     gTime += 10; /* no sparks any more */
-    /* The logo and the fire of the button come to rest. */
-    for (frame_number = 0; frame_number < 150; frame_number++) {
-        Draw(0, false);
-    }
+    Draw(-1, false);
+    gTime += 0.1;
     for (i = 0; i < sizeof(states) / sizeof(states[0]); i++) {
         tScene_control* control = &gControls[states[i].control];
         bool* state = (bool*)((char*)control + states[i].field);
@@ -95,7 +92,7 @@ static void test_controls_show_their_state(void) {
         around.w += 48;
         around.h += 48;
 
-        /* The mouse is in the middle, and time stands still: nothing else moves. */
+        /* Time stands still, so nothing else moves: not even the logo, which is still on its way to the mouse. */
         memcpy(gOther, Draw(0, false), FRAME_SIZE);
         *state = true;
         const uint8_t* frame = Draw(0, false);

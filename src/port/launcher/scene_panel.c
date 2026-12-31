@@ -289,7 +289,7 @@ static void DrawFireButton(const tScene_control* pControl, double pTime) {
     int x, y, down = pControl->on, right = pControl->x + pControl->w, bottom = pControl->y + pControl->h;
     int text_x = pControl->x + (pControl->w - TextWidth(2, pControl->label)) / 2 + 3 + down;
 
-    heat_now += ((pControl->hot || pControl->focused ? (pControl->hot ? 1.0f : 0.45f) : 0.2f) - heat_now) * 0.1f;
+    heat_now += ((pControl->hot || pControl->focused ? (pControl->hot ? 1.0f : 0.45f) : 0.2f) - heat_now) * Approach(6.3f);
     for (y = pControl->y; y < bottom; y++) {
         int above = bottom - y;
         for (x = pControl->x; x < right; x++) {

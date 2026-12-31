@@ -364,8 +364,8 @@ void DrawLogo(const tScene_view* pView) {
         MakeShine();
     }
     /* The logo follows the mouse slowly, because it is heavy. */
-    smooth_x += (pView->mouse_x - smooth_x) * 0.06f;
-    smooth_y += (pView->mouse_y - smooth_y) * 0.06f;
+    smooth_x += (pView->mouse_x - smooth_x) * Approach(3.7f);
+    smooth_y += (pView->mouse_y - smooth_y) * Approach(3.7f);
     float yaw = 0.15f * sinf(time * 0.61f) + 0.16f * smooth_x, pitch = 0.10f * sinf(time * 0.83f) + 0.13f * smooth_y;
 
     ClearStage();
