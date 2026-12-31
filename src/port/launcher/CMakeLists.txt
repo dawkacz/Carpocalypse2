@@ -25,6 +25,13 @@ FetchContent_Declare(fltk
     SOURCE_SUBDIR none
 )
 FetchContent_MakeAvailable(fltk)
+# FLTK 1.4.5 defines copysign() itself, an error since Visual C++ 14.52, where the compiler has it built in.
+# This is FLTK's own fix (its commit afdb76446): remove it with the next release.
+file(READ "${fltk_SOURCE_DIR}/FL/math.h" fltk_math)
+string(REPLACE "!defined(__MINGW32__)\n" "!defined(__MINGW32__) && (!defined(_MSC_VER) || _MSC_VER < 1800)\n" fltk_math_fixed "${fltk_math}")
+if(NOT fltk_math_fixed STREQUAL fltk_math)
+    file(WRITE "${fltk_SOURCE_DIR}/FL/math.h" "${fltk_math_fixed}")
+endif()
 add_subdirectory("${fltk_SOURCE_DIR}" "${fltk_BINARY_DIR}" EXCLUDE_FROM_ALL)
 
 add_executable(carpocalypse2_launcher WIN32 launcher.cxx launcher_choices.h)
