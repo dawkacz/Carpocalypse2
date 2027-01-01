@@ -126,27 +126,6 @@ static void MakeSkyline(int pLayer) {
     }
 }
 
-static void MakeTables(void) {
-    int i, x, y;
-
-    MakeNoise();
-    for (i = 0; i < 256; i++) {
-        float heat = i / 255.0f;
-        gFire_colours[i][0] = (uint8_t)(255 * ClampF(heat * 2.1f, 0, 1));
-        gFire_colours[i][1] = (uint8_t)(255 * ClampF((heat - 0.28f) * 1.45f, 0, 1));
-        gFire_colours[i][2] = (uint8_t)(255 * ClampF((heat - 0.66f) * 2.2f, 0, 1));
-    }
-    for (y = 0; y < 64; y++) {
-        for (x = 0; x < 64; x++) {
-            float dx = (x - 31.5f) / 32, dy = (y - 31.5f) / 32;
-            float light = ClampF(1 - sqrtf(dx * dx + dy * dy), 0, 1);
-            gGlow[y][x] = (uint8_t)(255 * light * light * light);
-        }
-    }
-    MakeSkyline(0);
-    MakeSkyline(1);
-}
-
 void Glow(float pX, float pY, float pRadius, int pR, int pG, int pB) {
     int left = Clamp((int)(pX - pRadius), 0, WIDTH), right = Clamp((int)(pX + pRadius) + 1, 0, WIDTH);
     int top = Clamp((int)(pY - pRadius), 0, HEIGHT), bottom = Clamp((int)(pY + pRadius) + 1, 0, HEIGHT);
@@ -195,6 +174,36 @@ static void StepFire(void) {
                 }
             }
         }
+    }
+}
+
+void PrepareScene(void) {
+    static bool ready;
+    int i, x, y;
+
+    if (ready) {
+        return;
+    }
+    ready = true;
+    MakeNoise();
+    for (i = 0; i < 256; i++) {
+        float heat = i / 255.0f;
+        gFire_colours[i][0] = (uint8_t)(255 * ClampF(heat * 2.1f, 0, 1));
+        gFire_colours[i][1] = (uint8_t)(255 * ClampF((heat - 0.28f) * 1.45f, 0, 1));
+        gFire_colours[i][2] = (uint8_t)(255 * ClampF((heat - 0.66f) * 2.2f, 0, 1));
+    }
+    for (y = 0; y < 64; y++) {
+        for (x = 0; x < 64; x++) {
+            float dx = (x - 31.5f) / 32, dy = (y - 31.5f) / 32;
+            float light = ClampF(1 - sqrtf(dx * dx + dy * dy), 0, 1);
+            gGlow[y][x] = (uint8_t)(255 * light * light * light);
+        }
+    }
+    MakeSkyline(0);
+    MakeSkyline(1);
+    /* Let it burn already when the window opens. */
+    for (i = 0; i < 60; i++) {
+        StepFire();
     }
 }
 
@@ -495,21 +504,13 @@ static void MakeOriginalLook(void) {
 }
 
 void Scene_Draw(uint8_t* pPixels, const tScene_view* pView) {
-    static bool ready;
     static double previous;
     double time = pView->time;
     float bend = 95 * sinf((float)time * 0.31f) + 45 * sinf((float)time * 0.17f + 1);
     float sway = 0.7f * sinf((float)time * 0.53f) + 0.25f * sinf((float)time * 1.3f);
     int steps, i;
 
-    if (!ready) {
-        ready = true;
-        MakeTables();
-        /* Let it burn already when the window opens. */
-        for (i = 0; i < 60; i++) {
-            StepFire();
-        }
-    }
+    PrepareScene();
     gScene_pixels = pPixels;
     /* After a pause, such as a minimised window, the fire goes on from where it was. */
     steps = Clamp((int)(time * FIRE_RATE) - (int)(previous * FIRE_RATE), 0, 4);

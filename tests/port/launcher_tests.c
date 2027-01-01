@@ -142,12 +142,42 @@ static void test_icon(void) {
     }
 }
 
+/* The title bar stays in its own pixels, burns only for the window with the keyboard, and its buttons show that they are held. */
+static void test_title_bar(void) {
+    enum { TITLE_SIZE = kScene_width * kScene_title_height * 3 };
+    static tScene_control buttons[] = {
+        { eScene_minimise, 588, 3, 22, 18, NULL, NULL, false, false, false, false },
+        { eScene_close, 613, 3, 22, 18, NULL, NULL, false, false, false, false },
+    };
+    tScene_view view = { 5, 0, 0, false, buttons, 2 };
+    int i, damage = 0;
+
+    memset(gBuffer, 0xA5, sizeof(gBuffer));
+    Scene_DrawTitle(gBuffer + GUARD, &view, true);
+    for (i = 0; i < GUARD; i++) {
+        damage += gBuffer[i] != 0xA5;
+        damage += gBuffer[GUARD + TITLE_SIZE + i] != 0xA5;
+    }
+    ExpectInt("bytes written outside of the title bar", damage, 0);
+
+    memcpy(gOther, gBuffer + GUARD, TITLE_SIZE);
+    Scene_DrawTitle(gBuffer + GUARD, &view, false);
+    ExpectTrue("another window has the keyboard", memcmp(gOther, gBuffer + GUARD, TITLE_SIZE) != 0);
+    for (i = 0; i < 2; i++) {
+        buttons[i].on = true;
+        Scene_DrawTitle(gBuffer + GUARD, &view, true);
+        buttons[i].on = false;
+        ExpectTrue("button held down", memcmp(gOther, gBuffer + GUARD, TITLE_SIZE) != 0);
+    }
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(stays_in_picture),
     C2_TEST(controls_show_their_state),
     C2_TEST(selector_shows_its_value),
     C2_TEST(original_look),
     C2_TEST(icon),
+    C2_TEST(title_bar),
 };
 
 int main(int argc, char** argv) {

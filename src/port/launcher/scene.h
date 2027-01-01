@@ -12,13 +12,15 @@
 extern "C" {
 #endif
 
-enum { kScene_width = 640, kScene_height = 480, kScene_icon_size = 192 };
+enum { kScene_width = 640, kScene_height = 480, kScene_title_height = 24, kScene_icon_size = 192 };
 
 typedef enum tScene_control_kind {
     eScene_selector, /* a value between two arrows, under its label */
     eScene_switch,   /* a lever, with the label to its right */
     eScene_button,
     eScene_fire_button, /* a button with a fire in it, for the thing to press */
+    eScene_minimise,    /* these two are for the title bar */
+    eScene_close,
 } tScene_control_kind;
 
 /* A control as the scene draws it. The launcher's widgets decide where it is and what it does. */
@@ -44,6 +46,10 @@ typedef struct tScene_view {
 
 /* Draws a frame into kScene_width * kScene_height pixels of red, green and blue bytes, from the top left. */
 void Scene_Draw(uint8_t* pPixels, const tScene_view* pView);
+
+/* Draws the title bar of the window into kScene_width * kScene_title_height pixels. Of the view it takes the time and the
+ * controls. pActive: the window has the keyboard, so the bar burns. */
+void Scene_DrawTitle(uint8_t* pPixels, const tScene_view* pView, bool pActive);
 
 /* Throws sparks from a point of the picture, beginning with the next frame. */
 void Scene_Sparks(int pX, int pY);

@@ -60,6 +60,9 @@ static inline void Blend(uint8_t* pPixel, int pR, int pG, int pB, int pAlpha) {
  * many, and stands still when the time does. pSpeed: the larger, the faster. */
 float Approach(float pSpeed);
 
+/* Makes what the rest draws with, the first time that it is called. */
+void PrepareScene(void);
+
 /* Clouds of 0 to 255 that repeat every 256 units. The coordinates have 8 bits of fraction. */
 int Noise(int pU, int pV);
 

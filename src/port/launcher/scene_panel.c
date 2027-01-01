@@ -307,6 +307,58 @@ static void DrawFireButton(const tScene_control* pControl, double pTime) {
     DrawText(2, text_x, pControl->y + (pControl->h - 30) / 2 + down, pControl->label, &ink);
 }
 
+/* The small square buttons of the title bar. */
+static void DrawTitleButton(const tScene_control* pControl, double pTime) {
+    int x = pControl->x, y = pControl->y, right = x + pControl->w, bottom = y + pControl->h, down = pControl->on;
+    int middle = (x + right) / 2 + down, row = (y + bottom) / 2 + down, i;
+    const tInk* ink = InkOf(pControl);
+
+    Metal(x, y, right, bottom, pControl->hot ? 96 : 66, 256, pTime);
+    Edges(x, y, right, bottom, !down, 190);
+    if (pControl->kind == eScene_minimise) {
+        Fill(middle - 5, row + 3, middle + 5, row + 5, ink->top[0], ink->top[1], ink->top[2], 256);
+        return;
+    }
+    for (i = 0; i < 9; i++) {
+        Fill(middle - 5 + i, row - 4 + i, middle - 3 + i, row - 3 + i, ink->top[0], ink->top[1], ink->top[2], 256);
+        Fill(middle - 5 + i, row + 4 - i, middle - 3 + i, row + 5 - i, ink->top[0], ink->top[1], ink->top[2], 256);
+    }
+}
+
+void Scene_DrawTitle(uint8_t* pPixels, const tScene_view* pView, bool pActive) {
+    enum { ICON = 16, ICON_LEFT = 6, ICON_TOP = (kScene_title_height - ICON) / 2 };
+    static const tInk active_ink = { { 255, 255, 236 }, { 255, 214, 120 }, 256 };
+    static uint8_t icon[ICON * ICON * 4];
+    int x, y, i;
+
+    PrepareScene();
+    gScene_pixels = pPixels;
+    memset(pPixels, 0, kScene_width * kScene_title_height * 3);
+    Metal(0, 0, WIDTH, kScene_title_height, 40, 256, pView->time);
+    if (pActive) {
+        /* As in 1998 the colour fades to the right, but here it is a fire. */
+        for (y = 0; y < kScene_title_height; y++) {
+            for (x = 0; x < WIDTH; x++) {
+                int flame = Noise(x * 300, y * 420 + (int)(pView->time * 16000)) + Noise(x * 800 + 7000, y * 800 + (int)(pView->time * 29000)) / 2;
+                const uint8_t* colour = FireColour(Clamp(flame / 2 + 26 - (kScene_title_height - y) * 3, 24, 170));
+                Blend(PixelAt(x, y), colour[0], colour[1], colour[2], Clamp(290 - x * 290 / WIDTH, 0, 256));
+            }
+        }
+    }
+    Edges(0, 0, WIDTH, kScene_title_height, true, 170);
+    if (icon[(ICON / 2 * ICON + ICON / 2) * 4 + 3] == 0) {
+        Scene_Icon(icon, ICON);
+    }
+    for (i = 0; i < ICON * ICON; i++) {
+        const uint8_t* pixel = &icon[i * 4];
+        Blend(PixelAt(ICON_LEFT + i % ICON, ICON_TOP + i / ICON), pixel[0], pixel[1], pixel[2], pixel[3] + (pixel[3] >> 7));
+    }
+    DrawText(1, ICON_LEFT + ICON + 8, 5, "CARPOCALYPSE 2", pActive ? &active_ink : &kOff_ink);
+    for (i = 0; i < pView->control_count; i++) {
+        DrawTitleButton(&pView->controls[i], pView->time);
+    }
+}
+
 void DrawPanel(const tScene_view* pView) {
     double time = pView->time;
     int i, x;
@@ -338,6 +390,9 @@ void DrawPanel(const tScene_view* pView) {
         case eScene_fire_button:
             DrawFireButton(control, time);
             break;
+        case eScene_minimise:
+        case eScene_close:
+            break; /* in the title bar */
         }
     }
 }

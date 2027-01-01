@@ -22,6 +22,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <vector>
+#ifdef _WIN32
+#define NOMINMAX
+#include <FL/platform.H> /* windows.h too */
+#endif
 
 #define GAME_NAME "carpocalypse2"
 
@@ -65,7 +69,7 @@ private:
         int count = (int)mTexts.size();
 
         mValue = (mValue + pBy + count) % count;
-        Scene_Sparks(pBy < 0 ? x() + 12 : x() + w() - 12, y() + h() - 13);
+        Scene_Sparks(pBy < 0 ? x() + 12 : x() + w() - 12, y() + h() - 13 - kScene_title_height);
     }
 
     int handle(int pEvent) override {
@@ -105,6 +109,8 @@ static Fl_Check_Button* gClassic;
 static Fl_Check_Button* gNo_films;
 static Fl_Button* gPlay;
 static Fl_Button* gQuit;
+static Fl_Button* gMinimise;
+static Fl_Button* gClose;
 
 /* The game's program file. Without a folder, the system looks for it like for any command. */
 static char gGame[FL_PATH_MAX] = GAME_NAME;
@@ -150,7 +156,7 @@ static void AllowSize() {
 }
 
 static void SwitchChanged(Fl_Widget* pSwitch, void*) {
-    Scene_Sparks(pSwitch->x() + 23, pSwitch->y() + pSwitch->h() / 2);
+    Scene_Sparks(pSwitch->x() + 23, pSwitch->y() + pSwitch->h() / 2 - kScene_title_height);
 }
 
 static void FullscreenChanged(Fl_Widget* pSwitch, void*) {
@@ -207,14 +213,58 @@ static void Quit(Fl_Widget* pButton, void*) {
     pButton->window()->hide();
 }
 
+static void Minimise(Fl_Widget* pButton, void*) {
+    pButton->window()->iconize();
+}
+
+/* Takes the system's frame off a window that shows already. FLTK leaves windows that never had one out of the taskbar. */
+static void RemoveFrame(Fl_Window* pWindow) {
+#ifdef _WIN32
+    HWND window = fl_win32_xid(pWindow);
+    RECT inside;
+
+    /* The system menu and the minimise box stay: the taskbar and Alt+F4 need them. */
+    GetClientRect(window, &inside);
+    SetWindowLongPtrW(window, GWL_STYLE, GetWindowLongPtrW(window, GWL_STYLE) & ~(LONG_PTR)WS_CAPTION);
+    SetWindowLongPtrW(window, GWL_EXSTYLE, GetWindowLongPtrW(window, GWL_EXSTYLE) & ~(LONG_PTR)(WS_EX_WINDOWEDGE | WS_EX_DLGMODALFRAME));
+    SetWindowPos(window, NULL, 0, 0, inside.right, inside.bottom, SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED);
+#else
+    pWindow->border(0);
+#endif
+}
+
+/* The part of the title bar without buttons: the mouse moves the window with it. */
+class TitleBar : public Fl_Widget {
+public:
+    TitleBar() : Fl_Widget(0, 0, kScene_width, kScene_title_height) {}
+
+private:
+    int mFrom_x = 0, mFrom_y = 0;
+
+    void draw() override {}
+
+    int handle(int pEvent) override {
+        if (pEvent == FL_PUSH && Fl::event_button() == FL_LEFT_MOUSE) {
+            mFrom_x = Fl::event_x_root() - window()->x();
+            mFrom_y = Fl::event_y_root() - window()->y();
+            return 1;
+        }
+        if (pEvent == FL_DRAG) {
+            window()->position(Fl::event_x_root() - mFrom_x, Fl::event_y_root() - mFrom_y);
+            return 1;
+        }
+        return Fl_Widget::handle(pEvent);
+    }
+};
+
 /* The picture behind everything. It draws the controls too: they only say where they are and what they do. */
 class Scene : public Fl_Widget {
 public:
-    Scene() : Fl_Widget(0, 0, kScene_width, kScene_height) {}
+    Scene() : Fl_Widget(0, 0, kScene_width, kScene_title_height + kScene_height) {}
 
 private:
     void draw() override {
-        static uint8_t pixels[kScene_width * kScene_height * 3];
+        static uint8_t pixels[kScene_width * (kScene_title_height + kScene_height) * 3];
         static const auto start = std::chrono::steady_clock::now();
         tScene_control controls[] = {
             Look(eScene_selector, gRenderer, false, gRenderer->text()),
@@ -225,7 +275,15 @@ private:
             Look(eScene_fire_button, gPlay, gPlay->value()),
             Look(eScene_button, gQuit, gQuit->value()),
         };
+        tScene_control title_controls[] = {
+            Look(eScene_minimise, gMinimise, gMinimise->value()),
+            Look(eScene_close, gClose, gClose->value()),
+        };
         tScene_view view;
+
+        for (tScene_control& control : controls) {
+            control.y -= kScene_title_height; /* the scene begins below the title bar */
+        }
 
         view.time = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         view.mouse_x = Side(Fl::event_x(), w());
@@ -233,8 +291,11 @@ private:
         view.original_look = gClassic->value();
         view.controls = controls;
         view.control_count = sizeof(controls) / sizeof(controls[0]);
-        Scene_Draw(pixels, &view);
-        fl_draw_image(pixels, 0, 0, kScene_width, kScene_height);
+        Scene_Draw(pixels + kScene_width * kScene_title_height * 3, &view);
+        view.controls = title_controls;
+        view.control_count = sizeof(title_controls) / sizeof(title_controls[0]);
+        Scene_DrawTitle(pixels, &view, Fl::focus() != NULL);
+        fl_draw_image(pixels, 0, 0, w(), h());
     }
 
     static tScene_control Look(tScene_control_kind pKind, Fl_Widget* pWidget, bool pOn, const char* pValue = NULL) {
@@ -284,26 +345,34 @@ int main(int argc, char** argv) {
     FindGame(argv[0]);
     SetIcon();
 
-    Fl_Double_Window window(kScene_width, kScene_height, "Carpocalypse 2");
+    Fl_Double_Window window(kScene_width, kScene_title_height + kScene_height, "Carpocalypse 2");
     Scene scene;
-    gRenderer = new Selector(30, 330, 200, 40, "&Renderer");
+    TitleBar title_bar;
+    gMinimise = new Unseen<Fl_Button>(588, 3, 22, 18);
+    gMinimise->callback(Minimise);
+    gClose = new Unseen<Fl_Button>(613, 3, 22, 18);
+    gClose->callback(Quit);
+    /* The keyboard has its own ways to do this, as with any title bar. */
+    gMinimise->clear_visible_focus();
+    gClose->clear_visible_focus();
+    gRenderer = new Selector(30, 354, 200, 40, "&Renderer");
     for (const auto& renderer : kLauncher_renderers) {
         gRenderer->add(renderer.label);
     }
-    gSize = new Selector(30, 384, 200, 40, "&Window");
+    gSize = new Selector(30, 408, 200, 40, "&Window");
     for (const char* size : kLauncher_sizes) {
         gSize->add(size);
     }
-    gFullscreen = new Unseen<Fl_Check_Button>(252, 332, 200, 28, "&Full screen");
+    gFullscreen = new Unseen<Fl_Check_Button>(252, 356, 200, 28, "&Full screen");
     gFullscreen->callback(FullscreenChanged);
-    gClassic = new Unseen<Fl_Check_Button>(252, 368, 200, 28, "&Original 1998 look");
+    gClassic = new Unseen<Fl_Check_Button>(252, 392, 200, 28, "&Original 1998 look");
     gClassic->callback(SwitchChanged);
     gClassic->tooltip("No widescreen, shadows, lights or other changes to the picture");
-    gNo_films = new Unseen<Fl_Check_Button>(252, 404, 200, 28, "&Skip films");
+    gNo_films = new Unseen<Fl_Check_Button>(252, 428, 200, 28, "&Skip films");
     gNo_films->callback(SwitchChanged);
-    gPlay = new Unseen<Fl_Return_Button>(468, 332, 146, 62, "&Play");
+    gPlay = new Unseen<Fl_Return_Button>(468, 356, 146, 62, "&Play");
     gPlay->callback(Play);
-    gQuit = new Unseen<Fl_Button>(468, 404, 146, 30, "&Quit");
+    gQuit = new Unseen<Fl_Button>(468, 428, 146, 30, "&Quit");
     gQuit->callback(Quit);
     window.end();
 
@@ -318,6 +387,7 @@ int main(int argc, char** argv) {
     AllowSize();
 
     window.show(argc, argv);
+    RemoveFrame(&window);
     gPlay->take_focus();
     Fl::add_timeout(0, NextFrame, &scene);
     return Fl::run();
