@@ -126,11 +126,28 @@ static void test_original_look(void) {
     ExpectInt("dots that are not of the original look", wrong, 0);
 }
 
+/* In every size the icon has the skull in its middle, nothing in its corners, and no pixel past its end. */
+static void test_icon(void) {
+    static const int sizes[] = { 16, 32, 48 };
+    size_t i;
+
+    for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        int size = sizes[i];
+        memset(gOther, 0xA5, sizeof(gOther));
+        Scene_Icon(gOther, size);
+        ExpectInt("alpha at the top left", gOther[3], 0);
+        ExpectInt("alpha at the bottom right", gOther[size * size * 4 - 1], 0);
+        ExpectInt("alpha in the middle", gOther[(size / 2 * size + size / 2) * 4 + 3], 255);
+        ExpectInt("the byte after the icon", gOther[size * size * 4], 0xA5);
+    }
+}
+
 static const tC2_test g_tests[] = {
     C2_TEST(stays_in_picture),
     C2_TEST(controls_show_their_state),
     C2_TEST(selector_shows_its_value),
     C2_TEST(original_look),
+    C2_TEST(icon),
 };
 
 int main(int argc, char** argv) {

@@ -105,7 +105,7 @@ confirmation stays manual — see the automated table in
 `carpocalypse2-launcher` is a small window that sets the renderer, the size of
 the window, full screen, the original look and the opening films, remembers
 them, and starts the game. Behind the settings runs a small demo in the spirit
-of 1998: the processor alone calculates every pixel, without picture files. The
+of 1998, with the skull of the project's logo: the processor alone draws it. The
 **Original 1998 look** switch shows there what it is about. Tab and the arrow
 keys work, Enter plays, Escape quits. Keep the launcher next to the game. It is
 optional: the game also starts without it. The Windows zip has it, the AppImage

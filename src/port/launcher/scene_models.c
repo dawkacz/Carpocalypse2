@@ -10,7 +10,7 @@ enum {
     STAGE_WIDTH = WIDTH * 2,
     STAGE_HEIGHT = 336 * 2, /* the logo and the car are above this row */
     SHINE_SIZE = 128,
-    LOGO_LETTERS = 12,
+    LOGO_LETTERS = 13,
 };
 
 typedef struct tVec {
@@ -369,16 +369,15 @@ void DrawLogo(const tScene_view* pView) {
     float yaw = 0.15f * sinf(time * 0.61f) + 0.16f * smooth_x, pitch = 0.10f * sinf(time * 0.83f) + 0.13f * smooth_y;
 
     ClearStage();
-    for (i = 0; i <= LOGO_LETTERS; i++) {
-        /* The last one is the big 2 below the name. */
-        bool two = i == LOGO_LETTERS;
+    for (i = 0; i < LOGO_LETTERS; i++) {
+        bool two = i == LOGO_LETTERS - 1;
         /* The letters fly in one after another, and overshoot a little. */
         float t = ClampF((time - 0.15f - i * 0.055f) / 0.7f, 0, 1) - 1;
         float missing = -t * t * (2.4f * t + 1.4f) * -1;
         tPlace whole, place;
-        float along = two ? 0 : (i - (LOGO_LETTERS - 1) / 2.0f);
+        float along = i - (LOGO_LETTERS - 1) / 2.0f + two * 0.15f;
         /* An arch: the name is higher and nearer at both ends. */
-        tVec at = { along * 0.482f, two ? -0.66f : 0.0085f * along * along, two ? -0.2f : -0.007f * along * along };
+        tVec at = { along * 0.448f, 0.0085f * along * along, -0.007f * along * along };
 
         if (t <= -1) {
             continue;
@@ -386,11 +385,11 @@ void DrawLogo(const tScene_view* pView) {
         SetPlace(&whole, yaw, pitch, 0, 1, 0);
         at = Turn(&whole, at);
         SetPlace(&place, yaw + along * -0.035f + missing * 2.5f, pitch - 0.20f + 0.05f * sinf(time * 1.7f + i * 0.5f), missing * 1.5f,
-            two ? 0.112f : 0.092f + 0.0007f * along * along, 5.5f);
+            0.085f + 0.0006f * along * along, 5.5f);
         place.at.x = at.x * (1 + missing);
-        place.at.y = at.y + 1.22f + missing * 1.2f + 0.018f * sinf(time * 1.7f + i * 0.5f);
+        place.at.y = at.y + 0.29f + missing * 1.2f + 0.018f * sinf(time * 1.7f + i * 0.5f);
         place.at.z = 4.75f + at.z - missing * 2.2f;
-        Letter(&place, two ? '2' : "CARPOCALYPSE"[i], two ? &red_hot : &chrome);
+        Letter(&place, "CARPOCALYPSE2"[i], two ? &red_hot : &chrome);
     }
     for (y = 0; y < FIRE_HEIGHT; y++) {
         for (x = 0; x < FIRE_WIDTH; x++) {

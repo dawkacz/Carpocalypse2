@@ -36,7 +36,7 @@ add_subdirectory("${fltk_SOURCE_DIR}" "${fltk_BINARY_DIR}" EXCLUDE_FROM_ALL)
 
 # The picture, in a library of its own for tests/port/launcher_tests.c. It is drawn 60 times a second, so it is optimised
 # even where the build type leaves that out.
-add_library(c2_launcher_scene STATIC scene.c scene.h scene_models.c scene_panel.c scene_parts.h)
+add_library(c2_launcher_scene STATIC emblem.h scene.c scene.h scene_models.c scene_panel.c scene_parts.h)
 target_include_directories(c2_launcher_scene PUBLIC "${PROJECT_SOURCE_DIR}/src/port")
 if(NOT MSVC)
     target_compile_options(c2_launcher_scene PRIVATE -O2)

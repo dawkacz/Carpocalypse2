@@ -344,7 +344,7 @@ void DrawPanel(const tScene_view* pView) {
 
 void DrawScroller(double pTime) {
     static const char text[] = "WELCOME TO CARPOCALYPSE 2 ...   ENTER STARTS THE GAME, TAB AND THE ARROWS WALK THROUGH THE SETTINGS, "
-                               "ESC RUNS AWAY ...   THERE IS NOT ONE PICTURE FILE IN THIS LAUNCHER: SKY, CITY, FIRE, ROAD, CAR AND "
+                               "ESC RUNS AWAY ...   THE SKULL IS THE ONLY PICTURE IN THIS LAUNCHER: SKY, CITY, FIRE, ROAD, CAR AND "
                                "LETTERS ARE CALCULATED, 640 X 480, NO 3D CARD NEEDED ...   GREETINGS TO EVERYONE WHO STILL HAS A "
                                "VOODOO IN THE DRAWER, TO THE DEMO SCENE, AND TO ALL PEDESTRIANS ...   DRIVE SAFELY!";
     static int width;

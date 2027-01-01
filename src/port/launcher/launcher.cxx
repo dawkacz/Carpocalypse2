@@ -9,6 +9,7 @@
 #include <FL/Fl_Check_Button.H>
 #include <FL/Fl_Double_Window.H>
 #include <FL/Fl_Preferences.H>
+#include <FL/Fl_RGB_Image.H>
 #include <FL/Fl_Return_Button.H>
 #include <FL/filename.H>
 #include <FL/fl_ask.H>
@@ -266,8 +267,22 @@ static void NextFrame(void* pScene) {
     Fl::repeat_timeout(wait, NextFrame, pScene);
 }
 
+/* The project's logo on the window and in the taskbar. The system picks the size that it needs. */
+static void SetIcon() {
+    static uint8_t pixels[3][48 * 48 * 4];
+    static const int sizes[3] = { 16, 32, 48 };
+    const Fl_RGB_Image* icons[3];
+
+    for (int i = 0; i < 3; i++) {
+        Scene_Icon(pixels[i], sizes[i]);
+        icons[i] = new Fl_RGB_Image(pixels[i], sizes[i], sizes[i], 4);
+    }
+    Fl_Window::default_icons(icons, 3);
+}
+
 int main(int argc, char** argv) {
     FindGame(argv[0]);
+    SetIcon();
 
     Fl_Double_Window window(kScene_width, kScene_height, "Carpocalypse 2");
     Scene scene;

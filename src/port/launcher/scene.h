@@ -1,8 +1,8 @@
 #ifndef C2_LAUNCHER_SCENE_H
 #define C2_LAUNCHER_SCENE_H
 
-/* The launcher's picture: a night drive out of a burning city, drawn by the processor alone, like a demo of 1998. There are
- * no picture files: everything is calculated. Plain C that knows neither FLTK nor the system, so that
+/* The launcher's picture: a night drive out of a burning city, drawn by the processor alone, like a demo of 1998. The
+ * only picture in it is the skull of the project's logo (emblem.h): the rest is calculated. Plain C that knows neither FLTK nor the system, so that
  * tests/port/launcher_tests.c can run it. */
 
 #include <stdbool.h>
@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-enum { kScene_width = 640, kScene_height = 480 };
+enum { kScene_width = 640, kScene_height = 480, kScene_icon_size = 192 };
 
 typedef enum tScene_control_kind {
     eScene_selector, /* a value between two arrows, under its label */
@@ -47,6 +47,10 @@ void Scene_Draw(uint8_t* pPixels, const tScene_view* pView);
 
 /* Throws sparks from a point of the picture, beginning with the next frame. */
 void Scene_Sparks(int pX, int pY);
+
+/* Makes an icon of the logo: pSize * pSize pixels of red, green, blue and alpha bytes. kScene_icon_size must be a multiple of
+ * pSize. */
+void Scene_Icon(uint8_t* pPixels, int pSize);
 
 #ifdef __cplusplus
 }

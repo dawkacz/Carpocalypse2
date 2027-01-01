@@ -1,6 +1,8 @@
 /* The world of the launcher's picture, from back to front: sky, burning city, wet road, lamps and embers. */
 #include "scene_parts.h"
 
+#include "emblem.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -260,6 +262,29 @@ static void DrawSkyline(int pLayer, float pOffset, double pTime) {
     }
 }
 
+/* The skull of the project's logo, over the city and behind the name. Its flames flicker, and its eyes glow. The logo cuts
+ * its bones off above the name, so they fade out here. */
+static void DrawEmblem(double pTime) {
+    enum { LEFT = (WIDTH - EMBLEM_WIDTH) / 2, TOP = 1 };
+    int x, y, side, glow = 130 + (int)(80 * sin(pTime * 2.3));
+
+    for (y = 0; y < EMBLEM_HEIGHT; y++) {
+        for (x = 0; x < EMBLEM_WIDTH; x++) {
+            if (kEmblem[y][x] != ' ') {
+                const uint8_t* colour = kEmblem_colours[kEmblem[y][x] - 'a'];
+                bool flame = colour[0] > colour[2] + 80;
+                /* Less green makes yellow redder, not darker. */
+                int green = flame ? 120 + Noise(x * 1500, y * 900 + (int)(pTime * 26000)) * 8 / 15 : 256;
+                Blend(PixelAt(LEFT + x, TOP + y), colour[0], (colour[1] * green) >> 8, colour[2],
+                    Clamp((EMBLEM_HEIGHT - y) * 14, 0, 256));
+            }
+        }
+    }
+    for (side = 0; side < 2; side++) {
+        Glow(LEFT + (side ? 0.59f : 0.37f) * EMBLEM_WIDTH, TOP + 0.61f * EMBLEM_HEIGHT, 15, glow, glow / 4, 0);
+    }
+}
+
 /* How far the road has turned at a row, in pixels: more in the distance. */
 static float RoadBend(int pRow, float pBend) {
     float far_away = 1 - (pRow - HORIZON) / (float)(HEIGHT - HORIZON);
@@ -426,6 +451,30 @@ void Scene_Sparks(int pX, int pY) {
     gNext_burst = (gNext_burst + 1) % BURSTS;
 }
 
+void Scene_Icon(uint8_t* pPixels, int pSize) {
+    enum { LEFT = (kScene_icon_size - EMBLEM_WIDTH) / 2, TOP = (kScene_icon_size - EMBLEM_HEIGHT) / 2 };
+    int step = kScene_icon_size / pSize, x, y, i;
+
+    for (i = 0; i < pSize * pSize; i++) {
+        int sum[3] = { 0, 0, 0 }, count = 0;
+        for (y = i / pSize * step - TOP; y < (i / pSize + 1) * step - TOP; y++) {
+            for (x = i % pSize * step - LEFT; x < (i % pSize + 1) * step - LEFT; x++) {
+                if (x >= 0 && x < EMBLEM_WIDTH && y >= 0 && y < EMBLEM_HEIGHT && kEmblem[y][x] != ' ') {
+                    const uint8_t* colour = kEmblem_colours[kEmblem[y][x] - 'a'];
+                    sum[0] += colour[0];
+                    sum[1] += colour[1];
+                    sum[2] += colour[2];
+                    count++;
+                }
+            }
+        }
+        pPixels[i * 4 + 0] = (uint8_t)(count ? sum[0] / count : 0);
+        pPixels[i * 4 + 1] = (uint8_t)(count ? sum[1] / count : 0);
+        pPixels[i * 4 + 2] = (uint8_t)(count ? sum[2] / count : 0);
+        pPixels[i * 4 + 3] = (uint8_t)(count * 255 / (step * step));
+    }
+}
+
 /* Turns the picture into one of 320 x 240 with 6 levels per colour, in a pattern of dots. */
 static void MakeOriginalLook(void) {
     static const int dots[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
@@ -474,6 +523,7 @@ void Scene_Draw(uint8_t* pPixels, const tScene_view* pView) {
     DrawSkyline(0, 200 + 60 * sinf((float)time * 0.31f - 1.2f), time);
     DrawFire();
     DrawSkyline(1, 200 + 110 * sinf((float)time * 0.31f - 1.2f), time);
+    DrawEmblem(time);
     DrawLogo(pView);
     DrawRoad(time, bend);
     DrawLamps(time, bend);
