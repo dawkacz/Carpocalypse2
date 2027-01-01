@@ -100,6 +100,20 @@ Gameplay-oriented Android checks (no retail data): `c2_controls_tests` and
 confirmation stays manual — see the automated table in
 [`packaging/android/README.md`](packaging/android/README.md).
 
+### Launcher
+
+`carpocalypse2-launcher` is a small window that sets the renderer, the size of
+the window, full screen, the original look and the opening films, remembers
+them, and starts the game. Behind the settings runs a small demo in the spirit
+of 1998, with the skull of the project's logo: the processor alone draws it. The
+**Original 1998 look** switch shows there what it is about. Tab and the arrow
+keys work, Enter plays, Escape quits. Keep the launcher next to the game. It is
+optional: the game also starts without it. The Windows zip has it, the AppImage
+does not yet. To build it, add `-DCARPOCALYPSE2_LAUNCHER=ON`: that needs a C++
+compiler, and CMake downloads [FLTK](https://www.fltk.org) and links it
+statically. On Linux it also needs the X11 and Xft headers (`libx11-dev libxft-dev` on Ubuntu,
+`libx11 libxft` on Arch).
+
 ### Gamepads
 
 A gamepad can be plugged in before or while the game runs. The left stick
@@ -184,6 +198,7 @@ before configuring CMake.
 - [bojan1986819](https://github.com/bojan1986819) vita port and more functions matches
 - [foone](https://github.com/foone) for BRender source code
 - [madebr](https://github.com/madebr) for initial decompilation effort
+- The launcher is based in part on the work of the [FLTK project](https://www.fltk.org)
 
 ## Contributing
 

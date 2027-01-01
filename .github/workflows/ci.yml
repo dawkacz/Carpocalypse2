@@ -109,7 +109,8 @@ jobs:
         if: ${{ runner.os == 'Linux' }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends glslang-tools
+          sudo apt-get install -y --no-install-recommends glslang-tools \
+            libx11-dev libxft-dev # for the launcher
 
       - name: Install glslang (macOS)
         if: ${{ runner.os == 'macOS' }}
@@ -219,6 +220,7 @@ jobs:
             ${{ matrix.platform.cmake-args }} \
             -DCMAKE_PREFIX_PATH="${{ steps.sdl.outputs.prefix }}" \
             -DCARPOCALYPSE2_VENDORED=ON \
+            -DCARPOCALYPSE2_LAUNCHER=ON \
             -DCARPOCALYPSE2_WERROR=${{ (matrix.platform.werror && 'ON') || 'OFF' }}
 
       - name: Build (CMake)
@@ -294,6 +296,7 @@ jobs:
           $stage = 'dist/carpocalypse2-windows-x86_64'
           New-Item -ItemType Directory -Force $stage | Out-Null
           Copy-Item build/carpocalypse2.exe $stage/
+          Copy-Item build/carpocalypse2-launcher.exe $stage/
           Copy-Item '${{ steps.sdl.outputs.prefix }}\bin\SDL3.dll' $stage/
 
           # The /MD build needs the VC runtime on a machine without Visual
@@ -313,9 +316,13 @@ jobs:
             'This archive ships no original Carmageddon II data (see the'
             'project README, Legal section). Extract it, copy the DATA/'
             'directory from a legally obtained Carmageddon II install next'
-            'to carpocalypse2.exe, and start the game. MUSIC/ with'
+            'to carpocalypse2.exe, and start the game, or set it up first'
+            'with carpocalypse2-launcher.exe. MUSIC/ with'
             'Track02.ogg ... Track08.ogg is optional. File names are'
             'matched without regard to letter case.'
+            ''
+            'The launcher is based in part on the work of the FLTK project'
+            '(https://www.fltk.org).'
             ''
             'The binary is unsigned: SmartScreen may ask for More info ->'
             'Run anyway.'

@@ -1,6 +1,7 @@
 /* Tests for the port's display settings (src/port/sdl3): what the environment variables stand for (display_settings.h),
  * which part of the window menus and races fill (display_layout.c of glrend, which sdl3gpurend follows), and what a
  * computer answers in host.h. Android's answers are in tests/android/startup_tests.c. */
+#include "launcher/launcher_choices.h"
 #include "render/glrend/include/brgl_display.h"
 #include "sdl3/display_settings.h"
 #include "sdl3/host.h"
@@ -164,6 +165,26 @@ static void test_desktop_window(void) {
     Setenv("C2_FULLSCREEN", NULL);
 }
 
+/* Invariant: the game takes every window size and renderer that the launcher offers, instead of falling back to 640x480 or
+ * the software renderer. */
+static void test_launcher_choices(void) {
+    SDL_WindowFlags flags = 0;
+    size_t i;
+    int w, h;
+
+    for (i = 0; i < sizeof(kLauncher_sizes) / sizeof(kLauncher_sizes[0]); i++) {
+        char text[32];
+
+        Setenv("C2_RESOLUTION", kLauncher_sizes[i]);
+        Host_LaunchWindow(&w, &h, &flags);
+        SDL_snprintf(text, sizeof(text), "%dx%d", w, h);
+        ExpectTrue(kLauncher_sizes[i], SDL_strcmp(text, kLauncher_sizes[i]) == 0);
+    }
+    Setenv("C2_RESOLUTION", NULL);
+    ExpectInt("SDL3 GPU", C2ParseRenderer(kLauncher_renderers[0].value), C2_RENDERER_SDL3GPU);
+    ExpectInt("OpenGL", C2ParseRenderer(kLauncher_renderers[1].value), C2_RENDERER_GL);
+}
+
 /* Invariant: a computer draws every line of its window, at the original's 100 frames per second at most, without
  * on-screen controls, and finds files in any mix of upper and lower case. */
 static void test_desktop_answers(void) {
@@ -182,6 +203,7 @@ static const tC2_test g_tests[] = {
     C2_TEST(menu_and_race_area),
 #if !defined(SDL_PLATFORM_ANDROID)
     C2_TEST(desktop_window),
+    C2_TEST(launcher_choices),
     C2_TEST(desktop_answers),
 #endif
 };

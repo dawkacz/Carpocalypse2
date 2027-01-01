@@ -5,7 +5,7 @@
 | Directory | Holds |
 |---|---|
 | `src/original/` | the reimplemented 1998 game: `game/`, `s3/`, `brender/`, `win32/`, `include/`, `asm/` |
-| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers, and in `scene/` what BRender has to tell them), `files/` (files and pictures by name), `fonts/` (text on large and multisampled screens), `movie/` (replay movies without QuickTime, films without RAD's DLL), `network/` (where messages begin in a packet), `winapi/` (the Windows calls of the original code, for other systems) |
+| `src/port/` | what runs it on today's machines: `sdl3/` (platform layer), `render/` (hardware drivers, and in `scene/` what BRender has to tell them), `files/` (files and pictures by name), `fonts/` (text on large and multisampled screens), `movie/` (replay movies without QuickTime, films without RAD's DLL), `launcher/` (the optional window that starts the game, in C++ with FLTK), `network/` (where messages begin in a packet), `winapi/` (the Windows calls of the original code, for other systems) |
 | `src/mods/` | what we changed on purpose, one directory each with a `MOD.md` |
 | `src/android/` | what makes it an Android app: touch controls, first-run data, the window. The port asks for these through `src/port/sdl3/host.h` and `touch.h` |
 | `src/overrides.h` | the list of original functions that a mod or the port wraps, replaces or adds to |
@@ -107,7 +107,8 @@ Whenever you fix a bug, port a function, or modify game logic, you MUST add or u
    - `frontend_tests.c`: front-end menu specs, links between menus, going through a menu and back to one, and menu handler helpers (`interface-*.c`, `frontend_*.c`).
    - `port/directx_tests.c`: what the original did through DirectX, but for joysticks: force feedback (there is none), and playing a sound (`src/port/sdl3/force_feedback.c`, `sdl3_audio.c`).
    - `port/joysticks_tests.c`: gamepads: the table of them, the stick and the buttons as the game reads them, and their settings in `JOYSTICK.TXT` (`src/original/include/c2_dinput.h`, `src/port/sdl3/joysticks.c`).
-   - `port/display_tests.c`: what the display settings in environment variables stand for, which part of the window menus and races fill, and a computer's answers to `host.h` (`src/port/sdl3`, `src/port/render/glrend/display_layout.c`).
+   - `port/display_tests.c`: what the display settings in environment variables stand for, which part of the window menus and races fill, a computer's answers to `host.h`, and that the game takes what the launcher offers (`src/port/sdl3`, `src/port/render/glrend/display_layout.c`, `src/port/launcher`).
+   - `port/launcher_tests.c`: the launcher's picture, drawn into memory: it stays inside the frame, and controls show their state, and the icon and the title bar of the window (`src/port/launcher/scene*.c`). Only built with `CARPOCALYPSE2_LAUNCHER`.
    - `port/films_tests.c`: the film player in place of RAD's DLL, on small Smacker films that the tests write (`tests/test_film.h`): pictures, palettes, time and sound (`src/port/movie/smackw32.c`).
    - `port/files_tests.c`: the game's files in any mix of upper and lower case, the pictures that material files name with their extension, packs in a folder of their own, encoded text, and the game's log (`src/port/files`).
    - `port/fonts_tests.c`: the quads that letters are drawn on, for a font that `CreatePolyFont` loads (`src/port/fonts`).

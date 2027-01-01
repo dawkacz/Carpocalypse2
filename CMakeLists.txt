@@ -107,6 +107,9 @@ cmake_dependent_option(CARPOCALYPSE2_MODS "Build our changes to the game (src/mo
 # (scripts/testdata/tools/compare_runs.py).
 cmake_dependent_option(CARPOCALYPSE2_DEVTOOLS "Build the developer tools (src/mods/devtools) into the classic build" OFF
     "NOT CARPOCALYPSE2_MODS;NOT CARPOCALYPSE2_MATCHING" "${CARPOCALYPSE2_MODS}")
+# Off by default: it needs a C++ compiler, and downloads FLTK.
+cmake_dependent_option(CARPOCALYPSE2_LAUNCHER "Build the launcher (src/port/launcher)" OFF
+    "CARPOCALYPSE2_PLATFORM_SDL3;NOT ANDROID" OFF)
 
 if(NOT MSVC)
     add_compile_options(-Wno-format-overflow)
