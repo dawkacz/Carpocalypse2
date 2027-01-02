@@ -107,22 +107,9 @@ unreliable on real ES 3.0 contexts).
 5. Optional — push BYO Carmageddon II data over the synthesised tree:
    `adb push /path/to/C2/DATA /sdcard/Android/data/com.carpocalypse2.game/files/DATA`
    (some Android 11+ devices block this path; retail importer is planned).
-6. Relaunch: menus map touch onto the mouse/click path (tap to activate,
-   drag for sliders). During a race, on-screen virtual pads
-   (`src/android/touch.c`) map steer/accel/brake/handbrake/repair/reset (recover)
-   plus camera/pause onto `KEYMAP_*.TXT` slots. With the default SDL3 GPU
-   renderer the pads sit at the physical screen edges (steering at the left
-   edge, gas/brake/handbrake at the right, pause/repair/reset and camera in the
-   top corners), drawn over the whole window as screen sprites, and hit-test
-   in window space. The pads work like the keyboard: the down-arrow pad is
-   Down (brake; hold it at a stop to engage R and drive backward) and the H
-   pad is Space (handbrake).
-   `C2_TOUCH_EDGE=0`, `C2_RENDERER=gl` and the software renderer keep them
-   inside the 4:3 HUD rect, hit-testing the drawn 4:3 overlay circles (not
-   raw window coords under `C2_WIDESCREEN`). Centre taps still drive the
-   pointer. Disable with `C2_TOUCH_CONTROLS=0`. A physical
-   gamepad works too: the left stick steers, up is gas and down is brake. Its
-   buttons do nothing until they are assigned in Options > Controls.
+6. Relaunch. Check tap and drag in the menus, then try the [race controls](#race-controls).
+   A physical gamepad works too. Its left stick steers, up is gas and down is
+   brake. Assign buttons in Options > Controls.
 7. Confirm landscape lock at the device native resolution (immersive
    fullscreen — no portrait letterbox of the whole app). Race/gameplay may
    fill the wide aspect; frontend menus must stay 4:3 (pillar/letterboxed,
@@ -147,7 +134,7 @@ unreliable on real ES 3.0 contexts).
 
 | Layer | Command | What it covers |
 |-------|---------|----------------|
-| C unit (ctest) | `c2_touch_tests` | Race pad hit regions / KEYMAP codes (incl. brake = DEC only, handbrake pad = HANDBRAKE only, repair/reset, widescreen UI hit mapping), menu pointer policy, and what a finger does to the keys and the mouse (`src/android/touch.c`, `touch_layout.h`) |
+| C unit (ctest) | `c2_touch_tests` | Split throttle, swipe and double tap through the inventory handlers, steering during boost, key bindings, button artwork, layout, menus and replay |
 | C unit (ctest, not on Windows) | `c2_startup_tests` | How the app starts, with `src/android/host.c` and `first_run_data.c` running on a pretend phone: which storage folder, first-run extract, the player's own `DATA/`, a broken APK, a start that was killed half way, the window and the wait for its surface |
 | Python (ctest) | `android_apk_assets_tests` | LOADSCRN under every graf tree, manifest DATA/-only paths, host extract simulation (stage → `DATA/`, no overwrite) |
 | Host packaging | `packaging/android/host-assets-smoke.sh` | Full `prepare-android-assets.sh` (~tens of seconds) + LOADSCRN in manifest + extract simulation |
@@ -156,6 +143,33 @@ unreliable on real ES 3.0 contexts).
 `prepare-android-assets.sh` itself refuses to finish if `LOADSCRN.PIX` is missing from any `GRAF_DIRS` PIX8/PIX16 tree.
 
 **Still manual on device:** confirming menus respond to taps/drags, race pads feel right, LOADSCRN is *visible* when starting a race, landscape lock, and debug↔release uninstall. CI does not boot an emulator; PR jobs compile both ABIs, and tag/`workflow_dispatch`/`main` packaging embeds synthesised DATA.
+
+## Race controls
+
+The upper left pair pauses and changes camera. The upper right pair repairs
+and recovers the car. A thumb on the steering disc controls left and right.
+The lower right has a split throttle alongside two independent brakes. Hold the
+down arrow to brake and keep holding at a stop to reverse. H is the handbrake.
+
+On a device, start a race with at least two inventory items, including an afterburner.
+
+1. Select the afterburner with the arrows above the pedals. Two fast taps
+   should move the selection twice if there are enough items.
+2. Hold the upper half of the throttle (bolt with a chevron). Both halves
+   light up. Check that the car accelerates and the afterburner fires.
+3. Slide down onto the double chevron. Gas stays on while the afterburner
+   stops. Slide back up to engage it again. Keep steering with the other thumb.
+4. On plain gas, swipe left or right for the previous or next item. Hold
+   the thumb there to verify that the selection changes just once. Return
+   to the starting position before swiping again.
+5. Lift the thumb. The round bolt between the arrows should use the current
+   item without adding gas. Enter replay and check that the pedals disappear
+   and their old area responds to the replay controls.
+
+The pads follow the player's `KEYMAP_*.TXT` assignments. SDL3 GPU places them
+at the physical screen edges. With `C2_TOUCH_EDGE=0`, OpenGL or software rendering,
+they use the 4:3 HUD rectangle instead. Centre taps drive the pointer.
+`C2_TOUCH_CONTROLS=0` disables the overlay.
 
 ## Local bundle
 
