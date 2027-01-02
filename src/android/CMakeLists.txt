@@ -5,6 +5,8 @@
 target_sources(c2_platform PRIVATE
     # In every SDL3 build: C2_TOUCH_CONTROLS=1 turns the pads on on a computer too, which is how to try them.
     touch.c
+    touch_art.c
+    touch_art.h
     touch_layout.h
 )
 if(ANDROID)

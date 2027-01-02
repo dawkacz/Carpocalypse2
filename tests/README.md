@@ -68,7 +68,7 @@ The Android app's code (`src/android`) has its suites in `tests/android`. They r
 
 | Suite | Covers |
 | --- | --- |
-| `android/touch` | the on-screen controls (`touch.c`): pad layout and hit-test (incl. widescreen UI mapping), which keys a pad presses, a finger as the mouse in menus |
+| `android/touch` | the on-screen controls (`touch.c`): split throttle, inventory taps and swipes, independent steering, artwork, layout, key mapping and the menu mouse |
 | `android/startup` | how the app starts (`host.c`, `first_run_data.c`, `apk_manifest.h`, `launch_window.h`), on a pretend phone: storage folders, first-run extract, the player's own data, broken APKs, the window and the wait for its surface. Not on Windows |
 
 Each mod in `src/mods` has its own suite in `tests/mods`, built only when the mods are (`CARPOCALYPSE2_MODS`):

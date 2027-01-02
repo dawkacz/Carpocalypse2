@@ -79,18 +79,26 @@ a libs-only APK.
    `Android/data`; retail import on those devices still needs a future
    in-app importer.
 
-4. Relaunch. Menus map touch onto the existing mouse/click path (tap to
-   activate, drag for sliders). During a race, on-screen virtual pads
-   (steer, accel, brake/reverse, handbrake, repair, reset/recover, camera, pause)
-   map to the same `KEYMAP_*.TXT` slots a keyboard uses — SDL3 platform
-   glue only. Hitboxes follow the 4:3 overlay (pillarboxed under
-   widescreen). Disable with `C2_TOUCH_CONTROLS=0`. The app launches
-   immersive fullscreen in sensor-landscape at the device native
-   resolution; race/gameplay may fill that aspect, while frontend menus
-   stay 4:3 (pillar/letterboxed).
+4. Relaunch. Tap menus to select and drag sliders to adjust them. The app
+   starts in immersive fullscreen at the device's native resolution and follows
+   the landscape sensor. The race can fill the screen while menus stay at 4:3.
    The Android window is non-resizable Vulkan fullscreen and waits for a
    landscape surface before the renderer opens (avoids a black SurfaceView
    on Android 15/16).
+   In a race, steer with your left thumb and use the split pedal on the right.
+
+   | Right thumb | Action |
+   | --- | --- |
+   | Hold the double chevron | Accelerate |
+   | Press the lightning bolt above it, or slide up from gas | Accelerate and use the selected powerup together. Slide down to keep just the gas. |
+   | Swipe left or right on gas | Select the previous or next powerup while accelerating. Return to the starting point to swipe again. |
+   | Tap either arrow above the pedals | Change the selection without pressing gas |
+   | Hold the round bolt between the arrows | Use the selected powerup by itself |
+   | Hold the down arrow | Brake, then reverse at a stop |
+   | Hold H | Apply the handbrake |
+
+   The controls use your keyboard bindings. See the [Android controls and device checks](packaging/android/README.md#race-controls).
+   Set `C2_TOUCH_CONTROLS=0` to hide the pads.
 
 Debug-signed builds can only be replaced with `adb install -r` while the
 signature still matches — switching to a release-signed build (or another

@@ -4,9 +4,12 @@
 #include "globvars.h"
 #include "graphics.h"
 #include "input.h"
+#include "controls.h"
+#include "powerups.h"
 
 #include "android/touch_layout.h"
 #include "sdl3/touch.h"
+#include "sdl3/sdl3_input.h"
 
 #include "test_harness.h"
 
@@ -23,126 +26,60 @@ static void test_layout_hit_regions(void) {
     tC2_touch_layout layout;
     int left = 0;
     int right = 0;
+    int i;
+    float r;
 
     C2TouchDefaultLayout(&layout);
-    ExpectInt("centre is not a pad", (int)C2TouchHitTest(&layout, 0.5f, 0.5f), (int)kC2_touch_pad_none);
-    ExpectInt("steer pad", (int)C2TouchHitTest(&layout, layout.steer_cx, layout.steer_cy), (int)kC2_touch_pad_steer);
-    ExpectInt("accel pad", (int)C2TouchHitTest(&layout, layout.accel_cx, layout.accel_cy), (int)kC2_touch_pad_accel);
-    ExpectInt("brake pad", (int)C2TouchHitTest(&layout, layout.brake_cx, layout.brake_cy), (int)kC2_touch_pad_brake);
-    ExpectInt("handbrake pad", (int)C2TouchHitTest(&layout, layout.handbrake_cx, layout.handbrake_cy),
-        (int)kC2_touch_pad_handbrake);
-    ExpectInt("camera pad", (int)C2TouchHitTest(&layout, layout.camera_cx, layout.camera_cy), (int)kC2_touch_pad_camera);
-    ExpectInt("pause pad", (int)C2TouchHitTest(&layout, layout.pause_cx, layout.pause_cy), (int)kC2_touch_pad_pause);
-    ExpectInt("repair pad", (int)C2TouchHitTest(&layout, layout.repair_cx, layout.repair_cy),
-        (int)kC2_touch_pad_repair);
-    ExpectInt("reset pad", (int)C2TouchHitTest(&layout, layout.reset_cx, layout.reset_cy),
-        (int)kC2_touch_pad_reset);
-
-    C2TouchSteerFromOffset(-layout.steer_r, 0.f, layout.steer_r, layout.steer_deadzone, &left, &right);
+    ExpectInt("centre is not a pad", C2TouchHitTest(&layout, .5f, .5f), kC2_touch_pad_none);
+    for (i = kC2_touch_pad_steer; i < kC2_touch_pad_pointer; ++i) {
+        const tC2_touch_button* b = &layout.pad[i];
+        ExpectInt("pad owns its centre", C2TouchHitTestDrawn(&layout, b->x, b->y, 640, 480), i);
+        ExpectInt("race pad not pointer", C2TouchShouldDriveMenuPointer(1, (tC2_touch_pad)i), 0);
+        ExpectInt("menu pad still pointer", C2TouchShouldDriveMenuPointer(0, (tC2_touch_pad)i), 1);
+    }
+    r = layout.pad[kC2_touch_pad_steer].r;
+    C2TouchSteerFromOffset(-r, 0.f, r, layout.steer_deadzone, &left, &right);
     ExpectInt("full left stick", left, 1);
     ExpectInt("full left not right", right, 0);
-    C2TouchSteerFromOffset(layout.steer_r, 0.f, layout.steer_r, layout.steer_deadzone, &left, &right);
+    C2TouchSteerFromOffset(r, 0.f, r, layout.steer_deadzone, &left, &right);
     ExpectInt("full right stick", right, 1);
     ExpectInt("full right not left", left, 0);
-    C2TouchSteerFromOffset(0.f, 0.f, layout.steer_r, layout.steer_deadzone, &left, &right);
+    C2TouchSteerFromOffset(0.f, 0.f, r, layout.steer_deadzone, &left, &right);
     ExpectInt("deadzone left", left, 0);
     ExpectInt("deadzone right", right, 0);
 }
 
-/* Invariant: the powerup stack (USE hold, inventory < and >) is hit where drawn, sends the right codes
- * (USE = keymap slot 61, inventory = raw F5/F6 key codes) and in the edge layout stays clear of each
- * other, so a thumb on USE never steps the inventory and vice versa. */
+/* USE, the two inventory directions and both halves of boost must honour
+ * bindings even when a player puts an action on a gamepad key. */
 static void test_powerup_pads(void) {
-    tC2_touch_layout layout;
     int mapping[77];
     int codes[8];
     int n;
     int i;
-    float w = 2400.f;
-    float h = 1080.f;
-    float min_s = 1080.f;
-    float use_px;
-    float use_py;
-    float prev_px;
-    float prev_py;
-    float next_px;
-    float next_py;
 
     for (i = 0; i < 77; i++) {
         mapping[i] = -2;
     }
     mapping[61] = 123;
+    mapping[63] = 104;
+    mapping[64] = 105;
 
-    C2TouchDefaultLayout(&layout);
-    ExpectInt("USE pad hit", (int)C2TouchHitTest(&layout, layout.powerup_cx, layout.powerup_cy), (int)kC2_touch_pad_powerup);
-    ExpectInt("inv prev pad hit", (int)C2TouchHitTest(&layout, layout.inv_prev_cx, layout.inv_prev_cy),
-        (int)kC2_touch_pad_inv_prev);
-    ExpectInt("inv next pad hit", (int)C2TouchHitTest(&layout, layout.inv_next_cx, layout.inv_next_cy),
-        (int)kC2_touch_pad_inv_next);
-
+    mapping[49] = 72;
+    n = 2;
+    C2TouchCodesForPad(kC2_touch_pad_boost, mapping, 77, codes, &n);
+    ExpectTrue("boost uses both bindings", n == 2 && codes[0] == 72 && codes[1] == 123);
+    n = 1;
+    C2TouchCodesForPad(kC2_touch_pad_boost, mapping, 77, codes, &n);
+    ExpectTrue("gas first when truncated", n == 1 && codes[0] == 72);
     n = 8;
     C2TouchCodesForPad(kC2_touch_pad_powerup, mapping, 77, codes, &n);
     ExpectInt("USE sends keymap slot 61", n == 1 && codes[0] == 123, 1);
     n = 8;
     C2TouchCodesForPad(kC2_touch_pad_inv_prev, mapping, 77, codes, &n);
-    ExpectInt("inv prev sends F5 code", n == 1 && codes[0] == 0x3f, 1);
+    ExpectInt("prev follows KEYMAP", n == 1 && codes[0] == 104, 1);
     n = 8;
     C2TouchCodesForPad(kC2_touch_pad_inv_next, mapping, 77, codes, &n);
-    ExpectInt("inv next sends F6 code", n == 1 && codes[0] == 0x40, 1);
-
-    /* Edge layout on a wide panel: distances between the rims must be positive (no overlap). */
-    C2TouchEdgeLayout(&layout, (int)w, (int)h);
-    use_px = layout.powerup_cx * w;
-    use_py = layout.powerup_cy * h;
-    prev_px = layout.inv_prev_cx * w;
-    prev_py = layout.inv_prev_cy * h;
-    next_px = layout.inv_next_cx * w;
-    next_py = layout.inv_next_cy * h;
-    {
-        float d_use_next = ((use_px - next_px) * (use_px - next_px) + (use_py - next_py) * (use_py - next_py));
-        float rsum_use_next = (layout.powerup_r + layout.inv_next_r) * min_s;
-        float d_next_prev = ((next_px - prev_px) * (next_px - prev_px) + (next_py - prev_py) * (next_py - prev_py));
-        float rsum_next_prev = (layout.inv_next_r + layout.inv_prev_r) * min_s;
-        ExpectInt("edge USE clear of inv next", d_use_next > rsum_use_next * rsum_use_next, 1);
-        ExpectInt("edge inv next clear of inv prev", d_next_prev > rsum_next_prev * rsum_next_prev, 1);
-    }
-    /* The edge layout is window-normalised: test with the window's aspect, as the game does. */
-    ExpectInt("edge USE hit", (int)C2TouchHitTestDrawn(&layout, layout.powerup_cx, layout.powerup_cy, (int)w, (int)h),
-        (int)kC2_touch_pad_powerup);
-    ExpectInt("edge inv prev hit", (int)C2TouchHitTestDrawn(&layout, layout.inv_prev_cx, layout.inv_prev_cy, (int)w, (int)h),
-        (int)kC2_touch_pad_inv_prev);
-    ExpectInt("edge inv next hit", (int)C2TouchHitTestDrawn(&layout, layout.inv_next_cx, layout.inv_next_cy, (int)w, (int)h),
-        (int)kC2_touch_pad_inv_next);
-}
-
-/* Invariant: only a gas finger slid onto USE adds a pad (USE, gas stays held); every other finger and
- * pad pair stays latched to its landing pad. */
-static void test_slide_onto_pad(void) {
-    tC2_touch_layout layout;
-
-    ExpectInt("gas slid onto USE presses USE", (int)C2TouchSlidePad(kC2_touch_pad_accel, kC2_touch_pad_powerup),
-        (int)kC2_touch_pad_powerup);
-    ExpectInt("gas still on gas adds nothing", (int)C2TouchSlidePad(kC2_touch_pad_accel, kC2_touch_pad_accel),
-        (int)kC2_touch_pad_none);
-    ExpectInt("gas slid off into space adds nothing", (int)C2TouchSlidePad(kC2_touch_pad_accel, kC2_touch_pad_none),
-        (int)kC2_touch_pad_none);
-    ExpectInt("gas slid onto stick adds nothing", (int)C2TouchSlidePad(kC2_touch_pad_accel, kC2_touch_pad_steer),
-        (int)kC2_touch_pad_none);
-    ExpectInt("gas slid onto brake adds nothing", (int)C2TouchSlidePad(kC2_touch_pad_accel, kC2_touch_pad_brake),
-        (int)kC2_touch_pad_none);
-    ExpectInt("brake slid onto USE adds nothing", (int)C2TouchSlidePad(kC2_touch_pad_brake, kC2_touch_pad_powerup),
-        (int)kC2_touch_pad_none);
-    ExpectInt("USE slid onto gas adds nothing", (int)C2TouchSlidePad(kC2_touch_pad_powerup, kC2_touch_pad_accel),
-        (int)kC2_touch_pad_none);
-    ExpectInt("stick finger never slides onto buttons", (int)C2TouchSlidePad(kC2_touch_pad_steer, kC2_touch_pad_powerup),
-        (int)kC2_touch_pad_none);
-    ExpectInt("menu pointer never slides", (int)C2TouchSlidePad(kC2_touch_pad_pointer, kC2_touch_pad_accel),
-        (int)kC2_touch_pad_none);
-
-    /* With the real edge layout, the USE pad centre hit-tests as USE, so a gas finger moved there fires it. */
-    C2TouchEdgeLayout(&layout, 2400, 1080);
-    ExpectInt("edge layout: gas finger at USE centre", (int)C2TouchSlidePad(kC2_touch_pad_accel,
-        C2TouchHitTestDrawn(&layout, layout.powerup_cx, layout.powerup_cy, 2400, 1080)), (int)kC2_touch_pad_powerup);
+    ExpectInt("next follows KEYMAP", n == 1 && codes[0] == 105, 1);
 }
 
 /* Invariant: menus always take the pointer path; race pads keep exclusive hit regions. */
@@ -249,47 +186,26 @@ static void test_pad_edges_and_priority(void) {
     C2TouchDefaultLayout(&layout);
 
     /* Stay slightly inside the radius: float add/mul of cx+r can land outside r^2. */
-    edge_x = layout.accel_cx + layout.accel_r * 0.999f;
-    ExpectInt("accel near radius edge", (int)C2TouchHitTest(&layout, edge_x, layout.accel_cy),
+    edge_x = layout.pad[kC2_touch_pad_accel].x + layout.pad[kC2_touch_pad_accel].r * 0.999f;
+    ExpectInt("accel near radius edge", (int)C2TouchHitTest(&layout, edge_x, layout.pad[kC2_touch_pad_accel].y),
         (int)kC2_touch_pad_accel);
-    out_x = layout.accel_cx + layout.accel_r + 0.002f;
-    ExpectInt("just outside accel", (int)C2TouchHitTest(&layout, out_x, layout.accel_cy),
+    out_x = layout.pad[kC2_touch_pad_accel].x + layout.pad[kC2_touch_pad_accel].r + 0.002f;
+    ExpectInt("just outside accel", (int)C2TouchHitTest(&layout, out_x, layout.pad[kC2_touch_pad_accel].y),
         (int)kC2_touch_pad_none);
 
     /* Deadzone threshold: ax == -deadzone is left; just inside is idle. */
-    C2TouchSteerFromOffset(-layout.steer_deadzone * layout.steer_r, 0.f, layout.steer_r,
+    C2TouchSteerFromOffset(-layout.steer_deadzone * layout.pad[kC2_touch_pad_steer].r, 0.f, layout.pad[kC2_touch_pad_steer].r,
         layout.steer_deadzone, &left, &right);
     ExpectInt("steer at -deadzone is left", left, 1);
-    C2TouchSteerFromOffset(-(layout.steer_deadzone * layout.steer_r) + 0.001f * layout.steer_r, 0.f,
-        layout.steer_r, layout.steer_deadzone, &left, &right);
+    C2TouchSteerFromOffset(-(layout.steer_deadzone * layout.pad[kC2_touch_pad_steer].r) + 0.001f * layout.pad[kC2_touch_pad_steer].r, 0.f,
+        layout.pad[kC2_touch_pad_steer].r, layout.steer_deadzone, &left, &right);
     ExpectInt("steer inside deadzone idle", left | right, 0);
 
     /* Force an overlap: move accel onto the steer centre; hit-test must still report steer. */
-    layout.accel_cx = layout.steer_cx;
-    layout.accel_cy = layout.steer_cy;
-    ExpectInt("steer wins overlap", (int)C2TouchHitTest(&layout, layout.steer_cx, layout.steer_cy),
+    layout.pad[kC2_touch_pad_accel].x = layout.pad[kC2_touch_pad_steer].x;
+    layout.pad[kC2_touch_pad_accel].y = layout.pad[kC2_touch_pad_steer].y;
+    ExpectInt("steer wins overlap", (int)C2TouchHitTest(&layout, layout.pad[kC2_touch_pad_steer].x, layout.pad[kC2_touch_pad_steer].y),
         (int)kC2_touch_pad_steer);
-}
-
-/* Invariant: during a race every pad stays keys-only; only kC2_touch_pad_none drives the menu pointer. */
-static void test_race_pads_exclusive(void) {
-    static const tC2_touch_pad pads[] = {
-        kC2_touch_pad_steer,
-        kC2_touch_pad_accel,
-        kC2_touch_pad_brake,
-        kC2_touch_pad_handbrake,
-        kC2_touch_pad_camera,
-        kC2_touch_pad_pause,
-        kC2_touch_pad_repair,
-        kC2_touch_pad_reset,
-    };
-    size_t i;
-
-    for (i = 0; i < sizeof(pads) / sizeof(pads[0]); i++) {
-        ExpectInt("race pad not pointer", C2TouchShouldDriveMenuPointer(1, pads[i]), 0);
-        ExpectInt("menu pad still pointer", C2TouchShouldDriveMenuPointer(0, pads[i]), 1);
-    }
-    ExpectInt("pointer enum is not a race pad hit", (int)kC2_touch_pad_pointer > (int)kC2_touch_pad_reset, 1);
 }
 
 /*
@@ -308,18 +224,18 @@ static void test_handbrake_brake_discs(void) {
 
     C2TouchDefaultLayout(&layout);
     min_s = (float)((w < h) ? w : h);
-    r_hb = layout.handbrake_r * min_s;
-    r_brake = layout.brake_r * min_s;
-    dx = (layout.brake_cx - layout.handbrake_cx) * (float)w;
-    dy = (layout.brake_cy - layout.handbrake_cy) * (float)h;
+    r_hb = layout.pad[kC2_touch_pad_handbrake].r * min_s;
+    r_brake = layout.pad[kC2_touch_pad_brake].r * min_s;
+    dx = (layout.pad[kC2_touch_pad_brake].x - layout.pad[kC2_touch_pad_handbrake].x) * (float)w;
+    dy = (layout.pad[kC2_touch_pad_brake].y - layout.pad[kC2_touch_pad_handbrake].y) * (float)h;
     ExpectTrue("handbrake/brake rims do not overlap",
         dx * dx + dy * dy > (r_hb + r_brake) * (r_hb + r_brake));
 
     /* Forced overlap: move brake onto the handbrake; hit-test must still report handbrake. */
-    layout.brake_cx = layout.handbrake_cx;
-    layout.brake_cy = layout.handbrake_cy;
+    layout.pad[kC2_touch_pad_brake].x = layout.pad[kC2_touch_pad_handbrake].x;
+    layout.pad[kC2_touch_pad_brake].y = layout.pad[kC2_touch_pad_handbrake].y;
     ExpectInt("handbrake wins brake overlap",
-        (int)C2TouchHitTestDrawn(&layout, layout.handbrake_cx, layout.handbrake_cy, w, h),
+        (int)C2TouchHitTestDrawn(&layout, layout.pad[kC2_touch_pad_handbrake].x, layout.pad[kC2_touch_pad_handbrake].y, w, h),
         (int)kC2_touch_pad_handbrake);
 }
 
@@ -348,22 +264,22 @@ static void test_widescreen_hitbox_mapping(void) {
     ExpectTrue("centre maps near UI mid-y", uy > 0.49f && uy < 0.51f);
 
     /* Finger on the accel pad centre in UI space, converted back to window norm. */
-    win_nx = (240.f + layout.accel_cx * 1440.f) / 1920.f;
-    C2TouchWindowNormToUiNorm(win_nx, layout.accel_cy, 1920, 1080, &ux, &uy, &ui_w, &ui_h);
+    win_nx = (240.f + layout.pad[kC2_touch_pad_accel].x * 1440.f) / 1920.f;
+    C2TouchWindowNormToUiNorm(win_nx, layout.pad[kC2_touch_pad_accel].y, 1920, 1080, &ux, &uy, &ui_w, &ui_h);
     pad = C2TouchHitTestDrawn(&layout, ux, uy, ui_w, ui_h);
     ExpectInt("wide mapped accel hits", (int)pad, (int)kC2_touch_pad_accel);
 
     /* Old bug: treat layout cx as window-normalised X. After UI mapping that
      * sample sits past the drawn circle (right of the 4:3 pillarbox content). */
-    C2TouchWindowNormToUiNorm(layout.accel_cx, layout.accel_cy, 1920, 1080, &ux, &uy, &ui_w, &ui_h);
+    C2TouchWindowNormToUiNorm(layout.pad[kC2_touch_pad_accel].x, layout.pad[kC2_touch_pad_accel].y, 1920, 1080, &ux, &uy, &ui_w, &ui_h);
     pad = C2TouchHitTestDrawn(&layout, ux, uy, ui_w, ui_h);
     ExpectInt("unmapped window-norm accel misses after UI map", (int)pad, (int)kC2_touch_pad_none);
 
     /* Drawn-space radius on 4:3: horizontal norm reach is r * min/w = r * 0.75. */
-    reach_x = layout.accel_r * (480.f / 640.f);
-    pad = C2TouchHitTestDrawn(&layout, layout.accel_cx + reach_x * 0.99f, layout.accel_cy, 640, 480);
+    reach_x = layout.pad[kC2_touch_pad_accel].r * (480.f / 640.f);
+    pad = C2TouchHitTestDrawn(&layout, layout.pad[kC2_touch_pad_accel].x + reach_x * 0.99f, layout.pad[kC2_touch_pad_accel].y, 640, 480);
     ExpectInt("4:3 drawn edge still hits", (int)pad, (int)kC2_touch_pad_accel);
-    pad = C2TouchHitTestDrawn(&layout, layout.accel_cx + reach_x + 0.002f, layout.accel_cy, 640, 480);
+    pad = C2TouchHitTestDrawn(&layout, layout.pad[kC2_touch_pad_accel].x + reach_x + 0.002f, layout.pad[kC2_touch_pad_accel].y, 640, 480);
     ExpectInt("4:3 beyond drawn radius misses", (int)pad, (int)kC2_touch_pad_none);
 }
 
@@ -399,58 +315,42 @@ static void test_codes_reject_invalid(void) {
     ExpectInt("null mapping clears count", n, 0);
 }
 
-/* Invariant: the edge layout pins pads to the physical window edges (same edge distance, in pixels, on any
- * aspect), keeps the default radii and heights, keeps every pad inside the window without overlaps, and
- * hit-tests in window space; a 4:3 window gives roughly the default 4:3 positions. */
+/* Every pad stays reachable and clear of all the others from 4:3 to 20:8.
+ * Only the road in the centre gets wider. */
 static void test_edge_layout(void) {
-    tC2_touch_layout e;
-    tC2_touch_layout d;
-    const float* pads[8][3];
-    int i;
-    int j;
+    static const int widths[] = { 640, 854, 1067, 1200 };
+    tC2_touch_layout e, d;
+    int i, j, k;
 
     C2TouchDefaultLayout(&d);
-    C2TouchEdgeLayout(&e, 2400, 1080);
-    ExpectNear("steer 0.20 h from the left edge", e.steer_cx * 2400.f, 0.20f * 1080.f, 0.5);
-    ExpectNear("accel 0.14 h from the right edge", (1.f - e.accel_cx) * 2400.f, 0.14f * 1080.f, 0.5);
-    ExpectNear("camera 0.08 h from the right edge", (1.f - e.camera_cx) * 2400.f, 0.08f * 1080.f, 0.5);
-    ExpectTrue("steer nearer the left edge than the 4:3 layout puts it",
-        e.steer_cx * 2400.f < (420.f + d.steer_cx * 1440.f));
-    ExpectTrue("radii unchanged", e.steer_r == d.steer_r && e.accel_r == d.accel_r);
-    ExpectTrue("heights unchanged", e.steer_cy == d.steer_cy && e.brake_cy == d.brake_cy);
+    for (k = 0; k < (int)CARPOCALYPSE2_ASIZE(widths); ++k) {
+        int w = widths[k];
+        C2TouchEdgeLayout(&e, w, 480);
+        for (i = kC2_touch_pad_steer; i < kC2_touch_pad_pointer; ++i) {
+            const tC2_touch_button* a = &e.pad[i];
+            float x = a->x * w;
+            float y = a->y * 480;
+            float r = a->r * 480;
 
-    pads[0][0] = &e.steer_cx; pads[0][1] = &e.steer_cy; pads[0][2] = &e.steer_r;
-    pads[1][0] = &e.accel_cx; pads[1][1] = &e.accel_cy; pads[1][2] = &e.accel_r;
-    pads[2][0] = &e.brake_cx; pads[2][1] = &e.brake_cy; pads[2][2] = &e.brake_r;
-    pads[3][0] = &e.handbrake_cx; pads[3][1] = &e.handbrake_cy; pads[3][2] = &e.handbrake_r;
-    pads[4][0] = &e.camera_cx; pads[4][1] = &e.camera_cy; pads[4][2] = &e.camera_r;
-    pads[5][0] = &e.pause_cx; pads[5][1] = &e.pause_cy; pads[5][2] = &e.pause_r;
-    pads[6][0] = &e.repair_cx; pads[6][1] = &e.repair_cy; pads[6][2] = &e.repair_r;
-    pads[7][0] = &e.reset_cx; pads[7][1] = &e.reset_cy; pads[7][2] = &e.reset_r;
-    for (i = 0; i < 8; i++) {
-        float x = *pads[i][0] * 2400.f;
-        float y = *pads[i][1] * 1080.f;
-        float r = *pads[i][2] * 1080.f;
-        ExpectTrue("pad inside the window", x - r >= 0.f && x + r <= 2400.f && y - r >= 0.f && y + r <= 1080.f);
-        for (j = i + 1; j < 8; j++) {
-            float dx = x - *pads[j][0] * 2400.f;
-            float dy = y - *pads[j][1] * 1080.f;
-            float rr = r + *pads[j][2] * 1080.f;
-            ExpectTrue("pads do not overlap", dx * dx + dy * dy > rr * rr);
+            ExpectInt("pad centre maps back to itself", C2TouchHitTestDrawn(&e, a->x, a->y, w, 480), i);
+            ExpectNear("height stays put", a->y, d.pad[i].y, .0001);
+            ExpectNear("size stays put", a->r, d.pad[i].r, .0001);
+            ExpectTrue("inside panel", x >= r && x + r <= w && y >= r && y + r <= 480);
+            ExpectNear("edge offset independent of aspect", x < w / 2 ? x : w - x,
+                d.pad[i].x < .5f ? d.pad[i].x * 640 : (1.f - d.pad[i].x) * 640, .01);
+            for (j = i + 1; j < kC2_touch_pad_pointer; ++j) {
+                const tC2_touch_button* b = &e.pad[j];
+                float rr = (a->r + b->r) * 480.f - .01f;
+                float dx = x - b->x * w;
+                float dy = y - b->y * 480;
+                ExpectTrue("button boxes don't overlap", dx >= rr || dx <= -rr || dy >= rr || dy <= -rr);
+            }
         }
+        ExpectInt("screen centre free", C2TouchHitTestDrawn(&e, .5f, .5f, w, 480), kC2_touch_pad_none);
     }
-
-    ExpectInt("window-space hit on steer", C2TouchHitTestDrawn(&e, e.steer_cx, e.steer_cy, 2400, 1080),
-        kC2_touch_pad_steer);
-    ExpectInt("window-space hit on brake", C2TouchHitTestDrawn(&e, e.brake_cx, e.brake_cy, 2400, 1080),
-        kC2_touch_pad_brake);
-    ExpectInt("screen centre is no pad", C2TouchHitTestDrawn(&e, 0.5f, 0.5f, 2400, 1080), kC2_touch_pad_none);
-
-    C2TouchEdgeLayout(&e, 640, 480);
-    ExpectNear("4:3 window: steer near the default", e.steer_cx, d.steer_cx, 0.05);
-    ExpectNear("4:3 window: accel near the default", e.accel_cx, d.accel_cx, 0.05);
     C2TouchEdgeLayout(&e, 0, 0);
-    ExpectTrue("unknown window: default layout", e.steer_cx == d.steer_cx && e.accel_cx == d.accel_cx);
+    ExpectTrue("unknown window: default layout", e.pad[kC2_touch_pad_steer].x == d.pad[kC2_touch_pad_steer].x
+        && e.pad[kC2_touch_pad_accel].x == d.pad[kC2_touch_pad_accel].x);
 }
 
 /* A finger event of finger pId at the pixel (pX, pY) of the 640x480 window that there is without a window. */
@@ -472,15 +372,18 @@ static void test_finger_presses_mapped_key(void) {
     int saved_accel = gKey_mapping[C2_TOUCH_SLOT_ACCEL];
     tC2_touch_layout layout;
     int keys[151];
+    float x, y;
     int i, pressed;
 
     C2TouchDefaultLayout(&layout);
+    x = layout.pad[kC2_touch_pad_accel].x * 640.f;
+    y = layout.pad[kC2_touch_pad_accel].y * 480.f;
     SDL3TouchInit();
     gProgram_state.racing = 1;
     gKey_mapping[C2_TOUCH_SLOT_ACCEL] = 72;
 
     memset(keys, 0, sizeof(keys));
-    ExpectInt("finger on gas is used", Finger(SDL_EVENT_FINGER_DOWN, 1, layout.accel_cx * 640.f, layout.accel_cy * 480.f), 1);
+    ExpectInt("finger on gas is used", Finger(SDL_EVENT_FINGER_DOWN, 1, x, y), 1);
     SDL3TouchApplyKeys(keys, 5);
     for (i = 0, pressed = 0; i < 151; i++) {
         pressed += keys[i] != 0;
@@ -489,14 +392,14 @@ static void test_finger_presses_mapped_key(void) {
     ExpectInt("and no other", pressed, 1);
 
     memset(keys, 0, sizeof(keys));
-    ExpectInt("finger up is used", Finger(SDL_EVENT_FINGER_UP, 1, layout.accel_cx * 640.f, layout.accel_cy * 480.f), 1);
+    ExpectInt("finger up is used", Finger(SDL_EVENT_FINGER_UP, 1, x, y), 1);
     SDL3TouchApplyKeys(keys, 5);
     ExpectInt("the key is up again", keys[72], 0);
 
     /* Every new touch gets a new number: ones that are over must not use up the places for fingers. */
     for (i = 10; i < 30; i++) {
-        ExpectInt("one more tap", Finger(SDL_EVENT_FINGER_DOWN, i, layout.accel_cx * 640.f, layout.accel_cy * 480.f), 1);
-        Finger(SDL_EVENT_FINGER_UP, i, layout.accel_cx * 640.f, layout.accel_cy * 480.f);
+        ExpectInt("one more tap", Finger(SDL_EVENT_FINGER_DOWN, i, x, y), 1);
+        Finger(SDL_EVENT_FINGER_UP, i, x, y);
     }
 
     gProgram_state.racing = saved_racing;
@@ -516,10 +419,10 @@ static void test_finger_presses_gamepad_key(void) {
     gKey_mapping[C2_TOUCH_SLOT_HANDBRAKE] = 109;
     memset(gKey_array, 0, sizeof(gKey_array));
 
-    Finger(SDL_EVENT_FINGER_DOWN, 1, layout.handbrake_cx * 640.f, layout.handbrake_cy * 480.f);
+    Finger(SDL_EVENT_FINGER_DOWN, 1, layout.pad[kC2_touch_pad_handbrake].x * 640.f, layout.pad[kC2_touch_pad_handbrake].y * 480.f);
     PollKeys();
     ExpectTrue("down", gKey_array[109] != 0);
-    Finger(SDL_EVENT_FINGER_UP, 1, layout.handbrake_cx * 640.f, layout.handbrake_cy * 480.f);
+    Finger(SDL_EVENT_FINGER_UP, 1, layout.pad[kC2_touch_pad_handbrake].x * 640.f, layout.pad[kC2_touch_pad_handbrake].y * 480.f);
     PollKeys();
     ExpectInt("up", gKey_array[109], 0);
 
@@ -539,7 +442,7 @@ static void test_finger_is_the_mouse_in_menus(void) {
     SDL3TouchInit();
     gKey_mapping[C2_TOUCH_SLOT_ACCEL] = 72;
     gProgram_state.racing = 1;
-    Finger(SDL_EVENT_FINGER_DOWN, 1, layout.accel_cx * 640.f, layout.accel_cy * 480.f);
+    Finger(SDL_EVENT_FINGER_DOWN, 1, layout.pad[kC2_touch_pad_accel].x * 640.f, layout.pad[kC2_touch_pad_accel].y * 480.f);
     gProgram_state.racing = 0;
     gMouse_in_use = 0;
     gMouseLButtonDown = false;
@@ -560,14 +463,257 @@ static void test_finger_is_the_mouse_in_menus(void) {
     gKey_mapping[C2_TOUCH_SLOT_ACCEL] = saved_accel;
 }
 
+/* A thumb can press gas and USE together immediately, then roll off USE without
+ * releasing gas. Steering belongs to another finger and survives a cancellation. */
+static void test_throttle_gesture(void) {
+    tC2_touch_layout l;
+    int keys[151] = { 0 };
+    int saved[77];
+    int racing = gProgram_state.racing;
+    float x, y;
+
+    memcpy(saved, gKey_mapping, sizeof(saved));
+    C2TouchDefaultLayout(&l);
+    x = l.pad[kC2_touch_pad_accel].x * 640.f;
+    y = l.pad[kC2_touch_pad_accel].y * 480.f;
+    gProgram_state.racing = 1;
+    gKey_mapping[49] = 86;
+    gKey_mapping[61] = 87;
+    gKey_mapping[47] = 88;
+    SDL3TouchInit();
+    Finger(SDL_EVENT_FINGER_DOWN, 2, l.pad[kC2_touch_pad_steer].x * 640.f - 40.f, l.pad[kC2_touch_pad_steer].y * 480.f);
+    Finger(SDL_EVENT_FINGER_DOWN, 1, x, l.pad[kC2_touch_pad_boost].y * 480.f);
+    SDL3TouchApplyKeys(keys, 1);
+    ExpectInt("one thumb holds gas", keys[86], 1);
+    ExpectInt("same thumb holds USE", keys[87], 1);
+    ExpectInt("other thumb steers", keys[88], 1);
+    Finger(SDL_EVENT_FINGER_MOTION, 1, x, y);
+    SDL3TouchApplyKeys(keys, 2);
+    ExpectInt("roll back keeps gas", keys[86], 2);
+    ExpectInt("roll back releases USE", keys[87], 1);
+    Finger(SDL_EVENT_FINGER_MOTION, 1, x, y - 75.f);
+    SDL3TouchApplyKeys(keys, 3);
+    ExpectInt("roll up still holds gas", keys[86], 3);
+    ExpectInt("roll up engages USE", keys[87], 3);
+    keys[87] = 0;
+    Finger(SDL_EVENT_FINGER_MOTION, 1, x, y - 51.f);
+    SDL3TouchApplyKeys(keys, 3);
+    ExpectInt("seam jitter keeps USE", keys[87], 3);
+    Finger(SDL_EVENT_FINGER_CANCELED, 1, x, y);
+    SDL3TouchApplyKeys(keys, 4);
+    ExpectInt("cancel releases gas", keys[86], 3);
+    ExpectInt("cancel releases USE", keys[87], 3);
+    ExpectInt("cancel leaves other thumb alone", keys[88], 4);
+    Finger(SDL_EVENT_FINGER_UP, 2, 0, 0);
+    SDL3TouchInit();
+    memcpy(gKey_mapping, saved, sizeof(saved));
+    gProgram_state.racing = racing;
+}
+
+/* Tap between polls and swipe both ways while holding gas. A held drag does not
+ * repeat. Inventory keys use the player's bindings, never bare Escape (63). */
+static void test_inventory_gesture(void) {
+    tC2_touch_layout l;
+    int keys[151] = { 0 };
+    int saved[77];
+    int racing = gProgram_state.racing;
+    float x, y;
+
+    memcpy(saved, gKey_mapping, sizeof(saved));
+    C2TouchDefaultLayout(&l);
+    x = l.pad[kC2_touch_pad_accel].x * 640.f;
+    y = l.pad[kC2_touch_pad_accel].y * 480.f;
+    gProgram_state.racing = 1;
+    gKey_mapping[49] = 86;
+    gKey_mapping[61] = 87;
+    gKey_mapping[63] = 104;
+    gKey_mapping[64] = 105;
+    SDL3TouchInit();
+    Finger(SDL_EVENT_FINGER_DOWN, 1, x, y);
+    Finger(SDL_EVENT_FINGER_MOTION, 1, x - 12.f, y);
+    SDL3TouchApplyKeys(keys, 1);
+    ExpectInt("small drift ignored", keys[104], 0);
+    Finger(SDL_EVENT_FINGER_MOTION, 1, x - 54.f, y);
+    SDL3TouchApplyKeys(keys, 1);
+    ExpectInt("swipe left selects previous", keys[104], 1);
+    ExpectInt("no accidental use", keys[87], 0);
+    ExpectInt("no Escape", keys[63], 0);
+    memset(keys, 0, sizeof(keys));
+    Finger(SDL_EVENT_FINGER_MOTION, 1, x - 65.f, y);
+    SDL3TouchApplyKeys(keys, 1);
+    ExpectInt("no repeat", keys[104], 0);
+    ExpectInt("still on gas", keys[86], 1);
+    Finger(SDL_EVENT_FINGER_MOTION, 1, x, y);
+    Finger(SDL_EVENT_FINGER_MOTION, 1, x + 54.f, y);
+    SDL3TouchApplyKeys(keys, 1);
+    ExpectInt("swipe right selects next", keys[105], 1);
+    Finger(SDL_EVENT_FINGER_UP, 1, x, y);
+    memset(keys, 0, sizeof(keys));
+    SDL3TouchApplyKeys(keys, 1);
+    Finger(SDL_EVENT_FINGER_DOWN, 3, l.pad[kC2_touch_pad_inv_prev].x * 640.f, l.pad[kC2_touch_pad_inv_prev].y * 480.f);
+    Finger(SDL_EVENT_FINGER_UP, 3, 0, 0);
+    SDL3TouchApplyKeys(keys, 1);
+    ExpectInt("short tap survives", keys[104], 1);
+    ExpectInt("selector does not accelerate", keys[86], 0);
+    SDL3TouchInit();
+    memcpy(gKey_mapping, saved, sizeof(saved));
+    gProgram_state.racing = racing;
+}
+
+/* Use the actual keyboard poll, rising-edge detector and inventory handlers.
+ * Two taps between frames must select twice, with a released frame in between. */
+static void test_fast_inventory_taps(void) {
+    tC2_touch_layout layout;
+    tC2_touch_button prev;
+    tPowerup items[3] = { 0 };
+    tPowerup* powerups = gPowerup_array;
+    int inventory[20], mapping[77];
+    int racing = gProgram_state.racing;
+    int selected = gInventory_selected;
+    int cycling = gInventory_cycling;
+    tU32 timeout = gInventory_timeout;
+    int wait_for_release = gINT_006a0a5c;
+    int i;
+
+    memcpy(inventory, gInventory, sizeof(inventory));
+    memcpy(mapping, gKey_mapping, sizeof(mapping));
+    SDL3TouchInit();
+    C2TouchDefaultLayout(&layout);
+    prev = layout.pad[kC2_touch_pad_inv_prev];
+    gProgram_state.racing = 1;
+    gInventory_selected = 0;
+    gPowerup_array = items;
+    for (i = 0; i < 20; ++i) {
+        gInventory[i] = i < 3 ? i : -1;
+    }
+    for (i = 0; i < 77; ++i) {
+        gKey_mapping[i] = 12;
+    }
+    gKey_mapping[63] = 38;
+    gKey_mapping[64] = 39;
+    /* Install the SDL scan codes so PollKeys can also observe a key release. */
+    KeyBegin();
+    ResetPollKeys();
+    for (i = 0; i < 2; ++i) {
+        Finger(SDL_EVENT_FINGER_DOWN, 3, prev.x * 640.f, prev.y * 480.f);
+        Finger(SDL_EVENT_FINGER_UP, 3, prev.x * 640.f, prev.y * 480.f);
+    }
+    for (i = 0; i < 4; ++i) {
+        CyclePollKeys();
+        PollKeys();
+        CheckToggles(1);
+        ExpectInt("one step per tap", gInventory_selected, i < 2 ? 1 : 2);
+    }
+    gPowerup_array = powerups;
+    gInventory_selected = selected;
+    gInventory_timeout = timeout;
+    gInventory_cycling = cycling;
+    gINT_006a0a5c = wait_for_release;
+    gProgram_state.racing = racing;
+    memcpy(gInventory, inventory, sizeof(inventory));
+    memcpy(gKey_mapping, mapping, sizeof(mapping));
+    SDL3TouchInit();
+    ResetPollKeys();
+}
+
+/* Entering replay must drop the pending selector tap and both throttle actions.
+ * A new touch where the gas used to be now clicks the replay interface. */
+static void test_replay_releases_controls(void) {
+    tC2_touch_layout layout;
+    tC2_touch_button boost, next;
+    int racing = gProgram_state.racing;
+    int replay = gAction_replay_mode;
+    int saved_mouse = gMouse_in_use;
+    int keys[151] = { 0 };
+    int i;
+
+    SDL3TouchInit();
+    C2TouchDefaultLayout(&layout);
+    boost = layout.pad[kC2_touch_pad_boost];
+    next = layout.pad[kC2_touch_pad_inv_next];
+    gProgram_state.racing = 1;
+    gAction_replay_mode = 0;
+    Finger(SDL_EVENT_FINGER_DOWN, 1, boost.x * 640.f, boost.y * 480.f);
+    Finger(SDL_EVENT_FINGER_DOWN, 2, next.x * 640.f, next.y * 480.f);
+    gAction_replay_mode = 1;
+    SDL3TouchApplyKeys(keys, 1);
+    Finger(SDL_EVENT_FINGER_DOWN, 3, boost.x * 640.f, boost.y * 480.f);
+    ExpectTrue("replay takes mouse input", gMouseLButtonDown);
+    Finger(SDL_EVENT_FINGER_UP, 3, 0, 0);
+    gAction_replay_mode = 0;
+    SDL3TouchApplyKeys(keys, 1);
+    for (i = 0; i < 151; ++i) {
+        ExpectInt("no stale control", keys[i], 0);
+    }
+    gProgram_state.racing = racing;
+    gAction_replay_mode = replay;
+    gMouse_in_use = saved_mouse;
+    SDL3TouchInit();
+}
+
+/* Software uses the same tiles as the phone. The two throttle halves should
+ * light together, while a press of the round bolt lights only standalone USE. */
+static void test_throttle_picture(void) {
+    static br_uint_16 pixels[480][640];
+    br_pixelmap screen = { 0 };
+    tC2_touch_layout layout;
+    int racing = gProgram_state.racing;
+    int keys[151] = { 0 };
+    int x, gas, boost, use_x, use_y;
+    int saved_gas = gKey_mapping[49], saved_use = gKey_mapping[61];
+    br_uint_16 idle_gas, idle_boost, idle_use;
+
+    SDL3TouchInit();
+    C2TouchDefaultLayout(&layout);
+    screen.type = BR_PMT_RGB_565;
+    screen.width = 640;
+    screen.height = 480;
+    screen.row_bytes = sizeof(pixels[0]);
+    screen.pixels = pixels;
+    gProgram_state.racing = 1;
+    gKey_mapping[49] = 86;
+    gKey_mapping[61] = 87;
+    x = (int)(layout.pad[kC2_touch_pad_accel].x * 640.f);
+    gas = (int)(layout.pad[kC2_touch_pad_accel].y * 480.f);
+    boost = (int)(layout.pad[kC2_touch_pad_boost].y * 480.f);
+    use_x = (int)(layout.pad[kC2_touch_pad_powerup].x * 640.f);
+    use_y = (int)(layout.pad[kC2_touch_pad_powerup].y * 480.f);
+    SDL3TouchDrawOverlay(&screen);
+    idle_gas = pixels[gas][x - 26];
+    idle_boost = pixels[boost][x - 26];
+    idle_use = pixels[use_y][use_x];
+    ExpectInt("road remains clear", pixels[240][320], 0);
+    Finger(SDL_EVENT_FINGER_DOWN, 1, (float)x, (float)boost);
+    SDL3TouchDrawOverlay(&screen);
+    ExpectTrue("lit gas", pixels[gas][x - 26] != idle_gas);
+    ExpectTrue("lit combo", pixels[boost][x - 26] != idle_boost);
+    ExpectInt("standalone USE stays idle", pixels[use_y][use_x], idle_use);
+    Finger(SDL_EVENT_FINGER_UP, 1, (float)x, (float)boost);
+    Finger(SDL_EVENT_FINGER_DOWN, 1, (float)use_x, (float)use_y);
+    SDL3TouchApplyKeys(keys, 1);
+    ExpectInt("standalone use", keys[87], 1);
+    ExpectInt("no gas", keys[86], 0);
+    memset(pixels, 0, sizeof(pixels));
+    SDL3TouchDrawOverlay(&screen);
+    ExpectTrue("lit standalone USE", pixels[use_y][use_x] != idle_use);
+    ExpectInt("gas idle", pixels[gas][x - 26], idle_gas);
+    gKey_mapping[49] = saved_gas;
+    gKey_mapping[61] = saved_use;
+    SDL3TouchInit();
+    gProgram_state.racing = racing;
+}
+
 static const tC2_test g_tests[] = {
+    C2_TEST(throttle_gesture),
+    C2_TEST(inventory_gesture),
+    C2_TEST(fast_inventory_taps),
+    C2_TEST(replay_releases_controls),
+    C2_TEST(throttle_picture),
     C2_TEST(layout_hit_regions),
     C2_TEST(powerup_pads),
-    C2_TEST(slide_onto_pad),
     C2_TEST(menu_pointer_policy),
     C2_TEST(codes_for_pad),
     C2_TEST(pad_edges_and_priority),
-    C2_TEST(race_pads_exclusive),
     C2_TEST(handbrake_brake_discs),
     C2_TEST(widescreen_hitbox_mapping),
     C2_TEST(codes_reject_invalid),

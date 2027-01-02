@@ -37,6 +37,13 @@ These change no original function, only the pictures of our renderers for graphi
 
 ## Entries
 
+### Android race controls
+
+- **Where** — `PDSetKeysFromJoystick` (0x0045b360), `CheckToggles` and `MungeKeyboardPowerup`, through `src/android/touch.c`.
+- **What differs** — The [touch overlay](../packaging/android/README.md#race-controls) can press gas and USE with one finger. Sideways swipes on gas and taps on the inventory arrows send distinct presses of the player's mapped keys for slots 63 and 64.
+- **Why** — The other thumb steers. Separating the selection presses by a released poll cycle lets the original toggle handler see rapid taps. The round USE button still works without gas.
+- **Pinned by** — `tests/android/touch_tests.c` covers independent fingers, two quick selections through `CheckToggles`, the two pedal highlights, and release on cancellation and replay.
+
 ### Nintendo 3DS screens and controls
 
 - **Where** â€” `RenderAFrame` (0x004e4e40), `FrontEndProcessMenus` (0x0046d8e0) and `PDSetKeysFromJoystick`, through
