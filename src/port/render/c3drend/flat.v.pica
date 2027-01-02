@@ -1,0 +1,16 @@
+; The vertex shader of pictures that cover a part of the screen (the 2D layer, backgrounds, a cleared depth buffer).
+; The processor has put the corners in their final place already.
+
+.constf consts(0.0, 1.0, 0.00392156862745098, 0.0)
+
+.out outpos position
+.out outuv  texcoord0
+.out outclr color
+
+.proc main
+	mov outpos.xyz, v0
+	mov outpos.w, consts.yyyy
+	mov outuv, v1
+	mul outclr, consts.zzzz, v2
+	end
+.end

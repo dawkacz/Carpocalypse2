@@ -294,21 +294,14 @@ c2_include_original_asm(brender_softrendr_float)
 c2_forbid_mixed_declarations(brender-static)
 c2_forbid_mixed_declarations(brender_softrendr_float)
 
-add_library(brender-brcore1-imp SHARED IMPORTED)
-add_library(brender-brpmap1-imp SHARED IMPORTED)
-add_library(brender-brhost1-imp SHARED IMPORTED)
-if(CMAKE_SIZEOF_VOID_P EQUAL 4)
-    set(arch_dir x86)
-else()
-    set(arch_dir x64)
-endif()
-set_property(TARGET brender-brcore1-imp PROPERTY IMPORTED_IMPLIB "${CMAKE_CURRENT_SOURCE_DIR}/dll/${arch_dir}/brcore1.lib")
-set_property(TARGET brender-brpmap1-imp PROPERTY IMPORTED_IMPLIB "${CMAKE_CURRENT_SOURCE_DIR}/dll/${arch_dir}/brpmap1.lib")
-set_property(TARGET brender-brhost1-imp PROPERTY IMPORTED_IMPLIB "${CMAKE_CURRENT_SOURCE_DIR}/dll/${arch_dir}/brhost1.lib")
-
 # The DX7-era d3d driver links the vendored x86 d3dim.lib and includes d3d.h,
 # so only 32-bit Windows builds it (matching, MinGW, x86 MSVC).
 if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+    # Only this driver imports the BRender DLLs. Other drivers use brender-static.
+    foreach(dll brcore1 brpmap1 brhost1)
+        add_library(brender-${dll}-imp SHARED IMPORTED)
+        set_property(TARGET brender-${dll}-imp PROPERTY IMPORTED_IMPLIB "${CMAKE_CURRENT_SOURCE_DIR}/dll/x86/${dll}.lib")
+    endforeach()
     add_subdirectory(drivers/d3d)
 endif()
 

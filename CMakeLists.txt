@@ -102,7 +102,8 @@ option(KEEP_ACTIVE_IN_BACKGROUND "Keep the game active when alt-tabbing to anoth
 cmake_dependent_option(CARPOCALYPSE2_VENDORED "Use vendored dependencies" ON "NOT CARPOCALYPSE2_MATCHING" ON)
 option(CARPOCALYPSE2_WERROR "Treat warnings as errors" OFF)
 cmake_dependent_option(CARPOCALYPSE2_FIX_BUGS "Fix carpocalypse2 bugs" ON "NOT CARPOCALYPSE2_MATCHING" OFF)
-cmake_dependent_option(CARPOCALYPSE2_MODS "Build our changes to the game (src/mods); OFF is the classic build" ON "NOT CARPOCALYPSE2_MATCHING" OFF)
+# The 3DS has its own driver and no desktop GPU effects.
+cmake_dependent_option(CARPOCALYPSE2_MODS "Build our changes to the game (src/mods); OFF is the classic build" ON "NOT CARPOCALYPSE2_MATCHING;NOT NINTENDO_3DS" OFF)
 # The developer tools are part of the mods. The classic build has them only when asked, to compare it with the enhanced one
 # (scripts/testdata/tools/compare_runs.py).
 cmake_dependent_option(CARPOCALYPSE2_DEVTOOLS "Build the developer tools (src/mods/devtools) into the classic build" OFF
@@ -119,6 +120,12 @@ if(NOT MSVC)
     add_compile_options(-fsigned-char)
 endif()
 
+if(NINTENDO_3DS)
+    # Its C library has int32_t as long, which is as large as an int but not the same type to the compiler. The original
+    # mixes both, as everybody did, and every other system that we build for has int32_t as int.
+    add_compile_options(-U__INT32_TYPE__ -D__INT32_TYPE__=int -U__UINT32_TYPE__ "-D__UINT32_TYPE__=unsigned int")
+endif()
+
 if(CARPOCALYPSE2_VENDORED)
     add_subdirectory(external/libtiff EXCLUDE_FROM_ALL)
     add_subdirectory(external/zlib EXCLUDE_FROM_ALL)
@@ -128,7 +135,10 @@ else()
 endif()
 
 add_subdirectory(external/dummyqt)
-add_subdirectory(external/iforce2)
+if(CARPOCALYPSE2_PLATFORM_WIN32)
+    # Only the original Win32 joystick driver links this x86 DLL.
+    add_subdirectory(external/iforce2)
+endif()
 add_subdirectory(external/smackw32)
 if(CARPOCALYPSE2_PLATFORM_SDL3 AND NOT CARPOCALYPSE2_MATCHING)
     add_subdirectory(external/libsmacker)
@@ -265,7 +275,10 @@ if(NOT CARPOCALYPSE2_MATCHING)
 endif()
 
 add_subdirectory(src)
-if(NOT CARPOCALYPSE2_MATCHING)
+if(NINTENDO_3DS)
+    # Test the console's portable code on the host. The console only needs the game.
+    add_subdirectory(packaging/3ds)
+elseif(NOT CARPOCALYPSE2_MATCHING)
     add_subdirectory(tests)
 endif()
 

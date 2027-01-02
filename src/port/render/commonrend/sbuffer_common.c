@@ -117,7 +117,7 @@ struct br_buffer_stored* BREND_FN(BufferStored, Allocate)(br_renderer* renderer,
 
     br_error r = self->dispatch->_update(self, pm, tv);
     (void)r;
-#if defined(BREND_DRIVER_SDL3GPUREND)
+#if defined(BREND_DRIVER_SDL3GPUREND) || defined(BREND_DRIVER_C3D)
     if (r != BRE_OK) {
         BrResFreeNoCallback(self);
         return NULL;

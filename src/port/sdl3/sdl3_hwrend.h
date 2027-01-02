@@ -21,10 +21,15 @@
  *   C2_RENDERER=software           softrend + SDLREND  (legacy, broken)
  *
  * Both hardware drivers are built from the shared render/commonrend stack.
+ *
+ * sdl3_hwrend.c defines what is declared here. On the Nintendo 3DS src/n3ds/hwrend.c does, with the driver for its chip.
  */
 
 /* Selected renderer (C2_RENDERER, cached after the first call). */
 carpocalypse2_renderer carpocalypse2_GetRenderer(void);
+
+/* Its name as a BRender device. */
+const char* carpocalypse2_RendererName(void);
 
 /* Non-zero when the selected renderer is a BRender hardware driver. */
 int carpocalypse2_UseHardwareRenderer(void);

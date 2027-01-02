@@ -57,8 +57,8 @@ static carpocalypse2_renderer g_renderer = (carpocalypse2_renderer)-1;
 static int g_hardware_active = 0;
 static SDL_GLContext g_gl_context;
 
-static const char* renderer_name(carpocalypse2_renderer r) {
-    switch (r) {
+const char* carpocalypse2_RendererName(void) {
+    switch (carpocalypse2_GetRenderer()) {
     case C2_RENDERER_GL:
         return "glrend";
     case C2_RENDERER_SDL3GPU:
@@ -74,7 +74,7 @@ carpocalypse2_renderer carpocalypse2_GetRenderer(void) {
     }
 
     g_renderer = C2ParseRenderer(SDL_getenv("C2_RENDERER"));
-    SDL_Log("carpocalypse2: renderer '%s' (C2_RENDERER=%s)", renderer_name(g_renderer),
+    SDL_Log("carpocalypse2: renderer '%s' (C2_RENDERER=%s)", carpocalypse2_RendererName(),
         g_renderer == C2_RENDERER_SOFTWARE ? "software" : (g_renderer == C2_RENDERER_GL ? "gl" : "sdl3gpu"));
     return g_renderer;
 }

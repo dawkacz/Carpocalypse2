@@ -1,4 +1,6 @@
 #include "world3.h"
+
+#include "c2_fn.h"
 #include "world.h"
 #include "world2.h"
 #include <ctype.h>
@@ -369,7 +371,7 @@ void C2_HOOK_FASTCALL InitTreeSurgery(void) {
 
 // GetFaceFlag
 
-void C2_HOOK_FASTCALL MungeTrackModel(br_model* pModel) {
+void C2_HOOK_FASTCALL C2_FN(MungeTrackModel)(br_model* pModel) {
     int* vertex_index_buffer;
     int (* face_index_buffer)[3];
     int i;

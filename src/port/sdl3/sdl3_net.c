@@ -99,9 +99,8 @@ static int WSAGetLastError(void) {
 static void WSACleanup(void) {
 }
 
-static int closesocket(int handle) {
-    return close(handle);
-}
+/* A macro, because the headers of some systems declare one. */
+#define closesocket(handle) close(handle)
 
 enum {
     FIONBIO = 44,
@@ -135,7 +134,7 @@ void NetNowIPXLocalTarget2String(char *pString, struct sockaddr_in *pSock_addr_i
 int PDNetInitialise(void) {
     struct linger linger;
     int broadcast;
-    unsigned int namelen;
+    socklen_t namelen;
 
     dr_dprintf("PDNetInitialise()");
 
@@ -279,7 +278,7 @@ int ReceiveHostResponses(void) {
     int i;
     int already_registered;
     char addr_string[32];
-    unsigned int sa_len;
+    socklen_t sa_len;
     int wsa_error;
 
     sa_len = sizeof(gListen_address);
@@ -395,7 +394,7 @@ int PDNetGetHeaderSize(void) {
 
 tNet_message *PDNetGetNextMessage(tNet_game_details *pDetails, void **pSender_address) {
     char addr_str[32];
-    unsigned int sa_len;
+    socklen_t sa_len;
     int res;
     tNet_message* msg;
     char* receive_buffer;

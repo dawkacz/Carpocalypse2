@@ -146,3 +146,7 @@ void Host_WindowCreated(SDL_Window* pWindow) {
     }
     SDL_Log("carpocalypse2: Android surface ready %dx%d after %d waits (stable=%d)", px_w, px_h, i, stable);
 }
+
+int Host_ShowsRacePanel(void) {
+    return 0;
+}

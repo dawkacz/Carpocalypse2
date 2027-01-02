@@ -79,7 +79,7 @@ int gGraf_spec_index;
 /* The software renderer device registered by BrDrv1SoftRendBegin (see
  * drivers/softrend/driver.c). */
 /* The SDLREND output device from sdl3_rend.c (memory-backed screen). */
-char* gRenderer = "SDLREND";
+const char* gRenderer = "SDLREND";
 int gUnknown_int_0074ca94;
 int gUnknown_int_0074cf48;
 
@@ -696,7 +696,12 @@ static const char* PDResolvePathCase(const char* pThe_path) {
 #ifndef _WIN32
     extern const char* carpocalypse2_fix_path_case(const char* pPath);
     static char resolved[256];
+    SDL_PathInfo info;
 
+    /* Most names are right, and the search reads every folder on the way. */
+    if (SDL_GetPathInfo(pThe_path, &info)) {
+        return pThe_path;
+    }
     strcpy(resolved, carpocalypse2_fix_path_case(pThe_path));
     return resolved;
 #else
@@ -866,10 +871,10 @@ void PDAllocateScreenAndBack(void) {
         if (carpocalypse2_GetRenderer() != C2_RENDERER_SOFTWARE) {
             /* Retail 3dfx path: open a real BRender hardware driver. */
             dev_r = carpocalypse2_OpenHardwareScreen(&gScreen);
-            gRenderer = carpocalypse2_UseGL() ? "glrend" : "sdl3gpurend";
+            gRenderer = carpocalypse2_RendererName();
             if (dev_r != 0 || gScreen == NULL) {
                 SDL_Log("carpocalypse2: %s failed (%d); falling back to the software screen",
-                    carpocalypse2_UseGL() ? "glrend" : "sdl3gpurend", (int)dev_r);
+                    carpocalypse2_RendererName(), (int)dev_r);
                 gScreen = NULL;
             }
         }

@@ -125,6 +125,7 @@ static void Phone_Delay(Uint32 pMilliseconds) {
 #define Host_PrepareData Android_PrepareData
 #define Host_LaunchWindow Android_LaunchWindow
 #define Host_WindowCreated Android_WindowCreated
+#define Host_ShowsRacePanel Android_ShowsRacePanel
 #define carpocalypse2_EnsureAndroidBundledData Android_EnsureBundledData
 
 #include "android/first_run_data.c"
@@ -443,6 +444,7 @@ static void test_android_answers(void) {
     ExpectInt("frame cap", gAndroid_host.frame_cap, 60);
     ExpectInt("lines", gAndroid_host.render_max_height, 600);
     ExpectInt("on-screen controls", gAndroid_host.touch_controls, 1);
+    ExpectInt("race information stays on the phone's screen", Android_ShowsRacePanel(), 0);
     ExpectInt("path as it is", gAndroid_host.match_path_case, 0);
     ExpectTrue("Vulkan window", gAndroid_host.sdl3gpu_window_flags == SDL_WINDOW_VULKAN);
     ExpectInt("OpenGL ES", gAndroid_host.gl_profile, SDL_GL_CONTEXT_PROFILE_ES);

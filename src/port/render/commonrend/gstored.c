@@ -209,7 +209,7 @@ static int get_render_mode(const state_stack* state) {
         if (state->prim.index_blend != NULL)
             return RM_TRANS;
 
-#if defined(BREND_DRIVER_SDL3GPUREND)
+#if defined(BREND_DRIVER_SDL3GPUREND) || defined(BREND_DRIVER_C3D)
         /* Alpha textures (car glass, ARGB4444) select the blended pipeline in
          * modelrender.c. They must also be sorted into the transparent bucket,
          * otherwise they are drawn in the opaque front-to-back order and the
@@ -378,7 +378,7 @@ static br_boolean want_defer(const state_hidden* hidden) {
     return hidden->order_table != NULL && hidden->heap != NULL;
 }
 
-#else
+#elif defined(BREND_DRIVER_SDL3GPUREND)
 /* ------------------------------------------------------------ SDL3GPUREND --- */
 
 #define SDL3GPUREND_DYN_SMALL_MAX_VERTEX_BYTES (16u * 1024u)
@@ -767,6 +767,9 @@ br_geometry_stored* BREND_FN(GeometryStored, Allocate)(br_geometry_v1_model* gv1
     glBindVertexArray(0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
+#elif defined(BREND_DRIVER_C3D)
+    /* An immediate model is freed after its draw, so its data can live in the frame's memory. */
+    C3DREND_BuildGeometry(self, &r->pixelmap->screen->asFront.video, id != NULL && strcmp(id, "IMMEDIATE") == 0);
 #else
     {
         br_device_pixelmap* screen = r->pixelmap->screen;
@@ -827,6 +830,14 @@ static void BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_stored), free)(br_object*
     glDeleteBuffers(1, &self->gl_vbo_posn);
     glDeleteBuffers(1, &self->gl_vbo);
     glDeleteBuffers(1, &self->gl_ibo);
+    BrResFreeNoCallback(self);
+}
+#elif defined(BREND_DRIVER_C3D)
+static void BREND_CMETHOD_DECL(BREND_CLASS(br_geometry_stored), free)(br_object* _self) {
+    br_geometry_stored* self = (br_geometry_stored*)_self;
+
+    ObjectContainerRemove(self->gv1model->renderer_facility, (br_object*)self);
+    C3DREND_FreeGeometry(self);
     BrResFreeNoCallback(self);
 }
 #else
@@ -912,6 +923,8 @@ static br_error V1Model_RenderStored(br_geometry_stored* self, br_renderer* rend
         struct v11group* group = self->model->groups + i;
 #if defined(BREND_DRIVER_GL)
         gl_groupinfo* groupinfo = self->groups + i;
+#elif defined(BREND_DRIVER_C3D)
+        c3d_groupinfo* groupinfo = self->c3d_groups + i;
 #else
         sdl3_groupinfo* groupinfo = self->sdl3_groups + i;
 #endif
@@ -950,6 +963,8 @@ static br_error V1Model_RenderStored(br_geometry_stored* self, br_renderer* rend
         } else {
             StoredGLRenderGroup(self, renderer, groupinfo);
         }
+#elif defined(BREND_DRIVER_C3D)
+        StoredC3DRenderGroup(self, renderer, groupinfo);
 #else
         StoredSDL3GPURENDRenderGroup(self, renderer, groupinfo);
 #endif

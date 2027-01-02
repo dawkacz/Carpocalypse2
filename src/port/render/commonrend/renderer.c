@@ -77,6 +77,7 @@ br_renderer* BREND_FN(Renderer, Allocate)(br_device* device, br_renderer_facilit
     return (br_renderer*)self;
 }
 
+#if defined(BREND_DRIVER_SDL3GPUREND)
 /*
  * Mirror a colour target's base_y about its containing surface's vertical
  * extent, since both backends draw the frame inverted vs game coordinates.
@@ -90,6 +91,7 @@ static br_uint_16 RendererFlipBaseY(br_device_pixelmap* colour_target, br_uint_1
         return colour_target->parent_height - colour_target->pm_height - colour_target->pm_base_y;
     return screen_height - colour_target->pm_height - colour_target->pm_base_y;
 }
+#endif
 
 /* Runs when a scene starts (scene.h). */
 static void C2_HOOK_CDECL sceneBegin(br_renderer* self) {
@@ -158,6 +160,9 @@ static void C2_HOOK_CDECL sceneBegin(br_renderer* self) {
 
         GL_CHECK_ERROR();
     }
+#elif defined(BREND_DRIVER_C3D)
+    (void)hVideo;
+    C3DREND_SceneBegin(self, colour_target);
 #else
     {
         /* Whether this is the FIRST scene of the frame. renderingStarted is 0 at
@@ -357,6 +362,9 @@ static void sceneEnd(br_renderer* self) {
     glUseProgram(0);
     self->has_begun = 0;
     GL_CHECK_ERROR();
+#elif defined(BREND_DRIVER_C3D)
+    C3DREND_SceneEnd(self);
+    self->has_begun = 0;
 #else
     {
         br_device_pixelmap* screen = self->pixelmap->screen;
@@ -484,11 +492,7 @@ static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), bufferStoredNew)(br
     br_device_pixelmap* pm, br_token_value* tv) {
     br_buffer_stored* sm;
 
-#if defined(BREND_DRIVER_GL)
-    if ((sm = BufferStoredGLAllocate(self, use, pm, tv)) == NULL)
-#else
-    if ((sm = BufferStoredSDL3GPURENDAllocate(self, use, pm, tv)) == NULL)
-#endif
+    if ((sm = BREND_FN(BufferStored, Allocate)(self, use, pm, tv)) == NULL)
         return BRE_FAIL;
 
     *psm = sm;
@@ -511,12 +515,10 @@ static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), partSet)(br_rendere
     if ((tp = BREND_FN(State, GetStateTemplate)(&self->state, part, index)) == NULL)
         return BRE_FAIL;
 
-#if defined(__vita__) && defined(BREND_DRIVER_GL)
+#if defined(BREND_LIGHT_REVISIONS)
     /* Invalidate before token conversion, including partial/failed writes. */
-    if (part == BRT_LIGHT) {
-        extern void StateGLTouchLights(state_stack* state);
-        StateGLTouchLights(self->state.current);
-    }
+    if (part == BRT_LIGHT)
+        BREND_FN(State, TouchLights)(self->state.current);
 #endif
     m = 0;
     r = BrTokenValueSet(self->state.current, &m, t, value, tp);
@@ -537,12 +539,10 @@ static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), partSetMany)(br_ren
     if ((tp = BREND_FN(State, GetStateTemplate)(&self->state, part, index)) == NULL)
         return BRE_FAIL;
 
-#if defined(__vita__) && defined(BREND_DRIVER_GL)
+#if defined(BREND_LIGHT_REVISIONS)
     /* Invalidate before token conversion, including partial/failed writes. */
-    if (part == BRT_LIGHT) {
-        extern void StateGLTouchLights(state_stack* state);
-        StateGLTouchLights(self->state.current);
-    }
+    if (part == BRT_LIGHT)
+        BREND_FN(State, TouchLights)(self->state.current);
 #endif
     m = 0;
     r = BrTokenValueSetMany(self->state.current, pcount, &m, tv, tp);
@@ -795,7 +795,7 @@ static br_error BREND_CMETHOD_DECL(BREND_CLASS(br_renderer), boundsTest)(br_rend
     br_matrix4 m2s;
     BrMatrix4Mul34(&m2s, &self->state.current->matrix.model_to_view, &self->state.current->matrix.view_to_screen);
     *r = BREND_FNPREFIX(OnScreenCheck)(self, &m2s, bounds);
-#if !defined(BREND_DRIVER_GL)
+#if defined(BREND_DRIVER_SDL3GPUREND)
     if (*r == BRT_REJECT) {
         C2_SEAM(GpuOutOfView);
     }

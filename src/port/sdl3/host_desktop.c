@@ -48,3 +48,7 @@ void Host_LaunchWindow(int* pWidth, int* pHeight, SDL_WindowFlags* pFlags) {
 void Host_WindowCreated(SDL_Window* pWindow) {
     (void)pWindow;
 }
+
+int Host_ShowsRacePanel(void) {
+    return 0;
+}

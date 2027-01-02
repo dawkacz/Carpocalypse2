@@ -5,11 +5,7 @@
 #include "commonrend.h"
 
 br_geometry_lighting* GeometryLightingNullAllocate(br_renderer_facility* type, const char* id); /* glrend/compat/compat.c */
-#if defined(BREND_DRIVER_GL)
-br_geometry_v1_buckets* GeometryV1BucketsGLAllocate(br_renderer_facility* type, const char* id);
-#else
-br_geometry_v1_buckets* GeometryV1BucketsSDL3GPURENDAllocate(br_renderer_facility* type, const char* id);
-#endif
+br_geometry_v1_buckets* BREND_FN(GeometryV1Buckets, Allocate)(br_renderer_facility* type, const char* id);
 #include <stddef.h>
 
 /*
@@ -36,6 +32,8 @@ br_renderer_facility* BREND_FN(RendererFacility, Init)(br_device* device) {
     self->dispatch = &rendererFacilityDispatch;
 #if defined(BREND_DRIVER_GL)
     self->identifier = "OpenGL Renderer facility";
+#elif defined(BREND_DRIVER_C3D)
+    self->identifier = "Nintendo 3DS Renderer facility";
 #else
     self->identifier = "SDL3 GPU Renderer facility";
 #endif
@@ -45,14 +43,12 @@ br_renderer_facility* BREND_FN(RendererFacility, Init)(br_device* device) {
     /* Create geometry objects */
     /* our core has no nulldev: only the V1 model geometry is needed (the game renders through it) */
     if (GeometryLightingNullAllocate(self, "Lighting") == NULL || BREND_FN(GeometryV1Model, Allocate)(self, "V1Model") == NULL
-#if defined(BREND_DRIVER_GL)
-        || GeometryV1BucketsGLAllocate(self, "V1Buckets") == NULL /* our core's Zs/Zbs scenes require a buckets format */
-#else
-        || GeometryV1BucketsSDL3GPURENDAllocate(self, "V1Buckets") == NULL /* our core's Zs/Zbs scenes require a buckets format */
-#endif
+        || BREND_FN(GeometryV1Buckets, Allocate)(self, "V1Buckets") == NULL /* our core's Zs/Zbs scenes require a buckets format */
     ) {
 #if defined(BREND_DRIVER_GL)
         BR_ERROR("GLREND: Error creating geometry objects.");
+#elif defined(BREND_DRIVER_C3D)
+        BR_ERROR("C3DREND: Error creating geometry objects.");
 #else
         BR_ERROR("SDL3GPU: Error creating geometry objects.");
 #endif

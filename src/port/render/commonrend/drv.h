@@ -22,6 +22,10 @@ extern "C" {
 #include "glad/glad.h"
 #elif defined(BREND_DRIVER_SDL3GPUREND)
 #include <SDL3/SDL_gpu.h>
+#elif defined(BREND_DRIVER_C3D)
+/* From the console's headers, which have types of the same names as ours. */
+#include <3ds.h>
+#include <citro3d.h>
 #endif
 
 #define BR_DEVICE_PRIVATE
@@ -35,15 +39,13 @@ extern "C" {
 #define BR_RENDERER_PRIVATE
 #define BR_DEVICE_CLUT_PRIVATE
 
-#if defined(BREND_DRIVER_GL)
 #define BR_GEOMETRY_V1_BUCKETS_PRIVATE
-#elif defined(BREND_DRIVER_SDL3GPUREND)
-#define BR_GEOMETRY_V1_BUCKETS_PRIVATE
-#endif
 
 #include "brddi.h"
 #if defined(BREND_DRIVER_GL)
 #include "brglrend.h"
+#elif defined(BREND_DRIVER_C3D)
+#include "brc3drend.h"
 #else
 #include "brsdl3gpurend.h"
 #endif

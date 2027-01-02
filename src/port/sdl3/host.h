@@ -2,7 +2,8 @@
 #define C2_HOST_H
 
 /* What depends on the kind of device the game runs on. The rest of this directory asks here and knows no device by
- * name. host_desktop.c answers for computers, src/android/host.c for Android; src/CMakeLists.txt builds one of them. */
+ * name. host_desktop.c answers for computers, src/android/host.c for Android, src/n3ds/host.c for
+ * the Nintendo 3DS; src/CMakeLists.txt builds one of them. */
 
 #include <SDL3/SDL.h>
 
@@ -29,5 +30,9 @@ void Host_LaunchWindow(int* pWidth, int* pHeight, SDL_WindowFlags* pFlags);
 
 /* Runs once the window exists, before a renderer uses it. Returns when the window has its final size. */
 void Host_WindowCreated(SDL_Window* pWindow);
+
+/* Nonzero while a second screen of the device shows the map and the numbers of the race, so that the game's own screen can
+ * do without them. */
+int Host_ShowsRacePanel(void);
 
 #endif

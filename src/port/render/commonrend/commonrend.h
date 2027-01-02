@@ -6,6 +6,7 @@
  *
  * This file is compiled twice — once per GL driver, once per SDL3-GPU driver:
  *   -DBREND_DRIVER_GL            (glrend)  or -DBREND_DRIVER_SDL3GPUREND (sdl3gpurend)
+ *   or -DBREND_DRIVER_C3D (c3drend, for the Nintendo 3DS, which has a modelrender.c of its own)
  *   -DBREND_DRIVER_SUFFIX_UPPER=GL  or =SDL3
  *   -DBREND_DRIVER_SUFFIX_LOWER=gl  or =sdl3
  *
@@ -34,5 +35,13 @@
 #define BREND_CMETHOD_DECL_1(cls, name) BR_CMETHOD_DECL(cls, name)
 #define BREND_CMETHOD_REF(cls, name) BREND_CMETHOD_REF_1(cls, name)
 #define BREND_CMETHOD_REF_1(cls, name) BR_CMETHOD_REF(cls, name)
+
+/*
+ * Every material and model pushes the renderer's state, 48 lights included. Where memory is slow, that is worth a number
+ * that says whether the lights in the next slot are the same already (state.c).
+ */
+#if (defined(__vita__) && defined(BREND_DRIVER_GL)) || defined(BREND_DRIVER_C3D)
+#define BREND_LIGHT_REVISIONS 1
+#endif
 
 #endif /* REND_COMMON_H_ */

@@ -2,6 +2,7 @@
 
 #include "car.h"
 
+#include "c2_fn.h"
 #include "brucetrk.h"
 #include "compress.h"
 #include "controls.h"
@@ -6615,7 +6616,7 @@ void C2_HOOK_FASTCALL GetNonCars(void) {
 #include "asm/game/car/00416340_ApplyPhysicsToCars.c"
 #else
 // FUNCTION: CARMA2_C 0x00416340
-void C2_HOOK_FASTCALL ApplyPhysicsToCars(tU32 pLast_tick_time, tU32 pFrame_period) {
+void C2_HOOK_FASTCALL C2_FN(ApplyPhysicsToCars)(tU32 pLast_tick_time, tU32 pFrame_period) {
     int i;
 
     if (gFreeze_mechanics) {
