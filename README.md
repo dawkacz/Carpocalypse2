@@ -16,8 +16,7 @@ Screenshot progress
 
 ## Running
 
-Both platforms below need the original game data; this repository ships none
-(see Legal).
+The port needs the original game data for the retail game. This repository ships none (see Legal).
 
 ### Linux (AppImage)
 
@@ -27,6 +26,12 @@ Copy the data from a legally obtained Carmageddon II install in:
    ~/.local/share/carpocalypse2/DATA/     game data (required)
    ~/.local/share/carpocalypse2/MUSIC/    CD audio as Track02.ogg ... Track08.ogg (optional)
    ```
+
+### Nintendo 3DS (Homebrew Launcher)
+
+Put `carpocalypse2.3dsx` and your own `DATA` directory in `/3ds/carpocalypse2/` on the SD card.
+The upper screen shows the race and the touch screen shows the map and controls.
+See [building, controls and console checks](packaging/3ds/README.md) for this experimental port.
 
 ### Android (APK)
 

@@ -2,10 +2,10 @@ name: CI
 
 # Runs on PRs, pushes to main, version tags, and manual dispatch. Version tags
 # are bare numbers (0.58, 1.0, ...); the v* pattern is kept so a prefixed tag
-# builds too instead of silently doing nothing. Every build leg configures the
-# non-matching SDL3 64-bit port and runs the portable ctest suites (no secrets,
-# no game data). The
-# tags add the release legs: zip packaging inside the build job (Windows and
+# builds too instead of silently doing nothing. The desktop jobs run the
+# portable tests, including the 3DS controls and renderer helpers. The 3DS job
+# cross-compiles the Homebrew Launcher executable without game data.
+# Tags add the release legs: zip packaging inside the build job (Windows and
 # macOS), the AppImage job, and APK packaging inside the Android job -- all
 # of which build only on tags and dispatch -- and the release job attaches
 # what they produced to the GitHub Release for the tag. Pushes to main also
@@ -26,6 +26,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  n3ds:
+    name: CI Nintendo 3DS
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build the Homebrew Launcher executable
+        run: bash packaging/3ds/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nintendo-3DS
+          path: build-3ds/carpocalypse2.3dsx
+          if-no-files-found: error
+
   build:
     name: "CI ${{ matrix.platform.name }}"
     runs-on: "${{ matrix.platform.os }}"
